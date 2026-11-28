@@ -223,17 +223,18 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath) {
         $arguments += @('--bundle', $bundlePath)
     }
 
-    $previousErrorActionPreference = $ErrorActionPreference
+    $launchFailure = $null
     try {
-        $ErrorActionPreference = 'Continue'
-        $LASTEXITCODE = $null
+        # Capturing stderr via 2>&1 merges it as output, so a stderr line from gh does not terminate
+        # this statement; a genuine process-launch failure (gh missing or not executable) still does
+        # and is caught below. The native exit code is read straight from $LASTEXITCODE.
         $output = & $gh.Source @arguments 2>&1
         $exitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousErrorActionPreference
+    } catch {
+        $launchFailure = $_
     }
-    if ($null -eq $exitCode) {
-        throw 'GitHub CLI (gh) could not be started for build provenance verification.'
+    if ($launchFailure) {
+        throw "GitHub CLI (gh) could not be started for build provenance verification. $($launchFailure.Exception.Message)"
     }
     if ($exitCode -eq 0) {
         Write-UpdateLog "Build provenance verified for $archivePath ($([IO.Path]::GetFileName($arguments[-1])))."

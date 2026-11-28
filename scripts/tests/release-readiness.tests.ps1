@@ -230,5 +230,16 @@ Assert (([regex]::Matches($workflow, 'attestations:\s*write')).Count -ge 2) 'The
 Assert (([regex]::Matches($workflow, 'if:\s*inputs\.preview == false')).Count -ge 3) 'The attest steps are not all gated to the non-preview release path.'
 Assert ($workflow -match 'SessionInsights-win-x64\.spdx\.json') 'The workflow does not produce an SBOM asset.'
 Assert ($workflow -match 'SessionInsights-win-x64\.zip\.sigstore\.json') 'The workflow does not publish the provenance bundle for offline verification.'
+Assert ($workflow -match 'pnpm-lock\.yaml') 'The SBOM does not cover the frontend pnpm dependency inventory.'
+
+# The stable release caller must grant the attestation permissions the reusable workflow needs;
+# the preview caller must not, keeping the preview trust boundary intact.
+$release = Get-Content (Join-Path $root '.github/workflows/release.yml') -Raw
+$releaseCaller = [regex]::Match($release, '(?ms)^  release:\r?\n.*?(?=^  \w)')
+Assert ($releaseCaller.Success) 'The stable release caller job was not found.'
+Assert ($releaseCaller.Value -match 'id-token:\s*write' -and $releaseCaller.Value -match 'attestations:\s*write') 'The stable release caller does not grant id-token and attestations write for the attestation steps.'
+$previewCaller = [regex]::Match($release, '(?ms)^  preview:\r?\n.*\Z')
+Assert ($previewCaller.Success) 'The preview caller job was not found.'
+Assert (-not ($previewCaller.Value -match 'id-token:\s*write') -and -not ($previewCaller.Value -match 'attestations:\s*write')) 'The preview caller grants attestation permissions, weakening the preview trust boundary.'
 
 Write-Host 'Release readiness tests passed.'

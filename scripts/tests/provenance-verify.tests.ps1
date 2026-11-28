@@ -40,12 +40,15 @@ Set-Content -LiteralPath $archivePath -Value 'archive' -NoNewline
 Set-Content -LiteralPath $bundlePath -Value '{}' -NoNewline
 
 # A stand-in for the gh executable, run as a child process so its exit code does not stop the test.
-# It prints $env:GH_MOCK_OUTPUT and exits with $env:GH_MOCK_EXIT.
+# It prints $env:GH_MOCK_OUTPUT to stdout and $env:GH_MOCK_STDERR to stderr, then exits with
+# $env:GH_MOCK_EXIT. The stderr channel lets a case prove a native stderr line does not abort
+# verification before the exit code is read.
 if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     $ghMock = Join-Path $testRoot 'gh-mock.cmd'
     Set-Content -LiteralPath $ghMock -Value @'
 @echo off
 if defined GH_MOCK_OUTPUT echo %GH_MOCK_OUTPUT%
+if defined GH_MOCK_STDERR echo %GH_MOCK_STDERR% 1>&2
 exit /b %GH_MOCK_EXIT%
 '@
 } else {
@@ -53,6 +56,7 @@ exit /b %GH_MOCK_EXIT%
     Set-Content -LiteralPath $ghMock -Value @'
 #!/bin/sh
 [ -n "$GH_MOCK_OUTPUT" ] && echo "$GH_MOCK_OUTPUT"
+[ -n "$GH_MOCK_STDERR" ] && echo "$GH_MOCK_STDERR" 1>&2
 exit "$GH_MOCK_EXIT"
 '@
     & chmod +x $ghMock
@@ -98,10 +102,22 @@ try {
     $env:GH_MOCK_EXIT = '1'
     $env:GH_MOCK_OUTPUT = 'error: 401 Unauthorized'
     Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+
+    # 4. Regression: gh writes diagnostics to stderr but still exits 0. The stderr line must not abort
+    #    verification before the exit code is read, so this must succeed, not throw or warn.
+    $env:GH_MOCK_EXIT = '0'
+    $env:GH_MOCK_OUTPUT = 'Verification succeeded!'
+    $env:GH_MOCK_STDERR = 'warning: using cached trust root'
+    $script:logged = @()
+    $warning = Test-ReleaseProvenance $archivePath $bundlePath
+    Assert ($null -eq $warning) 'A stderr line on a successful verification must not produce a warning.'
+    Assert (($script:logged -join "`n") -like '*Build provenance verified*') 'A stderr line aborted a successful verification.'
+    Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
 } finally {
     Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_OUTPUT -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
 }
 
 Write-Host 'Provenance verification tests passed.'

@@ -77,6 +77,13 @@ jobs:
           cp scripts/uninstall-task.ps1 release/app/uninstall-task.ps1
           cp scripts/start-session-insights.ps1 release/app/start-session-insights.ps1
           cp -R scripts release/scripts
+      - name: Stage dependency inventory for the SBOM
+        run: |
+          mkdir -p sbom-source
+          cp -R release/app sbom-source/app
+          mkdir -p sbom-source/frontend
+          cp pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml
+          cp apps/frontend/package.json sbom-source/frontend/package.json
       - name: Package release and checksum
         run: |
           cd release
@@ -86,7 +93,7 @@ jobs:
       - name: Generate SBOM
         uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
         with:
-          path: release
+          path: sbom-source
           format: spdx-json
           output-file: SessionInsights-win-x64.spdx.json
           upload-artifact: false

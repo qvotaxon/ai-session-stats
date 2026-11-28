@@ -223,32 +223,57 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath) {
         $arguments += @('--bundle', $bundlePath)
     }
 
-    $launchFailure = $null
-    $exitCode = $null
-    $previousErrorActionPreference = $ErrorActionPreference
+    # Run gh through System.Diagnostics.Process rather than the call operator so capturing stderr
+    # never depends on PowerShell's error handling. Under Windows PowerShell (the tray's 5.1 host),
+    # merging native stderr with 2>&1 while $ErrorActionPreference = 'Stop' turns a plain gh
+    # diagnostic line into a terminating NativeCommandError, even on a successful exit-0 run, which
+    # could abort the update or bypass the checksum fallback. The Process API reads both streams as
+    # data, reports a genuine launch failure through a Start() exception, and exposes the real exit
+    # code, so the result is classified on ExitCode alone.
+    #
+    # ArgumentList is a .NET Core API absent from the .NET Framework behind Windows PowerShell 5.1,
+    # so arguments go through the Arguments string, each quoted with the Windows C-runtime rules
+    # (double the backslashes before a closing quote, then escape embedded quotes).
+    $quote = {
+        param($value)
+        $escaped = ($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+        '"' + $escaped + '"'
+    }
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    # A .cmd/.bat stand-in (used by the tests) is not a runnable image, so route it through the
+    # command interpreter; a real gh.exe is launched directly.
+    if ($gh.Source -match '\.(cmd|bat)$') {
+        $psi.FileName = $env:ComSpec
+        $commandParts = @('/c', $gh.Source) + $arguments
+    } else {
+        $psi.FileName = $gh.Source
+        $commandParts = $arguments
+    }
+    $psi.Arguments = (($commandParts | ForEach-Object { & $quote $_ }) -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo = $psi
     try {
-        # Windows PowerShell turns every native stderr line into a terminating NativeCommandError
-        # under 'Stop' when stderr is merged with 2>&1, even on a successful (exit 0) run. Scope the
-        # preference to 'Continue' so gh's diagnostics stay data; a genuine process-launch failure
-        # (gh missing or not executable) still raises and is caught below.
-        $ErrorActionPreference = 'Continue'
-        $output = & $gh.Source @arguments 2>&1
-        $exitCode = $LASTEXITCODE
+        [void]$process.Start()
     } catch {
-        $launchFailure = $_
-    } finally {
-        $ErrorActionPreference = $previousErrorActionPreference
+        throw "GitHub CLI (gh) could not be started for build provenance verification. $($_.Exception.Message)"
     }
-    if ($launchFailure -or $null -eq $exitCode) {
-        $detail = if ($launchFailure) { " $($launchFailure.Exception.Message)" } else { '' }
-        throw "GitHub CLI (gh) could not be started for build provenance verification.$detail"
-    }
+    # Read both streams to completion before WaitForExit so a full pipe cannot deadlock the child.
+    $stdout = $process.StandardOutput.ReadToEnd()
+    $stderr = $process.StandardError.ReadToEnd()
+    $process.WaitForExit()
+    $exitCode = $process.ExitCode
+    $process.Dispose()
+
     if ($exitCode -eq 0) {
         Write-UpdateLog "Build provenance verified for $archivePath ($([IO.Path]::GetFileName($arguments[-1])))."
         return $null
     }
 
-    $text = ($output | Out-String).Trim()
+    $text = (($stdout, $stderr) -join "`n").Trim()
     if (-not $offline -and $text -match '(?i)auth|login|token|credential|unauthenticated|401|403') {
         return "The build provenance of this update could not be verified because GitHub CLI (gh) is not authenticated and no offline attestation bundle was published. The download was accepted on its SHA-256 checksum only. Details: $text"
     }

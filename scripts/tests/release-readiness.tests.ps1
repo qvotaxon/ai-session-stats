@@ -225,9 +225,16 @@ $workflow = Get-Content (Join-Path $root '.github/workflows/package-release.yml'
 Assert ($workflow -match 'actions/attest-build-provenance@[0-9a-f]{40}') 'The workflow does not pin actions/attest-build-provenance by SHA.'
 Assert ($workflow -match 'actions/attest-sbom@[0-9a-f]{40}') 'The workflow does not pin actions/attest-sbom by SHA.'
 Assert ($workflow -match 'anchore/sbom-action@[0-9a-f]{40}') 'The workflow does not pin the SBOM generator by SHA.'
-Assert (([regex]::Matches($workflow, 'id-token:\s*write')).Count -ge 2) 'The build and installer jobs do not both request id-token: write.'
-Assert (([regex]::Matches($workflow, 'attestations:\s*write')).Count -ge 2) 'The build and installer jobs do not both request attestations: write.'
-Assert (([regex]::Matches($workflow, 'if:\s*inputs\.preview == false')).Count -ge 3) 'The attest steps are not all gated to the non-preview release path.'
+Assert (([regex]::Matches($workflow, 'id-token:\s*write')).Count -ge 2) 'The archive and installer attestation jobs do not both request id-token: write.'
+Assert (([regex]::Matches($workflow, 'attestations:\s*write')).Count -ge 2) 'The archive and installer attestation jobs do not both request attestations: write.'
+# Attestation must happen in jobs gated to the non-preview path, so the build and installer jobs
+# (and the preview caller) never need id-token or attestations write.
+Assert (([regex]::Matches($workflow, '(?m)^  attest-\w+:\r?\n    needs: \w+\r?\n    if: inputs\.preview == false')).Count -ge 2) 'The attestation work is not isolated into jobs gated to the non-preview release path.'
+foreach ($job in @('build', 'installer')) {
+    $jobBlock = [regex]::Match($workflow, "(?ms)^  $job`:\r?\n.*?(?=^  \w)")
+    Assert ($jobBlock.Success) "The $job job was not found."
+    Assert (-not ($jobBlock.Value -match 'id-token:\s*write') -and -not ($jobBlock.Value -match 'attestations:\s*write')) "The $job job requests attestation permissions it no longer needs."
+}
 Assert ($workflow -match 'SessionInsights-win-x64\.spdx\.json') 'The workflow does not produce an SBOM asset.'
 Assert ($workflow -match 'SessionInsights-win-x64\.zip\.sigstore\.json') 'The workflow does not publish the provenance bundle for offline verification.'
 Assert ($workflow -match 'pnpm-lock\.yaml') 'The SBOM does not cover the frontend pnpm dependency inventory.'

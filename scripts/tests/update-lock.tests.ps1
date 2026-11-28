@@ -24,7 +24,7 @@ function Invoke-RestMethod {
 function Invoke-WebRequest {
     param($Uri, $OutFile, $Headers, $TimeoutSec, [switch]$UseBasicParsing)
     if ($Uri -like '*.sha256') {
-        $hash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::ASCII.GetBytes('archive'))).Replace('-', '')
+        $hash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::ASCII.GetBytes('archive'))).Replace('-', '')
         Set-Content -LiteralPath $OutFile -Value "$hash  SessionInsights-win-x64.zip" -NoNewline
     } else {
         Set-Content -LiteralPath $OutFile -Value 'archive' -NoNewline

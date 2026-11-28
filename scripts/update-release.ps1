@@ -221,7 +221,7 @@ function Get-ReleaseAssets {
 function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds) {
     $quote = {
         param($value)
-        $escaped = ($value -replace '(\*)"', '$1$1\"') -replace '(\+)$', '$1$1'
+        $escaped = ($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
         '"' + $escaped + '"'
     }
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -254,8 +254,12 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
             try { $process.Kill() } catch { }
             return [pscustomobject]@{ TimedOut = $true; ExitCode = $null; Output = '' }
         }
-        # WaitForExit(int) can return before the redirected streams reach end-of-file.
+        # WaitForExit(int) can return before the redirected streams reach end-of-file. Bound the final
+        # reads too, in case a child of gh inherited the pipe handles and keeps them open.
         $process.WaitForExit()
+        if (-not [System.Threading.Tasks.Task]::WaitAll(@($stdoutTask, $stderrTask), 5000)) {
+            return [pscustomobject]@{ TimedOut = $true; ExitCode = $null; Output = '' }
+        }
         $output = (($stdoutTask.GetAwaiter().GetResult(), $stderrTask.GetAwaiter().GetResult()) -join "`n").Trim()
         return [pscustomobject]@{ TimedOut = $false; ExitCode = $process.ExitCode; Output = $output }
     } finally {
@@ -266,8 +270,10 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
 # Verification policy: a failed verification is always fatal; an unavailable verifier (gh missing,
 # stalled, or unauthenticated with no local bundle) falls back to the SHA-256 check with a visible
 # warning. This policy is intentionally one switch: it either throws (fatal) or returns a warning string.
-# "Unauthenticated" is decided by `gh auth status`, never by pattern-matching verification output,
-# which echoes the archive path and digest and so can contain words like "auth" or "403" by chance.
+# "Unauthenticated" requires BOTH `gh auth status` failing and gh's own login prompt in the failure
+# output. Matching broad words alone is unsafe because verification output echoes the archive path and
+# digest ("auth", "403" by chance), and `gh auth status` alone also fails for a stale unrelated account
+# or a network error, which must not excuse a genuine verification failure.
 function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [int] $timeoutMilliseconds = 120000) {
     $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $gh) {
@@ -292,7 +298,7 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [in
 
     if (-not $offline) {
         $auth = Invoke-GitHubCli $gh @('auth', 'status') $timeoutMilliseconds
-        if (-not $auth.TimedOut -and $auth.ExitCode -ne 0) {
+        if (-not $auth.TimedOut -and $auth.ExitCode -ne 0 -and $result.Output -match 'gh auth login|not logged in|HTTP 401') {
             return "The build provenance of this update could not be verified because GitHub CLI (gh) is not authenticated and no offline attestation bundle was published. The download was accepted on its SHA-256 checksum only. Details: $($result.Output)"
         }
     }

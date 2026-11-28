@@ -61,7 +61,7 @@ exit /b %GH_MOCK_EXIT%
     Set-Content -LiteralPath $ghMock -Value @'
 #!/bin/sh
 [ -n "$GH_MOCK_SLEEP" ] && sleep "$GH_MOCK_SLEEP"
-[ "$1" = "auth" ] && exit "$GH_MOCK_AUTH_EXIT"
+[ "$1" = "auth" ] && exit "${GH_MOCK_AUTH_EXIT:-0}"
 [ -n "$GH_MOCK_OUTPUT" ] && echo "$GH_MOCK_OUTPUT"
 [ -n "$GH_MOCK_STDERR" ] && echo "$GH_MOCK_STDERR" 1>&2
 exit "$GH_MOCK_EXIT"
@@ -117,6 +117,13 @@ try {
     $env:GH_MOCK_EXIT = '1'
     $env:GH_MOCK_AUTH_EXIT = '0'
     $env:GH_MOCK_OUTPUT = 'verification failed for C:\Users\author\token\a.zip sha256:9f401403aa token authority mismatch'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+
+    # 3f. gh auth status failing for an unrelated reason (a stale second account, a network error) must not
+    #     excuse a failed verification: without gh's own login prompt in the output it stays fatal.
+    $env:GH_MOCK_EXIT = '1'
+    $env:GH_MOCK_AUTH_EXIT = '1'
+    $env:GH_MOCK_OUTPUT = 'verification failed: no matching attestation found'
     Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
 
     # 3e. A gh that stalls is killed after the timeout and falls back with a warning; it never hangs.

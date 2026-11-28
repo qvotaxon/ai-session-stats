@@ -261,10 +261,12 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath) {
     } catch {
         throw "GitHub CLI (gh) could not be started for build provenance verification. $($_.Exception.Message)"
     }
-    # Read both streams to completion before WaitForExit so a full pipe cannot deadlock the child.
-    $stdout = $process.StandardOutput.ReadToEnd()
-    $stderr = $process.StandardError.ReadToEnd()
+    # Drain both redirected streams concurrently so neither pipe can block the child.
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
     $process.WaitForExit()
+    $stdout = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
     $exitCode = $process.ExitCode
     $process.Dispose()
 

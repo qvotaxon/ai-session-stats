@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.4.1...v1.5.0) (2026-11-28)
+
+
+### Features
+
+* attest build provenance and SBOM for releases, verify in updater ([#139](https://github.com/qvotaxon/ai-session-stats/issues/139)) ([87da8df](https://github.com/qvotaxon/ai-session-stats/commit/87da8df53fdb4bb654464d104da21330e821ab83))
+
 ## [1.4.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.4.0...v1.4.1) (2026-11-28)
 
 

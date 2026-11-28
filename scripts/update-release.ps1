@@ -224,17 +224,24 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath) {
     }
 
     $launchFailure = $null
+    $exitCode = $null
+    $previousErrorActionPreference = $ErrorActionPreference
     try {
-        # Capturing stderr via 2>&1 merges it as output, so a stderr line from gh does not terminate
-        # this statement; a genuine process-launch failure (gh missing or not executable) still does
-        # and is caught below. The native exit code is read straight from $LASTEXITCODE.
+        # Windows PowerShell turns every native stderr line into a terminating NativeCommandError
+        # under 'Stop' when stderr is merged with 2>&1, even on a successful (exit 0) run. Scope the
+        # preference to 'Continue' so gh's diagnostics stay data; a genuine process-launch failure
+        # (gh missing or not executable) still raises and is caught below.
+        $ErrorActionPreference = 'Continue'
         $output = & $gh.Source @arguments 2>&1
         $exitCode = $LASTEXITCODE
     } catch {
         $launchFailure = $_
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
     }
-    if ($launchFailure) {
-        throw "GitHub CLI (gh) could not be started for build provenance verification. $($launchFailure.Exception.Message)"
+    if ($launchFailure -or $null -eq $exitCode) {
+        $detail = if ($launchFailure) { " $($launchFailure.Exception.Message)" } else { '' }
+        throw "GitHub CLI (gh) could not be started for build provenance verification.$detail"
     }
     if ($exitCode -eq 0) {
         Write-UpdateLog "Build provenance verified for $archivePath ($([IO.Path]::GetFileName($arguments[-1])))."

@@ -73,13 +73,21 @@ function New-Release([string] $tag, [object[]] $assets) {
 
 $zip = [pscustomobject]@{ name = 'SessionInsights-win-x64.zip'; state = 'uploaded' }
 $checksum = [pscustomobject]@{ name = 'SessionInsights-win-x64.zip.sha256'; state = 'uploaded' }
+$bundle = [pscustomobject]@{ name = 'SessionInsights-win-x64.zip.sigstore.json'; state = 'uploaded' }
 $incomplete = New-Release 'v1.0.4' @($zip)
 $complete = New-Release 'v1.0.4' @($zip, $checksum)
+$completeWithBundle = New-Release 'v1.0.4' @($zip, $checksum, $bundle)
 
 $script:releases = @($incomplete, $complete)
-$assets = @(Get-ReleaseAssets)
-Assert ($assets.Count -eq 2 -and $assets[0] -eq $zip -and $assets[1] -eq $checksum) 'Updater did not return both assets.'
+$assets = Get-ReleaseAssets
+Assert ($assets[0] -eq $zip -and $assets[1] -eq $checksum -and $null -eq $assets[2]) 'Updater did not return the archive and checksum without a bundle.'
 Assert ($script:calls -eq 2 -and $script:sleeps -eq 1) 'Updater did not retry once.'
+
+$script:calls = 0
+$script:sleeps = 0
+$script:releases = @($completeWithBundle)
+$assets = Get-ReleaseAssets
+Assert ($assets[0] -eq $zip -and $assets[1] -eq $checksum -and $assets[2] -eq $bundle) 'Updater did not return the provenance bundle when published.'
 
 $script:calls = 0
 $script:sleeps = 0
@@ -211,5 +219,45 @@ Assert ($script:versionItem.Text -eq 'Installed version: 1.0.3') 'The menu hid t
 Assert (-not $script:updateAvailable.Visible -and -not $script:latestTag) 'The menu retained a stale update after a failed check.'
 Assert ($script:checkForUpdates.ToolTipText -like '*rate limit reached*') 'The menu did not expose the background check error.'
 Assert ($script:checkForUpdates.Enabled -and -not $script:updateCheck) 'The menu did not finish its update check.'
+
+# The packaging workflow must attest provenance and an SBOM with least-privilege permissions.
+$workflow = Get-Content (Join-Path $root '.github/workflows/package-release.yml') -Raw
+Assert ($workflow -match 'actions/attest-build-provenance@[0-9a-f]{40}') 'The workflow does not pin actions/attest-build-provenance by SHA.'
+Assert ($workflow -match 'actions/attest-sbom@[0-9a-f]{40}') 'The workflow does not pin actions/attest-sbom by SHA.'
+Assert ($workflow -match 'anchore/sbom-action@[0-9a-f]{40}') 'The workflow does not pin the SBOM generator by SHA.'
+Assert (([regex]::Matches($workflow, 'id-token:\s*write')).Count -ge 2) 'The archive and installer attestation jobs do not both request id-token: write.'
+Assert (([regex]::Matches($workflow, 'attestations:\s*write')).Count -ge 2) 'The archive and installer attestation jobs do not both request attestations: write.'
+# Attestation must happen in jobs gated to the non-preview path, so the build and installer jobs
+# (and the preview caller) never need id-token or attestations write.
+Assert (([regex]::Matches($workflow, '(?m)^  attest-\w+:\r?\n    needs: \w+\r?\n    if: inputs\.preview == false')).Count -ge 2) 'The attestation work is not isolated into jobs gated to the non-preview release path.'
+foreach ($job in @('build', 'installer')) {
+    $jobBlock = [regex]::Match($workflow, "(?ms)^  $job`:\r?\n.*?(?=^  \w)")
+    Assert ($jobBlock.Success) "The $job job was not found."
+    Assert (-not ($jobBlock.Value -match 'id-token:\s*write') -and -not ($jobBlock.Value -match 'attestations:\s*write')) "The $job job requests attestation permissions it no longer needs."
+}
+Assert ($workflow -match 'SessionInsights-win-x64\.spdx\.json') 'The workflow does not produce an SBOM asset.'
+Assert ($workflow -match 'SessionInsights-win-x64\.zip\.sigstore\.json') 'The workflow does not publish the provenance bundle for offline verification.'
+Assert ($workflow -match 'pnpm-lock\.yaml') 'The SBOM does not cover the frontend pnpm dependency inventory.'
+
+# GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even
+# for jobs skipped by `if`. Both callers must therefore grant the attestation scopes as a ceiling.
+$release = Get-Content (Join-Path $root '.github/workflows/release.yml') -Raw
+foreach ($callerName in @('release', 'preview')) {
+    $caller = [regex]::Match($release, "(?ms)^  ${callerName}:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)")
+    Assert ($caller.Success) "The $callerName caller job was not found."
+    Assert ($caller.Value -match 'id-token:\s*write' -and $caller.Value -match 'attestations:\s*write') "The $callerName caller does not grant id-token and attestations write, so GitHub would reject the reusable workflow call."
+}
+# The ceiling is only safe because every callee job narrows its own permissions: no job may inherit
+# the ceiling, and only the attest-* jobs may request the attestation scopes.
+$jobsSection = $workflow.Substring($workflow.IndexOf('jobs:'))
+$jobBlocks = [regex]::Matches($jobsSection, '(?ms)^  ([\w-]+):\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
+Assert ($jobBlocks.Count -ge 5) 'The packaging jobs were not found.'
+foreach ($jobBlock in $jobBlocks) {
+    $jobName = $jobBlock.Groups[1].Value
+    Assert ($jobBlock.Value -match '(?m)^    permissions:') "The $jobName job does not set its own permissions and would inherit the caller ceiling."
+    if ($jobName -notlike 'attest-*') {
+        Assert (-not ($jobBlock.Value -match 'id-token:\s*write') -and -not ($jobBlock.Value -match 'attestations:\s*write')) "The $jobName job requests attestation permissions."
+    }
+}
 
 Write-Host 'Release readiness tests passed.'

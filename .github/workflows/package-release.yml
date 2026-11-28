@@ -32,6 +32,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -73,12 +75,27 @@ jobs:
           cp scripts/uninstall-task.ps1 release/app/uninstall-task.ps1
           cp scripts/start-session-insights.ps1 release/app/start-session-insights.ps1
           cp -R scripts release/scripts
+      - name: Stage dependency inventory for the SBOM
+        run: |
+          mkdir -p sbom-source
+          cp -R release/app sbom-source/app
+          mkdir -p sbom-source/frontend
+          cp pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml
+          cp apps/frontend/package.json sbom-source/frontend/package.json
       - name: Package release and checksum
         run: |
           cd release
           zip -qr ../SessionInsights-win-x64.zip app scripts
           cd ..
           sha256sum SessionInsights-win-x64.zip > SessionInsights-win-x64.zip.sha256
+      - name: Generate SBOM
+        uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+        with:
+          path: sbom-source
+          format: spdx-json
+          output-file: SessionInsights-win-x64.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: package-archive
@@ -86,10 +103,45 @@ jobs:
           path: |
             SessionInsights-win-x64.zip
             SessionInsights-win-x64.zip.sha256
+            SessionInsights-win-x64.spdx.json
+
+  attest-archive:
+    needs: build
+    if: inputs.preview == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package-archive
+      - name: Verify the archive checksum before attesting
+        run: sha256sum --check SessionInsights-win-x64.zip.sha256
+      - name: Attest build provenance for the archive
+        id: attest-archive
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: SessionInsights-win-x64.zip
+      - name: Attest the SBOM for the archive
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: SessionInsights-win-x64.zip
+          sbom-path: SessionInsights-win-x64.spdx.json
+      - name: Collect the provenance bundle for offline verification
+        run: cp "${{ steps.attest-archive.outputs.bundle-path }}" SessionInsights-win-x64.zip.sigstore.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-provenance
+          if-no-files-found: error
+          path: SessionInsights-win-x64.zip.sigstore.json
 
   installer:
     needs: build
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -131,8 +183,28 @@ jobs:
             scripts/installer/output/SessionInsights-Setup.exe
             scripts/installer/output/SessionInsights-Setup.exe.sha256
 
-  publish:
+  attest-installer:
     needs: installer
+    if: inputs.preview == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: package-installer
+      - name: Verify the installer checksum before attesting
+        run: sha256sum --check SessionInsights-Setup.exe.sha256
+      - name: Attest build provenance for the installer
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: SessionInsights-Setup.exe
+
+  publish:
+    needs: [installer, attest-archive, attest-installer]
+    if: ${{ !cancelled() && needs.installer.result == 'success' && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success')) }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -179,17 +251,33 @@ jobs:
           gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft | grep -qx true
           sha256sum --check SessionInsights-win-x64.zip.sha256
           sha256sum --check SessionInsights-Setup.exe.sha256
-          gh release upload "$RELEASE_TAG" --clobber \
-            SessionInsights-win-x64.zip \
-            SessionInsights-win-x64.zip.sha256 \
-            SessionInsights-Setup.exe \
-            SessionInsights-Setup.exe.sha256
+          if [[ "$PREVIEW" == true ]]; then
+            gh release upload "$RELEASE_TAG" --clobber \
+              SessionInsights-win-x64.zip \
+              SessionInsights-win-x64.zip.sha256 \
+              SessionInsights-Setup.exe \
+              SessionInsights-Setup.exe.sha256
+          else
+            gh release upload "$RELEASE_TAG" --clobber \
+              SessionInsights-win-x64.zip \
+              SessionInsights-win-x64.zip.sha256 \
+              SessionInsights-win-x64.zip.sigstore.json \
+              SessionInsights-win-x64.spdx.json \
+              SessionInsights-Setup.exe \
+              SessionInsights-Setup.exe.sha256
+          fi
           gh release view "$RELEASE_TAG" --json isDraft,assets \
             --jq '.isDraft and ([.assets[] | select(.state == "uploaded") | .name] |
               (index("SessionInsights-win-x64.zip") != null and
                index("SessionInsights-win-x64.zip.sha256") != null and
                index("SessionInsights-Setup.exe") != null and
                index("SessionInsights-Setup.exe.sha256") != null))' | grep -qx true
+          if [[ "$PREVIEW" != true ]]; then
+            gh release view "$RELEASE_TAG" --json assets \
+              --jq '[.assets[] | select(.state == "uploaded") | .name] |
+                (index("SessionInsights-win-x64.spdx.json") != null and
+                 index("SessionInsights-win-x64.zip.sigstore.json") != null)' | grep -qx true
+          fi
           if [[ "$PREVIEW" == true ]]; then
             pr="$(gh pr view "$PR_NUMBER" --json state,headRefOid)"
             if ! echo "$pr" | jq -e --arg sha "$RELEASE_REF" '.state == "OPEN" and .headRefOid == $sha'; then

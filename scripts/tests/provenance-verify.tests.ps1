@@ -11,12 +11,14 @@ function Get-ParsedScript([string] $path) {
 
 # Extract Test-ReleaseProvenance from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
-$functionAst = $updaterAst.Find({
-    param($node)
-    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-ReleaseProvenance'
-}, $true)
-if (-not $functionAst) { throw 'Test-ReleaseProvenance not found.' }
-Invoke-Expression $functionAst.Extent.Text
+foreach ($functionName in @('Invoke-GitHubCli', 'Test-ReleaseProvenance')) {
+    $functionAst = $updaterAst.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+    }, $true)
+    if (-not $functionAst) { throw "$functionName not found." }
+    Invoke-Expression $functionAst.Extent.Text
+}
 
 $repository = 'qvotaxon/ai-session-stats'
 $script:logged = @()
@@ -41,12 +43,15 @@ Set-Content -LiteralPath $bundlePath -Value '{}' -NoNewline
 
 # A stand-in for the gh executable, run as a child process so its exit code does not stop the test.
 # It prints $env:GH_MOCK_OUTPUT to stdout and $env:GH_MOCK_STDERR to stderr, then exits with
-# $env:GH_MOCK_EXIT. The stderr channel lets a case prove a native stderr line does not abort
+# $env:GH_MOCK_EXIT. `gh auth status` exits with $env:GH_MOCK_AUTH_EXIT instead, and $env:GH_MOCK_SLEEP
+# makes any call stall for that many seconds. The stderr channel lets a case prove a native stderr line does not abort
 # verification before the exit code is read.
 if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     $ghMock = Join-Path $testRoot 'gh-mock.cmd'
     Set-Content -LiteralPath $ghMock -Value @'
 @echo off
+if defined GH_MOCK_SLEEP ping -n %GH_MOCK_SLEEP% 127.0.0.1 >nul
+if "%~1"=="auth" exit /b %GH_MOCK_AUTH_EXIT%
 if defined GH_MOCK_OUTPUT echo %GH_MOCK_OUTPUT%
 if defined GH_MOCK_STDERR echo %GH_MOCK_STDERR% 1>&2
 exit /b %GH_MOCK_EXIT%
@@ -55,6 +60,8 @@ exit /b %GH_MOCK_EXIT%
     $ghMock = Join-Path $testRoot 'gh-mock.sh'
     Set-Content -LiteralPath $ghMock -Value @'
 #!/bin/sh
+[ -n "$GH_MOCK_SLEEP" ] && sleep "$GH_MOCK_SLEEP"
+[ "$1" = "auth" ] && exit "$GH_MOCK_AUTH_EXIT"
 [ -n "$GH_MOCK_OUTPUT" ] && echo "$GH_MOCK_OUTPUT"
 [ -n "$GH_MOCK_STDERR" ] && echo "$GH_MOCK_STDERR" 1>&2
 exit "$GH_MOCK_EXIT"
@@ -94,14 +101,33 @@ try {
 
     # 3b. gh present but unauthenticated, and no offline bundle: fall back with a warning.
     $env:GH_MOCK_EXIT = '1'
+    $env:GH_MOCK_AUTH_EXIT = '1'
     $env:GH_MOCK_OUTPUT = 'error: gh auth login required; HTTP 401 Unauthorized'
     $warning = Test-ReleaseProvenance $archivePath $null
     Assert ($warning -and $warning -like '*not authenticated*') 'An unauthenticated gh without a bundle should fall back with a warning.'
 
     # 3c. An auth-looking failure is still fatal when an offline bundle was provided (no excuse to skip).
     $env:GH_MOCK_EXIT = '1'
+    $env:GH_MOCK_AUTH_EXIT = '1'
     $env:GH_MOCK_OUTPUT = 'error: 401 Unauthorized'
     Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+
+    # 3d. Regression: a real verification failure whose output happens to contain auth-looking words or
+    #     digits (the archive path and digest are echoed) must stay fatal when gh is authenticated.
+    $env:GH_MOCK_EXIT = '1'
+    $env:GH_MOCK_AUTH_EXIT = '0'
+    $env:GH_MOCK_OUTPUT = 'verification failed for C:\Users\author\token\a.zip sha256:9f401403aa token authority mismatch'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+
+    # 3e. A gh that stalls is killed after the timeout and falls back with a warning; it never hangs.
+    $env:GH_MOCK_EXIT = '0'
+    $env:GH_MOCK_SLEEP = '4'
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $warning = Test-ReleaseProvenance $archivePath $bundlePath 500
+    $stopwatch.Stop()
+    Assert ($warning -and $warning -like '*did not respond*') 'A stalled gh should fall back with a visible warning.'
+    Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh was not stopped by the timeout.'
+    Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
 
     # 4. Regression: gh writes diagnostics to stderr but still exits 0. The stderr line must not abort
     #    verification before the exit code is read, so this must succeed, not throw or warn.
@@ -118,6 +144,8 @@ try {
     Remove-Item Env:\GH_MOCK_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_OUTPUT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_MOCK_AUTH_EXIT -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
 }
 
 Write-Host 'Provenance verification tests passed.'

@@ -239,14 +239,25 @@ Assert ($workflow -match 'SessionInsights-win-x64\.spdx\.json') 'The workflow do
 Assert ($workflow -match 'SessionInsights-win-x64\.zip\.sigstore\.json') 'The workflow does not publish the provenance bundle for offline verification.'
 Assert ($workflow -match 'pnpm-lock\.yaml') 'The SBOM does not cover the frontend pnpm dependency inventory.'
 
-# The stable release caller must grant the attestation permissions the reusable workflow needs;
-# the preview caller must not, keeping the preview trust boundary intact.
+# GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even
+# for jobs skipped by `if`. Both callers must therefore grant the attestation scopes as a ceiling.
 $release = Get-Content (Join-Path $root '.github/workflows/release.yml') -Raw
-$releaseCaller = [regex]::Match($release, '(?ms)^  release:\r?\n.*?(?=^  \w)')
-Assert ($releaseCaller.Success) 'The stable release caller job was not found.'
-Assert ($releaseCaller.Value -match 'id-token:\s*write' -and $releaseCaller.Value -match 'attestations:\s*write') 'The stable release caller does not grant id-token and attestations write for the attestation steps.'
-$previewCaller = [regex]::Match($release, '(?ms)^  preview:\r?\n.*\Z')
-Assert ($previewCaller.Success) 'The preview caller job was not found.'
-Assert (-not ($previewCaller.Value -match 'id-token:\s*write') -and -not ($previewCaller.Value -match 'attestations:\s*write')) 'The preview caller grants attestation permissions, weakening the preview trust boundary.'
+foreach ($callerName in @('release', 'preview')) {
+    $caller = [regex]::Match($release, "(?ms)^  ${callerName}:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)")
+    Assert ($caller.Success) "The $callerName caller job was not found."
+    Assert ($caller.Value -match 'id-token:\s*write' -and $caller.Value -match 'attestations:\s*write') "The $callerName caller does not grant id-token and attestations write, so GitHub would reject the reusable workflow call."
+}
+# The ceiling is only safe because every callee job narrows its own permissions: no job may inherit
+# the ceiling, and only the attest-* jobs may request the attestation scopes.
+$jobsSection = $workflow.Substring($workflow.IndexOf('jobs:'))
+$jobBlocks = [regex]::Matches($jobsSection, '(?ms)^  ([\w-]+):\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
+Assert ($jobBlocks.Count -ge 5) 'The packaging jobs were not found.'
+foreach ($jobBlock in $jobBlocks) {
+    $jobName = $jobBlock.Groups[1].Value
+    Assert ($jobBlock.Value -match '(?m)^    permissions:') "The $jobName job does not set its own permissions and would inherit the caller ceiling."
+    if ($jobName -notlike 'attest-*') {
+        Assert (-not ($jobBlock.Value -match 'id-token:\s*write') -and -not ($jobBlock.Value -match 'attestations:\s*write')) "The $jobName job requests attestation permissions."
+    }
+}
 
 Write-Host 'Release readiness tests passed.'

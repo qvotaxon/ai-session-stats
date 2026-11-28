@@ -207,36 +207,21 @@ function Get-ReleaseAssets {
     throw 'The release is missing its application archive or SHA-256 checksum. Try again later.'
 }
 
-# Verification policy: a failed verification is always fatal; an unavailable verifier (gh missing
-# or unauthenticated, no local bundle) falls back to the SHA-256 check with a visible warning.
-# This policy is intentionally one switch: it either throws (fatal) or returns a warning string.
-function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath) {
-    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $gh) {
-        return 'GitHub CLI (gh) is not installed, so the build provenance of this update could not be verified. The download was accepted on its SHA-256 checksum only.'
-    }
-
-    $arguments = @('attestation', 'verify', $archivePath, '--repo', $repository)
-    $offline = $bundlePath -and (Test-Path -LiteralPath $bundlePath)
-    if ($offline) {
-        # Offline verification with a published bundle needs no gh authentication.
-        $arguments += @('--bundle', $bundlePath)
-    }
-
-    # Run gh through System.Diagnostics.Process rather than the call operator so capturing stderr
-    # never depends on PowerShell's error handling. Under Windows PowerShell (the tray's 5.1 host),
-    # merging native stderr with 2>&1 while $ErrorActionPreference = 'Stop' turns a plain gh
-    # diagnostic line into a terminating NativeCommandError, even on a successful exit-0 run, which
-    # could abort the update or bypass the checksum fallback. The Process API reads both streams as
-    # data, reports a genuine launch failure through a Start() exception, and exposes the real exit
-    # code, so the result is classified on ExitCode alone.
-    #
-    # ArgumentList is a .NET Core API absent from the .NET Framework behind Windows PowerShell 5.1,
-    # so arguments go through the Arguments string, each quoted with the Windows C-runtime rules
-    # (double the backslashes before a closing quote, then escape embedded quotes).
+# Runs gh through System.Diagnostics.Process rather than the call operator so capturing stderr never
+# depends on PowerShell's error handling. Under Windows PowerShell (the tray's 5.1 host), merging
+# native stderr with 2>&1 while $ErrorActionPreference = 'Stop' turns a plain gh diagnostic line into
+# a terminating NativeCommandError, even on a successful exit-0 run. The Process API reads both streams
+# as data, reports a genuine launch failure through a Start() exception, and exposes the real exit
+# code. The wait is bounded: a gh that stalls on the network is killed rather than left holding the
+# update lock with the tray stopped.
+#
+# ArgumentList is a .NET Core API absent from the .NET Framework behind Windows PowerShell 5.1,
+# so arguments go through the Arguments string, each quoted with the Windows C-runtime rules
+# (double the backslashes before a closing quote, then escape embedded quotes).
+function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds) {
     $quote = {
         param($value)
-        $escaped = ($value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+        $escaped = ($value -replace '(\*)"', '$1$1\"') -replace '(\+)$', '$1$1'
         '"' + $escaped + '"'
     }
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
@@ -261,25 +246,57 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath) {
     } catch {
         throw "GitHub CLI (gh) could not be started for build provenance verification. $($_.Exception.Message)"
     }
-    # Drain both redirected streams concurrently so neither pipe can block the child.
-    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
-    $stderrTask = $process.StandardError.ReadToEndAsync()
-    $process.WaitForExit()
-    $stdout = $stdoutTask.GetAwaiter().GetResult()
-    $stderr = $stderrTask.GetAwaiter().GetResult()
-    $exitCode = $process.ExitCode
-    $process.Dispose()
+    try {
+        # Drain both redirected streams concurrently so neither pipe can block the child.
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($timeoutMilliseconds)) {
+            try { $process.Kill() } catch { }
+            return [pscustomobject]@{ TimedOut = $true; ExitCode = $null; Output = '' }
+        }
+        # WaitForExit(int) can return before the redirected streams reach end-of-file.
+        $process.WaitForExit()
+        $output = (($stdoutTask.GetAwaiter().GetResult(), $stderrTask.GetAwaiter().GetResult()) -join "`n").Trim()
+        return [pscustomobject]@{ TimedOut = $false; ExitCode = $process.ExitCode; Output = $output }
+    } finally {
+        $process.Dispose()
+    }
+}
 
-    if ($exitCode -eq 0) {
-        Write-UpdateLog "Build provenance verified for $archivePath ($([IO.Path]::GetFileName($arguments[-1])))."
+# Verification policy: a failed verification is always fatal; an unavailable verifier (gh missing,
+# stalled, or unauthenticated with no local bundle) falls back to the SHA-256 check with a visible
+# warning. This policy is intentionally one switch: it either throws (fatal) or returns a warning string.
+# "Unauthenticated" is decided by `gh auth status`, never by pattern-matching verification output,
+# which echoes the archive path and digest and so can contain words like "auth" or "403" by chance.
+function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [int] $timeoutMilliseconds = 120000) {
+    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $gh) {
+        return 'GitHub CLI (gh) is not installed, so the build provenance of this update could not be verified. The download was accepted on its SHA-256 checksum only.'
+    }
+
+    $arguments = @('attestation', 'verify', $archivePath, '--repo', $repository)
+    $offline = $bundlePath -and (Test-Path -LiteralPath $bundlePath)
+    if ($offline) {
+        # Offline verification with a published bundle needs no gh authentication.
+        $arguments += @('--bundle', $bundlePath)
+    }
+
+    $result = Invoke-GitHubCli $gh $arguments $timeoutMilliseconds
+    if ($result.TimedOut) {
+        return "The build provenance of this update could not be verified because GitHub CLI (gh) did not respond within $([int]($timeoutMilliseconds / 1000)) seconds. The download was accepted on its SHA-256 checksum only."
+    }
+    if ($result.ExitCode -eq 0) {
+        Write-UpdateLog "Build provenance verified for $archivePath."
         return $null
     }
 
-    $text = (($stdout, $stderr) -join "`n").Trim()
-    if (-not $offline -and $text -match '(?i)auth|login|token|credential|unauthenticated|401|403') {
-        return "The build provenance of this update could not be verified because GitHub CLI (gh) is not authenticated and no offline attestation bundle was published. The download was accepted on its SHA-256 checksum only. Details: $text"
+    if (-not $offline) {
+        $auth = Invoke-GitHubCli $gh @('auth', 'status') $timeoutMilliseconds
+        if (-not $auth.TimedOut -and $auth.ExitCode -ne 0) {
+            return "The build provenance of this update could not be verified because GitHub CLI (gh) is not authenticated and no offline attestation bundle was published. The download was accepted on its SHA-256 checksum only. Details: $($result.Output)"
+        }
     }
-    throw "The downloaded release failed build provenance verification. $text"
+    throw "The downloaded release failed build provenance verification. $($result.Output)"
 }
 
 try {

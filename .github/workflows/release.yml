@@ -120,9 +120,15 @@ jobs:
   preview:
     needs: preview-metadata
     uses: ./.github/workflows/package-release.yml
+    # GitHub validates a reusable workflow's job permissions against the caller before any `if` is
+    # evaluated, so this ceiling must cover the attest-* jobs even though they never run for a preview.
+    # It is only a ceiling: every job in package-release.yml sets its own permissions, and the build
+    # job that runs the PR's code keeps contents: read.
     permissions:
       contents: write
       pull-requests: read
+      id-token: write
+      attestations: write
     with:
       tag: ${{ needs.preview-metadata.outputs.tag }}
       ref: ${{ needs.preview-metadata.outputs.ref }}

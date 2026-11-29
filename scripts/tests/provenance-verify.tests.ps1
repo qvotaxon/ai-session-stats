@@ -173,10 +173,22 @@ try {
     }
 
     # 3h. The start-up message is not trusted by itself: with the root reachable, a verification that fails
-    #     (even with that text in its output, which a bundle could supply) is fatal, never a warning.
+    #     is fatal, never a warning.
     $env:GH_MOCK_ROOT_EXIT = '0'
     Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
     Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+
+    # 3i-a. Only gh's complete start-up message counts. Output that merely contains the same words, or
+    #       differs in case or has extra text, stays fatal even when the root probe fails.
+    $env:GH_MOCK_ROOT_EXIT = '1'
+    foreach ($output in @(
+            'Error: bundle could not be parsed: unknown field "no valid Sigstore verifiers could be initialized"',
+            'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized: extra text',
+            'ERROR CREATING SIGSTORE VERIFIER: NO VALID SIGSTORE VERIFIERS COULD BE INITIALIZED')) {
+        $env:GH_MOCK_OUTPUT = $output
+        Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+        Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+    }
 
     # 3i. A genuine failed verification stays fatal even when the root probe also fails.
     $env:GH_MOCK_ROOT_EXIT = '1'

@@ -117,17 +117,19 @@ Releases are still unsigned. Authenticode signing requires a trusted code-signin
 Stable release assets carry a signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) (Sigstore) that records the repository, commit, workflow and runner that produced each artifact, plus an attested SPDX SBOM for the archive. Verify a downloaded asset with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats
-gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
 ```
+
+`--repo` alone accepts any workflow in this repository. `--signer-workflow` pins the check to the packaging workflow that signs releases, and `--deny-self-hosted-runners` rejects builds from self-hosted runners.
 
 Online verification queries GitHub's attestations API and needs `gh auth login`, even for this public repository. For an offline check that needs no authentication, download the published `SessionInsights-win-x64.zip.sigstore.json` bundle next to the archive and pass it with `--bundle`:
 
 ```sh
-gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --bundle SessionInsights-win-x64.zip.sigstore.json
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --bundle SessionInsights-win-x64.zip.sigstore.json
 ```
 
-The tray updater performs this check automatically after download and before installing, preferring the offline bundle so it needs no authentication. A failed verification aborts the update and leaves the current installation untouched. If `gh` is missing or unauthenticated and no bundle is available, the updater falls back to the SHA-256 checksum and warns that provenance was not verified; a verification that actually fails is always fatal. Previews are manual installs and are not attested.
+The tray updater performs this check automatically, with the same signer-workflow and self-hosted-runner flags, after download and before installing, preferring the offline bundle so it needs no authentication. A failed verification aborts the update and leaves the current installation untouched. If `gh` is missing or unauthenticated and no bundle is available, the updater falls back to the SHA-256 checksum and warns that provenance was not verified; a verification that actually fails is always fatal. Previews are manual installs and are not attested.
 
 ### Manual preview installs
 

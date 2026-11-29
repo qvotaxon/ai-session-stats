@@ -11,12 +11,14 @@ function Get-ParsedScript([string] $path) {
 
 # Extract Test-ReleaseProvenance from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
+$functionTexts = @{}
 foreach ($functionName in @('Invoke-GitHubCli', 'Test-ReleaseProvenance')) {
     $functionAst = $updaterAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
     }, $true)
     if (-not $functionAst) { throw "$functionName not found." }
+    $functionTexts[$functionName] = $functionAst.Extent.Text
     Invoke-Expression $functionAst.Extent.Text
 }
 
@@ -87,6 +89,34 @@ try {
     $warning = Test-ReleaseProvenance $archivePath $bundlePath
     Assert ($null -eq $warning) 'A successful verification should not return a warning.'
     Assert (($script:logged -join "`n") -like '*Build provenance verified*') 'A successful verification was not logged.'
+
+    # 1b. The verification always pins the signer workflow and denies self-hosted runners, on both the
+    #     offline (bundle) and the online path. Shadow the process runner to record its arguments.
+    $realRunner = $functionTexts['Invoke-GitHubCli']
+    $script:calls = @()
+    function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds) {
+        $script:calls += , $arguments
+        return [pscustomobject]@{ TimedOut = $false; ExitCode = 0; Output = '' }
+    }
+    foreach ($bundle in @($bundlePath, $null)) {
+        $script:calls = @()
+        $null = Test-ReleaseProvenance $archivePath $bundle
+        $recorded = $script:calls[0] -join ' '
+        Assert ($recorded -like '*--signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml*') 'The verification does not pin the signer workflow.'
+        Assert ($recorded -like '*--deny-self-hosted-runners*') 'The verification does not deny self-hosted runners.'
+        Assert (($recorded -like '*--bundle*') -eq [bool]$bundle) 'The bundle argument does not match whether a bundle was given.'
+    }
+    Invoke-Expression $realRunner
+
+    # 1c. A signer or identity mismatch (gh exits non-zero) is fatal on both paths, never the
+    #     unavailable-verifier warning, even when gh itself is unauthenticated.
+    $env:GH_MOCK_EXIT = '1'
+    $env:GH_MOCK_AUTH_EXIT = '0'
+    $env:GH_MOCK_OUTPUT = 'Error: verifying with issuer "sigstore.dev"; expected workflow release.yml, got package-release.yml'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+    $env:GH_MOCK_AUTH_EXIT = '1'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
 
     # 2. Failure: gh returns non-zero and no auth hint; must throw (fatal), aborting the update.
     $env:GH_MOCK_EXIT = '1'

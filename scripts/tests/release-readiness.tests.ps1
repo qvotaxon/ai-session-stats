@@ -263,7 +263,7 @@ Assert ($uploads.Groups[2].Value -match 'SessionInsights-Setup\.exe\.sigstore\.j
 $stableCheck = [regex]::Match($publishJob, '(?s)if \[\[ "\$PREVIEW" != true \]\]; then\s+gh release view[^\n]*\n(.*?)\n\s+fi')
 Assert ($stableCheck.Success) 'The stable-only asset presence check was not found in the publish job.'
 Assert ($stableCheck.Groups[1].Value -match 'index\("SessionInsights-Setup\.exe\.sigstore\.json"\) != null') 'The stable-only presence check does not require the installer provenance bundle before publishing.'
-Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request attestation permissions.'
+Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request id-token or attestations write permissions.'
 
 # GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even
 # for jobs skipped by `if`. Both callers must therefore grant the attestation scopes as a ceiling.
@@ -346,9 +346,11 @@ Assert (([regex]::Matches($workflow, $uniquePreviewPattern)).Count -ge 2) 'The b
 Assert (-not $workflow.Contains('+-preview$ ]]')) 'A preview tag without a unique number is still accepted.'
 Assert ($workflow.Contains('version="${version%.*}"')) 'The application version for a preview does not drop the unique tag number.'
 Assert ($workflow.Contains("-replace '\.\d+$', ''")) 'The installer version for a preview does not drop the unique tag number.'
-# Nothing may move, delete or force-update a tag, in any spelling of the refs API call, and nothing may turn a
+# Nothing may move, delete or force-update a tag in the spellings checked here (-X PATCH, -XPATCH, --method PATCH,
+# --method=PATCH, the same for DELETE, force=, --force), and nothing may turn a
 # release back into a draft: the only `--draft` allowed is the one that creates a fresh preview.
-Assert ($workflow -notmatch '(-X|--method)\s+(PATCH|DELETE)') 'A tag or release is still changed or deleted through a PATCH or DELETE API call.'
+Assert ($workflow -notmatch '(?i)(-X\s*|--method[\s=]+)["'']?(PATCH|DELETE)\b') 'A tag or release is still changed or deleted through a PATCH or DELETE API call.'
+Assert ($workflow -notmatch '(?i)\bdraft\s*=\s*true') 'A release can still be turned back into a draft through the API.'
 Assert ($workflow -notmatch '(?i)force\s*=|--force') 'A tag is still force-updated.'
 $draftFlags = $workflow.Replace('--draft=false', '').Replace('gh release create "$RELEASE_TAG" --target "$RELEASE_REF" --draft --prerelease', '')
 Assert ($draftFlags -notmatch '--draft') 'A published release can still be turned back into a draft (only creating a fresh preview as a draft is allowed).'

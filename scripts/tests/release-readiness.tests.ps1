@@ -138,10 +138,12 @@ $result = & $trayCheck 5180
 Assert (-not $result.Available -and $result.CheckError -like '*not ready for update yet*') 'Tray offered an incomplete matching stable release to a preview.'
 $script:localVersion = '1.0.3'
 
-foreach ($kind in @('prerelease', 'draft', 'preview-tag')) {
+foreach ($kind in @('prerelease', 'draft', 'preview-tag', 'numbered-preview-tag')) {
     $unsupported = New-Release 'v1.0.4' @($zip, $checksum)
     if ($kind -eq 'preview-tag') {
         $unsupported.tag_name = 'v1.0.4-preview'
+    } elseif ($kind -eq 'numbered-preview-tag') {
+        $unsupported.tag_name = 'v1.0.4-preview.7'
     } else {
         $unsupported.$kind = $true
     }
@@ -261,7 +263,7 @@ Assert ($uploads.Groups[2].Value -match 'SessionInsights-Setup\.exe\.sigstore\.j
 $stableCheck = [regex]::Match($publishJob, '(?s)if \[\[ "\$PREVIEW" != true \]\]; then\s+gh release view[^\n]*\n(.*?)\n\s+fi')
 Assert ($stableCheck.Success) 'The stable-only asset presence check was not found in the publish job.'
 Assert ($stableCheck.Groups[1].Value -match 'index\("SessionInsights-Setup\.exe\.sigstore\.json"\) != null') 'The stable-only presence check does not require the installer provenance bundle before publishing.'
-Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request attestation permissions.'
+Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request id-token or attestations write permissions.'
 
 # GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even
 # for jobs skipped by `if`. Both callers must therefore grant the attestation scopes as a ceiling.
@@ -333,5 +335,42 @@ Assert ($workflow -match '(?s)SessionInsights-win-x64\.zip\.sigstore\.json\s+\\\
 Assert ($stableCheck.Success -and $stableCheck.Groups[1].Value -match 'index\("SessionInsights-win-x64\.zip\.sigstore\.json"\) != null') 'The stable-only presence check does not require the provenance bundle before publishing.'
 $installTaskText = Get-Content (Join-Path $root 'scripts/install-task.ps1') -Raw
 Assert ($installTaskText -match 'if \(\$PublishedApp -and -not \$SkipUpdaterCopy\) \{\s*try \{\s*Install-VerifierToolsIfMissing \$repo') 'The install script does not deliver the verifier tools to an install that predates them, or does so outside the published-app, non-rollback path.'
+
+# Immutable releases (#155, #158): a published release's tag and assets cannot change, so every preview gets its own
+# tag and is created fresh, nothing moves a tag or re-drafts a release, and a stable release is verified after it
+# is published. The application still reports X.Y.Z-preview.
+Assert ($release -match 'tag=v\$version-preview\.\$GITHUB_RUN_NUMBER') 'Preview tags are not unique per run.'
+Assert ($release -notmatch 'tag=v\$version-preview"') 'A preview tag without a unique number is still produced.'
+$uniquePreviewPattern = [regex]::Escape('-preview\.[0-9]+$ ]]')
+Assert (([regex]::Matches($workflow, $uniquePreviewPattern)).Count -ge 2) 'The build and publish steps do not both validate the unique preview tag.'
+Assert (-not $workflow.Contains('+-preview$ ]]')) 'A preview tag without a unique number is still accepted.'
+Assert ($workflow.Contains('version="${version%.*}"')) 'The application version for a preview does not drop the unique tag number.'
+Assert ($workflow.Contains("-replace '\.\d+$', ''")) 'The installer version for a preview does not drop the unique tag number.'
+# Nothing may move, delete or force-update a tag in the spellings checked here (-X PATCH, -XPATCH, --method PATCH,
+# --method=PATCH, the same for DELETE, force=, --force), and nothing may turn a
+# release back into a draft: the only `--draft` allowed is the one that creates a fresh preview.
+Assert ($workflow -notmatch '(?i)(-X\s*|--method[\s=]+)["'']?(PATCH|DELETE)\b') 'A tag or release is still changed or deleted through a PATCH or DELETE API call.'
+Assert ($workflow -notmatch '(?i)\bdraft\s*=\s*true') 'A release can still be turned back into a draft through the API.'
+Assert ($workflow -notmatch '(?i)force\s*=|--force') 'A tag is still force-updated.'
+$draftFlags = $workflow.Replace('--draft=false', '').Replace('gh release create "$RELEASE_TAG" --target "$RELEASE_REF" --draft --prerelease', '')
+Assert ($draftFlags -notmatch '--draft') 'A published release can still be turned back into a draft (only creating a fresh preview as a draft is allowed).'
+Assert ($workflow -match 'gh release create "\$RELEASE_TAG" --target "\$RELEASE_REF" --draft --prerelease') 'Previews are not created as fresh draft pre-releases.'
+$draftCheck = $workflow.IndexOf('--json isDraft --jq .isDraft | grep -qx true')
+$firstUpload = $workflow.IndexOf('gh release upload "$RELEASE_TAG"')
+Assert ($draftCheck -gt 0 -and $firstUpload -gt $draftCheck) 'Assets must only be uploaded after checking that the release is still a draft.'
+$finalBranches = [regex]::Match($publishJob, '(?s)(?<preview>if \[\[ "\$PREVIEW" == true \]\]; then\s+pr="\$\(gh pr view.*?)\r?\n\s+else\r?\n(?<stable>\s+gh release edit "\$RELEASE_TAG" --draft=false\r?\n.*?)\r?\n {10}fi\b')
+Assert ($finalBranches.Success) 'The final preview and stable publishing branches were not found in the publish job.'
+$stableBranch = $finalBranches.Groups['stable'].Value
+$previewBranch = $finalBranches.Groups['preview'].Value
+Assert ($stableBranch.Contains('gh release verify "$RELEASE_TAG"')) 'A stable release is not verified as immutable after it is published.'
+Assert ($stableBranch.Contains('for attempt in 1 2 3 4 5 6') -and $stableBranch.Contains('sleep 10')) 'The release verification is not retried while the release attestation appears.'
+Assert ($stableBranch.Contains('exit 1')) 'A stable release that cannot be verified as immutable does not fail loudly.'
+Assert (-not $previewBranch.Contains('gh release verify')) 'A preview must not be verified as immutable (previews are not part of that check).'
+Assert (([regex]::Matches($workflow, 'gh release verify "\$RELEASE_TAG"')).Count -eq 1) 'Only the stable release should be verified as immutable (previews are not).'
+Assert ($publishJob -match '(?m)^      attestations: read\s*$') 'The publish job cannot read the release attestation that gh release verify needs.'
+Assert (-not ($publishJob -match 'attestations:\s*write') -and -not ($publishJob -match 'id-token:\s*write')) 'The publish job must have read access to attestations only.'
+Assert ($publishJob.Contains('is not a draft (it is already published')) 'A rerun after a successful publish fails without an explanation.'
+Assert (-not $workflow.Contains('assets are replaced when the release PR changes')) 'The preview release notes still say a published preview is replaced.'
+Assert (([regex]::Matches($workflow, 'this one is not changed')).Count -ge 2) 'The preview release notes do not say that a published preview is not changed.'
 
 Write-Host 'Release readiness tests passed.'

@@ -317,14 +317,29 @@ Assert (([regex]::Matches($workflow, $uniquePreviewPattern)).Count -ge 2) 'The b
 Assert (-not $workflow.Contains('+-preview$ ]]')) 'A preview tag without a unique number is still accepted.'
 Assert ($workflow.Contains('version="${version%.*}"')) 'The application version for a preview does not drop the unique tag number.'
 Assert ($workflow.Contains("-replace '\.\d+$', ''")) 'The installer version for a preview does not drop the unique tag number.'
-Assert ($workflow -notmatch '--method PATCH') 'A preview tag is still moved with the refs API.'
-Assert ($workflow -notmatch 'force=true') 'A tag is still force-updated.'
-Assert ($workflow -notmatch '--draft=true') 'A published release is still turned back into a draft.'
+# Nothing may move, delete or force-update a tag, in any spelling of the refs API call, and nothing may turn a
+# release back into a draft: the only `--draft` allowed is the one that creates a fresh preview.
+Assert ($workflow -notmatch '(-X|--method)\s+(PATCH|DELETE)') 'A tag or release is still changed or deleted through a PATCH or DELETE API call.'
+Assert ($workflow -notmatch '(?i)force\s*=|--force') 'A tag is still force-updated.'
+$draftFlags = $workflow.Replace('--draft=false', '').Replace('gh release create "$RELEASE_TAG" --target "$RELEASE_REF" --draft --prerelease', '')
+Assert ($draftFlags -notmatch '--draft') 'A published release can still be turned back into a draft (only creating a fresh preview as a draft is allowed).'
 Assert ($workflow -match 'gh release create "\$RELEASE_TAG" --target "\$RELEASE_REF" --draft --prerelease') 'Previews are not created as fresh draft pre-releases.'
 $draftCheck = $workflow.IndexOf('--json isDraft --jq .isDraft | grep -qx true')
 $firstUpload = $workflow.IndexOf('gh release upload "$RELEASE_TAG"')
 Assert ($draftCheck -gt 0 -and $firstUpload -gt $draftCheck) 'Assets must only be uploaded after checking that the release is still a draft.'
-Assert ($workflow -match '(?s)else\s+gh release edit "\$RELEASE_TAG" --draft=false\s+.*?gh release verify "\$RELEASE_TAG"') 'A stable release is not verified as immutable after it is published.'
+$finalBranches = [regex]::Match($publishJob, '(?s)(?<preview>if \[\[ "\$PREVIEW" == true \]\]; then\s+pr="\$\(gh pr view.*?)\r?\n\s+else\r?\n(?<stable>\s+gh release edit "\$RELEASE_TAG" --draft=false\r?\n.*?)\r?\n {10}fi\b')
+Assert ($finalBranches.Success) 'The final preview and stable publishing branches were not found in the publish job.'
+$stableBranch = $finalBranches.Groups['stable'].Value
+$previewBranch = $finalBranches.Groups['preview'].Value
+Assert ($stableBranch.Contains('gh release verify "$RELEASE_TAG"')) 'A stable release is not verified as immutable after it is published.'
+Assert ($stableBranch.Contains('for attempt in 1 2 3 4 5 6') -and $stableBranch.Contains('sleep 10')) 'The release verification is not retried while the release attestation appears.'
+Assert ($stableBranch.Contains('exit 1')) 'A stable release that cannot be verified as immutable does not fail loudly.'
+Assert (-not $previewBranch.Contains('gh release verify')) 'A preview must not be verified as immutable (previews are not part of that check).'
 Assert (([regex]::Matches($workflow, 'gh release verify "\$RELEASE_TAG"')).Count -eq 1) 'Only the stable release should be verified as immutable (previews are not).'
+Assert ($publishJob -match '(?m)^      attestations: read\s*$') 'The publish job cannot read the release attestation that gh release verify needs.'
+Assert (-not ($publishJob -match 'attestations:\s*write') -and -not ($publishJob -match 'id-token:\s*write')) 'The publish job must have read access to attestations only.'
+Assert ($publishJob.Contains('is not a draft (it is already published')) 'A rerun after a successful publish fails without an explanation.'
+Assert (-not $workflow.Contains('assets are replaced when the release PR changes')) 'The preview release notes still say a published preview is replaced.'
+Assert (([regex]::Matches($workflow, 'this one is not changed')).Count -ge 2) 'The preview release notes do not say that a published preview is not changed.'
 
 Write-Host 'Release readiness tests passed.'

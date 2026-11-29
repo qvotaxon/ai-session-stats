@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.6.0...v1.7.0) (2026-11-29)
+
+
+### Features
+
+* make provenance verification mandatory in the updater ([#157](https://github.com/qvotaxon/ai-session-stats/issues/157)) ([431669d](https://github.com/qvotaxon/ai-session-stats/commit/431669d709af5f080ec89a56bd22430dc7ecdaca))
+
 ## [1.6.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.5.0...v1.6.0) (2026-11-29)
 
 

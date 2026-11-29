@@ -135,7 +135,7 @@ The installer has its own published bundle, `SessionInsights-Setup.exe.sigstore.
 gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --bundle SessionInsights-Setup.exe.sigstore.json
 ```
 
-Releases up to 1.5.0 do not carry the installer bundle; use the online form above for those.
+The earlier releases carry no installer bundle: release 1.5.0 is attested but has none, so verify it with the online form above (it needs `gh auth login`), and releases before 1.5.0 carry no attestation at the time of writing.
 
 The tray updater performs this check automatically, with the same signer-workflow and self-hosted-runner flags, after download and before installing, preferring the published bundle so it needs no authentication. With the bundled verifier (below) a published bundle is verified against the pinned Sigstore trusted root, so it needs no network; a `gh` on `PATH` still loads the trusted root over the network (the TUF hosts `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`). A failed verification aborts the update and leaves the current installation untouched. If `gh` is missing, does not respond within two minutes, cannot start because it cannot load the Sigstore trusted root (both TUF hosts unreachable), or is unauthenticated with no bundle available, the updater falls back to the SHA-256 checksum and warns that provenance was not verified; a verification that actually fails is always fatal. Previews are manual installs and are not attested.
 

@@ -253,7 +253,9 @@ $uploads = [regex]::Match($publishJob, '(?s)if \[\[ "\$PREVIEW" == true \]\]; th
 Assert ($uploads.Success) 'The preview and stable release upload lists were not found.'
 Assert ($uploads.Groups[1].Value -notmatch 'sigstore\.json') 'The preview release upload must not include provenance bundles (previews are not attested).'
 Assert ($uploads.Groups[2].Value -match 'SessionInsights-Setup\.exe\.sigstore\.json') 'The stable release does not upload the installer provenance bundle.'
-Assert ($publishJob -match 'index\("SessionInsights-Setup\.exe\.sigstore\.json"\) != null') 'The publish job does not check that the installer provenance bundle was uploaded before publishing a stable release.'
+$stableCheck = [regex]::Match($publishJob, '(?s)if \[\[ "\$PREVIEW" != true \]\]; then\s+gh release view[^\n]*\n(.*?)\n\s+fi')
+Assert ($stableCheck.Success) 'The stable-only asset presence check was not found in the publish job.'
+Assert ($stableCheck.Groups[1].Value -match 'index\("SessionInsights-Setup\.exe\.sigstore\.json"\) != null') 'The stable-only presence check does not require the installer provenance bundle before publishing.'
 Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request attestation permissions.'
 
 # GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even

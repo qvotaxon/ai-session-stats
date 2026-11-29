@@ -106,7 +106,7 @@ There is no `sigstore/sigstore-dotnet` repository. Two maintained NuGet librarie
 Both verify the real bundle, online with TUF and offline with a supplied trusted root, and both reject a wrong issuer. **Neither enforces everything `gh` does by default; the caller has to add checks:**
 
 - `Sigstore` 1.1.1 pins the exact workflow identity, but **does not compare the file's SHA-256 with the statement's subject digest**: the tampered archive passed the library call and failed only after a manual digest comparison was added.
-- Neither recorded integration checks the source repository or the runner environment, which `gh --repo` and `--deny-self-hosted-runners` do. The `Sigstore` snippet below sets only the SAN and issuer, so the same cross-repository gap as for `cosign` applies. *Docs only, not run:* `Sigstore` 1.1.1 has certificate-extension policies for the source repository URI and the runner environment, and `Sigstore.Net` 1.0.3 has `VerificationPolicy.ForGitHubActions(repository, ref, workflow)` (it was not tried, because it matches the certificate's OIDC subject, which on this release has a different shape). A real integration would have to set these as well.
+- Neither recorded integration checks the source repository or the runner environment, which `gh --repo` and `--deny-self-hosted-runners` do. The `Sigstore` snippet below sets only the SAN and issuer, so the same cross-repository gap as for `cosign` applies. *Docs only, not run:* `Sigstore` 1.1.1 has certificate-extension policies for the source repository URI and the runner environment, and `Sigstore.Net` 1.0.3 has `VerificationPolicy.ForGitHubActions(repository, ref, workflow)`, which was not tried. Per its source it matches only the certificate's OIDC subject (`repo:<repository>:ref:<ref>`, whose shape differs from the SAN on this release), ignores the `workflow` argument, has no runner-environment policy, and replaces the identity policy rather than adding to it. A real integration of either library would still have to compare the SAN and the runner and repository fields itself, or use `Sigstore`'s extension policies.
 - `Sigstore.Net` 1.0.3 checks the subject digest, but its identity policy matches the certificate's OIDC subject extension, not the SAN. A GitHub certificate carries that extension, so an exact-SAN policy for the workflow **failed on the genuine release**, and a regex policy accepted the wrong workflow unless the caller compared the SAN itself.
 
 Verified by running: DSSE signature, Fulcio chain to the trusted root, Rekor inclusion proof and signed entry timestamp (`Sigstore.Net` logs it), issuer pinning. *Docs only, not run:* signed certificate timestamps, checkpoint verification, timestamp-authority checks, `Sigstore.Net`'s conformance claim. Not tested: predicate-level policy and revocation.
@@ -227,12 +227,12 @@ var (ok, result) = await verifier.TryVerifyStreamAsync(File.OpenRead(archive), S
 
 // Sigstore.Net 1.0.3 (net8.0). Its subject policy matches the certificate's OIDC-subject extension, not the
 // SAN, so the SAN must be compared by the caller after a permissive ForRegexSubject policy.
-// The verifier is built by hand (constructor parameters as in the 1.0.3 source; `http` is an HttpClient and
-// `logger` an ILogger, both unused for a supplied root):
+// The verifier is built by hand (constructor parameters as in the 1.0.3 source; each constructor takes its own
+// typed logger, and `http` is an HttpClient that is not used when a trusted root is supplied):
 var verifier = new Verifier(
     new VerificationPipeline(new BundleParser(), new CertificateVerifier(), new TransparencyLogVerifier(),
-        new SignatureVerifier(), new DefaultSystemClock(), logger),
-    new TufClient(http, logger), logger);
+        new SignatureVerifier(), new DefaultSystemClock(), NullLogger<VerificationPipeline>.Instance),
+    new TufClient(http, NullLogger<TufClient>.Instance), NullLogger<Verifier>.Instance);
 var policy = VerificationPolicy.ForRegexSubject("https://token.actions.githubusercontent.com", ".*");
 var result = await verifier.VerifyAsync(bundleJson, File.ReadAllBytes(archive), policy, trustedRootJson: rootJson, ct);
 // then: result.SignerIdentity.SubjectAlternativeNameUri must equal the expected workflow SAN.

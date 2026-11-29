@@ -37,5 +37,5 @@ ADR-0014 decided to ship a pinned GitHub CLI and Sigstore trusted root next to t
 - Negative: an update can be refused when nothing is wrong, for example when the verifier does not respond in time; the user retries later, or runs Setup again if the tools are missing or damaged.
 - Negative: the first update of an install that predates the tools is still accepted on its checksum, because only the older updater can run it.
 - Negative: a stable release published or edited by hand without its bundle, or whose bundle is removed after publication while releases are still mutable, blocks updates until a corrected release is published. The release workflow itself does not publish a stable release without its bundle.
-- Follow-up: #154 adds verified first installs through an install script (trigger: #153, which publishes the installer bundle, is merged).
-- Follow-up: the owner enables immutable releases (decision recorded in #155) once #158, which gives each preview its own tag, has merged.
+- Follow-up: #154 adds verified first installs through an install script (trigger: the #153 pull request, which publishes the installer bundle, has merged).
+- Follow-up: the owner enables immutable releases (decision recorded in #155) once the #158 pull request, which gives each preview its own tag, has merged.

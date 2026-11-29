@@ -48,3 +48,7 @@ On a health-check timeout, the log also records the last HTTP error, server task
 - Users must trust this repository's release maintainers and GitHub's HTTPS delivery; the SHA-256 file alone does not authenticate a publisher.
 - Rollback retains disk space for previous application folders.
 - `scripts/update.ps1` remains the source-checkout workflow for developers.
+
+## Amendment 2026-11-29: unique preview tags so releases can be immutable (#158)
+
+The owner decided to enable immutable releases (#155). A published immutable release cannot have its tag moved or its assets changed, so the Solution's statement that preview tags and assets are refreshed in place no longer applies. Each preview release now has its own tag, `vX.Y.Z-preview.N`, where `N` is the run number, and is created fresh: no tag is moved, no published release is re-drafted and nothing is uploaded to a published release. The application built for a preview still reports `X.Y.Z-preview`, so the tray's version handling is unchanged, and the tray still never offers a preview. The guards are unchanged: the release PR must still be open at the exact head commit before the preview is created and before it is published. Superseded previews are not deleted automatically. Stable releases are unchanged (release-please creates a draft, the publish job uploads the assets and publishes it) and, after publishing, the workflow verifies the release with `gh release verify`.

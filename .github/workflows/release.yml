@@ -114,7 +114,9 @@ jobs:
           sha="$(echo "$pr" | jq -r .headRefOid)"
           version="$(gh api "repos/$GH_REPO/contents/.release-please-manifest.json?ref=$sha" --jq .content | base64 -d | jq -er '."."')"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "tag=v$version-preview" >> "$GITHUB_OUTPUT"
+          # Each preview has its own tag (the run number is the unique part). Immutable releases cannot have a tag
+          # moved or reused, so a preview is created fresh every time and never changed after it is published.
+          echo "tag=v$version-preview.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           echo "ref=$sha" >> "$GITHUB_OUTPUT"
           echo "pr=$PR_NUMBER" >> "$GITHUB_OUTPUT"
 

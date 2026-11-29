@@ -55,12 +55,14 @@ jobs:
           pnpm build
       - name: Publish self-contained Windows application
         run: |
+          version="${RELEASE_TAG#v}"
           if [[ "$PREVIEW" == true ]]; then
-            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview$ ]]
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
+            # The unique number is only in the release tag; the application still reports X.Y.Z-preview.
+            version="${version%.*}"
           else
             [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           fi
-          version="${RELEASE_TAG#v}"
           dotnet publish apps/backend/src/Web/SessionInsights.Web.csproj \
             --configuration Release \
             --runtime win-x64 \
@@ -191,6 +193,7 @@ jobs:
         run: |
           $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
           $version = $env:RELEASE_TAG.TrimStart('v')
+          if ($env:PREVIEW -eq 'true') { $version = $version -replace '\.\d+$', '' }
           & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\release" scripts\installer\SessionInsights.iss
           if ($LASTEXITCODE -ne 0) { throw 'ISCC failed.' }
           $setup = 'scripts\installer\output\SessionInsights-Setup.exe'
@@ -238,6 +241,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      # Read-only: `gh release verify` reads the release attestation after a stable release is published.
+      attestations: read
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -249,34 +254,35 @@ jobs:
           PR_NUMBER: ${{ inputs.pr }}
         run: |
           if [[ "$PREVIEW" == true ]]; then
-            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview$ ]]
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
             pr="$(gh pr view "$PR_NUMBER" --json state,headRefOid)"
             if ! echo "$pr" | jq -e --arg sha "$RELEASE_REF" '.state == "OPEN" and .headRefOid == $sha'; then
               echo "::error::Release PR changed or closed; refusing to publish this obsolete preview."
               exit 1
             fi
-            releases="$(gh api --paginate "repos/$GH_REPO/releases" | jq -s 'add')"
-            if echo "$releases" | jq -e --arg tag "$RELEASE_TAG" 'any(.[]; .tag_name == $tag)' >/dev/null; then
-              gh release edit "$RELEASE_TAG" --draft=true --prerelease --latest=false
-              exists=true
-            else
-              exists=false
-            fi
+            # Every preview has its own tag, so nothing is ever moved or re-drafted: immutable releases forbid both.
+            # A rerun of an unfinished run finds its own tag and draft; a published preview fails the draft check below.
             refs="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG")"
             if echo "$refs" | jq -e --arg ref "refs/tags/$RELEASE_TAG" 'any(.[]; .ref == $ref)' >/dev/null; then
-              gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$RELEASE_TAG" -f sha="$RELEASE_REF" -F force=true
+              echo "$refs" | jq -e --arg ref "refs/tags/$RELEASE_TAG" --arg sha "$RELEASE_REF" \
+                'any(.[]; .ref == $ref and .object.sha == $sha)' >/dev/null \
+                || { echo "::error::Tag $RELEASE_TAG already exists at a different commit."; exit 1; }
             else
               gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_REF"
             fi
-            if [[ "$exists" == false ]]; then
+            releases="$(gh api --paginate "repos/$GH_REPO/releases" | jq -s 'add')"
+            if ! echo "$releases" | jq -e --arg tag "$RELEASE_TAG" 'any(.[]; .tag_name == $tag)' >/dev/null; then
               gh release create "$RELEASE_TAG" --target "$RELEASE_REF" --draft --prerelease --latest=false \
                 --title "$RELEASE_TAG (Preview)" \
-                --notes "Manual-install preview of release PR #$PR_NUMBER at $RELEASE_REF. Download and run SessionInsights-Setup.exe to replace your current installation. Preview builds are never offered by the updater. This release's assets are replaced when the release PR changes."
+                --notes "Manual-install preview of release PR #$PR_NUMBER at $RELEASE_REF. Download and run SessionInsights-Setup.exe to replace your current installation. Preview builds are never offered by the updater. A newer preview is published when the release PR changes; this one is not changed."
             fi
           else
             [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           fi
-          gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft | grep -qx true
+          if ! gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft | grep -qx true; then
+            echo "::error::Release $RELEASE_TAG is not a draft (it is already published, or it does not exist); a published release is never changed."
+            exit 1
+          fi
           sha256sum --check SessionInsights-win-x64.zip.sha256
           sha256sum --check SessionInsights-Setup.exe.sha256
           if [[ "$PREVIEW" == true ]]; then
@@ -315,7 +321,19 @@ jobs:
               exit 1
             fi
             gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false \
-              --notes "Manual-install preview of release PR #$PR_NUMBER at $RELEASE_REF. Download and run SessionInsights-Setup.exe to replace your current installation. Preview builds are never offered by the updater. This release's assets are replaced when the release PR changes."
+              --notes "Manual-install preview of release PR #$PR_NUMBER at $RELEASE_REF. Download and run SessionInsights-Setup.exe to replace your current installation. Preview builds are never offered by the updater. A newer preview is published when the release PR changes; this one is not changed."
           else
             gh release edit "$RELEASE_TAG" --draft=false
+            # With immutable releases enabled GitHub locks the tag and assets at publication and creates a release
+            # attestation. Verify that, and fail loudly if the setting is off or the attestation is missing. This runs
+            # after publishing, so a failure means "check the repository setting", not "the release was not published".
+            verified=false
+            for attempt in 1 2 3 4 5 6; do
+              if gh release verify "$RELEASE_TAG"; then verified=true; break; fi
+              sleep 10
+            done
+            if [[ "$verified" != true ]]; then
+              echo "::error::Release $RELEASE_TAG is published but is not verified as an immutable release. Check that 'Enable release immutability' is on in the repository settings, run 'gh release verify $RELEASE_TAG' by hand, and check this job's permissions (it reads the release attestation)."
+              exit 1
+            fi
           fi

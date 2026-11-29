@@ -16,9 +16,6 @@ param(
     [string] $Version
 )
 
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-
 $repository = 'qvotaxon/ai-session-stats'
 $signerWorkflow = "$repository/.github/workflows/package-release.yml"
 $sourceRef = 'refs/heads/main'
@@ -120,8 +117,11 @@ function Get-VerifierGh([string] $workDir) {
     return $ghPath
 }
 
-# Runs gh through System.Diagnostics.Process so its output is read as data and the wait is bounded. gh gets its own
-# empty configuration folder, so nothing on this machine changes how it verifies.
+# Runs gh through System.Diagnostics.Process so its output is read as data and the wait is bounded. The child gets its own
+# configuration, cache and state folders inside the work folder, and the variables that select another GitHub host,
+# repository or token are removed from its environment, so the gh configuration and cache of this machine are neither
+# read nor written. Proxy settings and the other Windows environment are left alone on purpose (a corporate proxy
+# must keep working); a gh on PATH is never used.
 function Invoke-Verifier([string] $ghPath, [string[]] $arguments, [int] $timeoutMilliseconds, [string] $configDirectory) {
     $quote = {
         param($value)
@@ -134,7 +134,12 @@ function Invoke-Verifier([string] $ghPath, [string[]] $arguments, [int] $timeout
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    foreach ($name in @('GH_HOST', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_REPO', 'GH_DEBUG')) {
+        [void] $psi.EnvironmentVariables.Remove($name)
+    }
     $psi.EnvironmentVariables['GH_CONFIG_DIR'] = $configDirectory
+    $psi.EnvironmentVariables['XDG_CACHE_HOME'] = Join-Path $configDirectory 'cache'
+    $psi.EnvironmentVariables['XDG_STATE_HOME'] = Join-Path $configDirectory 'state'
     $process = [System.Diagnostics.Process]::new()
     $process.StartInfo = $psi
     try {
@@ -162,7 +167,7 @@ function Invoke-Verifier([string] $ghPath, [string[]] $arguments, [int] $timeout
 
 # Verifies the installer against its bundle: built by this repository's packaging workflow on a GitHub-hosted runner,
 # from the commit of the requested release. Throws on anything but a successful verification.
-function Test-InstallerProvenance([string] $ghPath, [string] $installerPath, [string] $bundlePath, [string] $commit, [string] $configDirectory, [string[]] $extraArguments = @()) {
+function Test-InstallerProvenance([string] $ghPath, [string] $installerPath, [string] $bundlePath, [string] $commit, [string] $configDirectory) {
     $arguments = @(
         'attestation', 'verify', $installerPath,
         '--repo', $repository,
@@ -171,7 +176,7 @@ function Test-InstallerProvenance([string] $ghPath, [string] $installerPath, [st
         '--bundle', $bundlePath,
         '--source-digest', $commit,
         '--source-ref', $sourceRef
-    ) + $extraArguments
+    )
     $result = Invoke-Verifier $ghPath $arguments $verifyTimeoutMilliseconds $configDirectory
     if ($result.TimedOut) {
         throw 'The GitHub CLI did not respond in time, so the installer was not verified and Setup was not started.'
@@ -184,11 +189,32 @@ function Test-InstallerProvenance([string] $ghPath, [string] $installerPath, [st
     }
 }
 
+# Waits for Setup itself. Start-Process -Wait would also wait for every process Setup starts (its optional final step
+# opens the dashboard in a browser), which would keep the temporary folder until that browser is closed.
 function Start-Setup([string] $installerPath) {
-    Start-Process -FilePath $installerPath -Wait
+    $process = Start-Process -FilePath $installerPath -PassThru
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        Write-Warning "Setup exited with code $($process.ExitCode)."
+    }
+}
+
+# Removes the work folder, retrying briefly (a scanner or a just-exited process can hold a file), and says so when it
+# could not, instead of leaving the folder behind silently.
+function Remove-WorkDirectory([string] $path, [int] $attempts = 5, [int] $delayMilliseconds = 300) {
+    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+        Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $path)) { return }
+        if ($attempt -lt $attempts) { Start-Sleep -Milliseconds $delayMilliseconds }
+    }
+    Write-Warning "The temporary folder $path could not be removed completely. It holds the downloaded installer and GitHub CLI; delete it when it is no longer in use."
 }
 
 function Install-SessionInsights([string] $requestedVersion) {
+    # Set here, in the function's own scope, so running the script through `irm | iex` does not change the caller's session.
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
+
     # Older Windows PowerShell hosts do not negotiate TLS 1.2 by default.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -226,7 +252,7 @@ function Install-SessionInsights([string] $requestedVersion) {
         Write-Step 'Starting Setup.'
         Start-Setup $installerPath
     } finally {
-        Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-WorkDirectory $workDir
     }
 }
 

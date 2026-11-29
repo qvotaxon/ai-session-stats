@@ -78,6 +78,8 @@ function Invoke-WebRequest {
 function Invoke-Verifier([string] $ghPath, [string[]] $arguments, [int] $timeoutMilliseconds, [string] $configDirectory) {
     $script:events += 'verify'
     $script:verifierCalls += , $arguments
+    $script:verifierGhPaths += $ghPath
+    $script:ghExistedAtVerify += (Test-Path -LiteralPath $ghPath -PathType Leaf)
     $script:verifierConfigDirs += $configDirectory
     if ($script:verifierResult) { return $script:verifierResult }
     # A stand-in for the real check: it passes only when the commit given matches the one the certificate records.
@@ -104,6 +106,7 @@ function Reset-Scenario {
     $script:verifierResult = $null
     $script:restCalls = @(); $script:downloads = @(); $script:events = @(); $script:messages = @()
     $script:verifierCalls = @(); $script:verifierConfigDirs = @(); $script:setupCalls = @(); $script:setupExisted = $false
+    $script:verifierGhPaths = @(); $script:ghExistedAtVerify = @()
     Set-Variable -Name ghSha256 -Scope Script -Value $goodZipHash
 }
 function Get-TempWorkDirs { @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'SessionInsights-install-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'SessionInsights-install-test-*' }) }
@@ -144,6 +147,12 @@ try {
     Assert ($text -like '*Verified:*' -and $text -like '*Not verified:*') 'The script must say what it verified and what it did not.'
     Assert ($text -like '*does not mark the file as downloaded from the internet*') 'The script must say that it applies no Mark of the Web.'
     Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed.'
+    # The gh that verifies is the pinned one, extracted into the work folder: not a gh found anywhere else.
+    $verifiedInstaller = $script:verifierCalls[0][2]
+    $expectedGh = Join-Path (Join-Path (Split-Path -Parent $verifiedInstaller) 'gh') 'gh.exe'
+    Assert ($script:verifierGhPaths[0] -eq $expectedGh) 'The verification must run the extracted, pinned gh.exe from the work folder.'
+    Assert ($script:ghExistedAtVerify[0]) 'The pinned gh.exe did not exist when the verification ran.'
+    Assert ($script:verifierGhPaths[0] -ne 'gh' -and [System.IO.Path]::IsPathRooted($script:verifierGhPaths[0])) 'gh must be run by an absolute path, never looked up on PATH.'
 
     # 3b. The commit verified against is the one the requested tag resolves to, whatever it is.
     Reset-Scenario
@@ -160,6 +169,14 @@ try {
     Assert ($script:events.Count -eq 0) 'Nothing may run after a hash mismatch.'
     Assert (@($script:downloads | Where-Object { $_ -like '*SessionInsights-Setup.exe*' }).Count -eq 0) 'The installer must not be downloaded after a hash mismatch.'
     Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed after a hash mismatch.'
+
+    # 4a. The SHA-256 is checked before the archive is opened: a mismatching archive leaves no gh.exe behind.
+    Reset-Scenario
+    Set-Variable -Name ghSha256 -Scope Script -Value ('0' * 64)
+    $hashDir = Join-Path $testRoot 'hash-check'
+    New-Item -ItemType Directory -Path $hashDir -Force | Out-Null
+    Assert-Throws { Get-VerifierGh $hashDir } 'pinned SHA-256'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $hashDir 'gh'))) 'A gh archive that fails its pinned SHA-256 must not be extracted.'
 
     # 4b. A gh archive without gh.exe aborts.
     Reset-Scenario
@@ -246,6 +263,14 @@ try {
     Assert ($script:events.Count -eq 0 -and $script:downloads.Count -eq 0) 'Nothing may run when GitHub cannot be read.'
     Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed after a GitHub error.'
 
+    # 12b. Running the installation does not change the caller's preferences (it can be run through `irm | iex`).
+    Reset-Scenario
+    $ErrorActionPreference = 'Continue'; $ProgressPreference = 'Continue'
+    Install-SessionInsights ''
+    $keptPreferences = ($ErrorActionPreference -eq 'Continue' -and $ProgressPreference -eq 'Continue')
+    $ErrorActionPreference = 'Stop'; $ProgressPreference = 'Continue'
+    Assert ($keptPreferences) 'Running the installation changed the caller''s error or progress preference.'
+
     # 13. The script never writes a Mark of the Web, and does not read the machine's gh configuration or PATH.
     $scriptText = Get-Content -LiteralPath $installScript -Raw
     Assert ($scriptText -notmatch 'Zone\.Identifier') 'The script must not write a Mark of the Web.'
@@ -260,8 +285,15 @@ finally {
 
 # --- The real process runner, with the PowerShell host standing in for gh ---
 Remove-Item Function:\Invoke-Verifier
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'Continue'
 . $installScript
+$loadedKeepsPreferences = ($ErrorActionPreference -eq 'Continue' -and $ProgressPreference -eq 'Continue')
+$ErrorActionPreference = 'Stop'
+Assert ($loadedKeepsPreferences) 'Loading the script changed the caller''s error or progress preference.'
 $hostPath = (Get-Process -Id $PID).Path
+$envNames = @('GH_CONFIG_DIR', 'GH_HOST', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_REPO', 'GH_DEBUG', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'HTTPS_PROXY')
+$originalEnv = @{}
+foreach ($name in $envNames) { $originalEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
 $configDir = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-install-cfg-' + [guid]::NewGuid().ToString('N'))
 try {
     $ok = Invoke-Verifier $hostPath @('-NoProfile', '-Command', 'Write-Output out; [Console]::Error.WriteLine("err"); exit 3') 30000 $configDir
@@ -286,8 +318,76 @@ try {
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 15) 'A stalled verifier was not stopped by the time limit.'
 
     Assert-Throws { Invoke-Verifier (Join-Path $configDir 'missing-gh.exe') @('version') 30000 $configDir } 'could not be started'
+
+    # A timed-out verifier is killed, not just abandoned.
+    $pidFile = Join-Path $configDir 'child.pid'
+    $slowCommand = "Set-Content -LiteralPath '$pidFile' -Value `$PID; Start-Sleep -Seconds 20"
+    $killed = Invoke-Verifier $hostPath @('-NoProfile', '-Command', $slowCommand) 1500 $configDir
+    Assert ($killed.TimedOut) 'The slow stand-in should have timed out.'
+    $childPid = [int] (Get-Content -LiteralPath $pidFile -Raw).Trim()
+    $waited = 0
+    while ((Get-Process -Id $childPid -ErrorAction SilentlyContinue) -and $waited -lt 50) { Start-Sleep -Milliseconds 100; $waited++ }
+    $stillRunning = [bool] (Get-Process -Id $childPid -ErrorAction SilentlyContinue)
+    if ($stillRunning) { Stop-Process -Id $childPid -Force -ErrorAction SilentlyContinue }
+    Assert (-not $stillRunning) 'A verifier that timed out must be killed.'
+
+    # The child's environment: nothing that selects another host, repository or token, its own configuration, cache and
+    # state folders, and the proxy settings kept.
+    $poison = @{ GH_HOST = 'example.ghe.com'; GH_TOKEN = 'tok'; GITHUB_TOKEN = 'tok'; GH_ENTERPRISE_TOKEN = 'tok'; GITHUB_ENTERPRISE_TOKEN = 'tok'; GH_REPO = 'other/repo'; GH_DEBUG = 'api'; XDG_CACHE_HOME = 'elsewhere-cache'; XDG_STATE_HOME = 'elsewhere-state'; HTTPS_PROXY = 'http://proxy.example:3128' }
+    foreach ($name in $poison.Keys) { Set-Item -Path "Env:\$name" -Value $poison[$name] }
+    try {
+        $envCommand = '$n = @(''GH_HOST'',''GH_TOKEN'',''GITHUB_TOKEN'',''GH_ENTERPRISE_TOKEN'',''GITHUB_ENTERPRISE_TOKEN'',''GH_REPO'',''GH_DEBUG'',''GH_CONFIG_DIR'',''XDG_CACHE_HOME'',''XDG_STATE_HOME'',''HTTPS_PROXY''); foreach ($x in $n) { Write-Output ($x + ''='' + [Environment]::GetEnvironmentVariable($x)) }'
+        $envResult = Invoke-Verifier $hostPath @('-NoProfile', '-Command', $envCommand) 30000 $configDir
+    } finally {
+        foreach ($name in $poison.Keys) { Remove-Item -Path "Env:\$name" -ErrorAction SilentlyContinue }
+    }
+    $seen = @{}
+    foreach ($line in ($envResult.Output -split "`n")) { $parts = $line.Trim() -split '=', 2; if ($parts.Count -eq 2) { $seen[$parts[0]] = $parts[1] } }
+    foreach ($name in @('GH_HOST', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_REPO', 'GH_DEBUG')) {
+        Assert ([string]::IsNullOrEmpty($seen[$name])) "$name must not reach the verifier."
+    }
+    Assert ($seen['GH_CONFIG_DIR'] -eq $configDir) 'gh must get its own configuration folder.'
+    Assert ($seen['XDG_CACHE_HOME'] -like "$configDir*" -and $seen['XDG_CACHE_HOME'] -ne $poison.XDG_CACHE_HOME) 'gh must cache inside the work folder.'
+    Assert ($seen['XDG_STATE_HOME'] -like "$configDir*" -and $seen['XDG_STATE_HOME'] -ne $poison.XDG_STATE_HOME) 'gh must keep its state inside the work folder.'
+    Assert ($seen['HTTPS_PROXY'] -eq $poison.HTTPS_PROXY) 'The proxy settings must be passed on to the verifier.'
+
+    # Start-Setup waits for Setup itself, not for a process Setup started (Windows: a stand-in installer that starts a
+    # longer-lived child and exits with code 3, which is reported as a warning).
+    if ($env:OS -eq 'Windows_NT') {
+        $fakeSetup = Join-Path $configDir 'fake-setup.cmd'
+        Set-Content -LiteralPath $fakeSetup -Value "@echo off`r`nstart `"`" /b ping -n 16 127.0.0.1 > nul`r`nexit /b 3" -Encoding ASCII
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $warnings = Start-Setup $fakeSetup 3>&1
+        $clock.Stop()
+        Assert ($clock.Elapsed.TotalSeconds -lt 10) 'Start-Setup waited for a process that Setup started instead of Setup itself.'
+        Assert (($warnings | Out-String) -like '*exited with code 3*') 'A non-zero Setup exit code should be reported.'
+    }
+
+    # Removing the work folder: a free folder is removed; a folder with a file held open stays, with a warning that names
+    # it, and does not throw (file locks are a Windows behaviour).
+    $freeDir = Join-Path $configDir 'free'
+    New-Item -ItemType Directory -Path $freeDir -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $freeDir 'a.txt') -Value 'x'
+    Remove-WorkDirectory $freeDir 2 50
+    Assert (-not (Test-Path -LiteralPath $freeDir)) 'A free work folder was not removed.'
+    if ($env:OS -eq 'Windows_NT') {
+        $lockedDir = Join-Path $configDir 'locked'
+        New-Item -ItemType Directory -Path $lockedDir -Force | Out-Null
+        $held = [System.IO.File]::Open((Join-Path $lockedDir 'held.bin'), 'Create', 'ReadWrite', 'None')
+        try {
+            $lockWarnings = Remove-WorkDirectory $lockedDir 2 50 3>&1
+        } finally {
+            $held.Dispose()
+        }
+        Assert (Test-Path -LiteralPath $lockedDir) 'A folder with a file in use cannot have been removed.'
+        Assert (($lockWarnings | Out-String) -like "*$lockedDir*") 'A work folder that could not be removed must be reported by name.'
+        Remove-WorkDirectory $lockedDir 2 50
+        Assert (-not (Test-Path -LiteralPath $lockedDir)) 'The work folder was not removed once it was free.'
+    }
 } finally {
-    Remove-Item Env:\GH_CONFIG_DIR -ErrorAction SilentlyContinue
+    foreach ($name in $envNames) {
+        [Environment]::SetEnvironmentVariable($name, $originalEnv[$name])
+    }
     Remove-Item -LiteralPath $configDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 

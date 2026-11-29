@@ -3,238 +3,143 @@
 - Status: Complete
 - Date: 2026-11-29
 - Issue: qvotaxon/ai-session-stats#140
-- Depends on: qvotaxon/ai-session-stats#100 (merged as #139; release v1.5.0 carries a real attestation bundle)
+- Depends on: qvotaxon/ai-session-stats#100 (merged as #139). Builds on #141 (merged as #144), which pinned the signer workflow.
 - Scope: read-only investigation. No product code changes, no new dependency, no package or binary added to the repository.
 
 ## Goal
 
-The tray updater verifies release build provenance by shelling out to the
-GitHub CLI (`gh attestation verify`). That depends on `gh` being installed and,
-without a published bundle, authenticated; when `gh` is unavailable the updater
-falls back to the SHA-256 check with a visible warning
-(`scripts/update-release.ps1`, `Test-ReleaseProvenance`). This investigation
-decides whether a .NET Sigstore verifier library or `cosign` achieves the exact
-same goal as `gh attestation verify`, and whether either is smaller or simpler
-to ship and maintain than bundling `gh` in the installer only.
+The tray updater verifies release build provenance by shelling out to the GitHub CLI (`gh attestation verify`). That depends on `gh` being installed and, without a published bundle, authenticated. When `gh` is unavailable the updater falls back to the SHA-256 check with a visible warning (`scripts/update-release.ps1`, `Test-ReleaseProvenance`, issue #100). This investigation decides whether a .NET Sigstore verifier library or `cosign` achieves the exact same goal as `gh attestation verify`, and whether either is smaller or simpler to ship and maintain than bundling `gh` in the installer only.
 
-The verdict for each option is one of: **same goal achieved**, **partly**, or
-**not**.
+The verdict for each option is one of: **same goal achieved**, **partly**, or **not**.
 
-## What the current check actually verifies
+## What the current check verifies
 
-`gh attestation verify <file> --repo qvotaxon/ai-session-stats [--bundle <bundle>]`
-(`scripts/update-release.ps1:283-288`) checks, against a GitHub Artifact
-Attestation bundle produced by `actions/attest-build-provenance`
-(`.github/workflows/package-release.yml`, `attest-archive` /`attest-installer`):
+`gh attestation verify <archive> --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners [--bundle <bundle>]` (`Test-ReleaseProvenance`, since #144) checks, against a GitHub Artifact Attestation bundle made by `actions/attest-build-provenance`:
 
 1. the DSSE signature over the in-toto SLSA provenance statement;
 2. the signing certificate chains to the Sigstore trusted root (Fulcio);
-3. transparency-log inclusion (Rekor), with the log entry's inclusion proof and
-   a signed checkpoint, plus the embedded signed timestamp;
+3. transparency-log inclusion (Rekor);
 4. the subject digest in the statement equals the SHA-256 of the file;
-5. the certificate identity: the repository (`--repo`) and, optionally, the
-   signer workflow (`--signer-workflow` / `--cert-identity`). The current call
-   passes `--repo` only, so the workflow path is **not** pinned today.
+5. the certificate identity: the repository, the signer workflow and a GitHub-hosted runner.
 
-## Environment and artifacts tested
+## Method and artifacts
 
-| Thing | Value | How verified |
+Everything below was **run**, not inferred, unless it is marked *docs only* or *inferred*. Two experiments ran in an isolated scratch directory each, against the real release.
+
+| Thing | Value |
+| --- | --- |
+| Release under test | `v1.5.0` (stable), archive `SessionInsights-win-x64.zip` (51 295 810 bytes) and its bundle `SessionInsights-win-x64.zip.sigstore.json` (Sigstore bundle v0.3) |
+| Certificate | SAN and build signer `.../.github/workflows/package-release.yml@refs/heads/main`, issuer `https://token.actions.githubusercontent.com`, source ref `refs/heads/main`, GitHub-hosted runner. The called workflow is the signer; `release.yml` is the caller. |
+| Negative inputs | the archive with one byte appended (tampered); a wrong signer (`release.yml`); a wrong repository; a wrong issuer |
+| `gh` | 2.103.3 |
+| `cosign` | v3.1.6, Windows amd64 |
+| .NET libraries | `Sigstore` 1.1.1 and `Sigstore.Net` 1.0.3 (see below), .NET SDK 11 |
+| Offline simulation | the process proxy variables pointed at a closed local port and an empty cache directory, so nothing could reach the network |
+
+An earlier draft of this document was written in a sandbox that blocked the Sigstore TUF hosts, so it could not run any verifier. Its comparison tables came from general knowledge. This version replaces them with results.
+
+## Results
+
+### `gh attestation verify` (run)
+
+| Case | Result |
+| --- | --- |
+| Real archive and bundle, `--repo` only | verifies |
+| Same, with `--signer-workflow .../package-release.yml --deny-self-hosted-runners` | verifies |
+| `--signer-workflow .../release.yml` | fails |
+| Wrong repository | fails |
+| Tampered archive | fails |
+| `--source-ref refs/tags/v1.5.0` | fails: `expected SourceRepositoryRef to be refs/tags/v1.5.0, got refs/heads/main` |
+| `--source-ref refs/heads/main` | verifies |
+| Unauthenticated, with the bundle | verifies (no login needed) |
+| Unauthenticated, no bundle | exit code 4 and the login prompt |
+
+**The trusted root is the hard part, for every tool.** `gh attestation verify --bundle` still fetches the Sigstore trusted root over TUF at start-up. With the TUF hosts unreachable and an empty cache it fails with `no valid Sigstore verifiers could be initialized` before it checks anything. `gh attestation trusted-root` prints the roots, and passing that file with `--custom-trusted-root` makes the same command verify the real bundle with no network and an empty cache. Tampered, wrong-repository and wrong-signer cases still fail with the pinned root.
+
+`gh attestation trusted-root` prints two roots, one per line. The same file works as a whole for `gh`; for the other tools below only the first line (the public-good Sigstore root) verifies this bundle, because the repository is public and its signatures are in the public-good Fulcio and Rekor.
+
+### `cosign verify-blob-attestation` (run)
+
+`cosign` v3.1.6 verifies the bundle with:
+
+```
+cosign verify-blob-attestation --bundle <bundle> --type slsaprovenance1 \
+  --trusted-root <public-good root> \
+  --certificate-identity https://github.com/qvotaxon/ai-session-stats/.github/workflows/package-release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com <archive>
+```
+
+| Case | Result |
+| --- | --- |
+| Real archive | `Verified OK` |
+| Tampered archive | fails: `provided artifact digests do not match digests in statement` |
+| Identity ending `release.yml` | fails: no matching certificate identity |
+| Wrong repository in the identity | fails |
+| Wrong issuer | fails |
+| Default `--type` (not `slsaprovenance1`) | fails: `invalid predicate type` |
+| Offline, `--trusted-root` supplied | `Verified OK` |
+| Offline, no `--trusted-root` | fails: it fetches the root over TUF at run time |
+| The wrong root line (the GitHub-instance one) | fails: `not enough verified log entries from transparency log` |
+
+The binary is **193 MB** (192 786 944 bytes, SHA-256 matches the release's checksum file; that checksum file's own signature was not verified, and the binary has no GitHub attestation, only `.sigstore.json` bundles).
+
+### .NET Sigstore libraries (run)
+
+There is no `sigstore/sigstore-dotnet` repository. Two maintained NuGet libraries exist, both from individual maintainers:
+
+| | `Sigstore` (mitchdenny/sigstore-dotnet) | `Sigstore.Net` (ozimakov/sigstore-dotnet) |
 | --- | --- | --- |
-| Release under test | `v1.5.0` (stable, not a preview) | GitHub Releases API; attested by #139. |
-| Archive | `SessionInsights-win-x64.zip`, 51 295 810 bytes | Downloaded from the release; SHA-256 `b2fa4a…c540` matches the published `.sha256`. |
-| Bundle | `SessionInsights-win-x64.zip.sigstore.json`, 11 135 bytes, `mediaType` `application/vnd.dev.sigstore.bundle.v0.3+json` | Downloaded from the release. |
-| `gh` | 2.105.0 | `gh --version` on the agent host. |
-| OpenSSL | 3.5.5 | `openssl version`. |
-| .NET SDK | 11.0.100 | `dotnet --version` (present, used for no product change). |
-| Network | Restricted: the GitHub REST API host and the Sigstore TUF mirrors are blocked by a DNS proxy; `github.com` release downloads succeed. | `curl` probes (403 / `Could not resolve host`). |
+| Latest stable | 1.1.1 (2026-10-09) | 1.0.3 (2026-05-02) |
+| Target frameworks | net10.0 only | net8.0, net9.0, net10.0 |
+| Licence | MIT | Apache-2.0 |
+| Dependencies | `Tuf`, BouncyCastle | BouncyCastle, Protobuf, several Microsoft.Extensions packages, System.Security.Cryptography.Pkcs |
+| Output size | about 5.6 MB | about 6.9 MB (much of it runtime packages a self-contained app already carries) |
+| Stars / open issues | 8 / 9 | 1 / 0 |
 
-> The restricted network is a property of this agent sandbox, not of an end
-> user's machine. It is, however, a faithful stand-in for the **offline / stale
-> TUF** case the acceptance criteria ask about, and it is why the `gh` runs
-> below could not complete here. Re-run on a networked machine to see the
-> positive `gh` result.
+Both verify the real bundle, online with TUF and offline with a supplied trusted root, and both reject a wrong issuer. **Neither enforces everything `gh` does by default; the caller has to add checks:**
 
-## Hands-on results
+- `Sigstore` 1.1.1 pins the exact workflow identity, but **does not compare the file's SHA-256 with the statement's subject digest**: the tampered archive passed the library call and failed only after a manual digest comparison was added.
+- `Sigstore.Net` 1.0.3 checks the subject digest, but its identity policy matches the certificate's OIDC subject extension, not the SAN. A GitHub certificate carries that extension, so an exact-SAN policy for the workflow **failed on the genuine release**, and a regex policy accepted the wrong workflow unless the caller compared the SAN itself.
 
-### Bundle anatomy (what each verifier must check)
+Verified by running: DSSE signature, Fulcio chain to the trusted root, Rekor inclusion proof and signed entry timestamp (`Sigstore.Net` logs it), issuer pinning. *Docs only, not run:* signed certificate timestamps, checkpoint verification, timestamp-authority checks, `Sigstore.Net`'s conformance claim. Not tested: predicate-level policy and revocation.
 
-Decoding the real bundle (`python3`, `openssl`):
-
-- **DSSE envelope**: `payloadType` `application/vnd.in-toto+json`,
-  `predicateType` `https://slsa.dev/provenance/v1`, `buildType`
-  `https://actions.github.io/buildtypes/workflow/v1`.
-- **Subject**: name `SessionInsights-win-x64.zip`, digest
-  `sha256:b2fa4ac4b899103d1e61e8396f8490836db672593130a77a12fa328d8fe3c540` —
-  **equal to the published archive SHA-256**.
-- **Leaf certificate**: issuer `O=sigstore.dev, CN=sigstore-intermediate`; SAN
-  URI
-  `https://github.com/qvotaxon/ai-session-stats/.github/workflows/package-release.yml@refs/heads/main`;
-  the GitHub Fulcio OID extensions `1.3.6.1.4.1.57264.1.*` carrying the
-  repository, workflow, ref and run identity.
-- **Transparency log**: one Rekor `tlogEntry` (log index 4165196325,
-  integratedTime 1795891888) with an inclusion proof, plus
-  `timestampVerificationData`.
-
-So the bundle contains everything the five checks above need.
-
-### Signature check (independent of any verifier tool)
-
-Reconstructing the DSSE PAE and verifying with the leaf certificate's public key
-(ECDSA P-256 / SHA-256):
-
-- Real envelope → `openssl dgst -sha256 -verify` → **`Verified OK`**.
-- One byte appended to the PAE → **`Verification failure`**.
-
-This is the exact signature step cosign and a .NET Sigstore library perform; it
-passes on the genuine statement and fails on a tampered one.
-
-### Subject-digest check (tamper and wrong-file)
-
-- Genuine archive SHA-256 `b2fa4a…c540` = bundle subject digest. **Match.**
-- Archive with six bytes appended → SHA-256
-  `82262c370116141043f81c705a1823aedc132bc1e743d1b6472ad2bd3606d094`
-  ≠ bundle subject digest. **Mismatch** — any conformant verifier (`gh`,
-  `cosign`, a .NET library) rejects it at this step.
-
-### `gh attestation verify`, offline, in this sandbox
-
-```
-gh attestation verify SessionInsights-win-x64.zip \
-  --repo qvotaxon/ai-session-stats --bundle SessionInsights-win-x64.zip.sigstore.json
-→ error creating Sigstore verifier: no valid Sigstore verifiers could be initialized  (exit 1)
-```
-
-The cache (`~/.cache/gh/.sigstore/root/`) held only the TUF trust-anchor
-`root.json` for both the GitHub mirror and the public-good CDN; the GitHub
-anchor was **version 3, expired 2025-04-11**, and the `targets/` directories and
-the `timestamp`/`snapshot`/`targets` metadata were **absent**. `gh` therefore
-has to fetch fresh TUF metadata to assemble the trusted root, and with the
-mirror blocked it cannot, so it fails **before** reaching the signature,
-digest, or identity checks. `gh` exposes `--custom-trusted-root <trusted_root.jsonl>`
-"likely for offline verification", which bypasses the TUF fetch when a valid
-trusted root is supplied out of band (a stray Homebrew `trusted_root.json` on
-the host failed to parse — wrong shape — so this path was not completed here).
-
-**This is the central offline finding and it applies to every candidate**: the
-hard part of offline provenance verification is not the crypto, it is obtaining
-and trusting the Sigstore **trusted root** (Fulcio roots, Rekor keys, timestamp
-authority) via TUF, which is a network operation unless the full, unexpired TUF
-metadata is already on disk or a trusted root is pinned into the app.
+**Runtime fit (inferred from the packages' lib folders, not run):** neither package ships netstandard2.0 or .NET Framework, so neither loads in-process from Windows PowerShell 5.1. Using one means a separate .NET 8 (or .NET 10) process or a self-contained helper executable (its size untested).
 
 ## Option comparison
 
-### Checks covered
+| | `gh` (as shipped) | `gh` bundled in the installer | `cosign` | .NET library |
+| --- | --- | --- | --- | --- |
+| Same checks as `gh` | n/a | n/a | yes, with a hand-written identity, issuer, predicate type and root | partly; the caller must add checks, and a mistake fails open |
+| Policy to maintain | `--repo` plus two flags | same | full identity string, issuer, type, root | custom code for identity and digest |
+| Size | none | 42 MB `gh.exe` (15 MB zipped) | 193 MB | about 6 MB plus a helper process or runtime |
+| Always available | no | yes | yes (if bundled) | yes (if bundled) |
+| Runs from Windows PowerShell 5.1 | separate process | separate process | separate process | separate .NET process or helper exe |
+| Trusted root | TUF, or `--custom-trusted-root` | same | TUF, or `--trusted-root` | TUF, or a supplied root |
+| Maintainer and maturity | GitHub | GitHub | Sigstore project | single maintainers, low usage |
+| Licence | MIT | MIT | Apache-2.0 | MIT / Apache-2.0 |
 
-| Check | `gh attestation verify` | `cosign verify-blob-attestation` | .NET Sigstore library (`Sigstore` NuGet) |
-| --- | --- | --- | --- |
-| DSSE signature | yes | yes | yes |
-| Cert chain to Fulcio root | yes | yes | yes |
-| Rekor inclusion + checkpoint | yes | yes | yes (via trusted root) |
-| Subject digest = file SHA-256 | yes (built in) | yes (`--check-claims` / digest input) | yes |
-| Repository identity | yes (`--repo`) | yes (`--certificate-identity[-regexp]` on the SAN) | yes (expected SAN / issuer policy) |
-| Workflow identity | yes (`--signer-workflow`) | yes (SAN regexp) | yes (SAN policy) |
-| GitHub-specific convenience (resolve `--repo` → SAN, API fetch of attestations) | yes | no — you supply SAN and issuer yourself | no — you supply the policy yourself |
-
-No candidate is missing a **cryptographic** check. The difference is ergonomics:
-`gh` knows the GitHub attestation conventions (it turns `--repo` into the SAN
-pattern and can fetch the bundle from GitHub's API); `cosign` and the .NET
-library need the caller to spell out the certificate-identity and OIDC-issuer
-policy explicitly. For the updater's goal (offline `--bundle` with the identity
-pinned) that explicitness is acceptable and arguably safer.
-
-### Trusted root (TUF), offline and stale
-
-| | `gh` | `cosign` | .NET Sigstore library |
-| --- | --- | --- | --- |
-| Default root source | TUF (GitHub mirror + public-good), cached under `~/.cache/gh` | TUF (`tuf-repo-cdn.sigstore.dev`), cached under `~/.sigstore` | TUF via Sigstore's updater, or an app-supplied trusted root |
-| Offline with fresh cache | works | works | works |
-| Offline with no/stale cache | **fails at verifier init** (shown above) | fails to refresh TUF | fails unless a trusted root is supplied |
-| Pin a trusted root to avoid the network | `--custom-trusted-root` | `--trusted-root` | pass a `TrustedRoot` to the verifier |
-
-For an updater that must verify **before** installing, on a machine that may be
-offline, the only robust design — with any tool — is to **pin a trusted root**
-in the app and verify against the published `--bundle`, refreshing the pinned
-root through the app's own (already attested) update stream. None of the three
-is magically better here; the .NET library and `cosign` simply make the pin a
-first-class input, whereas `gh` hides it behind an "advanced" flag.
-
-### Maintenance, provenance, size, licence, host fit
-
-| | `gh` (bundled in installer only, pinned by SHA-256) | `cosign` (bundled binary) | .NET Sigstore library (NuGet) |
-| --- | --- | --- | --- |
-| Publisher | GitHub (`cli/cli`) | Sigstore project (`sigstore/cosign`), a CNCF/OpenSSF project | `sigstore/sigstore-dotnet`, **early / pre-1.0** |
-| Pin & verify by hash | yes (release asset SHA-256; itself attested) | yes (checksums + its own attestation) | NuGet package hash / lockfile; transitive deps too |
-| Approx. size added | ~40–50 MB | ~30–45 MB (single Go binary) | a few MB of managed DLLs, but pulls transitive deps |
-| Runs in Windows PowerShell 5.1 host | separate process (as today) | separate process | **in-process** possible, but the tray/updater targets the .NET Framework behind PowerShell 5.1; the maintained `Sigstore` package targets modern .NET, so it would need a **separate .NET process or a helper exe**, not a 5.1 in-proc call |
-| Licence | MIT | Apache-2.0 | Apache-2.0 |
-| Added dependency to the app | no (external process) | no (external process) | **yes** — exactly what this issue forbids, and #140's acceptance criteria say "no new dependency is added to the app" |
-| Where it can live safely | installer-placed, outside the update archive | installer-placed, outside the update archive | shipped inside the app → **would be replaced by a tampered update archive**, defeating the purpose, unless placed outside the archive like the others |
-
-### Where the verifier must live
-
-A verifier that ships **inside** the update archive is worthless: a tampered
-archive would carry its own obliging verifier. Any option — `gh`, `cosign`, or a
-.NET helper — must live **outside** the archive being verified: installer-placed
-next to the app, updated only by the installer, never by the self-update swap.
-This constraint is identical for all three and does not distinguish them.
+**Where the verifier must live.** A verifier inside the update archive is worthless, because a tampered archive would carry its own obliging verifier. Any option must be installer-placed, pinned by hash, and replaced only by the installer, never by the self-update swap. This is identical for every option.
 
 ## Verdicts
 
-- **`cosign verify-blob-attestation`** — *same goal achieved* (technically). It
-  performs every cryptographic and identity check `gh` does, offline against
-  `--bundle` with `--trusted-root` pinned. It is a separate process like `gh`,
-  Apache-2.0, from a trustworthy source, pinnable by hash. It is **not smaller
-  or simpler** than bundling `gh`: similar size, another third-party binary to
-  own and bump, and it loses `gh`'s GitHub-aware ergonomics (you must hand-write
-  the SAN/issuer policy).
-- **.NET Sigstore library** — *partly*. The maintained `Sigstore` NuGet can do
-  the checks in principle, but (a) it is early / pre-1.0, (b) it targets modern
-  .NET, not the .NET Framework behind the tray's Windows PowerShell 5.1 host, so
-  it needs a **separate .NET process or helper exe anyway** — removing the
-  in-process advantage that was its main appeal — and (c) using it **adds a
-  dependency to the app**, which #140 explicitly rules out. Not recommended now.
-- **Bundle `gh` in the installer only, pinned by SHA-256** — the simplest way to
-  make verification *always available*: one pinned binary, MIT, placed outside
-  the update archive, with the richest GitHub-aware verification and the smallest
-  change to today's code path (the updater already calls `gh`). Cost: ~40–50 MB
-  and owning the version bump.
-- **Keep `gh` as today (no bundle)** — correct and already shipped. Verification
-  is "best-effort": available when `gh` is installed (offline via `--bundle`
-  needs the TUF cache fresh or a pinned root), otherwise it falls back to the
-  SHA-256 check with a visible warning, and a genuine verification failure is
-  always fatal.
+- **`cosign verify-blob-attestation`: same goal achieved.** It makes every check `gh` makes that was observable, including offline with a pinned root, and negative cases all fail. It is not smaller or simpler: it is four times the size of `gh`, needs the whole identity, issuer, type and root written by hand, and has no `--repo` shortcut.
+- **.NET Sigstore library: partly.** It verifies the bundle and runs offline with a pinned root, but each library left a security-critical check (subject digest, or workflow identity) to the caller, so the first working integration can fail open. Both need a separate modern .NET process on the 5.1 host. Both are single-maintainer projects.
+- **`gh` bundled in the installer (outside the update archive, SHA-256 pinned): same goal achieved, and the simplest way to make verification always available.** The updater already calls `gh`; the code path barely changes. Cost: 42 MB on disk (15 MB download) and owning `gh` version bumps.
+- **Keep `gh` as shipped: same goal achieved when `gh` is present.** Otherwise the updater falls back to the SHA-256 check with a warning.
 
 ## Recommendation
 
-**Do not adopt `cosign` or the .NET Sigstore library.** Neither is smaller or
-simpler than bundling `gh`, the .NET library would add a forbidden app
-dependency and still need a separate process on the 5.1 host, and `cosign` only
-matches `gh` while being another binary to own without `gh`'s GitHub-aware
-ergonomics.
+1. **Do not adopt `cosign` or a .NET Sigstore library.** Neither is smaller or simpler than `gh`, and the libraries move security checks into custom code.
+2. **Keep `gh` and decide whether to bundle it.** Bundling makes verification always available and is the only way to later fail closed. That is a decision for the owner, not for this read-only investigation.
+3. **Fix the updater's offline weakness regardless of binary.** The updater treats any failed `gh` run with a bundle as a failed verification. With the Sigstore TUF hosts unreachable but `github.com` reachable, a genuine release aborts with "failed build provenance verification" although nothing was tampered with. This was reproduced with the real updater function. Pinning a trusted root next to the app and passing `--custom-trusted-root` removes the network dependency, but a pinned root can go stale when Sigstore rotates it, so it needs a refresh path.
 
-For *availability*, the real choice is between **keeping `gh` as-is** and
-**bundling `gh` in the installer only, pinned by SHA-256, placed outside the
-update archive**. Bundling is the better availability/complexity trade and
-leaves the code path almost unchanged; it costs ~40–50 MB and a version bump to
-own. This is a decision for the owner, not for this read-only investigation.
+### Suggested follow-up issues (for the owner to file or accept)
 
-Independently of which binary is used, the **offline weakness is the trusted
-root, not the crypto**: the updater's offline `--bundle` call still needs fresh
-TUF metadata unless a trusted root is pinned. A worthwhile follow-up — for any
-option — is to pin a Sigstore trusted root alongside the app and pass it
-(`--custom-trusted-root` for `gh`, `--trusted-root` for `cosign`) so offline
-verification is deterministic, and to add `--signer-workflow` so the workflow
-path is pinned, not just the repository.
+1. Pin a Sigstore trusted root and make verification deterministic offline, with a way to refresh it, and report a verifier that cannot start differently from a failed verification.
+2. If bundling `gh`: place a SHA-256-pinned `gh` in the installer outside the update archive and point the updater at it.
+3. After a verifier is guaranteed present: make verification mandatory (fail closed) instead of falling back to the checksum.
 
-### Suggested follow-up issues (for the owner to file/accept)
-
-1. If bundling `gh`: an implementation issue to place a SHA-256-pinned `gh` in
-   the installer outside the update archive and point the updater at it.
-2. Pin a Sigstore trusted root next to the app and use `--custom-trusted-root`
-   (or the chosen tool's equivalent) for deterministic offline verification;
-   refresh it through the attested update stream.
-3. Tighten identity: add `--signer-workflow`/`--cert-identity` so the signing
-   workflow path is enforced, not only `--repo`.
+The signer-workflow pinning suggested by the first draft of this investigation is already done (#141).
 
 ## Reproduction (networked machine)
 
@@ -245,20 +150,30 @@ curl -sSLO "$base/SessionInsights-win-x64.zip"
 curl -sSLO "$base/SessionInsights-win-x64.zip.sha256"
 curl -sSLO "$base/SessionInsights-win-x64.zip.sigstore.json"
 sha256sum -c SessionInsights-win-x64.zip.sha256
+signer=qvotaxon/ai-session-stats/.github/workflows/package-release.yml
 
-# gh (needs TUF reachable, or --custom-trusted-root for offline):
-gh attestation verify SessionInsights-win-x64.zip \
-  --repo qvotaxon/ai-session-stats \
+# gh, as the updater calls it:
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats \
+  --signer-workflow "$signer" --deny-self-hosted-runners \
   --bundle SessionInsights-win-x64.zip.sigstore.json
 
-# Tamper → subject-digest mismatch, must fail:
-cp SessionInsights-win-x64.zip tampered.zip && printf tamper >> tampered.zip
-gh attestation verify tampered.zip \
-  --repo qvotaxon/ai-session-stats \
-  --bundle SessionInsights-win-x64.zip.sigstore.json   # expect failure
+# gh with a pinned trusted root (works with no network and an empty cache):
+gh attestation trusted-root > trusted_root.jsonl
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats \
+  --bundle SessionInsights-win-x64.zip.sigstore.json --custom-trusted-root trusted_root.jsonl
 
-# Wrong repo → identity mismatch, must fail:
-gh attestation verify SessionInsights-win-x64.zip \
-  --repo some-other/repo \
-  --bundle SessionInsights-win-x64.zip.sigstore.json   # expect failure
+# Tamper, wrong repository and wrong signer must each fail:
+cp SessionInsights-win-x64.zip tampered.zip && printf x >> tampered.zip
+gh attestation verify tampered.zip --repo qvotaxon/ai-session-stats --bundle SessionInsights-win-x64.zip.sigstore.json
+gh attestation verify SessionInsights-win-x64.zip --repo some-other/repo --bundle SessionInsights-win-x64.zip.sigstore.json
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats \
+  --signer-workflow qvotaxon/ai-session-stats/.github/workflows/release.yml \
+  --bundle SessionInsights-win-x64.zip.sigstore.json
+
+# cosign (first line of trusted_root.jsonl saved as root.json):
+head -n1 trusted_root.jsonl > root.json
+cosign verify-blob-attestation --bundle SessionInsights-win-x64.zip.sigstore.json \
+  --type slsaprovenance1 --trusted-root root.json \
+  --certificate-identity "https://github.com/$signer@refs/heads/main" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SessionInsights-win-x64.zip
 ```

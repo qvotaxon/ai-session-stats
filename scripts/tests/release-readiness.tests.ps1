@@ -260,4 +260,27 @@ foreach ($jobBlock in $jobBlocks) {
     }
 }
 
+# The updater's provenance verifier ships with the app (ADR-0014): a pinned gh and the Sigstore trusted root, in a
+# tools folder that Setup installs outside the app folder the updater swaps.
+$pin = Get-Content (Join-Path $root 'scripts/tools/gh-pin.json') -Raw | ConvertFrom-Json
+Assert ($pin.repository -eq 'cli/cli' -and $pin.version -match '^\d+\.\d+\.\d+$') 'The gh pin does not name a cli/cli release version.'
+Assert ($pin.asset -eq "gh_$($pin.version)_windows_amd64.zip") 'The gh pin asset does not match its version.'
+Assert ($pin.sha256 -match '^[0-9a-f]{64}$') 'The gh pin does not carry a SHA-256.'
+Assert ($workflow -match 'scripts/tools/gh-pin\.json') 'The packaging workflow does not read the gh pin.'
+Assert ($workflow -match 'sha256sum --check') 'The packaging workflow does not check the pinned gh SHA-256.'
+Assert ($workflow -match 'gh attestation trusted-root > release/tools/trusted_root\.jsonl') 'The packaging workflow does not ship the Sigstore trusted root.'
+Assert ($workflow -match 'zip -qr \.\./SessionInsights-win-x64\.zip app scripts tools') 'The release archive does not carry the verifier tools.'
+Assert ($workflow -match 'cp -R release/tools sbom-source/tools') 'The SBOM does not cover the bundled verifier.'
+$installer = Get-Content (Join-Path $root 'scripts/installer/SessionInsights.iss') -Raw
+Assert ($installer -match '(?m)^Source: "\{#SourceDir\}\\tools\\\*"; DestDir: "\{localappdata\}\\SessionInsights\\tools"') 'Setup does not install the verifier tools to the data folder, outside the app folder.'
+Assert ($installer -notmatch 'tools[^"\r\n]*"; DestDir: "\{app\}') 'Setup installs the verifier tools inside the app folder the updater swaps.'
+Assert ($installer -match 'Name: "\{localappdata\}\\SessionInsights\\tools"') 'Uninstall does not remove the verifier tools.'
+$notices = Get-Content (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Raw
+Assert ($notices -match 'MIT License' -and $notices -match 'GitHub CLI') 'The third-party notice does not carry the gh licence.'
+$updaterText = Get-Content (Join-Path $root 'scripts/update-release.ps1') -Raw
+Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The updater does not look for the verifier outside the app folder.'
+$healthIndex = $updaterText.IndexOf('did not become healthy')
+$toolsIndex = $updaterText.IndexOf('Update-VerifierTools $packageRoot')
+Assert ($healthIndex -gt 0 -and $toolsIndex -gt $healthIndex) 'The verifier tools must be replaced only after the update is verified and healthy.'
+
 Write-Host 'Release readiness tests passed.'

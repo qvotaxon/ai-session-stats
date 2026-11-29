@@ -60,6 +60,15 @@ Every agent run starts here (pick-up step 1). It needs no PR or issue number, be
 
 Report vulnerabilities privately, never in an issue or pull request. See [SECURITY.md](SECURITY.md), which also has rules for AI agents.
 
+## Updating the bundled GitHub CLI
+
+The updater verifies releases with a pinned GitHub CLI that Setup installs and every release archive carries (ADR-0014). The version and its SHA-256 are in `scripts/tools/gh-pin.json`, the only place to change; the release build downloads that exact asset and fails if the hash differs.
+
+1. Pick a stable `cli/cli` release. Download `gh_<version>_windows_amd64.zip` and `gh_<version>_checksums.txt` into a new empty folder and treat them as untrusted.
+2. Check the zip's SHA-256 against the checksums file, and run `gh release verify-asset v<version> gh_<version>_windows_amd64.zip --repo cli/cli`.
+3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed.
+4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
+
 ## Architecture Decision Records
 
 ADRs in `docs/adr/` follow the Alexandrian template: the rules are in `.github/instructions/adr.instructions.md` and the template is `docs/adr/template.md`.

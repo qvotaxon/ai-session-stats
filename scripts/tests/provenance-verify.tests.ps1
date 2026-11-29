@@ -12,7 +12,7 @@ function Get-ParsedScript([string] $path) {
 # Extract Test-ReleaseProvenance from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
 $functionTexts = @{}
-foreach ($functionName in @('Invoke-GitHubCli', 'Test-ReleaseProvenance')) {
+foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Update-VerifierTools', 'Test-ReleaseProvenance')) {
     $functionAst = $updaterAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -38,6 +38,7 @@ function Assert-Throws([scriptblock] $action, [string] $expected) {
 
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-provenance-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
+$toolsRoot = Join-Path $testRoot 'tools'
 $archivePath = Join-Path $testRoot 'SessionInsights-win-x64.zip'
 $bundlePath = Join-Path $testRoot 'SessionInsights-win-x64.zip.sigstore.json'
 Set-Content -LiteralPath $archivePath -Value 'archive' -NoNewline
@@ -158,6 +159,102 @@ try {
     $env:GH_MOCK_AUTH_EXIT = '1'
     $env:GH_MOCK_OUTPUT = 'verification failed: no matching attestation found'
     Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+
+    # 5. The bundled verifier. Shadow the process runner to record which gh runs and with which arguments.
+    $realRunner = $functionTexts['Invoke-GitHubCli']
+    $script:calls = @()
+    $script:exitCodes = @()
+    $script:outputs = @()
+    function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds) {
+        $entry = @($gh.Source) + $arguments
+        $script:calls += , $entry
+        $code = if ($script:exitCodes.Count) { $script:exitCodes[0] } else { 0 }
+        if ($script:exitCodes.Count) { $script:exitCodes = @($script:exitCodes | Select-Object -Skip 1) }
+        $output = if ($script:outputs.Count) { $script:outputs[0] } else { 'Error: verifying with issuer "sigstore.dev"' }
+        if ($script:outputs.Count) { $script:outputs = @($script:outputs | Select-Object -Skip 1) }
+        return [pscustomobject]@{ TimedOut = $false; ExitCode = $code; Output = $output }
+    }
+    New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
+    $bundledGh = Join-Path $toolsRoot 'gh.exe'
+    $pinnedRoot = Join-Path $toolsRoot 'trusted_root.jsonl'
+    Set-Content -LiteralPath $bundledGh -Value 'gh' -NoNewline
+
+    # 5a. The bundled gh is preferred over any gh on PATH, by absolute path.
+    $script:ghAvailable = $true
+    $found = Find-GitHubCli
+    Assert ($found.Bundled -and $found.Source -eq $bundledGh) 'The bundled gh is not preferred over the gh on PATH.'
+    Assert ($null -eq $found.TrustedRoot) 'A missing pinned trusted root should not be reported.'
+
+    # 5b. Without a bundled gh the gh on PATH is used, with no pinned root.
+    Remove-Item -LiteralPath $bundledGh
+    $found = Find-GitHubCli
+    Assert ((-not $found.Bundled) -and $found.Source -eq $ghMock) 'Without a bundled gh the gh on PATH should be used.'
+    Set-Content -LiteralPath $bundledGh -Value 'gh' -NoNewline
+
+    # 5c. With a pinned root the bundled gh is run with --custom-trusted-root, so no network is needed.
+    Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
+    $script:calls = @()
+    $script:exitCodes = @(0)
+    $warning = Test-ReleaseProvenance $archivePath $bundlePath
+    Assert ($null -eq $warning) 'A verification with the bundled gh and pinned root should succeed.'
+    Assert ($script:calls.Count -eq 1) 'A successful pinned-root verification should run gh once.'
+    Assert ($script:calls[0][0] -eq $bundledGh) 'The bundled gh was not run by its absolute path.'
+    Assert (($script:calls[0] -join ' ') -like "*--custom-trusted-root $pinnedRoot*") 'The pinned trusted root was not passed to gh.'
+
+    # 5d. A pinned root that rejects the bundle (it can go stale) is retried once with the live root; success there verifies.
+    $script:calls = @()
+    $script:exitCodes = @(1, 0)
+    $warning = Test-ReleaseProvenance $archivePath $bundlePath
+    Assert ($null -eq $warning) 'A stale pinned root should fall back to the live root and verify.'
+    Assert ($script:calls.Count -eq 2) 'A rejected pinned root should be retried once.'
+    Assert (($script:calls[0] -join ' ') -like '*--custom-trusted-root*') 'The first attempt should use the pinned root.'
+    Assert (($script:calls[1] -join ' ') -notlike '*--custom-trusted-root*') 'The retry should use the live root.'
+
+    # 5e. A verification that fails with both roots is fatal (a tampered download fails both).
+    $script:calls = @()
+    $script:exitCodes = @(1, 1)
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert ($script:calls.Count -eq 2) 'A failure with both roots should not be retried again.'
+
+    # 5e-2. The pinned verification ran and failed; if the live-root retry then cannot start (TUF unreachable), the
+    #       genuine failure stands and is fatal. It must not become the unavailable-verifier warning.
+    $script:calls = @()
+    $script:exitCodes = @(1, 1, 1)   # pinned verify, live retry, then the trusted-root probe, which also fails
+    $script:outputs = @('Error: verifying with issuer "sigstore.dev"', 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized')
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    $script:outputs = @()
+
+    # 5e-3. Without a bundle (online verification) the pinned root is not used.
+    $script:calls = @()
+    $script:exitCodes = @(0)
+    $null = Test-ReleaseProvenance $archivePath $null
+    Assert (($script:calls[0] -join ' ') -notlike '*--custom-trusted-root*') 'The pinned root must only be used with a published bundle.'
+
+    # 5f. Without a pinned root file, only the live root is used and there is no retry.
+    Remove-Item -LiteralPath $pinnedRoot
+    $script:calls = @()
+    $script:exitCodes = @(1)
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert ($script:calls.Count -eq 1 -and ($script:calls[0] -join ' ') -notlike '*--custom-trusted-root*') 'Without a pinned root gh should run once against the live root.'
+    Invoke-Expression $realRunner
+    Remove-Item -LiteralPath $toolsRoot -Recurse -Force
+
+    # 6. Update-VerifierTools replaces the installed tools from a verified archive, and leaves them alone when the
+    #    archive has none or the copy fails.
+    $archiveRoot = Join-Path $testRoot 'archive'
+    New-Item -ItemType Directory -Path (Join-Path $archiveRoot 'tools') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\gh.exe') -Value 'new-gh' -NoNewline
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\trusted_root.jsonl') -Value 'new-root' -NoNewline
+    New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Value 'old-gh' -NoNewline
+    Update-VerifierTools $archiveRoot
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'new-gh') 'The verifier tools were not replaced from the archive.'
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'trusted_root.jsonl') -Raw) -eq 'new-root') 'The trusted root was not replaced from the archive.'
+    Assert (-not (Test-Path "$toolsRoot.new") -and -not (Test-Path "$toolsRoot.old")) 'Update-VerifierTools left staging folders behind.'
+    Remove-Item -LiteralPath (Join-Path $archiveRoot 'tools') -Recurse -Force
+    Update-VerifierTools $archiveRoot
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'new-gh') 'An archive without tools must leave the installed tools alone.'
+    Remove-Item -LiteralPath $toolsRoot -Recurse -Force
 
     # 3g. gh cannot load the Sigstore trusted root (TUF hosts unreachable): no verification ran, so this is an
     #     unavailable verifier. It falls back with a warning on both the bundle and the online path, and is

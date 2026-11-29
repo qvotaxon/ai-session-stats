@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.6.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.5.0...v1.6.0) (2026-11-29)
+
+
+### Features
+
+* publish the installer attestation bundle as a release asset ([#159](https://github.com/qvotaxon/ai-session-stats/issues/159)) ([af07bbe](https://github.com/qvotaxon/ai-session-stats/commit/af07bbeb01b5b7efdd302f3ce42e7a134c224bdf))
+* ship a pinned gh and Sigstore trusted root as the updater's provenance verifier ([#150](https://github.com/qvotaxon/ai-session-stats/issues/150)) ([98ae716](https://github.com/qvotaxon/ai-session-stats/commit/98ae716ffdc7c11e6289cb46f171ae5736a14ff3))
+
+
+### Bug Fixes
+
+* pin the attestation signer workflow in the updater's provenance check ([#144](https://github.com/qvotaxon/ai-session-stats/issues/144)) ([93df60d](https://github.com/qvotaxon/ai-session-stats/commit/93df60d7f3b46695476048149c7cfb5440bbc484))
+* treat a verifier that cannot load the Sigstore trusted root as unavailable, not failed ([#148](https://github.com/qvotaxon/ai-session-stats/issues/148)) ([66bb78c](https://github.com/qvotaxon/ai-session-stats/commit/66bb78c6d483c44595ccbf907d2b41eb264702c7))
+
 ## [1.5.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.4.1...v1.5.0) (2026-11-28)
 
 

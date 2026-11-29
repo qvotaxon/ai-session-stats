@@ -31,6 +31,9 @@ OutputBaseFilename=SessionInsights-Setup
 
 [Files]
 Source: "{#SourceDir}\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The provenance verifier (a pinned gh and the Sigstore trusted root) lives outside {app}: the updater replaces that
+; whole folder from the zip it is verifying, and a verifier inside it would be replaced by the file it is checking.
+Source: "{#SourceDir}\tools\*"; DestDir: "{localappdata}\SessionInsights\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\scripts\uninstall-task.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\scripts\install-task.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\scripts\install-tray.ps1"; Flags: dontcopy
@@ -49,6 +52,7 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 [UninstallDelete]
 ; The updater adds files Setup never logged.
 Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{localappdata}\SessionInsights\tools"
 
 [Code]
 function RunScript(const Name, Arguments: String): Integer;

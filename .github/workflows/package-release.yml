@@ -75,17 +75,37 @@ jobs:
           cp scripts/uninstall-task.ps1 release/app/uninstall-task.ps1
           cp scripts/start-session-insights.ps1 release/app/start-session-insights.ps1
           cp -R scripts release/scripts
+      - name: Fetch the pinned verifier tools
+        run: |
+          # The updater verifies each download with this gh. The pin (version and SHA-256) is the one
+          # place to change it; see CONTRIBUTING.md. The tools are installed outside the app folder.
+          pin=scripts/tools/gh-pin.json
+          asset="$(jq -r .asset "$pin")"
+          version="$(jq -r .version "$pin")"
+          sha256="$(jq -r .sha256 "$pin")"
+          [[ "$asset" == "gh_${version}_windows_amd64.zip" && "$sha256" =~ ^[0-9a-f]{64}$ ]]
+          mkdir -p release/tools
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/cli/cli/releases/download/v${version}/${asset}"
+          echo "${sha256}  $RUNNER_TEMP/$asset" | sha256sum --check
+          unzip -qj "$RUNNER_TEMP/$asset" bin/gh.exe LICENSE -d release/tools
+          mv release/tools/LICENSE release/tools/LICENSE-gh.txt
+          # The Sigstore trusted root, pinned so verification needs no network.
+          gh attestation trusted-root > release/tools/trusted_root.jsonl
+          test -s release/tools/trusted_root.jsonl
+          cp THIRD-PARTY-NOTICES.md release/tools/THIRD-PARTY-NOTICES.md
+          cp "$pin" release/tools/gh-pin.json
       - name: Stage dependency inventory for the SBOM
         run: |
           mkdir -p sbom-source
           cp -R release/app sbom-source/app
+          cp -R release/tools sbom-source/tools
           mkdir -p sbom-source/frontend
           cp pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml
           cp apps/frontend/package.json sbom-source/frontend/package.json
       - name: Package release and checksum
         run: |
           cd release
-          zip -qr ../SessionInsights-win-x64.zip app scripts
+          zip -qr ../SessionInsights-win-x64.zip app scripts tools
           cd ..
           sha256sum SessionInsights-win-x64.zip > SessionInsights-win-x64.zip.sha256
       - name: Generate SBOM

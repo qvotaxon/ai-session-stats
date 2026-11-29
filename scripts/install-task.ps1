@@ -13,6 +13,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# An install that predates the provenance verifier receives it with its first update: that update runs the already
+# installed (older) updater, which calls this script from the new release archive, so the tools are delivered here.
+# Only when none are installed; replacing an installed verifier is the new updater's job, and only after it verified.
+function Install-VerifierToolsIfMissing([string] $archiveRoot, [string] $toolsRoot) {
+    $source = Join-Path $archiveRoot 'tools'
+    if (-not (Test-Path -LiteralPath (Join-Path $source 'gh.exe') -PathType Leaf)) { return }
+    if (Test-Path -LiteralPath (Join-Path $toolsRoot 'gh.exe') -PathType Leaf) { return }
+    $staged = "$toolsRoot.new"
+    Remove-Item -LiteralPath $staged, $toolsRoot -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Test-Path -LiteralPath $staged) -or (Test-Path -LiteralPath $toolsRoot)) { throw "Could not clear $toolsRoot." }
+    Copy-Item -LiteralPath $source -Destination $staged -Recurse
+    if (-not (Test-Path -LiteralPath (Join-Path $staged 'gh.exe') -PathType Leaf)) { throw 'The staged verifier tools are incomplete.' }
+    Move-Item -LiteralPath $staged -Destination $toolsRoot
+}
+
 $taskName = 'SessionInsights'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'apps\backend\src\Web\SessionInsights.Web.csproj'
@@ -56,6 +72,13 @@ else {
 $updater = Join-Path $PSScriptRoot 'update-release.ps1'
 if ((Test-Path $updater) -and -not $SkipUpdaterCopy) {
     Copy-Item $updater (Join-Path $InstallPath 'update-release.ps1') -Force
+}
+if ($PublishedApp -and -not $SkipUpdaterCopy) {
+    try {
+        Install-VerifierToolsIfMissing $repo (Join-Path (Split-Path -Parent $InstallPath) 'tools')
+    } catch {
+        Write-Warning "Could not install the provenance verifier tools: $($_.Exception.Message)"
+    }
 }
 
 $exe = Join-Path $InstallPath 'SessionInsights.Web.exe'

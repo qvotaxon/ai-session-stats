@@ -12,7 +12,7 @@ function Get-ParsedScript([string] $path) {
 # Extract Test-ReleaseProvenance from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
 $functionTexts = @{}
-foreach ($functionName in @('Invoke-GitHubCli', 'Test-ReleaseProvenance')) {
+foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Update-VerifierTools', 'Test-ReleaseProvenance')) {
     $functionAst = $updaterAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -21,6 +21,13 @@ foreach ($functionName in @('Invoke-GitHubCli', 'Test-ReleaseProvenance')) {
     $functionTexts[$functionName] = $functionAst.Extent.Text
     Invoke-Expression $functionAst.Extent.Text
 }
+$installTaskAst = Get-ParsedScript (Join-Path $root 'scripts/install-task.ps1')
+$installFunction = $installTaskAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Install-VerifierToolsIfMissing'
+}, $true)
+if (-not $installFunction) { throw 'Install-VerifierToolsIfMissing not found.' }
+Invoke-Expression $installFunction.Extent.Text
 
 $repository = 'qvotaxon/ai-session-stats'
 $script:logged = @()
@@ -38,6 +45,7 @@ function Assert-Throws([scriptblock] $action, [string] $expected) {
 
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-provenance-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
+$toolsRoot = Join-Path $testRoot 'tools'
 $archivePath = Join-Path $testRoot 'SessionInsights-win-x64.zip'
 $bundlePath = Join-Path $testRoot 'SessionInsights-win-x64.zip.sigstore.json'
 Set-Content -LiteralPath $archivePath -Value 'archive' -NoNewline
@@ -158,6 +166,162 @@ try {
     $env:GH_MOCK_AUTH_EXIT = '1'
     $env:GH_MOCK_OUTPUT = 'verification failed: no matching attestation found'
     Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+
+    # 5. The bundled verifier. Shadow the process runner to record which gh runs and with which arguments.
+    $realRunner = $functionTexts['Invoke-GitHubCli']
+    $script:calls = @()
+    $script:exitCodes = @()
+    $script:outputs = @()
+    $script:timeouts = @()
+    function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds) {
+        $entry = @($gh.Source) + $arguments
+        $script:calls += , $entry
+        $code = if ($script:exitCodes.Count) { $script:exitCodes[0] } else { 0 }
+        if ($script:exitCodes.Count) { $script:exitCodes = @($script:exitCodes | Select-Object -Skip 1) }
+        $output = if ($script:outputs.Count) { $script:outputs[0] } else { 'Error: verifying with issuer "sigstore.dev"' }
+        if ($script:outputs.Count) { $script:outputs = @($script:outputs | Select-Object -Skip 1) }
+        $timedOut = $false
+        if ($script:timeouts.Count) { $timedOut = $script:timeouts[0]; $script:timeouts = @($script:timeouts | Select-Object -Skip 1) }
+        return [pscustomobject]@{ TimedOut = $timedOut; ExitCode = $code; Output = $output }
+    }
+    New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
+    $bundledGh = Join-Path $toolsRoot 'gh.exe'
+    $pinnedRoot = Join-Path $toolsRoot 'trusted_root.jsonl'
+    Set-Content -LiteralPath $bundledGh -Value 'gh' -NoNewline
+
+    # 5a. The bundled gh is preferred over any gh on PATH, by absolute path.
+    $script:ghAvailable = $true
+    $found = Find-GitHubCli
+    Assert ($found.Bundled -and $found.Source -eq $bundledGh) 'The bundled gh is not preferred over the gh on PATH.'
+    Assert ($null -eq $found.TrustedRoot) 'A missing pinned trusted root should not be reported.'
+
+    # 5b. Without a bundled gh the gh on PATH is used, with no pinned root.
+    Remove-Item -LiteralPath $bundledGh
+    $found = Find-GitHubCli
+    Assert ((-not $found.Bundled) -and $found.Source -eq $ghMock) 'Without a bundled gh the gh on PATH should be used.'
+    Set-Content -LiteralPath $bundledGh -Value 'gh' -NoNewline
+
+    # 5c. With a pinned root the bundled gh is run with --custom-trusted-root, so no network is needed.
+    Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
+    $script:calls = @()
+    $script:exitCodes = @(0)
+    $warning = Test-ReleaseProvenance $archivePath $bundlePath
+    Assert ($null -eq $warning) 'A verification with the bundled gh and pinned root should succeed.'
+    Assert ($script:calls.Count -eq 1) 'A successful pinned-root verification should run gh once.'
+    Assert ($script:calls[0][0] -eq $bundledGh) 'The bundled gh was not run by its absolute path.'
+    Assert (($script:calls[0] -join ' ') -like "*--custom-trusted-root $pinnedRoot*") 'The pinned trusted root was not passed to gh.'
+
+    # 5d. A pinned root that rejects the bundle (it can go stale) is retried once with the live root; success there verifies.
+    $script:calls = @()
+    $script:exitCodes = @(1, 0)
+    $warning = Test-ReleaseProvenance $archivePath $bundlePath
+    Assert ($null -eq $warning) 'A stale pinned root should fall back to the live root and verify.'
+    Assert ($script:calls.Count -eq 2) 'A rejected pinned root should be retried once.'
+    Assert (($script:calls[0] -join ' ') -like '*--custom-trusted-root*') 'The first attempt should use the pinned root.'
+    Assert (($script:calls[1] -join ' ') -notlike '*--custom-trusted-root*') 'The retry should use the live root.'
+
+    # 5e. A verification that fails with both roots is fatal (a tampered download fails both).
+    $script:calls = @()
+    $script:exitCodes = @(1, 1)
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert ($script:calls.Count -eq 2) 'A failure with both roots should not be retried again.'
+
+    # 5e-2. The pinned verification ran and failed; if the live-root retry then cannot start (TUF unreachable), the
+    #       genuine failure stands and is fatal. It must not become the unavailable-verifier warning.
+    $script:calls = @()
+    $script:exitCodes = @(1, 1, 1)   # pinned verify, live retry, then the trusted-root probe, which also fails
+    $script:outputs = @('Error: verifying with issuer "sigstore.dev"', 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized')
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    $script:outputs = @()
+
+    # 5e-4. The pinned verification failed and the live-root retry timed out: the pinned failure stands (fatal), it must
+    #       not become the unavailable-verifier warning.
+    $script:calls = @()
+    $script:exitCodes = @(1, 1)
+    $script:timeouts = @($false, $true)
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    $script:timeouts = @()
+
+    # 5e-3. Without a bundle (online verification) the pinned root is not used.
+    $script:calls = @()
+    $script:exitCodes = @(0)
+    $null = Test-ReleaseProvenance $archivePath $null
+    Assert (($script:calls[0] -join ' ') -notlike '*--custom-trusted-root*') 'The pinned root must only be used with a published bundle.'
+
+    # 5f. Without a pinned root file, only the live root is used and there is no retry.
+    Remove-Item -LiteralPath $pinnedRoot
+    $script:calls = @()
+    $script:exitCodes = @(1)
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert ($script:calls.Count -eq 1 -and ($script:calls[0] -join ' ') -notlike '*--custom-trusted-root*') 'Without a pinned root gh should run once against the live root.'
+    Invoke-Expression $realRunner
+    Remove-Item -LiteralPath $toolsRoot -Recurse -Force
+
+    # 6. Update-VerifierTools replaces the installed tools from a verified archive, and leaves them alone when the
+    #    archive has none or the copy fails.
+    $archiveRoot = Join-Path $testRoot 'archive'
+    New-Item -ItemType Directory -Path (Join-Path $archiveRoot 'tools') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\gh.exe') -Value 'new-gh' -NoNewline
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\trusted_root.jsonl') -Value 'new-root' -NoNewline
+    New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Value 'old-gh' -NoNewline
+    # 6a. An archive that was not verified never replaces an installed verifier.
+    Update-VerifierTools $archiveRoot $false
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'old-gh') 'An unverified archive replaced the installed verifier tools.'
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -ne 'new-gh') 'An unverified archive planted its verifier.'
+    # 6b. A verified archive does.
+    Update-VerifierTools $archiveRoot $true
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'new-gh') 'The verifier tools were not replaced from the archive.'
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'trusted_root.jsonl') -Raw) -eq 'new-root') 'The trusted root was not replaced from the archive.'
+    Assert (-not (Test-Path "$toolsRoot.new") -and -not (Test-Path "$toolsRoot.old")) 'Update-VerifierTools left staging folders behind.'
+    # 6c. A leftover staging folder must not turn the copy into a nested folder that loses gh.exe.
+    New-Item -ItemType Directory -Path "$toolsRoot.new\stale" -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\gh.exe') -Value 'newer-gh' -NoNewline
+    Update-VerifierTools $archiveRoot $true
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'newer-gh') 'A leftover staging folder broke the verifier tools refresh.'
+    Remove-Item -LiteralPath (Join-Path $archiveRoot 'tools') -Recurse -Force
+    Update-VerifierTools $archiveRoot $true
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'newer-gh') 'An archive without tools must leave the installed tools alone.'
+    Remove-Item -LiteralPath $toolsRoot -Recurse -Force
+
+    # 6c-2. A staging folder that cannot be cleared (a file held open) must not nest the copy and lose gh.exe: the
+    #       refresh is abandoned and the installed tools stay as they were. File locks are a Windows behaviour.
+    if ($env:OS -eq 'Windows_NT') {
+        New-Item -ItemType Directory -Path (Join-Path $archiveRoot 'tools') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\gh.exe') -Value 'locked-gh' -NoNewline
+        New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Value 'kept-gh' -NoNewline
+        New-Item -ItemType Directory -Path "$toolsRoot.new" -Force | Out-Null
+        $held = [System.IO.File]::Open((Join-Path "$toolsRoot.new" 'held.bin'), 'Create', 'ReadWrite', 'None')
+        try {
+            Update-VerifierTools $archiveRoot $true
+        } finally {
+            $held.Dispose()
+        }
+        Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'kept-gh') 'An uncleared staging folder broke the installed verifier tools.'
+        Remove-Item -LiteralPath "$toolsRoot.new" -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $toolsRoot -Recurse -Force
+        Remove-Item -LiteralPath (Join-Path $archiveRoot 'tools') -Recurse -Force
+    }
+
+    # 6d. An install that predates the tools installs them from an archive that could not be verified.
+    New-Item -ItemType Directory -Path (Join-Path $archiveRoot 'tools') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\gh.exe') -Value 'first-gh' -NoNewline
+    Update-VerifierTools $archiveRoot $false
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'first-gh') 'An install without tools did not receive them.'
+    Remove-Item -LiteralPath $toolsRoot -Recurse -Force
+
+    # 7. The install script (run by the older, already installed updater) delivers the tools to an install that
+    #    predates them, and never replaces tools that are installed.
+    Install-VerifierToolsIfMissing $archiveRoot $toolsRoot
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'first-gh') 'The install script did not deliver the tools to an install without them.'
+    Set-Content -LiteralPath (Join-Path $archiveRoot 'tools\gh.exe') -Value 'planted-gh' -NoNewline
+    Install-VerifierToolsIfMissing $archiveRoot $toolsRoot
+    Assert ((Get-Content -LiteralPath (Join-Path $toolsRoot 'gh.exe') -Raw) -eq 'first-gh') 'The install script replaced installed verifier tools.'
+    Remove-Item -LiteralPath $toolsRoot -Recurse -Force
+    Remove-Item -LiteralPath (Join-Path $archiveRoot 'tools') -Recurse -Force
+    Install-VerifierToolsIfMissing $archiveRoot $toolsRoot
+    Assert (-not (Test-Path -LiteralPath $toolsRoot)) 'The install script created tools from an archive that has none.'
 
     # 3g. gh cannot load the Sigstore trusted root (TUF hosts unreachable): no verification ran, so this is an
     #     unavailable verifier. It falls back with a warning on both the bundle and the online path, and is

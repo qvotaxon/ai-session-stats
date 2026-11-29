@@ -244,6 +244,25 @@ Assert ($workflow -match 'SessionInsights-win-x64\.spdx\.json') 'The workflow do
 Assert ($workflow -match 'SessionInsights-win-x64\.zip\.sigstore\.json') 'The workflow does not publish the provenance bundle for offline verification.'
 Assert ($workflow -match 'pnpm-lock\.yaml') 'The SBOM does not cover the frontend pnpm dependency inventory.'
 
+# The installer's provenance bundle is collected and published for stable releases, like the archive's, so the
+# installer can be verified offline and without a login.
+$attestInstaller = [regex]::Match($workflow, '(?ms)^  attest-installer:\r?\n.*?(?=^  \w)')
+Assert ($attestInstaller.Success) 'The attest-installer job was not found.'
+Assert ($attestInstaller.Value -match '(?m)^        id: attest-installer\r?$') 'The installer attestation step has no id, so its bundle cannot be collected.'
+Assert ($attestInstaller.Value -match 'cp "\$\{\{ steps\.attest-installer\.outputs\.bundle-path \}\}" SessionInsights-Setup\.exe\.sigstore\.json') 'The installer provenance bundle is not collected as SessionInsights-Setup.exe.sigstore.json.'
+Assert ($attestInstaller.Value -match '(?s)name: package-installer-provenance\s+if-no-files-found: error\s+path: SessionInsights-Setup\.exe\.sigstore\.json') 'The installer provenance bundle is not uploaded as a workflow artifact that fails when the file is missing.'
+$publishJob = [regex]::Match($workflow, '(?ms)^  publish:\r?\n.*\z').Value
+Assert ($publishJob.Length -gt 0) 'The publish job was not found.'
+Assert ($publishJob -match "pattern: package-\*") 'The publish job does not download the package-* artifacts, so it would miss the installer bundle.'
+$uploads = [regex]::Match($publishJob, '(?s)if \[\[ "\$PREVIEW" == true \]\]; then\s+gh release upload[^\n]*\n(.*?)\n\s+else\s+gh release upload[^\n]*\n(.*?)\n\s+fi')
+Assert ($uploads.Success) 'The preview and stable release upload lists were not found.'
+Assert ($uploads.Groups[1].Value -notmatch 'sigstore\.json') 'The preview release upload must not include provenance bundles (previews are not attested).'
+Assert ($uploads.Groups[2].Value -match 'SessionInsights-Setup\.exe\.sigstore\.json') 'The stable release does not upload the installer provenance bundle.'
+$stableCheck = [regex]::Match($publishJob, '(?s)if \[\[ "\$PREVIEW" != true \]\]; then\s+gh release view[^\n]*\n(.*?)\n\s+fi')
+Assert ($stableCheck.Success) 'The stable-only asset presence check was not found in the publish job.'
+Assert ($stableCheck.Groups[1].Value -match 'index\("SessionInsights-Setup\.exe\.sigstore\.json"\) != null') 'The stable-only presence check does not require the installer provenance bundle before publishing.'
+Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request attestation permissions.'
+
 # GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even
 # for jobs skipped by `if`. Both callers must therefore grant the attestation scopes as a ceiling.
 $release = Get-Content (Join-Path $root '.github/workflows/release.yml') -Raw
@@ -311,7 +330,7 @@ Assert ($trayText -match '\x27SessionInsights-win-x64\.zip\.sigstore\.json\x27 -
 # checks that the bundle is among the uploaded assets before it publishes.
 Assert ($workflow -match "needs\.attest-archive\.result == 'success' && needs\.attest-installer\.result == 'success'") 'The publish job does not require the attestation jobs for a stable release.'
 Assert ($workflow -match '(?s)SessionInsights-win-x64\.zip\.sigstore\.json\s+\\\s+SessionInsights-win-x64\.spdx\.json') 'The stable publish step does not upload the provenance bundle.'
-Assert ($workflow -match '(?s)index\("SessionInsights-win-x64\.zip\.sigstore\.json"\) != null\)\x27 \| grep -qx true') 'The publish job does not check that the provenance bundle was uploaded before publishing.'
+Assert ($stableCheck.Success -and $stableCheck.Groups[1].Value -match 'index\("SessionInsights-win-x64\.zip\.sigstore\.json"\) != null') 'The stable-only presence check does not require the provenance bundle before publishing.'
 $installTaskText = Get-Content (Join-Path $root 'scripts/install-task.ps1') -Raw
 Assert ($installTaskText -match 'if \(\$PublishedApp -and -not \$SkipUpdaterCopy\) \{\s*try \{\s*Install-VerifierToolsIfMissing \$repo') 'The install script does not deliver the verifier tools to an install that predates them, or does so outside the published-app, non-rollback path.'
 

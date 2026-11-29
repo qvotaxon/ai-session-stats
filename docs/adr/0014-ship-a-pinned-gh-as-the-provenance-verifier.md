@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-11-29). Becomes Accepted when the #146 pull request merges.
+Accepted (2026-11-29)
 
 ## Prologue (Summary)
 

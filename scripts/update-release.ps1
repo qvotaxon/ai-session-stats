@@ -293,7 +293,7 @@ function Update-VerifierTools([string] $archiveRoot, [bool] $verified) {
     $source = Join-Path $archiveRoot 'tools'
     if (-not (Test-Path -LiteralPath (Join-Path $source 'gh.exe') -PathType Leaf)) { return }
     if (-not $verified -and (Test-Path -LiteralPath (Join-Path $toolsRoot 'gh.exe') -PathType Leaf)) {
-        Write-UpdateLog 'Kept the installed provenance verifier tools: this update was not verified.'
+        Write-UpdateLog 'Kept the installed provenance verifier tools: this update was not verified, so its tools were not used.'
         return
     }
     $staged = "$toolsRoot.new"

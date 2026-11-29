@@ -34,8 +34,8 @@ ADR-0014 decided to ship a pinned GitHub CLI and Sigstore trusted root next to t
 
 - Positive: an attacker who replaces the archive and its checksum can no longer avoid verification by removing the bundle or by hiding the verifier.
 - Positive: the user-facing messages say what happened and what to do, and every refusal leaves the install as it was.
-- Negative: an update can be refused when nothing is wrong, for example when the verifier does not respond in time or the bundle upload failed; the user retries later, or runs Setup again if the tools are missing or damaged.
+- Negative: an update can be refused when nothing is wrong, for example when the verifier does not respond in time; the user retries later, or runs Setup again if the tools are missing or damaged.
 - Negative: the first update of an install that predates the tools is still accepted on its checksum, because only the older updater can run it.
-- Negative: a stable release that forgot to publish its bundle blocks updates until a corrected release is published.
-- Follow-up: #154 adds verified first installs through an install script.
-- Follow-up: #155 and #158 make releases immutable.
+- Negative: a stable release published or edited by hand without its bundle, or whose bundle is removed after publication while releases are still mutable, blocks updates until a corrected release is published. The release workflow itself does not publish a stable release without its bundle.
+- Follow-up: #154 adds verified first installs through an install script (trigger: #153, which publishes the installer bundle, is merged).
+- Follow-up: the owner enables immutable releases (decision recorded in #155) once #158, which gives each preview its own tag, has merged.

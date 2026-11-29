@@ -286,16 +286,23 @@ function Find-GitHubCli {
     return $null
 }
 
-# Replaces the installed verifier tools with the ones in a release archive that has already been verified (or, for
-# an install that predates the tools, accepted on its checksum). Never used for the archive that is being verified.
-function Update-VerifierTools([string] $archiveRoot) {
+# Replaces the installed verifier tools with the ones in a release archive, but only when that archive was verified,
+# or when no verifier is installed yet (an install that predates the tools, whose archive had nothing to verify it).
+# An archive that was accepted on its checksum alone never replaces a verifier that is already installed.
+function Update-VerifierTools([string] $archiveRoot, [bool] $verified) {
     $source = Join-Path $archiveRoot 'tools'
     if (-not (Test-Path -LiteralPath (Join-Path $source 'gh.exe') -PathType Leaf)) { return }
+    if (-not $verified -and (Test-Path -LiteralPath (Join-Path $toolsRoot 'gh.exe') -PathType Leaf)) {
+        Write-UpdateLog 'Kept the installed provenance verifier tools: this update was not verified.'
+        return
+    }
     $staged = "$toolsRoot.new"
     $previous = "$toolsRoot.old"
     try {
         Remove-Item -LiteralPath $staged, $previous -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $staged) { throw "Could not clear $staged." }
         Copy-Item -LiteralPath $source -Destination $staged -Recurse
+        if (-not (Test-Path -LiteralPath (Join-Path $staged 'gh.exe') -PathType Leaf)) { throw 'The staged verifier tools are incomplete.' }
         if (Test-Path -LiteralPath $toolsRoot) { Move-Item -LiteralPath $toolsRoot -Destination $previous }
         Move-Item -LiteralPath $staged -Destination $toolsRoot
         Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
@@ -490,7 +497,7 @@ try {
     if ($oldTrayInstalled) {
         & (Join-Path $packageRoot 'scripts\install-tray.ps1') -InstallPath $InstallPath -Port $Port
     }
-    Update-VerifierTools $packageRoot
+    Update-VerifierTools $packageRoot (-not $provenanceWarning)
     Write-UpdateLog "Updated successfully to $ExpectedTag. Previous app retained at $backupPath."
 }
 catch {

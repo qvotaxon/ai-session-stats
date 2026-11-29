@@ -24,15 +24,16 @@ The updater verifies each downloaded archive with `gh attestation verify` (#100)
 - The release build downloads one pinned `gh` for Windows, checks its SHA-256 against `scripts/tools/gh-pin.json` (the single place that records the version and hash), and fetches the Sigstore trusted root with `gh attestation trusted-root`. These go in a `tools` folder in the release archive, with the `gh` licence and `THIRD-PARTY-NOTICES.md`.
 - Setup installs `tools` to `%LOCALAPPDATA%\SessionInsights\tools`, outside the `app` folder that the updater swaps.
 - The updater runs the installed `gh` by absolute path in preference to any `gh` on `PATH`, with `--custom-trusted-root` pointing at the pinned root. If the pinned root rejects a bundle (it can go stale when Sigstore rotates), the updater retries once against the live root; a tampered download fails both.
-- After an archive has been verified and the new version is healthy, the updater replaces the installed `tools` with the archive's. An archive's `gh` is never used to verify that same archive. An install that predates the tools has no verifier, so its first update is accepted on its checksum, as today, and installs the tools.
+- After an archive has been verified and the new version is healthy, the updater replaces the installed `tools` with the archive's. An archive accepted on its checksum alone never replaces an installed verifier, and an archive's `gh` is never used to verify that same archive. An install that predates the tools has no verifier, so its first update is accepted on its checksum, as today. The older updater already on that machine runs the new `install-task.ps1` from the archive, which installs the tools when none exist, so every later update is verified.
 - The `gh` pin is bumped by hand (see `CONTRIBUTING.md`). We do not add `gh` or the trusted root to the repository, and we do not change the fallback when no verifier is available; that is #147.
 
 ## Consequences (Results)
 
-- Positive: verification is available on every install that has the tools, without a login or network access; an install that predates them gets them with its next update.
+- Positive: a published bundle is verified on every install that has the tools, without a login or network access; an install that predates them gets them with its next update.
 - Positive: the verifier cannot be replaced by the archive it checks.
 - Negative: about 42 MB more on disk, and about 15 MB more to download for every update, because the tools travel in each archive so that existing installs receive them.
 - Negative: `gh` becomes ours to bump, and a stale pinned root costs a network round trip until the next verified update refreshes it.
 - Negative: the first update of an install that predates the tools is not verified.
+- Negative: a release that publishes no bundle is still accepted on its checksum with a warning until verification becomes mandatory (#147), so the bundled verifier does not by itself close that downgrade.
 - Follow-up: #147 makes verification mandatory once the tools are on installed machines (trigger: this ADR accepted and released).
 - Follow-up: #101 covers verifying a first install, which this decision does not.

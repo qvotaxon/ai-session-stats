@@ -282,5 +282,8 @@ Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The
 $healthIndex = $updaterText.IndexOf('did not become healthy')
 $toolsIndex = $updaterText.IndexOf('Update-VerifierTools $packageRoot')
 Assert ($healthIndex -gt 0 -and $toolsIndex -gt $healthIndex) 'The verifier tools must be replaced only after the update is verified and healthy.'
+Assert ($updaterText -match 'Update-VerifierTools \$packageRoot \(-not \$provenanceWarning\)') 'The verifier tools must be replaced only from an archive whose provenance was verified.'
+$installTaskText = Get-Content (Join-Path $root 'scripts/install-task.ps1') -Raw
+Assert ($installTaskText -match 'Install-VerifierToolsIfMissing \$repo') 'The install script does not deliver the verifier tools to an install that predates them.'
 
 Write-Host 'Release readiness tests passed.'

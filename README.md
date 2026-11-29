@@ -74,7 +74,25 @@ after a response). This does not read Claude credentials or expose API-credit ba
 
 Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The installer, Start Menu shortcut, and tray show a local startup page until the server is available, then open http://localhost:5180 automatically. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
 
+For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
+
 Updates are applied by the tray, not by the installer, so you only need Setup once. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in `THIRD-PARTY-NOTICES.md`.
+
+### Verified install
+
+`scripts/install.ps1` downloads the installer, checks where it came from, and only then runs it. It needs no `gh` and no login on the machine. It downloads a pinned GitHub CLI to a temporary folder (checking its SHA-256 against a constant in the script), downloads `SessionInsights-Setup.exe` and its attestation bundle `SessionInsights-Setup.exe.sigstore.json` for a stable release, resolves the commit of that release's tag, and runs `gh attestation verify` with the repository, the packaging workflow as signer, no self-hosted runners, the bundle, and that commit. If anything fails it stops before Setup starts and removes the temporary files. It is hosted in this repository and fetched from GitHub, like the installer and the updater.
+
+Download it, read it, then run it:
+
+```powershell
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/qvotaxon/ai-session-stats/main/scripts/install.ps1 -OutFile install.ps1
+# read install.ps1 first, then:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`-Version 1.6.0` installs a specific stable release; without it the latest stable release is used. A one-line form exists, `irm https://raw.githubusercontent.com/qvotaxon/ai-session-stats/main/scripts/install.ps1 | iex`, but it runs remote code you have not read, so prefer the form above.
+
+What the script verifies: the installer was built by this repository's packaging workflow on a GitHub-hosted runner, from the commit of the release you asked for, and matches its attestation. What it does not: that the code is harmless, or that the repository, its workflows or its maintainers' accounts are uncompromised; the installer is not code-signed. It does not mark the downloaded file as coming from the internet, as a browser download would. It needs `github.com`, `api.github.com`, `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, and GitHub's unauthenticated API limit of 60 requests per hour is enough for it. It refuses a release that publishes no installer bundle, so it works for releases from the first one that carries the bundle (release 1.5.0 and earlier have none); for those, and as an alternative to the script, download `SessionInsights-Setup.exe` directly or verify it by hand as described under [Verify a release](#verify-a-release).
 
 The web server starts before report history is restored and sessions are indexed. Opening
 http://localhost:5180 during that initialization shows a loader and opens the dashboard

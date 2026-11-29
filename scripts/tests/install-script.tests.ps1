@@ -1,0 +1,294 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$installScript = Join-Path $root 'scripts/install.ps1'
+
+# Dot-sourcing defines the functions and the constants without running the installation.
+. $installScript
+
+function Assert([bool] $condition, [string] $message) {
+    if (-not $condition) { throw $message }
+}
+function Assert-Throws([scriptblock] $action, [string] $expected) {
+    try { & $action } catch {
+        if ($_.Exception.Message -like "*$expected*") { return }
+        throw "Expected an error containing '$expected' but got: $($_.Exception.Message)"
+    }
+    throw "Expected an error containing '$expected'."
+}
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-install-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
+
+# The pinned values in the script, captured before the tests substitute a fake archive's hash.
+$scriptGhSha256 = $ghSha256
+$scriptGhVersion = $ghVersion
+$scriptGhAsset = $ghAsset
+
+function New-FakeGhZip([string] $path, [string] $entryName) {
+    $archive = [System.IO.Compression.ZipFile]::Open($path, 'Create')
+    try {
+        $entry = $archive.CreateEntry($entryName)
+        $stream = $entry.Open()
+        try {
+            $bytes = [System.Text.Encoding]::ASCII.GetBytes('fake gh')
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+    } finally { $archive.Dispose() }
+}
+
+$goodZip = Join-Path $testRoot 'gh-good.zip'
+New-FakeGhZip $goodZip 'bin/gh.exe'
+$goodZipHash = (Get-FileHash -LiteralPath $goodZip -Algorithm SHA256).Hash
+$noGhZip = Join-Path $testRoot 'gh-nogh.zip'
+New-FakeGhZip $noGhZip 'bin/other.exe'
+
+$tag = 'v9.9.9'
+$commitA = 'a' * 40
+$commitB = 'b' * 40
+$downloadBase = "https://github.com/$repository/releases/download/$tag/"
+
+function New-Release([bool] $withBundle = $true, [bool] $draft = $false, [bool] $prerelease = $false, [string] $installerUrl = ($downloadBase + 'SessionInsights-Setup.exe')) {
+    $assets = @([pscustomobject]@{ name = 'SessionInsights-Setup.exe'; state = 'uploaded'; browser_download_url = $installerUrl })
+    if ($withBundle) {
+        $assets += [pscustomobject]@{ name = 'SessionInsights-Setup.exe.sigstore.json'; state = 'uploaded'; browser_download_url = ($downloadBase + 'SessionInsights-Setup.exe.sigstore.json') }
+    }
+    return [pscustomobject]@{ tag_name = $tag; draft = $draft; prerelease = $prerelease; assets = $assets }
+}
+
+# --- Mocks: no network, no real gh, no real Setup ---
+function Invoke-RestMethod {
+    param($Uri, $Headers, $TimeoutSec)
+    $script:restCalls += $Uri
+    if ($script:restFailure) { throw $script:restFailure }
+    if ($Uri -like '*/releases/latest') { return $script:release }
+    if ($Uri -like '*/releases/tags/*') { return $script:release }
+    if ($Uri -like '*/git/ref/tags/*') { return [pscustomobject]@{ object = $script:tagObject } }
+    if ($Uri -like '*/git/tags/*') { return [pscustomobject]@{ object = $script:annotatedTarget } }
+    throw "Unexpected request $Uri"
+}
+function Invoke-WebRequest {
+    param($Uri, $OutFile, $Headers, [switch] $UseBasicParsing, $TimeoutSec)
+    $script:downloads += $Uri
+    if ($Uri -like '*gh_*windows_amd64.zip') { Copy-Item -LiteralPath $script:ghZip -Destination $OutFile; return }
+    if ($Uri -like '*.sigstore.json') { Set-Content -LiteralPath $OutFile -Value '{}' -NoNewline; return }
+    Set-Content -LiteralPath $OutFile -Value 'installer' -NoNewline
+}
+function Invoke-Verifier([string] $ghPath, [string[]] $arguments, [int] $timeoutMilliseconds, [string] $configDirectory) {
+    $script:events += 'verify'
+    $script:verifierCalls += , $arguments
+    $script:verifierConfigDirs += $configDirectory
+    if ($script:verifierResult) { return $script:verifierResult }
+    # A stand-in for the real check: it passes only when the commit given matches the one the certificate records.
+    $digestIndex = [array]::IndexOf($arguments, '--source-digest')
+    if ($digestIndex -lt 0 -or $arguments[$digestIndex + 1] -ne $script:certificateCommit) {
+        return [pscustomobject]@{ TimedOut = $false; ExitCode = 1; Output = 'Error: expected SourceRepositoryDigest to match' }
+    }
+    return [pscustomobject]@{ TimedOut = $false; ExitCode = 0; Output = '' }
+}
+function Start-Setup([string] $installerPath) {
+    $script:events += 'setup'
+    $script:setupCalls += $installerPath
+    $script:setupExisted = Test-Path -LiteralPath $installerPath
+}
+function Write-Step([string] $message) { $script:messages += $message }
+
+function Reset-Scenario {
+    $script:release = New-Release
+    $script:tagObject = [pscustomobject]@{ type = 'commit'; sha = $commitA; url = "$apiRoot/git/commits/$commitA" }
+    $script:annotatedTarget = $null
+    $script:certificateCommit = $commitA
+    $script:ghZip = $goodZip
+    $script:restFailure = $null
+    $script:verifierResult = $null
+    $script:restCalls = @(); $script:downloads = @(); $script:events = @(); $script:messages = @()
+    $script:verifierCalls = @(); $script:verifierConfigDirs = @(); $script:setupCalls = @(); $script:setupExisted = $false
+    Set-Variable -Name ghSha256 -Scope Script -Value $goodZipHash
+}
+function Get-TempWorkDirs { @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'SessionInsights-install-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'SessionInsights-install-test-*' }) }
+
+try {
+    $before = (Get-TempWorkDirs).Count
+
+    # 1. The pinned values equal scripts/tools/gh-pin.json, so a bump cannot leave the script stale.
+    $pin = Get-Content -LiteralPath (Join-Path $root 'scripts/tools/gh-pin.json') -Raw | ConvertFrom-Json
+    Assert ($scriptGhVersion -eq $pin.version) 'The install script pins a different gh version than scripts/tools/gh-pin.json.'
+    Assert ($scriptGhAsset -eq $pin.asset) 'The install script pins a different gh asset than scripts/tools/gh-pin.json.'
+    Assert ($scriptGhSha256 -eq $pin.sha256) 'The install script pins a different gh SHA-256 than scripts/tools/gh-pin.json.'
+
+    # 2. The verification passes the identity flags, the bundle and the requested release's commit.
+    Reset-Scenario
+    Test-InstallerProvenance 'gh.exe' 'Setup.exe' 'Setup.exe.sigstore.json' $commitA 'cfg'
+    $joined = $script:verifierCalls[0] -join ' '
+    Assert ($joined -like "*attestation verify Setup.exe*") 'The installer is not the verified subject.'
+    Assert ($joined -like "*--repo $repository*") 'The verification does not pin the repository.'
+    Assert ($joined -like "*--signer-workflow $signerWorkflow*") 'The verification does not pin the signer workflow.'
+    Assert ($signerWorkflow -eq 'qvotaxon/ai-session-stats/.github/workflows/package-release.yml') 'The signer workflow is not the packaging workflow.'
+    Assert ($joined -like '*--deny-self-hosted-runners*') 'The verification does not deny self-hosted runners.'
+    Assert ($joined -like '*--bundle Setup.exe.sigstore.json*') 'The verification does not use the published bundle.'
+    Assert ($joined -like "*--source-digest $commitA*") 'The verification does not tie the installer to the release commit.'
+    Assert ($joined -like '*--source-ref refs/heads/main*') 'The verification does not pin the source ref.'
+
+    # 3. A successful run downloads, verifies, says what it did, launches Setup once after the check and cleans up.
+    Reset-Scenario
+    Install-SessionInsights ''
+    Assert ($script:events.Count -eq 2 -and $script:events[0] -eq 'verify' -and $script:events[1] -eq 'setup') 'Setup must start once, and only after the verification.'
+    Assert ($script:setupExisted) 'Setup was started on a file that did not exist.'
+    Assert ($script:verifierCalls[0] -contains $commitA) 'The release commit was not passed to the verification.'
+    Assert ($script:restCalls[0] -like '*/releases/latest') 'Without -Version the latest stable release should be used.'
+    Assert (@($script:downloads | Where-Object { $_ -like "*cli/cli/releases/download/v$scriptGhVersion/*" }).Count -eq 1) 'The pinned gh should be downloaded once.'
+    Assert (@($script:downloads | Where-Object { $_ -like '*SessionInsights-Setup.exe' }).Count -eq 1) 'The installer should be downloaded once.'
+    Assert (@($script:downloads | Where-Object { $_ -like '*SessionInsights-Setup.exe.sigstore.json' }).Count -eq 1) 'The bundle should be downloaded once.'
+    $text = $script:messages -join "`n"
+    Assert ($text -like '*Verified:*' -and $text -like '*Not verified:*') 'The script must say what it verified and what it did not.'
+    Assert ($text -like '*does not mark the file as downloaded from the internet*') 'The script must say that it applies no Mark of the Web.'
+    Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed.'
+
+    # 3b. The commit verified against is the one the requested tag resolves to, whatever it is.
+    Reset-Scenario
+    $script:tagObject = [pscustomobject]@{ type = 'commit'; sha = $commitB; url = "$apiRoot/git/commits/$commitB" }
+    $script:certificateCommit = $commitB
+    Install-SessionInsights '9.9.9'
+    Assert ($script:verifierCalls[0] -contains $commitB -and $script:verifierCalls[0] -notcontains $commitA) 'The verification must use the commit the requested tag resolves to.'
+    Assert (@($script:events | Where-Object { $_ -eq 'setup' }).Count -eq 1) 'Setup should start after a verification against the resolved commit.'
+
+    # 4. A gh download that does not match the pinned hash aborts before anything else.
+    Reset-Scenario
+    Set-Variable -Name ghSha256 -Scope Script -Value ('0' * 64)
+    Assert-Throws { Install-SessionInsights '' } 'pinned SHA-256'
+    Assert ($script:events.Count -eq 0) 'Nothing may run after a hash mismatch.'
+    Assert (@($script:downloads | Where-Object { $_ -like '*SessionInsights-Setup.exe*' }).Count -eq 0) 'The installer must not be downloaded after a hash mismatch.'
+    Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed after a hash mismatch.'
+
+    # 4b. A gh archive without gh.exe aborts.
+    Reset-Scenario
+    $script:ghZip = $noGhZip
+    Set-Variable -Name ghSha256 -Scope Script -Value ((Get-FileHash -LiteralPath $noGhZip -Algorithm SHA256).Hash)
+    Assert-Throws { Install-SessionInsights '' } 'does not contain gh.exe'
+    Assert ($script:events.Count -eq 0) 'Nothing may run when gh.exe is missing from its archive.'
+
+    # 5. A failed verification aborts: Setup does not start and the temporary files are removed.
+    Reset-Scenario
+    $script:verifierResult = [pscustomobject]@{ TimedOut = $false; ExitCode = 1; Output = 'Error: verifying with issuer "sigstore.dev"' }
+    Assert-Throws { Install-SessionInsights '' } 'failed build provenance verification'
+    Assert (@($script:events | Where-Object { $_ -eq 'setup' }).Count -eq 0) 'Setup must not start after a failed verification.'
+    Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed after a failed verification.'
+
+    # 6. A verifier that does not respond aborts.
+    Reset-Scenario
+    $script:verifierResult = [pscustomobject]@{ TimedOut = $true; ExitCode = $null; Output = '' }
+    Assert-Throws { Install-SessionInsights '' } 'did not respond'
+    Assert (@($script:events | Where-Object { $_ -eq 'setup' }).Count -eq 0) 'Setup must not start after a verifier time-out.'
+
+    # 7. Unreachable Sigstore trusted root: a clear message, and Setup does not start. Look-alike output is a plain failure.
+    Reset-Scenario
+    $script:verifierResult = [pscustomobject]@{ TimedOut = $false; ExitCode = 1; Output = 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized' }
+    Assert-Throws { Install-SessionInsights '' } 'Sigstore trusted root could not be loaded'
+    Assert (@($script:events | Where-Object { $_ -eq 'setup' }).Count -eq 0) 'Setup must not start when the trusted root cannot be loaded.'
+    $script:verifierResult = [pscustomobject]@{ TimedOut = $false; ExitCode = 1; Output = 'Error: x no valid Sigstore verifiers could be initialized' }
+    Assert-Throws { Install-SessionInsights '' } 'failed build provenance verification'
+
+    # 8. A release without the attestation bundle aborts before downloading anything but metadata.
+    Reset-Scenario
+    $script:release = New-Release $false
+    Assert-Throws { Install-SessionInsights '' } 'no attestation bundle'
+    Assert ($script:downloads.Count -eq 0) 'Nothing may be downloaded for a release without a bundle.'
+    Assert ($script:events.Count -eq 0) 'Nothing may run for a release without a bundle.'
+
+    # 9. The installer must be tied to the REQUESTED release: a commit that differs from the one the certificate
+    #    records aborts, and Setup does not start.
+    Reset-Scenario
+    $script:certificateCommit = $commitB
+    Assert-Throws { Install-SessionInsights '' } 'failed build provenance verification'
+    Assert ($script:verifierCalls[0] -contains $commitA) 'The commit of the requested release must be the one verified against.'
+    Assert (@($script:events | Where-Object { $_ -eq 'setup' }).Count -eq 0) 'Setup must not start when the installer does not belong to the requested release.'
+
+    # 10. Resolving the release tag's commit: lightweight, annotated, and refusals.
+    Reset-Scenario
+    Assert ((Resolve-TagCommit $tag) -eq $commitA) 'A lightweight tag should resolve to its commit.'
+    $script:tagObject = [pscustomobject]@{ type = 'tag'; sha = ('c' * 40); url = "$apiRoot/git/tags/$('c' * 40)" }
+    $script:annotatedTarget = [pscustomobject]@{ type = 'commit'; sha = $commitB; url = '' }
+    Assert ((Resolve-TagCommit $tag) -eq $commitB) 'An annotated tag should be followed to its commit.'
+    $script:tagObject = [pscustomobject]@{ type = 'tag'; sha = ('c' * 40); url = 'https://example.org/git/tags/x' }
+    Assert-Throws { Resolve-TagCommit $tag } 'unexpected annotated tag address'
+    $script:tagObject = [pscustomobject]@{ type = 'tree'; sha = $commitA; url = '' }
+    Assert-Throws { Resolve-TagCommit $tag } 'Could not resolve the commit'
+    $script:tagObject = [pscustomobject]@{ type = 'commit'; sha = 'not-a-sha'; url = '' }
+    Assert-Throws { Resolve-TagCommit $tag } 'Could not resolve the commit'
+
+    # 11. Release selection: -Version, drafts and prereleases, a tag that differs, assets from elsewhere.
+    Reset-Scenario
+    Install-SessionInsights '9.9.9'
+    Assert ($script:restCalls[0] -like '*/releases/tags/v9.9.9') '-Version 9.9.9 should select tag v9.9.9.'
+    Reset-Scenario
+    Install-SessionInsights 'v9.9.9'
+    Assert ($script:restCalls[0] -like '*/releases/tags/v9.9.9') '-Version v9.9.9 should select tag v9.9.9.'
+    foreach ($bad in @('1.2', 'latest', '1.2.3-preview', '1.2.3-preview.4', '../x')) {
+        Reset-Scenario
+        Assert-Throws { Install-SessionInsights $bad } 'not a stable version'
+        Assert ($script:downloads.Count -eq 0 -and $script:events.Count -eq 0) "Nothing may run for the version '$bad'."
+    }
+    Reset-Scenario; $script:release = New-Release $true $true $false
+    Assert-Throws { Install-SessionInsights '' } 'not a published stable release'
+    Reset-Scenario; $script:release = New-Release $true $false $true
+    Assert-Throws { Install-SessionInsights '' } 'not a published stable release'
+    Reset-Scenario; $script:release.tag_name = 'v1.0.0'
+    Assert-Throws { Install-SessionInsights '9.9.9' } 'not a published stable release'
+    Reset-Scenario; $script:release = New-Release $true $false $false 'https://example.org/SessionInsights-Setup.exe'
+    Assert-Throws { Install-SessionInsights '' } 'unexpected download address'
+    Assert ($script:downloads.Count -eq 0) 'Nothing may be downloaded from an unexpected address.'
+
+    # 12. GitHub unreachable or rate-limited: a clear message, nothing runs.
+    Reset-Scenario
+    $script:restFailure = 'rate limit exceeded'
+    Assert-Throws { Install-SessionInsights '' } 'rate limit'
+    Assert ($script:events.Count -eq 0 -and $script:downloads.Count -eq 0) 'Nothing may run when GitHub cannot be read.'
+    Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed after a GitHub error.'
+
+    # 13. The script never writes a Mark of the Web, and does not read the machine's gh configuration or PATH.
+    $scriptText = Get-Content -LiteralPath $installScript -Raw
+    Assert ($scriptText -notmatch 'Zone\.Identifier') 'The script must not write a Mark of the Web.'
+    Assert ($scriptText -notmatch 'Get-Command') 'The script must not look up a gh on PATH.'
+    Reset-Scenario
+    Install-SessionInsights ''
+    Assert ($script:verifierConfigDirs[0] -like '*gh-config') 'gh must run with its own configuration folder.'
+}
+finally {
+    Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# --- The real process runner, with the PowerShell host standing in for gh ---
+Remove-Item Function:\Invoke-Verifier
+. $installScript
+$hostPath = (Get-Process -Id $PID).Path
+$configDir = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-install-cfg-' + [guid]::NewGuid().ToString('N'))
+try {
+    $ok = Invoke-Verifier $hostPath @('-NoProfile', '-Command', 'Write-Output out; [Console]::Error.WriteLine("err"); exit 3') 30000 $configDir
+    Assert ((-not $ok.TimedOut) -and $ok.ExitCode -eq 3) 'The real runner must report the exit code.'
+    Assert ($ok.Output -like '*out*' -and $ok.Output -like '*err*') 'The real runner must capture stdout and stderr.'
+
+    $env:GH_CONFIG_DIR = 'not-the-config-dir'
+    $cfg = Invoke-Verifier $hostPath @('-NoProfile', '-Command', 'Write-Output $env:GH_CONFIG_DIR') 30000 $configDir
+    Remove-Item Env:\GH_CONFIG_DIR -ErrorAction SilentlyContinue
+    Assert ($cfg.Output.Trim() -eq $configDir) 'The real runner must give gh its own configuration folder.'
+
+    $echoScript = Join-Path $configDir 'echo.ps1'
+    New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+    Set-Content -LiteralPath $echoScript -Value 'param($value) Write-Output ("[" + $value + "]")'
+    $quoted = Invoke-Verifier $hostPath @('-NoProfile', '-File', $echoScript, 'a b\') 30000 $configDir
+    Assert ($quoted.ExitCode -eq 0 -and $quoted.Output -like '*[a b\]*') 'The real runner must quote arguments with spaces and a trailing backslash.'
+
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $slow = Invoke-Verifier $hostPath @('-NoProfile', '-Command', 'Start-Sleep -Seconds 20') 800 $configDir
+    $stopwatch.Stop()
+    Assert ($slow.TimedOut -and $null -eq $slow.ExitCode) 'A verifier that does not finish must be reported as timed out.'
+    Assert ($stopwatch.Elapsed.TotalSeconds -lt 15) 'A stalled verifier was not stopped by the time limit.'
+
+    Assert-Throws { Invoke-Verifier (Join-Path $configDir 'missing-gh.exe') @('version') 30000 $configDir } 'could not be started'
+} finally {
+    Remove-Item Env:\GH_CONFIG_DIR -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $configDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Write-Host 'Install script tests passed.'

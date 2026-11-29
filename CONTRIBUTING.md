@@ -66,7 +66,7 @@ The updater verifies releases with a pinned GitHub CLI that Setup installs and e
 
 1. Pick a stable `cli/cli` release. Download `gh_<version>_windows_amd64.zip` and `gh_<version>_checksums.txt` into a new empty folder and treat them as untrusted.
 2. Check the zip's SHA-256 against the checksums file, and run `gh release verify-asset v<version> gh_<version>_windows_amd64.zip --repo cli/cli`.
-3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed.
+3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, the same three values (`$ghVersion`, `$ghAsset`, `$ghSha256`) in `scripts/install.ps1`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed. `scripts/tests/install-script.tests.ps1` fails when the script and the pin differ.
 4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
 
 ## Architecture Decision Records

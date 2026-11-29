@@ -8,7 +8,7 @@
 
 ## Goal
 
-Updates are covered: the tray verifies each stable archive with a pinned `gh` and a pinned Sigstore trusted root that Setup installs outside the updater's folder (ADR-0014, #146), and #147 makes that verification mandatory. A **first install** gets none of this. `SessionInsights-Setup.exe` cannot vouch for itself, so the first verification has to come from something the user already trusts. There is no Authenticode certificate. This investigation decides how a user can get a provenance-verified first install, or something comparably strong, without one.
+Updates are covered: the tray verifies each stable archive with a pinned `gh` and a pinned Sigstore trusted root that Setup installs outside the updater's folder (ADR-0014, #146), and #147 will make that verification mandatory. A **first install** gets none of this. `SessionInsights-Setup.exe` cannot vouch for itself, so the first verification has to come from something the user already trusts. There is no Authenticode certificate. This investigation decides how a user can get a provenance-verified first install, or something comparably strong, without one.
 
 ## The problem in one paragraph
 
@@ -42,12 +42,12 @@ So the cryptographic check works offline and unauthenticated **once a bundle fil
 
 ### Two pitfalls found while building the prototype
 
-- **Re-encoding the bundle breaks it.** The REST response nests the bundle. Writing it back out through code that mishandled UTF-8 produced a file that failed verification; with UTF-8 handled correctly every serialisation (default, compact, indented) verified. The bundle contains a signed transparency-log checkpoint with a non-ASCII dash, so the text encoding is part of what is signed. Anything that extracts the bundle from the REST response must read and write UTF-8 exactly (a naive default code page, or Windows PowerShell 5.1's handling of a response without a charset, is the risk). A published `.sigstore.json` release asset avoids the problem, because it is copied as bytes.
+- **Re-encoding the bundle breaks it.** The REST response nests the bundle. Writing it back out through code that mishandled UTF-8 produced a file that failed verification; with UTF-8 handled correctly every serialisation (default, compact, indented) verified. The bundle contains a transparency-log checkpoint whose signature line includes a non-ASCII dash that the verifier's parser needs, so the text must survive byte for byte. Anything that extracts the bundle from the REST response must read and write UTF-8 exactly (a naive default code page is the risk; the API itself returns `application/json; charset=utf-8`). A published `.sigstore.json` release asset avoids the problem, because it is copied as bytes.
 - **`bundle_url` is not a plain file.** The `bundle_url` in the REST response returns a compressed blob, not the JSON, so it cannot be fed to `gh` as is.
 
 ### Mark of the Web
 
-A file written by `Invoke-WebRequest` carries no `Zone.Identifier` stream, in both PowerShell 7 and Windows PowerShell 5.1 (checked on a downloaded asset). Browsers do add it. SmartScreen's reputation prompt keys off that mark (*docs only*), so a `Setup.exe` fetched by a script would not trigger the prompt a browser download of the unsigned installer would. `winget` is different: its release notes describe marking the download as Internet zone, checking the SHA-256 and only then deciding whether to lower the mark (*docs only*). SmartScreen and Smart App Control behaviour for an unsigned, low-reputation installer was **not** tested here.
+A file written by `Invoke-WebRequest` carries no `Zone.Identifier` stream, in both PowerShell 7 and Windows PowerShell 5.1 (checked on a downloaded asset). Browsers do add it. SmartScreen's reputation prompt keys off that mark (*docs only*), so, by inference (not tested), a `Setup.exe` fetched by a script would not trigger the prompt a browser download of the unsigned installer would. `winget` is different: its release notes describe marking the download as Internet zone, checking the SHA-256 and only then deciding whether to lower the mark (*docs only*). SmartScreen and Smart App Control behaviour for an unsigned, low-reputation installer was **not** tested here.
 
 ### Releases are not immutable
 
@@ -55,12 +55,12 @@ A file written by `Invoke-WebRequest` carries no `Zone.Identifier` stream, in bo
 
 ## Threat model
 
-What an attestation proves: this exact file was built from this repository by this workflow on a GitHub-hosted runner, at this commit. What it does not prove: that the code is benign, or that the repository, its workflows or the maintainers' accounts were not compromised.
+What an attestation proves: this exact file was built from this repository by this workflow on a GitHub-hosted runner, at the commit recorded in the certificate. What it does not prove: that the code is benign, that the repository, its workflows or the maintainers' accounts were not compromised, or, by itself, which release or version the file is (the attested subject is the file name and its digest). A check that should answer "is this the file for release X" therefore has to tie the verified build to that release, for example by pinning the release's source commit.
 
 | Attacker | Can they get a tampered installer accepted by a verified first install? |
 | --- | --- |
 | Replaces `Setup.exe` (and its `.sha256`) on the release only, for example with a stolen release-asset token | **No**, if the user's verification is anchored outside the release: the replacement has no valid attestation for the repository's workflow. A checksum alone does not stop this, because the checksum sits beside the file. |
-| Replaces `Setup.exe` **and** the published bundle | **No.** A bundle is a signature by the workflow's short-lived identity; they cannot mint one for their binary without running the repository's workflow. They could attach someone else's attestation, which fails the repository and signer checks. |
+| Replaces `Setup.exe` **and** the published bundle | **No.** A bundle is a signature by the workflow's short-lived identity; they cannot mint one for their binary without running the repository's workflow. They could attach someone else's attestation, which fails the repository and signer checks. A genuine attestation of a different build from this repository would pass those two checks, so the check also has to tie the file to the requested release (see the recommendation). |
 | Network attacker without a trusted TLS certificate | **No.** Everything is fetched over TLS from `github.com`/`api.github.com`. |
 | Can push to the default branch or run the release workflow | **Yes.** They would get a validly attested malicious build, and could edit any install script too. Nothing in this document defends against that; it is a repository-access control. |
 | Edits the instructions the user follows (a README or website copy) | **Yes**, for a user who runs the altered command. The trust anchor is wherever the user got the command. |
@@ -72,7 +72,7 @@ The consequence: an attestation check closes the "release assets swapped" class,
 
 | # | Option | Trust anchor | User friction | `gh` needed on the machine | Maintenance | Size | Verdict |
 | - | ------ | ------------ | ------------- | -------------------------- | ----------- | ---- | ------- |
-| 1 | `install.ps1` that verifies, then launches Setup | The script from the repository over TLS, plus a `gh` hash pinned in the script, plus Sigstore's trusted root via TUF | One command; no browser SmartScreen prompt because the script writes the file | No: it downloads a hash-pinned `gh` to a temp folder | A pinned `gh` version and hash to bump (shared with #146's pin), one script | `gh` download of about 15 MB, deleted afterwards | **Recommended** |
+| 1 | `install.ps1` that verifies, then launches Setup | The script from the repository over TLS, plus a `gh` hash pinned in the script, plus Sigstore's trusted root via TUF | One command; no browser SmartScreen prompt, by inference, because the script writes the file | No: it downloads a hash-pinned `gh` to a temp folder | A pinned `gh` version and hash to bump (shared with #146's pin), one script | `gh` download of about 15 MB, deleted afterwards | **Recommended** |
 | 2 | winget manifest | Microsoft's reviewed `winget-pkgs` repository and the manifest's pinned SHA-256 | Lowest: `winget install` | No | A pull request per release, a bot token | None | Good later, not an attestation check; see below |
 | 3 | Documented manual `gh attestation verify` | The user's own `gh` | Highest; most users will skip it | Yes, and a login for the online form | None; already in the README | None | Keep as the fallback |
 | 4 | Pinned `gh.exe` inside the app | None for the first install: it is inside the unverified installer | n/a | n/a | Done in #146 | 42 MB on disk | Does not help the first install |
@@ -88,7 +88,7 @@ The script runs on any Windows machine with Windows PowerShell 5.1 or later and 
 
 1. Download a **specific `gh` Windows release** over TLS and check its SHA-256 against a constant in the script. The hash is the one pinned in `scripts/tools/gh-pin.json`, so there is one place to bump (#146).
 2. Download the release's `SessionInsights-Setup.exe` and its attestation bundle. The cleanest source is a published `SessionInsights-Setup.exe.sigstore.json` release asset, which is copied as bytes; the unauthenticated REST route works but has the encoding pitfall above and the 60-requests-per-hour limit (a shared corporate address can hit it).
-3. Run the temporary `gh attestation verify` with `--repo`, `--signer-workflow` and `--deny-self-hosted-runners`, and `--bundle`. The trusted root comes from `gh`'s own TUF client (it needs `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, which is acceptable for a first install on an online machine), or from a root pinned in the script.
+3. Run the temporary `gh attestation verify` with `--repo`, `--signer-workflow` and `--deny-self-hosted-runners`, and `--bundle`, and tie the file to the requested release: resolve the release tag's commit from the repository and pass it as `--source-digest`, with `--source-ref refs/heads/main` (checked offline with the pinned root against v1.5.0: the tag's commit passes, a different digest or ref fails). The trusted root comes from `gh`'s own TUF client (it needs `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, which is acceptable for a first install on an online machine), or from a root pinned in the script.
 4. Refuse to launch on any failure, delete the temporary files, then start Setup.
 
 The trust anchor is the script as served by the repository over TLS, plus the pinned `gh` hash and Sigstore's root. That is stronger than today's "download and run" because a replaced installer no longer runs. It is **not** stronger against an attacker who can change the script, which is the repository-access class in the threat model. Two ways to run it matter:
@@ -134,7 +134,7 @@ A small downloader that fetches and verifies a payload only moves the problem: t
 2. **Add `scripts/install.ps1`** that downloads a hash-pinned `gh`, verifies the installer against its bundle with the repository, signer and runner checks, refuses on any failure, and only then launches Setup. Document it as the recommended install path, with the *download, read, run* form first, and keep the direct download and the manual `gh attestation verify` step as alternatives.
 3. **Decide separately** whether to turn on immutable releases (option 9) and whether to add a winget manifest later (option 2).
 
-Threat model this covers: a replaced or tampered `Setup.exe` (with or without a replaced bundle), network tampering with a trusted TLS chain, and a stale checksum. It does **not** cover a compromised repository, workflow or maintainer account (a valid attested malicious build), a user who copies a command from an altered page, or a machine that is already compromised. It does not remove the SmartScreen prompt for a user who downloads `Setup.exe` in a browser.
+Threat model this covers, provided the check also ties the file to the requested release: a replaced or tampered `Setup.exe` (with or without a replaced bundle), network tampering (assuming TLS itself is not broken), and a stale checksum. It does **not** cover a compromised repository, workflow or maintainer account (a valid attested malicious build), a user who copies a command from an altered page, or a machine that is already compromised. It does not remove the SmartScreen prompt for a user who downloads `Setup.exe` in a browser.
 
 ### Follow-up issues
 

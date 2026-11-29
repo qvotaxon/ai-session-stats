@@ -45,7 +45,7 @@ Set-Content -LiteralPath $bundlePath -Value '{}' -NoNewline
 
 # A stand-in for the gh executable, run as a child process so its exit code does not stop the test.
 # It prints $env:GH_MOCK_OUTPUT to stdout and $env:GH_MOCK_STDERR to stderr, then exits with
-# $env:GH_MOCK_EXIT. `gh auth status` exits with $env:GH_MOCK_AUTH_EXIT instead, and $env:GH_MOCK_SLEEP
+# $env:GH_MOCK_EXIT. `gh attestation trusted-root` exits with $env:GH_MOCK_ROOT_EXIT (default 0), and `gh auth status` exits with $env:GH_MOCK_AUTH_EXIT instead, and $env:GH_MOCK_SLEEP
 # makes any call stall for that many seconds. The stderr channel lets a case prove a native stderr line does not abort
 # verification before the exit code is read.
 if ($IsWindows -or $env:OS -eq 'Windows_NT') {
@@ -53,7 +53,9 @@ if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     Set-Content -LiteralPath $ghMock -Value @'
 @echo off
 if defined GH_MOCK_SLEEP ping -n %GH_MOCK_SLEEP% 127.0.0.1 >nul
+if not defined GH_MOCK_ROOT_EXIT set GH_MOCK_ROOT_EXIT=0
 if "%~1"=="auth" exit /b %GH_MOCK_AUTH_EXIT%
+if "%~1"=="attestation" if "%~2"=="trusted-root" exit /b %GH_MOCK_ROOT_EXIT%
 if defined GH_MOCK_OUTPUT echo %GH_MOCK_OUTPUT%
 if defined GH_MOCK_STDERR echo %GH_MOCK_STDERR% 1>&2
 exit /b %GH_MOCK_EXIT%
@@ -64,6 +66,7 @@ exit /b %GH_MOCK_EXIT%
 #!/bin/sh
 [ -n "$GH_MOCK_SLEEP" ] && sleep "$GH_MOCK_SLEEP"
 [ "$1" = "auth" ] && exit "${GH_MOCK_AUTH_EXIT:-0}"
+[ "$1" = "attestation" ] && [ "$2" = "trusted-root" ] && exit "${GH_MOCK_ROOT_EXIT:-0}"
 [ -n "$GH_MOCK_OUTPUT" ] && echo "$GH_MOCK_OUTPUT"
 [ -n "$GH_MOCK_STDERR" ] && echo "$GH_MOCK_STDERR" 1>&2
 exit "$GH_MOCK_EXIT"
@@ -156,6 +159,44 @@ try {
     $env:GH_MOCK_OUTPUT = 'verification failed: no matching attestation found'
     Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
 
+    # 3g. gh cannot load the Sigstore trusted root (TUF hosts unreachable): no verification ran, so this is an
+    #     unavailable verifier. It falls back with a warning on both the bundle and the online path, and is
+    #     not reported as a failed verification.
+    $env:GH_MOCK_EXIT = '1'
+    $env:GH_MOCK_AUTH_EXIT = '0'
+    $env:GH_MOCK_ROOT_EXIT = '1'
+    $env:GH_MOCK_OUTPUT = 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized'
+    foreach ($bundle in @($bundlePath, $null)) {
+        $warning = Test-ReleaseProvenance $archivePath $bundle
+        Assert ($warning -and $warning -like '*could not load the Sigstore trusted root*') 'An unreachable Sigstore trusted root should fall back with a warning.'
+        Assert ($warning -like '*SHA-256 checksum only*') 'The trusted-root warning does not say the download was accepted on its checksum only.'
+    }
+
+    # 3h. The start-up message is not trusted by itself: with the root reachable, a verification that fails
+    #     is fatal, never a warning.
+    $env:GH_MOCK_ROOT_EXIT = '0'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+
+    # 3i-a. Only gh's complete start-up message counts. Output that merely contains the same words, or
+    #       differs in case or has extra text, stays fatal even when the root probe fails.
+    $env:GH_MOCK_ROOT_EXIT = '1'
+    foreach ($output in @(
+            'Error: bundle could not be parsed: unknown field "no valid Sigstore verifiers could be initialized"',
+            'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized: extra text',
+            'ERROR CREATING SIGSTORE VERIFIER: NO VALID SIGSTORE VERIFIERS COULD BE INITIALIZED')) {
+        $env:GH_MOCK_OUTPUT = $output
+        Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+        Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+    }
+
+    # 3i. A genuine failed verification stays fatal even when the root probe also fails.
+    $env:GH_MOCK_ROOT_EXIT = '1'
+    $env:GH_MOCK_OUTPUT = 'Error: verifying with issuer "sigstore.dev"'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $null } 'failed build provenance verification'
+    Remove-Item Env:\GH_MOCK_ROOT_EXIT -ErrorAction SilentlyContinue
+
     # 3e. A gh that stalls is killed after the timeout and falls back with a warning; it never hangs.
     $env:GH_MOCK_EXIT = '0'
     $env:GH_MOCK_SLEEP = '4'
@@ -182,6 +223,7 @@ try {
     Remove-Item Env:\GH_MOCK_OUTPUT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_AUTH_EXIT -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_MOCK_ROOT_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
 }
 

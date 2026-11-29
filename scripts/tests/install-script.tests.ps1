@@ -59,8 +59,9 @@ function New-Release([bool] $withBundle = $true, [bool] $draft = $false, [bool] 
 
 # --- Mocks: no network, no real gh, no real Setup ---
 function Invoke-RestMethod {
-    param($Uri, $Headers, $TimeoutSec)
+    param($Uri, $Headers, $TimeoutSec, $MaximumRedirection)
     $script:restCalls += $Uri
+    $script:restRedirects += , $MaximumRedirection
     if ($script:restFailure) { throw $script:restFailure }
     if ($Uri -like '*/releases/latest') { return $script:release }
     if ($Uri -like '*/releases/tags/*') { return $script:release }
@@ -104,7 +105,7 @@ function Reset-Scenario {
     $script:ghZip = $goodZip
     $script:restFailure = $null
     $script:verifierResult = $null
-    $script:restCalls = @(); $script:downloads = @(); $script:events = @(); $script:messages = @()
+    $script:restCalls = @(); $script:restRedirects = @(); $script:downloads = @(); $script:events = @(); $script:messages = @()
     $script:verifierCalls = @(); $script:verifierConfigDirs = @(); $script:setupCalls = @(); $script:setupExisted = $false
     $script:verifierGhPaths = @(); $script:ghExistedAtVerify = @()
     Set-Variable -Name ghSha256 -Scope Script -Value $goodZipHash
@@ -149,6 +150,11 @@ try {
     Assert ((Get-TempWorkDirs).Count -eq $before) 'The temporary folder was not removed.'
     # The gh that verifies is the pinned one, extracted into the work folder: not a gh found anywhere else.
     $verifiedInstaller = $script:verifierCalls[0][2]
+    # Setup starts on exactly the file that was verified, once.
+    Assert ($script:setupCalls.Count -eq 1 -and $script:setupCalls[0] -eq $verifiedInstaller) 'Setup must be started on exactly the file that was verified.'
+    # The release and tag lookups refuse redirects, and the gh runner starts without a console window.
+    Assert ($script:restRedirects.Count -eq $script:restCalls.Count -and @($script:restRedirects | Where-Object { $_ -ne 0 }).Count -eq 0) 'Every GitHub API lookup must refuse redirects (-MaximumRedirection 0).'
+    Assert ((Get-Content -LiteralPath $installScript -Raw) -match '\$psi\.CreateNoWindow = \$true') 'The gh runner must start without a console window.'
     $expectedGh = Join-Path (Join-Path (Split-Path -Parent $verifiedInstaller) 'gh') 'gh.exe'
     Assert ($script:verifierGhPaths[0] -eq $expectedGh) 'The verification must run the extracted, pinned gh.exe from the work folder.'
     Assert ($script:ghExistedAtVerify[0]) 'The pinned gh.exe did not exist when the verification ran.'
@@ -356,9 +362,20 @@ try {
     if ($env:OS -eq 'Windows_NT') {
         $fakeSetup = Join-Path $configDir 'fake-setup.cmd'
         Set-Content -LiteralPath $fakeSetup -Value "@echo off`r`nstart `"`" /b ping -n 16 127.0.0.1 > nul`r`nexit /b 3" -Encoding ASCII
+        # Start-Process would open a visible console window for this .cmd stand-in on every run. Replace it, for this case
+        # only, with a hidden launch that gives the same semantics: a process object that is waited for, with its exit code.
+        function Start-Process {
+            param($FilePath, [switch] $PassThru)
+            $psi = [System.Diagnostics.ProcessStartInfo]::new($env:ComSpec)
+            $psi.Arguments = '/c "' + $FilePath + '"'
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            return [System.Diagnostics.Process]::Start($psi)
+        }
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         $warnings = Start-Setup $fakeSetup 3>&1
         $clock.Stop()
+        Remove-Item -LiteralPath Function:\Start-Process
         Assert ($clock.Elapsed.TotalSeconds -lt 10) 'Start-Setup waited for a process that Setup started instead of Setup itself.'
         Assert (($warnings | Out-String) -like '*exited with code 3*') 'A non-zero Setup exit code should be reported.'
     }

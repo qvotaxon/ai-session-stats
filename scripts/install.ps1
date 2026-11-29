@@ -36,7 +36,9 @@ function Write-Step([string] $message) {
 
 function Get-GitHubJson([string] $uri) {
     try {
-        return Invoke-RestMethod -Uri $uri -Headers @{ 'User-Agent' = $userAgent; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 30
+        # Release and tag lookups are answered by api.github.com directly. A redirect (to another host, or from https to
+        # http on Windows PowerShell 5.1, which follows it) is refused instead of followed.
+        return Invoke-RestMethod -Uri $uri -Headers @{ 'User-Agent' = $userAgent; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 30 -MaximumRedirection 0
     } catch {
         throw "Could not read $uri from GitHub. GitHub may be unreachable or its unauthenticated rate limit reached; try again later. $($_.Exception.Message)"
     }
@@ -132,6 +134,7 @@ function Invoke-Verifier([string] $ghPath, [string[]] $arguments, [int] $timeout
     $psi.FileName = $ghPath
     $psi.Arguments = (($arguments | ForEach-Object { & $quote $_ }) -join ' ')
     $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     foreach ($name in @('GH_HOST', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_REPO', 'GH_DEBUG')) {

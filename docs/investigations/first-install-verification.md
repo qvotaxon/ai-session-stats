@@ -136,11 +136,11 @@ A small downloader that fetches and verifies a payload only moves the problem: t
 
 Threat model this covers: a replaced or tampered `Setup.exe` (with or without a replaced bundle), network tampering with a trusted TLS chain, and a stale checksum. It does **not** cover a compromised repository, workflow or maintainer account (a valid attested malicious build), a user who copies a command from an altered page, or a machine that is already compromised. It does not remove the SmartScreen prompt for a user who downloads `Setup.exe` in a browser.
 
-### Suggested follow-up issues
+### Follow-up issues
 
-1. Publish the installer attestation bundle as a release asset (small workflow change).
-2. Add `scripts/install.ps1` and document it (depends on 1; tests for the pinned hash and the refusal paths).
-3. Decide whether to enable immutable releases and what the preview flow needs.
+1. #153: publish the installer attestation bundle as a release asset (small workflow change).
+2. #154: add `scripts/install.ps1` and document it (depends on #153; tests for the pinned hash and the refusal paths).
+3. #155: decide whether to enable immutable releases and what the preview flow needs.
 
 ## Not verified
 

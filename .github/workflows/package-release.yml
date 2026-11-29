@@ -221,9 +221,17 @@ jobs:
       - name: Verify the installer checksum before attesting
         run: sha256sum --check SessionInsights-Setup.exe.sha256
       - name: Attest build provenance for the installer
+        id: attest-installer
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: SessionInsights-Setup.exe
+      - name: Collect the provenance bundle for offline verification
+        run: cp "${{ steps.attest-installer.outputs.bundle-path }}" SessionInsights-Setup.exe.sigstore.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: package-installer-provenance
+          if-no-files-found: error
+          path: SessionInsights-Setup.exe.sigstore.json
 
   publish:
     needs: [installer, attest-archive, attest-installer]
@@ -285,7 +293,8 @@ jobs:
               SessionInsights-win-x64.zip.sigstore.json \
               SessionInsights-win-x64.spdx.json \
               SessionInsights-Setup.exe \
-              SessionInsights-Setup.exe.sha256
+              SessionInsights-Setup.exe.sha256 \
+              SessionInsights-Setup.exe.sigstore.json
           fi
           gh release view "$RELEASE_TAG" --json isDraft,assets \
             --jq '.isDraft and ([.assets[] | select(.state == "uploaded") | .name] |
@@ -297,7 +306,8 @@ jobs:
             gh release view "$RELEASE_TAG" --json assets \
               --jq '[.assets[] | select(.state == "uploaded") | .name] |
                 (index("SessionInsights-win-x64.spdx.json") != null and
-                 index("SessionInsights-win-x64.zip.sigstore.json") != null)' | grep -qx true
+                 index("SessionInsights-win-x64.zip.sigstore.json") != null and
+                 index("SessionInsights-Setup.exe.sigstore.json") != null)' | grep -qx true
           fi
           if [[ "$PREVIEW" == true ]]; then
             pr="$(gh pr view "$PR_NUMBER" --json state,headRefOid)"

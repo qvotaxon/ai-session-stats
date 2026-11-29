@@ -24,7 +24,7 @@ The verdict for each option is one of: **same goal achieved**, **partly**, or **
 
 ## Method and artifacts
 
-Everything below was **run**, not inferred, unless it is marked *docs only* or *inferred*. Two experiments ran in an isolated scratch directory each, against the real release.
+Everything below was **run**, not inferred, unless it is marked *docs only* or *inferred*. Four sets of runs (`gh`, `cosign`, the .NET libraries and the updater function) were made against the real release, the `cosign` and .NET ones each in an isolated scratch directory.
 
 | Thing | Value |
 | --- | --- |
@@ -70,7 +70,7 @@ cosign verify-blob-attestation --bundle <bundle> --type slsaprovenance1 \
   --certificate-github-workflow-repository qvotaxon/ai-session-stats <archive>
 ```
 
-The `--certificate-github-workflow-repository` flag matters. `gh --repo` checks the certificate's source-repository field, which is separate from the signer identity. The identity (SAN) names the *called* workflow, so a run of `package-release.yml` called from a different repository would carry the same SAN but a different source repository. Without this flag the `cosign` command above passes whatever the source repository is.
+The `--certificate-github-workflow-repository` flag matters. `gh --repo` checks the certificate's source-repository field, which is separate from the signer identity. The identity (SAN) names the *called* workflow, so a run of `package-release.yml` called from a different repository would carry the same SAN but a different source repository (*inferred* from how reusable workflows sign; no such cross-repository run was made). Without this flag the `cosign` command above passes whatever the source repository is.
 
 | Case | Result |
 | --- | --- |
@@ -106,6 +106,7 @@ There is no `sigstore/sigstore-dotnet` repository. Two maintained NuGet librarie
 Both verify the real bundle, online with TUF and offline with a supplied trusted root, and both reject a wrong issuer. **Neither enforces everything `gh` does by default; the caller has to add checks:**
 
 - `Sigstore` 1.1.1 pins the exact workflow identity, but **does not compare the file's SHA-256 with the statement's subject digest**: the tampered archive passed the library call and failed only after a manual digest comparison was added.
+- Neither recorded integration checks the source repository or the runner environment, which `gh --repo` and `--deny-self-hosted-runners` do. The `Sigstore` snippet below sets only the SAN and issuer, so the same cross-repository gap as for `cosign` applies. *Docs only, not run:* `Sigstore` 1.1.1 has certificate-extension policies for the source repository URI and the runner environment, and `Sigstore.Net` 1.0.3 has `VerificationPolicy.ForGitHubActions(repository, ref, workflow)` (it was not tried, because it matches the certificate's OIDC subject, which on this release has a different shape). A real integration would have to set these as well.
 - `Sigstore.Net` 1.0.3 checks the subject digest, but its identity policy matches the certificate's OIDC subject extension, not the SAN. A GitHub certificate carries that extension, so an exact-SAN policy for the workflow **failed on the genuine release**, and a regex policy accepted the wrong workflow unless the caller compared the SAN itself.
 
 Verified by running: DSSE signature, Fulcio chain to the trusted root, Rekor inclusion proof and signed entry timestamp (`Sigstore.Net` logs it), issuer pinning. *Docs only, not run:* signed certificate timestamps, checkpoint verification, timestamp-authority checks, `Sigstore.Net`'s conformance claim. Not tested: predicate-level policy and revocation.
@@ -117,7 +118,7 @@ Verified by running: DSSE signature, Fulcio chain to the trusted root, Rekor inc
 | | `gh` (as shipped) | `gh` bundled in the installer | `cosign` | .NET library |
 | --- | --- | --- | --- | --- |
 | Same checks as `gh` | n/a | n/a | all but one, with a hand-written identity, issuer, predicate type, repository and root; no runner check | partly; the caller must add checks, and a mistake fails open |
-| Policy to maintain | `--repo` plus two flags | same | full identity string, issuer, type, root | custom code for identity and digest |
+| Policy to maintain | `--repo` plus two flags | same | full identity string, issuer, type, repository, root | custom code for identity and digest |
 | Size | none | 42 MB `gh.exe` (15 MB zipped) | 193 MB | about 6 MB plus a helper process or runtime |
 | Always available | no | yes | yes (if bundled) | yes (if bundled) |
 | Runs from Windows PowerShell 5.1 | separate process | separate process | separate process | separate .NET process or helper exe |
@@ -226,6 +227,12 @@ var (ok, result) = await verifier.TryVerifyStreamAsync(File.OpenRead(archive), S
 
 // Sigstore.Net 1.0.3 (net8.0). Its subject policy matches the certificate's OIDC-subject extension, not the
 // SAN, so the SAN must be compared by the caller after a permissive ForRegexSubject policy.
+// The verifier is built by hand (constructor parameters as in the 1.0.3 source; `http` is an HttpClient and
+// `logger` an ILogger, both unused for a supplied root):
+var verifier = new Verifier(
+    new VerificationPipeline(new BundleParser(), new CertificateVerifier(), new TransparencyLogVerifier(),
+        new SignatureVerifier(), new DefaultSystemClock(), logger),
+    new TufClient(http, logger), logger);
 var policy = VerificationPolicy.ForRegexSubject("https://token.actions.githubusercontent.com", ".*");
 var result = await verifier.VerifyAsync(bundleJson, File.ReadAllBytes(archive), policy, trustedRootJson: rootJson, ct);
 // then: result.SignerIdentity.SubjectAlternativeNameUri must equal the expected workflow SAN.

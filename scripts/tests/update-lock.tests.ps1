@@ -3,7 +3,7 @@ $updater = Join-Path (Split-Path -Parent $PSScriptRoot) 'update-release.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-lock-test-' + [guid]::NewGuid().ToString('N'))
 $installPath = Join-Path $testRoot 'app'
 $lockPath = Join-Path $testRoot 'update.lock'
-$state = [pscustomobject]@{ TaskChanges = 0; DialogReached = $false; Contended = $false; Owner = $null; Release = $null; VerifierInstalled = $false; Downloads = 0 }
+$state = [pscustomobject]@{ TaskChanges = 0; DialogReached = $false; Contended = $false; Owner = $null; Release = $null; VerifierInstalled = $false; PathGh = $false; GhSource = $null; VerifierTimeoutSeconds = 0; Downloads = 0 }
 
 function Assert([bool] $condition, [string] $message) {
     if (-not $condition) { throw $message }
@@ -32,11 +32,19 @@ function Invoke-WebRequest {
         Set-Content -LiteralPath $OutFile -Value 'archive' -NoNewline
     }
 }
-# The updater finds its verifier by the absolute path in the tools folder; the stand-in answers for it only when the
-# case says the verifier is installed.
+# The updater finds its verifier by the absolute path in the tools folder; the stand-in answers for exactly that path,
+# and only when the case says the verifier is installed. Any other lookup is a PATH lookup: it answers only when the
+# case says a gh is on PATH, and the updater must still refuse to use it.
+$expectedGhPath = Join-Path (Join-Path $testRoot 'tools') 'gh.exe'
 function Get-Command {
     param($Name, $CommandType, $ErrorAction)
-    if ($Name -like '*gh.exe' -and $state.VerifierInstalled) { return [pscustomobject]@{ Source = $ghMock } }
+    if ($Name -eq $expectedGhPath) {
+        if (-not $state.VerifierInstalled) { return $null }
+        $source = $ghMock
+        if ($state.GhSource) { $source = $state.GhSource }
+        return [pscustomobject]@{ Source = $source }
+    }
+    if ($Name -in @('gh', 'gh.exe') -and $state.PathGh) { return [pscustomobject]@{ Source = $ghMock } }
     return $null
 }
 function Add-Type {
@@ -53,8 +61,10 @@ function Add-Type {
 }
 function Invoke-FailingUpdate {
     $state.DialogReached = $false
+    $extra = @{}
+    if ($state.VerifierTimeoutSeconds) { $extra.VerifierTimeoutSeconds = $state.VerifierTimeoutSeconds }
     try {
-        & $updater -ExpectedTag 'v1.0.4' -InstallPath $installPath
+        & $updater -ExpectedTag 'v1.0.4' -InstallPath $installPath @extra
     } catch {
         if ($_.Exception.Message -ne 'Error dialog intercepted.') { throw }
     }
@@ -110,9 +120,9 @@ try {
         $env:GH_FLOW_EXIT = "$exitCode"
         $env:GH_FLOW_OUTPUT = $output
         if ($env:OS -eq 'Windows_NT') {
-            Set-Content -LiteralPath $ghMock -Value "@echo off`r`nif defined GH_FLOW_OUTPUT echo %GH_FLOW_OUTPUT% 1>&2`r`nexit /b %GH_FLOW_EXIT%"
+            Set-Content -LiteralPath $ghMock -Value "@echo off`r`nif defined GH_FLOW_SLEEP ping -n %GH_FLOW_SLEEP% 127.0.0.1 >nul`r`nif defined GH_FLOW_OUTPUT echo %GH_FLOW_OUTPUT% 1>&2`r`nexit /b %GH_FLOW_EXIT%"
         } else {
-            Set-Content -LiteralPath $ghMock -Value "#!/bin/sh`n[ -n `"`$GH_FLOW_OUTPUT`" ] && echo `"`$GH_FLOW_OUTPUT`" 1>&2`nexit `"`$GH_FLOW_EXIT`""
+            Set-Content -LiteralPath $ghMock -Value "#!/bin/sh`n[ -n `"`$GH_FLOW_SLEEP`" ] && sleep `"`$GH_FLOW_SLEEP`"`n[ -n `"`$GH_FLOW_OUTPUT`" ] && echo `"`$GH_FLOW_OUTPUT`" 1>&2`nexit `"`$GH_FLOW_EXIT`""
             & chmod +x $ghMock
         }
     }
@@ -139,6 +149,16 @@ try {
     Assert ($state.Downloads -eq 0) 'The updater downloaded the release although no verifier is installed.'
     Assert ($log -notlike '*Unexpected assembly load*') 'The update continued without a verifier.'
 
+    # A gh on PATH is not a verifier: with only a PATH gh the update is refused exactly like a missing verifier, before
+    # anything is downloaded, even though that gh would report success.
+    Set-FlowVerifier 0 'Verification succeeded!'
+    $state.PathGh = $true
+    $log = Invoke-FlowCase 'A gh on PATH only' $false $true
+    $state.PathGh = $false
+    Assert ($log -like '*not installed with this copy of Session Insights*' -and $log -like '*SessionInsights-Setup.exe*') 'A gh on PATH was accepted instead of the run-Setup message.'
+    Assert ($state.Downloads -eq 0) 'The updater downloaded the release although only a gh on PATH exists.'
+    Assert ($log -notlike '*Build provenance verified*' -and $log -notlike '*Unexpected assembly load*') 'A gh on PATH verified an update.'
+
     # A release that does not publish its provenance bundle is not applied.
     Set-FlowVerifier 0 'Verification succeeded!'
     $log = Invoke-FlowCase 'A release without its bundle' $true $false
@@ -158,6 +178,36 @@ try {
     Assert ($log -like '*could not start because it could not load the Sigstore trusted root*') 'A verifier that cannot start did not stop the update.'
     Assert ($log -notlike '*Unexpected assembly load*') 'The update continued although the verifier could not start.'
 
+    # A verifier that stalls is not applied, on the pinned-root path production uses and without a pinned root. The
+    # stand-in sleeps longer than the shortened timeout, so the update must stop at the timeout, not wait for gh.
+    $toolsDir = Join-Path $testRoot 'tools'
+    New-Item -ItemType Directory -Path $toolsDir -Force | Out-Null
+    $env:GH_FLOW_SLEEP = '6'
+    $state.VerifierTimeoutSeconds = 1
+    foreach ($pinned in @($true, $false)) {
+        if ($pinned) { Set-Content -LiteralPath (Join-Path $toolsDir 'trusted_root.jsonl') -Value '{}' -NoNewline }
+        else { Remove-Item -LiteralPath (Join-Path $toolsDir 'trusted_root.jsonl') -ErrorAction SilentlyContinue }
+        Set-FlowVerifier 0 'Verification succeeded!'
+        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $log = Invoke-FlowCase "A verifier that stalls (pinned root: $pinned)" $true $true
+        $stopwatch.Stop()
+        Assert ($log -like '*did not respond*the update was not applied*') 'A stalled verifier did not stop the update.'
+        Assert ($log -notlike '*Build provenance verified*' -and $log -notlike '*Unexpected assembly load*') 'The update continued although the verifier stalled.'
+        Assert ($stopwatch.Elapsed.TotalSeconds -lt 5.5) 'The updater waited for a stalled verifier instead of stopping at the timeout.'
+    }
+    $state.VerifierTimeoutSeconds = 0
+    Remove-Item Env:\GH_FLOW_SLEEP -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $toolsDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    # An installed verifier that cannot be started (a corrupt file) is not applied, and the message says to run Setup again.
+    $brokenGh = Join-Path $testRoot 'broken-gh.exe'
+    Set-Content -LiteralPath $brokenGh -Value 'this is not an executable' -NoNewline
+    $state.GhSource = $brokenGh
+    $log = Invoke-FlowCase 'A verifier that cannot be launched' $true $true
+    $state.GhSource = $null
+    Assert ($log -like '*could not be started*the update was not applied*' -and $log -like '*SessionInsights-Setup.exe*') 'A verifier that cannot be launched did not stop the update with the run-Setup message.'
+    Assert ($log -notlike '*Unexpected assembly load*') 'The update continued although the verifier could not be launched.'
+
     # A verified archive goes on to be extracted (the mocked assembly load that follows the verification is the first
     # thing the update does with the archive), so mandatory verification does not block a good update.
     Set-FlowVerifier 0 'Verification succeeded!'
@@ -167,6 +217,7 @@ try {
 } finally {
     Remove-Item Env:\GH_FLOW_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_FLOW_OUTPUT -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_FLOW_SLEEP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $ghMock -ErrorAction SilentlyContinue
     if ($state.Owner) { $state.Owner.Dispose() }
     Remove-Item -LiteralPath $testRoot -Recurse -Force

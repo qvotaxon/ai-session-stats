@@ -75,14 +75,23 @@ exit "$GH_MOCK_EXIT"
 '@
     & chmod +x $ghMock
 }
-# The updater looks the verifier up by its absolute path in the tools folder; the stand-in answers for it.
+# The updater looks the verifier up by its absolute path in the tools folder; the stand-in answers for exactly that
+# path. A lookup of any other name is a PATH lookup: it answers only when a case says a gh is on PATH, and then the
+# updater must still refuse to use it. $script:ghSource lets a case point the verifier at a file that cannot run.
 $script:ghAvailable = $true
+$script:pathGhAvailable = $false
+$script:ghSource = $null
+$expectedGhPath = Join-Path $toolsRoot 'gh.exe'
 function Get-Command {
     param($Name, $CommandType, $ErrorAction)
-    if ($Name -like '*gh.exe') {
+    if ($Name -eq $expectedGhPath) {
         if (-not $script:ghAvailable) { return $null }
-        return [pscustomobject]@{ Source = $ghMock }
+        $source = $ghMock
+        if ($script:ghSource) { $source = $script:ghSource }
+        return [pscustomobject]@{ Source = $source }
     }
+    if ($Name -in @('gh', 'gh.exe') -and $script:pathGhAvailable) { return [pscustomobject]@{ Source = $ghMock } }
+    if ($Name -in @('gh', 'gh.exe')) { return $null }
     throw "Unexpected Get-Command for $Name."
 }
 
@@ -149,6 +158,13 @@ try {
     Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'SessionInsights-Setup.exe'
     Assert-Throws { Assert-VerifierInstalled } 'not installed with this copy of Session Insights'
     Assert ($script:calls.Count -eq 0) 'No verifier was available, yet one ran.'
+    # 4b. A gh on PATH is never used: with only a PATH gh the update is still refused and nothing runs.
+    $script:pathGhAvailable = $true
+    $script:calls = @()
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'not installed with this copy of Session Insights'
+    Assert-Throws { Assert-VerifierInstalled } 'SessionInsights-Setup.exe'
+    Assert ($script:calls.Count -eq 0) 'A gh on PATH was used as the verifier.'
+    $script:pathGhAvailable = $false
     $script:ghAvailable = $true
     Assert-VerifierInstalled   # present: no throw
 
@@ -203,6 +219,17 @@ try {
     Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
     Assert ($script:calls.Count -eq 2) 'A failure with both roots should not be retried again.'
 
+    # 8a. A pinned-root verification that stalls (the path production uses) is not applied, and is not retried or
+    #     read as a success.
+    $script:calls = @()
+    $script:exitCodes = @()
+    $script:outputs = @()
+    $script:timeouts = @($true)
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath 45000 } 'did not respond within 45 seconds'
+    Assert ($script:calls.Count -eq 1) 'A stalled pinned-root verification should not be retried.'
+    Assert (($script:calls[0] -join ' ') -like '*--custom-trusted-root*') 'The stalled run should have been the pinned-root run.'
+    $script:timeouts = @()
+
     # 8b. The pinned verification ran and failed; a live-root retry that cannot start or times out leaves the genuine
     #     failure in place (not applied), and never a success.
     $script:exitCodes = @(1, 1)
@@ -234,6 +261,25 @@ try {
     $stopwatch.Stop()
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh was not stopped by the timeout.'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
+
+    # 10b. The same stall on the pinned-root path with the real process runner.
+    Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
+    $env:GH_MOCK_SLEEP = '4'
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath 500 } 'did not respond'
+    $stopwatch.Stop()
+    Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh with a pinned root was not stopped by the timeout.'
+    Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $pinnedRoot
+
+    # 10c. An installed gh.exe that cannot be started (a corrupt file) is not applied, and the message tells the user how
+    #      to fix it: run Setup again.
+    $brokenGh = Join-Path $testRoot 'broken-gh.exe'
+    Set-Content -LiteralPath $brokenGh -Value 'this is not an executable' -NoNewline
+    $script:ghSource = $brokenGh
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'could not be started'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'SessionInsights-Setup.exe'
+    $script:ghSource = $null
 
     # 11. A real failing run (not the shadow): the stand-in exits 1.
     $env:GH_MOCK_EXIT = '1'

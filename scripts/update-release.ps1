@@ -9,7 +9,11 @@ param(
     [string] $InstallPath = (Join-Path $env:LOCALAPPDATA 'SessionInsights\app'),
     [int] $Port = 5180,
     [ValidatePattern('^SessionInsightsUpdate-[a-f0-9]{32}$')]
-    [string] $UpdateTaskName
+    [string] $UpdateTaskName,
+    # How long the verifier may run before the update is refused. Only the tests change it.
+    [Parameter(DontShow)]
+    [ValidateRange(1, 600)]
+    [int] $VerifierTimeoutSeconds = 120
 )
 
 $ErrorActionPreference = 'Stop'
@@ -246,7 +250,7 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
     try {
         [void]$process.Start()
     } catch {
-        throw "GitHub CLI (gh) could not be started for build provenance verification. $($_.Exception.Message)"
+        throw "The provenance verifier (gh) could not be started, so the update was not applied. Run the latest SessionInsights-Setup.exe from the GitHub release page once to reinstall it, then update again. $($_.Exception.Message)"
     }
     try {
         # Drain both redirected streams concurrently so neither pipe can block the child.
@@ -419,7 +423,7 @@ try {
         throw 'The downloaded release failed its SHA-256 check.'
     }
 
-    Test-ReleaseProvenance $archivePath $bundlePath
+    Test-ReleaseProvenance $archivePath $bundlePath ($VerifierTimeoutSeconds * 1000)
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $packageRoot)

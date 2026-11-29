@@ -133,10 +133,12 @@ $result = & $trayCheck 5180
 Assert (-not $result.Available -and $result.CheckError -like '*not ready for update yet*') 'Tray offered an incomplete matching stable release to a preview.'
 $script:localVersion = '1.0.3'
 
-foreach ($kind in @('prerelease', 'draft', 'preview-tag')) {
+foreach ($kind in @('prerelease', 'draft', 'preview-tag', 'numbered-preview-tag')) {
     $unsupported = New-Release 'v1.0.4' @($zip, $checksum)
     if ($kind -eq 'preview-tag') {
         $unsupported.tag_name = 'v1.0.4-preview'
+    } elseif ($kind -eq 'numbered-preview-tag') {
+        $unsupported.tag_name = 'v1.0.4-preview.7'
     } else {
         $unsupported.$kind = $true
     }
@@ -285,5 +287,25 @@ Assert ($healthIndex -gt 0 -and $toolsIndex -gt $healthIndex) 'The verifier tool
 Assert ($updaterText -match 'Update-VerifierTools \$packageRoot \(-not \$provenanceWarning\)') 'The verifier tools must be replaced only from an archive whose provenance was verified.'
 $installTaskText = Get-Content (Join-Path $root 'scripts/install-task.ps1') -Raw
 Assert ($installTaskText -match 'if \(\$PublishedApp -and -not \$SkipUpdaterCopy\) \{\s*try \{\s*Install-VerifierToolsIfMissing \$repo') 'The install script does not deliver the verifier tools to an install that predates them, or does so outside the published-app, non-rollback path.'
+
+# Immutable releases (#155, #158): a published release's tag and assets cannot change, so every preview gets its own
+# tag and is created fresh, nothing moves a tag or re-drafts a release, and a stable release is verified after it
+# is published. The application still reports X.Y.Z-preview.
+Assert ($release -match 'tag=v\$version-preview\.\$GITHUB_RUN_NUMBER') 'Preview tags are not unique per run.'
+Assert ($release -notmatch 'tag=v\$version-preview"') 'A preview tag without a unique number is still produced.'
+$uniquePreviewPattern = [regex]::Escape('-preview\.[0-9]+$ ]]')
+Assert (([regex]::Matches($workflow, $uniquePreviewPattern)).Count -ge 2) 'The build and publish steps do not both validate the unique preview tag.'
+Assert (-not $workflow.Contains('+-preview$ ]]')) 'A preview tag without a unique number is still accepted.'
+Assert ($workflow.Contains('version="${version%.*}"')) 'The application version for a preview does not drop the unique tag number.'
+Assert ($workflow.Contains("-replace '\.\d+$', ''")) 'The installer version for a preview does not drop the unique tag number.'
+Assert ($workflow -notmatch '--method PATCH') 'A preview tag is still moved with the refs API.'
+Assert ($workflow -notmatch 'force=true') 'A tag is still force-updated.'
+Assert ($workflow -notmatch '--draft=true') 'A published release is still turned back into a draft.'
+Assert ($workflow -match 'gh release create "\$RELEASE_TAG" --target "\$RELEASE_REF" --draft --prerelease') 'Previews are not created as fresh draft pre-releases.'
+$draftCheck = $workflow.IndexOf('--json isDraft --jq .isDraft | grep -qx true')
+$firstUpload = $workflow.IndexOf('gh release upload "$RELEASE_TAG"')
+Assert ($draftCheck -gt 0 -and $firstUpload -gt $draftCheck) 'Assets must only be uploaded after checking that the release is still a draft.'
+Assert ($workflow -match '(?s)else\s+gh release edit "\$RELEASE_TAG" --draft=false\s+.*?gh release verify "\$RELEASE_TAG"') 'A stable release is not verified as immutable after it is published.'
+Assert (([regex]::Matches($workflow, 'gh release verify "\$RELEASE_TAG"')).Count -eq 1) 'Only the stable release should be verified as immutable (previews are not).'
 
 Write-Host 'Release readiness tests passed.'

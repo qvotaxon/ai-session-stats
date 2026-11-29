@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-29)
+Superseded by ADR-0015 (2026-11-29)
 
 ## Prologue (Summary)
 

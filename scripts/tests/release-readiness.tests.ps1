@@ -373,4 +373,18 @@ Assert ($publishJob.Contains('is not a draft (it is already published')) 'A reru
 Assert (-not $workflow.Contains('assets are replaced when the release PR changes')) 'The preview release notes still say a published preview is replaced.'
 Assert (([regex]::Matches($workflow, 'this one is not changed')).Count -ge 2) 'The preview release notes do not say that a published preview is not changed.'
 
+# The first-install script (#154) verifies the installer before Setup runs, with the identity flags and the
+# requested release's commit, and the tests that guard it run in CI and in the release validation.
+$installScriptText = Get-Content (Join-Path $root 'scripts/install.ps1') -Raw
+foreach ($flag in @('--repo', '--signer-workflow', '--deny-self-hosted-runners', '--bundle', '--source-digest', '--source-ref')) {
+    Assert ($installScriptText.Contains("'$flag'")) "The install script does not pass $flag to gh attestation verify."
+}
+Assert ($installScriptText -match "package-release\.yml") 'The install script does not pin the packaging workflow.'
+Assert ($installScriptText -match 'SessionInsights-Setup\.exe\.sigstore\.json') 'The install script does not use the published installer bundle.'
+Assert ($installScriptText -notmatch 'Zone\.Identifier') 'The install script must not write a Mark of the Web (owner decision on #154).'
+foreach ($workflowFile in @('.github/workflows/ci.yml', '.github/workflows/release.yml')) {
+    $workflowText = Get-Content (Join-Path $root $workflowFile) -Raw
+    Assert ($workflowText -match 'scripts/tests/install-script\.tests\.ps1') "$workflowFile does not run the install script tests."
+}
+
 Write-Host 'Release readiness tests passed.'

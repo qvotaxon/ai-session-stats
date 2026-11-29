@@ -40,6 +40,10 @@ Out of scope:
 - findings in third-party dependencies without an impact demonstrated here;
 - automated scanner output without analysis.
 
+## Update provenance
+
+The tray updater verifies the build provenance of every update before it installs it and never accepts an update on its SHA-256 checksum alone. The verifier is a pinned GitHub CLI and Sigstore trusted root that Setup installs outside the app folder ([ADR-0014](docs/adr/0014-ship-a-pinned-gh-as-the-provenance-verifier.md)). If the verifier is missing, does not respond or cannot start, if the release does not publish its provenance bundle, or if the verification fails, the update is not applied: nothing is extracted, the installation is left untouched and the tray shows why. An install that has no verifier is told to run the latest Setup once. The first update of an install that predates the verifier is the one exception: the older updater on that machine accepts it on its checksum, because it has nothing to verify it with, and the update installs the verifier. A way to make the updater install an archive without verifying it is in scope.
+
 ## For AI agents and automated reporters
 
 Follow every rule here. A report that ignores them may be closed unread.

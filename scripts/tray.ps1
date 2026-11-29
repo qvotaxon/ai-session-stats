@@ -125,7 +125,8 @@ $script:updateCheckScript = {
         if ($available) {
             $assetNames = @($release.assets | Where-Object { $_.state -eq 'uploaded' } | ForEach-Object { $_.name })
             if ('SessionInsights-win-x64.zip' -notin $assetNames -or
-                'SessionInsights-win-x64.zip.sha256' -notin $assetNames) {
+                'SessionInsights-win-x64.zip.sha256' -notin $assetNames -or
+                'SessionInsights-win-x64.zip.sigstore.json' -notin $assetNames) {
                 throw 'The latest release is not ready for update yet. Try again later.'
             }
         }

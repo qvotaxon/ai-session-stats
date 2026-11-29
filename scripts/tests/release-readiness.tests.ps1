@@ -75,28 +75,29 @@ $zip = [pscustomobject]@{ name = 'SessionInsights-win-x64.zip'; state = 'uploade
 $checksum = [pscustomobject]@{ name = 'SessionInsights-win-x64.zip.sha256'; state = 'uploaded' }
 $bundle = [pscustomobject]@{ name = 'SessionInsights-win-x64.zip.sigstore.json'; state = 'uploaded' }
 $incomplete = New-Release 'v1.0.4' @($zip)
-$complete = New-Release 'v1.0.4' @($zip, $checksum)
-$completeWithBundle = New-Release 'v1.0.4' @($zip, $checksum, $bundle)
+$noBundle = New-Release 'v1.0.4' @($zip, $checksum)
+$complete = New-Release 'v1.0.4' @($zip, $checksum, $bundle)
 
-$script:releases = @($incomplete, $complete)
+# The updater needs the archive, its checksum and the build provenance bundle, and waits for all three.
+$script:releases = @($incomplete, $noBundle, $complete)
 $assets = Get-ReleaseAssets
-Assert ($assets[0] -eq $zip -and $assets[1] -eq $checksum -and $null -eq $assets[2]) 'Updater did not return the archive and checksum without a bundle.'
-Assert ($script:calls -eq 2 -and $script:sleeps -eq 1) 'Updater did not retry once.'
+Assert ($assets[0] -eq $zip -and $assets[1] -eq $checksum -and $assets[2] -eq $bundle) 'Updater did not return the archive, checksum and provenance bundle.'
+Assert ($script:calls -eq 3 -and $script:sleeps -eq 2) 'Updater did not keep waiting until the provenance bundle was published.'
 
 $script:calls = 0
 $script:sleeps = 0
-$script:releases = @($completeWithBundle)
-$assets = Get-ReleaseAssets
-Assert ($assets[0] -eq $zip -and $assets[1] -eq $checksum -and $assets[2] -eq $bundle) 'Updater did not return the provenance bundle when published.'
+$script:releases = @($noBundle)
+Assert-Throws { Get-ReleaseAssets } 'build provenance bundle'
+Assert ($script:calls -eq 5 -and $script:sleeps -eq 4) 'Updater accepted a release without its provenance bundle.'
 
 $script:calls = 0
 $script:sleeps = 0
 $script:releases = @($incomplete)
-Assert-Throws { Get-ReleaseAssets } 'missing its application archive or SHA-256 checksum'
+Assert-Throws { Get-ReleaseAssets } 'missing its application archive, SHA-256 checksum or build provenance bundle'
 Assert ($script:calls -eq 5 -and $script:sleeps -eq 4) 'Updater did not stop after the retry limit.'
 
 $script:calls = 0
-$script:releases = @($incomplete, (New-Release 'v1.0.5' @($zip, $checksum)))
+$script:releases = @($incomplete, (New-Release 'v1.0.5' @($zip, $checksum, $bundle)))
 Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release'
 Assert ($script:calls -eq 2) 'Updater did not revalidate the tag on retry.'
 
@@ -105,6 +106,10 @@ $script:releases = @($incomplete)
 $result = & $trayCheck 5180
 Assert ($result.CheckError -like '*not ready for update yet*' -and -not $result.Available) 'Tray offered an incomplete release.'
 Assert ($result.CurrentVersion -eq '1.0.3') 'Tray lost the installed version on a GitHub error.'
+$script:calls = 0
+$script:releases = @($noBundle)
+$result = & $trayCheck 5180
+Assert ($result.CheckError -like '*not ready for update yet*' -and -not $result.Available) 'Tray offered a release without its provenance bundle.'
 $script:calls = 0
 $script:releases = @($complete)
 $result = & $trayCheck 5180
@@ -163,7 +168,7 @@ $script:releases = @((New-Release 'v1.0.4' @($zipPending, $checksum)))
 $result = & $trayCheck 5180
 Assert ($result.CheckError -like '*not ready for update yet*' -and -not $result.Available) 'Tray offered an asset still uploading.'
 $script:calls = 0
-Assert-Throws { Get-ReleaseAssets } 'missing its application archive or SHA-256 checksum'
+Assert-Throws { Get-ReleaseAssets } 'missing its application archive, SHA-256 checksum or build provenance bundle'
 
 $script:apiError = '{"message":"API rate limit exceeded for the network."}'
 $result = & $trayCheck 5180
@@ -282,7 +287,22 @@ Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The
 $healthIndex = $updaterText.IndexOf('did not become healthy')
 $toolsIndex = $updaterText.IndexOf('Update-VerifierTools $packageRoot')
 Assert ($healthIndex -gt 0 -and $toolsIndex -gt $healthIndex) 'The verifier tools must be replaced only after the update is verified and healthy.'
-Assert ($updaterText -match 'Update-VerifierTools \$packageRoot \(-not \$provenanceWarning\)') 'The verifier tools must be replaced only from an archive whose provenance was verified.'
+# Verification is mandatory (#147): the updater never accepts an archive on its checksum alone.
+Assert ($updaterText -notmatch 'provenanceWarning') 'The updater still carries a provenance warning path.'
+Assert ($updaterText -notmatch 'SHA-256 checksum only') 'The updater still accepts a download on its SHA-256 checksum alone.'
+Assert ($updaterText -match "(?s)Stop-Tray\s+Assert-VerifierInstalled") 'The updater does not require the verifier before downloading.'
+Assert ($updaterText -match '(?m)^\s*Test-ReleaseProvenance \$archivePath \$bundlePath\s*$') 'The updater must call Test-ReleaseProvenance and let it throw, not collect a warning.'
+Assert ($updaterText -notmatch 'Get-Command gh') 'The updater uses a gh on PATH instead of the bundled verifier.'
+$verifyIndex = $updaterText.IndexOf('Test-ReleaseProvenance $archivePath $bundlePath')
+$extractIndex = $updaterText.IndexOf('ExtractToDirectory')
+Assert ($verifyIndex -gt 0 -and $extractIndex -gt $verifyIndex) 'The archive must be verified before it is extracted.'
+$trayText = Get-Content (Join-Path $root 'scripts/tray.ps1') -Raw
+Assert ($trayText -match '\x27SessionInsights-win-x64\.zip\.sigstore\.json\x27 -notin \$assetNames') 'The tray offers an update whose release has no provenance bundle.'
+# A stable release is published only with its provenance bundle: the publish job requires the attestation jobs and
+# checks that the bundle is among the uploaded assets before it publishes.
+Assert ($workflow -match "needs\.attest-archive\.result == 'success' && needs\.attest-installer\.result == 'success'") 'The publish job does not require the attestation jobs for a stable release.'
+Assert ($workflow -match '(?s)SessionInsights-win-x64\.zip\.sigstore\.json\s+\\\s+SessionInsights-win-x64\.spdx\.json') 'The stable publish step does not upload the provenance bundle.'
+Assert ($workflow -match '(?s)index\("SessionInsights-win-x64\.zip\.sigstore\.json"\) != null\)\x27 \| grep -qx true') 'The publish job does not check that the provenance bundle was uploaded before publishing.'
 $installTaskText = Get-Content (Join-Path $root 'scripts/install-task.ps1') -Raw
 Assert ($installTaskText -match 'if \(\$PublishedApp -and -not \$SkipUpdaterCopy\) \{\s*try \{\s*Install-VerifierToolsIfMissing \$repo') 'The install script does not deliver the verifier tools to an install that predates them, or does so outside the published-app, non-rollback path.'
 

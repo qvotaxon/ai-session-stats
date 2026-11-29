@@ -31,7 +31,6 @@ $lockPath = Join-Path $dataRoot 'update.lock'
 $toolsRoot = Join-Path $dataRoot 'tools'
 $lockStream = $null
 $failureMessage = $null
-$provenanceWarning = $null
 
 function Write-UpdateLog([string] $message) {
     Add-Content -Path $logPath -Value "[$(Get-Date -Format o)] $message"
@@ -199,7 +198,7 @@ function Get-ReleaseAssets {
         $zipAsset = $release.assets | Where-Object { $_.name -eq $zipName -and $_.state -eq 'uploaded' } | Select-Object -First 1
         $checksumAsset = $release.assets | Where-Object { $_.name -eq $checksumName -and $_.state -eq 'uploaded' } | Select-Object -First 1
         $bundleAsset = $release.assets | Where-Object { $_.name -eq $bundleName -and $_.state -eq 'uploaded' } | Select-Object -First 1
-        if ($zipAsset -and $checksumAsset) {
+        if ($zipAsset -and $checksumAsset -and $bundleAsset) {
             return @($zipAsset, $checksumAsset, $bundleAsset)
         }
         if ($attempt -lt 5) {
@@ -207,7 +206,7 @@ function Get-ReleaseAssets {
             Start-Sleep -Seconds 5
         }
     }
-    throw 'The release is missing its application archive or SHA-256 checksum. Try again later.'
+    throw 'The release is missing its application archive, SHA-256 checksum or build provenance bundle. Try again later.'
 }
 
 # Runs gh through System.Diagnostics.Process rather than the call operator so capturing stderr never
@@ -270,32 +269,31 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
     }
 }
 
-# The bundled gh, by absolute path, is preferred over any gh on PATH. Installs that predate it fall back to PATH.
+# The verifier is the gh that Setup installs in the tools folder, run by absolute path. A gh on PATH is deliberately
+# not used: it is unpinned, it is outside the pinned Sigstore trusted root, and an update must not depend on what else
+# happens to be installed. An install without the tools has to run Setup again (see Assert-VerifierInstalled).
 function Find-GitHubCli {
     $bundled = Join-Path $toolsRoot 'gh.exe'
-    if (Test-Path -LiteralPath $bundled -PathType Leaf) {
-        $root = Join-Path $toolsRoot 'trusted_root.jsonl'
-        $pinnedRoot = $null
-        if (Test-Path -LiteralPath $root -PathType Leaf) { $pinnedRoot = $root }
-        return [pscustomobject]@{ Source = $bundled; Bundled = $true; TrustedRoot = $pinnedRoot }
-    }
-    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($gh) {
-        return [pscustomobject]@{ Source = $gh.Source; Bundled = $false; TrustedRoot = $null }
-    }
-    return $null
+    $gh = Get-Command $bundled -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $gh) { return $null }
+    $root = Join-Path $toolsRoot 'trusted_root.jsonl'
+    $pinnedRoot = $null
+    if (Test-Path -LiteralPath $root -PathType Leaf) { $pinnedRoot = $root }
+    return [pscustomobject]@{ Source = $gh.Source; TrustedRoot = $pinnedRoot }
 }
 
-# Replaces the installed verifier tools with the ones in a release archive, but only when that archive was verified,
-# or when no verifier is installed yet (an install that predates the tools, whose archive had nothing to verify it).
-# An archive that was accepted on its checksum alone never replaces a verifier that is already installed.
-function Update-VerifierTools([string] $archiveRoot, [bool] $verified) {
+# Provenance verification is mandatory: without the verifier the update is not applied.
+function Assert-VerifierInstalled {
+    if (-not (Find-GitHubCli)) {
+        throw 'The provenance verifier is not installed with this copy of Session Insights, so the update was not applied. Run the latest SessionInsights-Setup.exe from the GitHub release page once to install it, then update again.'
+    }
+}
+
+# Replaces the installed verifier tools with the ones in a release archive. Only called for an archive whose
+# provenance has just been verified, and never used to verify that same archive.
+function Update-VerifierTools([string] $archiveRoot) {
     $source = Join-Path $archiveRoot 'tools'
     if (-not (Test-Path -LiteralPath (Join-Path $source 'gh.exe') -PathType Leaf)) { return }
-    if (-not $verified -and (Test-Path -LiteralPath (Join-Path $toolsRoot 'gh.exe') -PathType Leaf)) {
-        Write-UpdateLog 'Kept the installed provenance verifier tools: this update was not verified, so its tools were not used.'
-        return
-    }
     $staged = "$toolsRoot.new"
     $previous = "$toolsRoot.old"
     try {
@@ -315,37 +313,30 @@ function Update-VerifierTools([string] $archiveRoot, [bool] $verified) {
     }
 }
 
-# Verification policy: a failed verification is always fatal; an unavailable verifier (gh missing,
-# stalled, unable to load the Sigstore trusted root, or unauthenticated with no local bundle) falls back to the SHA-256 check with a visible
-# warning. This policy is intentionally one switch: it either throws (fatal) or returns a warning string.
-# "Unauthenticated" requires BOTH `gh auth status` failing and gh's own login prompt in the failure
-# output. Matching broad words alone is unsafe because verification output echoes the archive path and
-# digest ("auth", "403" by chance), and `gh auth status` alone also fails for a stale unrelated account
-# or a network error, which must not excuse a genuine verification failure.
+# Verification policy: provenance verification is mandatory and there is no fallback to the SHA-256 check alone.
+# This returns $null when the archive's build provenance was verified and throws otherwise: a missing verifier, a
+# missing bundle, a verifier that does not respond or cannot start, and a verification that fails all abort the update
+# before anything is extracted or installed, with a message the tray shows to the user.
 function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [int] $timeoutMilliseconds = 120000) {
+    Assert-VerifierInstalled
     $gh = Find-GitHubCli
-    if (-not $gh) {
-        return 'GitHub CLI (gh) is not installed, so the build provenance of this update could not be verified. The download was accepted on its SHA-256 checksum only.'
+    if (-not $bundlePath -or -not (Test-Path -LiteralPath $bundlePath -PathType Leaf)) {
+        throw 'The release does not include its build provenance bundle, so the update was not applied.'
     }
 
     # Pin the signer to the packaging workflow that attests releases and refuse self-hosted runners, so
     # only a build from that one workflow on a GitHub-hosted runner counts, not any workflow in the repo.
-    # A mismatch makes gh exit non-zero like any failed verification, so it is fatal below, never the
-    # unavailable-verifier warning. --source-ref is deliberately not pinned: release builds run on a push
-    # to main, so the certificate records refs/heads/main and a refs/tags/<tag> pin would reject every release.
+    # --source-ref is deliberately not pinned: release builds run on a push to main, so the certificate
+    # records refs/heads/main and a refs/tags/<tag> pin would reject every release.
     $arguments = @('attestation', 'verify', $archivePath, '--repo', $repository,
-        '--signer-workflow', "$repository/.github/workflows/package-release.yml", '--deny-self-hosted-runners')
-    $offline = $bundlePath -and (Test-Path -LiteralPath $bundlePath)
-    if ($offline) {
-        # Offline verification with a published bundle needs no gh authentication.
-        $arguments += @('--bundle', $bundlePath)
-    }
+        '--signer-workflow', "$repository/.github/workflows/package-release.yml", '--deny-self-hosted-runners',
+        '--bundle', $bundlePath)
 
-    # With a published bundle the bundled gh verifies against the Sigstore trusted root shipped with it, so no
-    # network is needed. That verification ran, so a failure is a genuine one. The pinned root can go stale when
-    # Sigstore rotates, so a failure is retried once with the live root, and only a success there is accepted: if
-    # the retry cannot run or also fails, the pinned result stands and is fatal, never the unavailable-verifier warning.
-    if ($offline -and $gh.TrustedRoot) {
+    # The bundled gh verifies against the Sigstore trusted root shipped with it, so no network is needed. That
+    # verification ran, so a failure is a genuine one. The pinned root can go stale when Sigstore rotates, so a
+    # failure is retried once with the live root, and only a success there is accepted: if the retry cannot run or also
+    # fails, the pinned result stands and the update is not applied.
+    if ($gh.TrustedRoot) {
         $pinned = Invoke-GitHubCli $gh ($arguments + @('--custom-trusted-root', $gh.TrustedRoot)) $timeoutMilliseconds
         if ($pinned.TimedOut -or $pinned.ExitCode -eq 0) {
             $result = $pinned
@@ -353,7 +344,7 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [in
             Write-UpdateLog 'Verification with the pinned Sigstore trusted root failed; retrying with the live trusted root.'
             $live = Invoke-GitHubCli $gh $arguments $timeoutMilliseconds
             if ($live.TimedOut -or $live.ExitCode -ne 0) {
-                throw "The downloaded release failed build provenance verification. $($pinned.Output)"
+                throw "The downloaded release failed build provenance verification, so the update was not applied. $($pinned.Output)"
             }
             $result = $live
         }
@@ -361,31 +352,19 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [in
         $result = Invoke-GitHubCli $gh $arguments $timeoutMilliseconds
     }
     if ($result.TimedOut) {
-        return "The build provenance of this update could not be verified because GitHub CLI (gh) did not respond within $([int]($timeoutMilliseconds / 1000)) seconds. The download was accepted on its SHA-256 checksum only."
+        throw "The provenance verifier (gh) did not respond within $([int]($timeoutMilliseconds / 1000)) seconds, so the update was not applied."
     }
     if ($result.ExitCode -eq 0) {
         Write-UpdateLog "Build provenance verified for $archivePath."
         return $null
     }
 
-    # gh fetches the Sigstore trusted root over TUF before it looks at the archive or the bundle, even with
-    # --bundle. If that fails, no verification ran, so this is an unavailable verifier, not a failed one.
-    # Only gh's complete start-up message counts (never a substring of other output), and it is confirmed
-    # with `gh attestation trusted-root`, which reads neither file. Anything else stays fatal below.
+    # gh fetches the Sigstore trusted root over TUF before it looks at the archive or the bundle when it has no
+    # pinned root. Only gh's complete start-up message selects the clearer wording; either way the update is not applied.
     if ($result.Output -ceq 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized') {
-        $root = Invoke-GitHubCli $gh @('attestation', 'trusted-root') $timeoutMilliseconds
-        if ($root.TimedOut -or $root.ExitCode -ne 0) {
-            return "The build provenance of this update could not be verified because GitHub CLI (gh) could not load the Sigstore trusted root (its TUF hosts could not be reached). The download was accepted on its SHA-256 checksum only. Details: $($result.Output)"
-        }
+        throw "The provenance verifier (gh) could not start because it could not load the Sigstore trusted root, so the update was not applied. $($result.Output)"
     }
-
-    if (-not $offline) {
-        $auth = Invoke-GitHubCli $gh @('auth', 'status') $timeoutMilliseconds
-        if (-not $auth.TimedOut -and $auth.ExitCode -ne 0 -and $result.Output -match 'gh auth login|not logged in|HTTP 401') {
-            return "The build provenance of this update could not be verified because GitHub CLI (gh) is not authenticated and no offline attestation bundle was published. The download was accepted on its SHA-256 checksum only. Details: $($result.Output)"
-        }
-    }
-    throw "The downloaded release failed build provenance verification. $($result.Output)"
+    throw "The downloaded release failed build provenance verification, so the update was not applied. $($result.Output)"
 }
 
 try {
@@ -406,6 +385,7 @@ try {
     }
     $trayStopped = $true
     Stop-Tray
+    Assert-VerifierInstalled
 
     $headers = @{ 'User-Agent' = 'SessionInsightsTray'; 'Cache-Control' = 'no-cache' }
     $zipName = 'SessionInsights-win-x64.zip'
@@ -424,13 +404,10 @@ try {
 
     $archivePath = Join-Path $packageRoot $zipName
     $checksumPath = Join-Path $packageRoot $checksumName
-    $bundlePath = $null
     Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $archivePath -Headers $headers -TimeoutSec 120 -UseBasicParsing
     Invoke-WebRequest -Uri $checksumAsset.browser_download_url -OutFile $checksumPath -Headers $headers -TimeoutSec 30 -UseBasicParsing
-    if ($bundleAsset) {
-        $bundlePath = Join-Path $packageRoot $bundleName
-        Invoke-WebRequest -Uri $bundleAsset.browser_download_url -OutFile $bundlePath -Headers $headers -TimeoutSec 30 -UseBasicParsing
-    }
+    $bundlePath = Join-Path $packageRoot $bundleName
+    Invoke-WebRequest -Uri $bundleAsset.browser_download_url -OutFile $bundlePath -Headers $headers -TimeoutSec 30 -UseBasicParsing
 
     $checksumText = Get-Content -LiteralPath $checksumPath -Raw
     $checksumMatch = [regex]::Match($checksumText, '^\s*([a-fA-F0-9]{64})(?:\s+\*?SessionInsights-win-x64\.zip)?\s*$')
@@ -442,10 +419,7 @@ try {
         throw 'The downloaded release failed its SHA-256 check.'
     }
 
-    $provenanceWarning = Test-ReleaseProvenance $archivePath $bundlePath
-    if ($provenanceWarning) {
-        Write-UpdateLog "Provenance warning: $provenanceWarning"
-    }
+    Test-ReleaseProvenance $archivePath $bundlePath
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $packageRoot)
@@ -497,7 +471,7 @@ try {
     if ($oldTrayInstalled) {
         & (Join-Path $packageRoot 'scripts\install-tray.ps1') -InstallPath $InstallPath -Port $Port
     }
-    Update-VerifierTools $packageRoot (-not $provenanceWarning)
+    Update-VerifierTools $packageRoot
     Write-UpdateLog "Updated successfully to $ExpectedTag. Previous app retained at $backupPath."
 }
 catch {
@@ -548,7 +522,4 @@ finally {
 if ($failureMessage) {
     Add-Type -AssemblyName System.Windows.Forms
     [System.Windows.Forms.MessageBox]::Show("Session Insights could not be updated.`n$failureMessage", 'Session Insights update failed', 'OK', 'Error') | Out-Null
-} elseif ($provenanceWarning) {
-    Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show("Session Insights was updated, but its build provenance was not verified.`n$provenanceWarning", 'Session Insights provenance not verified', 'OK', 'Warning') | Out-Null
 }

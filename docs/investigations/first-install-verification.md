@@ -66,7 +66,7 @@ What an attestation proves: this exact file was built from this repository by th
 | Edits the instructions the user follows (a README or website copy) | **Yes**, for a user who runs the altered command. The trust anchor is wherever the user got the command. |
 | Compromises the user's machine or GitHub account first | **Yes**, out of scope. |
 
-The consequence: an attestation check closes the "release assets swapped" class, **provided the check, and the trust root it uses, do not come from the same release assets**.
+The consequence: an attestation check closes the "release assets swapped" class, **provided the check also ties the file to the requested release (see the recommendation), and the check and the trust root it uses do not come from the same release assets**.
 
 ## Options
 
@@ -131,10 +131,10 @@ A small downloader that fetches and verifies a payload only moves the problem: t
 ## Recommendation
 
 1. **Publish the installer's attestation bundle** as `SessionInsights-Setup.exe.sigstore.json` beside the zip's, from the existing `attest-installer` output. Small workflow change; it makes offline and unauthenticated verification of the installer possible and avoids the REST route's pitfalls.
-2. **Add `scripts/install.ps1`** that downloads a hash-pinned `gh`, verifies the installer against its bundle with the repository, signer and runner checks, refuses on any failure, and only then launches Setup. Document it as the recommended install path, with the *download, read, run* form first, and keep the direct download and the manual `gh attestation verify` step as alternatives.
+2. **Add `scripts/install.ps1`** that downloads a hash-pinned `gh`, verifies the installer against its bundle with the repository, signer and runner checks and ties it to the requested release (the release tag's commit as `--source-digest`, with `--source-ref refs/heads/main`), refuses on any failure, and only then launches Setup. Document it as the recommended install path, with the *download, read, run* form first, and keep the direct download and the manual `gh attestation verify` step as alternatives.
 3. **Decide separately** whether to turn on immutable releases (option 9) and whether to add a winget manifest later (option 2).
 
-Threat model this covers, provided the check also ties the file to the requested release: a replaced or tampered `Setup.exe` (with or without a replaced bundle), network tampering (assuming TLS itself is not broken), and a stale checksum. It does **not** cover a compromised repository, workflow or maintainer account (a valid attested malicious build), a user who copies a command from an altered page, or a machine that is already compromised. It does not remove the SmartScreen prompt for a user who downloads `Setup.exe` in a browser.
+Threat model this covers, provided the check also ties the file to the requested release (that binding is only as trustworthy as the release tag it resolves: immutable releases, #155, or a tag ruleset protect the tag, per GitHub's documentation and not tested here; a lightweight tag points at its commit directly, an annotated tag has to be resolved to its commit first): a replaced or tampered `Setup.exe` (with or without a replaced bundle), network tampering (assuming TLS itself is not broken), and a stale checksum. It does **not** cover a compromised repository, workflow or maintainer account (a valid attested malicious build), a user who copies a command from an altered page, or a machine that is already compromised. It does not remove the SmartScreen prompt for a user who downloads `Setup.exe` in a browser.
 
 ### Follow-up issues
 
@@ -170,6 +170,13 @@ curl -s -H "Accept: application/vnd.github+json" "https://api.github.com/repos/q
 python -c "import json,sys; b=json.load(open('attestation.json',encoding='utf-8'))['attestations'][0]['bundle']; open('installer.bundle.jsonl','w',encoding='utf-8',newline='\n').write(json.dumps(b,separators=(',',':'))+'\n')"
 gh attestation trusted-root > trusted_root.jsonl
 gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow "$signer" --deny-self-hosted-runners --bundle installer.bundle.jsonl --custom-trusted-root trusted_root.jsonl
+
+# Tie the file to the release: the tag's commit (v1.5.0 is a lightweight tag) and the default branch.
+commit="$(git ls-remote https://github.com/qvotaxon/ai-session-stats.git "refs/tags/$tag" | cut -f1)"
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow "$signer" --deny-self-hosted-runners --bundle installer.bundle.jsonl --custom-trusted-root trusted_root.jsonl --source-digest "$commit" --source-ref refs/heads/main
+# A different digest or ref must fail:
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --bundle installer.bundle.jsonl --custom-trusted-root trusted_root.jsonl --source-digest 0000000000000000000000000000000000000000
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --bundle installer.bundle.jsonl --custom-trusted-root trusted_root.jsonl --source-ref refs/heads/release
 
 # Tamper, wrong signer and wrong repository must each fail:
 cp SessionInsights-Setup.exe tampered.exe && printf x >> tampered.exe

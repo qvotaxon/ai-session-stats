@@ -268,7 +268,7 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
 }
 
 # Verification policy: a failed verification is always fatal; an unavailable verifier (gh missing,
-# stalled, or unauthenticated with no local bundle) falls back to the SHA-256 check with a visible
+# stalled, unable to load the Sigstore trusted root, or unauthenticated with no local bundle) falls back to the SHA-256 check with a visible
 # warning. This policy is intentionally one switch: it either throws (fatal) or returns a warning string.
 # "Unauthenticated" requires BOTH `gh auth status` failing and gh's own login prompt in the failure
 # output. Matching broad words alone is unsafe because verification output echoes the archive path and
@@ -300,6 +300,18 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [in
     if ($result.ExitCode -eq 0) {
         Write-UpdateLog "Build provenance verified for $archivePath."
         return $null
+    }
+
+    # gh fetches the Sigstore trusted root over TUF before it looks at the archive or the bundle, even with
+    # --bundle. If that fails, no verification ran, so this is an unavailable verifier, not a failed one.
+    # The start-up message alone is not trusted: the bundle is part of the download, so it is confirmed
+    # with `gh attestation trusted-root`, which reads neither file and fails only when the root cannot be
+    # loaded. A genuine failure, or a start-up message with a reachable root, stays fatal below.
+    if ($result.Output -match 'no valid Sigstore verifiers could be initialized') {
+        $root = Invoke-GitHubCli $gh @('attestation', 'trusted-root') $timeoutMilliseconds
+        if ($root.TimedOut -or $root.ExitCode -ne 0) {
+            return "The build provenance of this update could not be verified because GitHub CLI (gh) could not load the Sigstore trusted root (its TUF hosts could not be reached). The download was accepted on its SHA-256 checksum only. Details: $($result.Output)"
+        }
     }
 
     if (-not $offline) {

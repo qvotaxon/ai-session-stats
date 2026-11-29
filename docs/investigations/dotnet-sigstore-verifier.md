@@ -56,7 +56,7 @@ An earlier draft of this document was written in a sandbox that blocked the Sigs
 
 **The trusted root is the hard part, for every tool.** `gh attestation verify --bundle` still fetches the Sigstore trusted root over TUF at start-up. With the TUF hosts unreachable and an empty cache it fails with `no valid Sigstore verifiers could be initialized` before it checks anything. `gh attestation trusted-root` prints the roots, and passing that file with `--custom-trusted-root` makes the same command verify the real bundle with no network and an empty cache. Tampered, wrong-repository and wrong-signer cases still fail with the pinned root.
 
-`gh attestation trusted-root` prints two roots, one per line. The same file works as a whole for `gh`; for the other tools below only the first line (the public-good Sigstore root) verifies this bundle, because the repository is public and its signatures are in the public-good Fulcio and Rekor.
+`gh attestation trusted-root` prints two roots, one per line. The same file works as a whole for `gh`. `cosign` and the .NET libraries were given only the first line (the public-good Sigstore root), which verifies this bundle because the repository is public and its signatures are in the public-good Fulcio and Rekor. For `cosign`, the second line (the GitHub-instance root) fails.
 
 ### `cosign verify-blob-attestation` (run)
 
@@ -66,12 +66,17 @@ An earlier draft of this document was written in a sandbox that blocked the Sigs
 cosign verify-blob-attestation --bundle <bundle> --type slsaprovenance1 \
   --trusted-root <public-good root> \
   --certificate-identity https://github.com/qvotaxon/ai-session-stats/.github/workflows/package-release.yml@refs/heads/main \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com <archive>
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository qvotaxon/ai-session-stats <archive>
 ```
+
+The `--certificate-github-workflow-repository` flag matters. `gh --repo` checks the certificate's source-repository field, which is separate from the signer identity. The identity (SAN) names the *called* workflow, so a run of `package-release.yml` called from a different repository would carry the same SAN but a different source repository. Without this flag the `cosign` command above passes whatever the source repository is.
 
 | Case | Result |
 | --- | --- |
 | Real archive | `Verified OK` |
+| Real archive, without `--certificate-github-workflow-repository` | `Verified OK` (the repository is then not checked) |
+| `--certificate-github-workflow-repository evil/other` | fails: `expected GithubWorkflowRepository to be "evil/other", got "qvotaxon/ai-session-stats"` |
 | Tampered archive | fails: `provided artifact digests do not match digests in statement` |
 | Identity ending `release.yml` | fails: no matching certificate identity |
 | Wrong repository in the identity | fails |
@@ -81,7 +86,9 @@ cosign verify-blob-attestation --bundle <bundle> --type slsaprovenance1 \
 | Offline, no `--trusted-root` | fails: it fetches the root over TUF at run time |
 | The wrong root line (the GitHub-instance one) | fails: `not enough verified log entries from transparency log` |
 
-The binary is **193 MB** (192 786 944 bytes, SHA-256 matches the release's checksum file; that checksum file's own signature was not verified, and the binary has no GitHub attestation, only `.sigstore.json` bundles).
+`cosign` v3.1.6 has no flag for the runner environment (its `--certificate-github-*` flags cover workflow name, ref, repository, sha and trigger), so nothing matches `gh`'s `--deny-self-hosted-runners`.
+
+The binary is **193 MB** (192 786 944 bytes). Its SHA-256 matches the release's checksum file, but that checksum file's own signature was not verified. The GitHub attestations API holds one attestation for it, with the in-toto `release` predicate rather than build provenance, so `gh attestation verify` finds no provenance for it. Pinning it by hash is possible; verifying its provenance with `gh` is not.
 
 ### .NET Sigstore libraries (run)
 
@@ -109,7 +116,7 @@ Verified by running: DSSE signature, Fulcio chain to the trusted root, Rekor inc
 
 | | `gh` (as shipped) | `gh` bundled in the installer | `cosign` | .NET library |
 | --- | --- | --- | --- | --- |
-| Same checks as `gh` | n/a | n/a | yes, with a hand-written identity, issuer, predicate type and root | partly; the caller must add checks, and a mistake fails open |
+| Same checks as `gh` | n/a | n/a | all but one, with a hand-written identity, issuer, predicate type, repository and root; no runner check | partly; the caller must add checks, and a mistake fails open |
 | Policy to maintain | `--repo` plus two flags | same | full identity string, issuer, type, root | custom code for identity and digest |
 | Size | none | 42 MB `gh.exe` (15 MB zipped) | 193 MB | about 6 MB plus a helper process or runtime |
 | Always available | no | yes | yes (if bundled) | yes (if bundled) |
@@ -122,15 +129,15 @@ Verified by running: DSSE signature, Fulcio chain to the trusted root, Rekor inc
 
 ## Verdicts
 
-- **`cosign verify-blob-attestation`: same goal achieved.** It makes every check `gh` makes that was observable, including offline with a pinned root, and negative cases all fail. It is not smaller or simpler: it is four times the size of `gh`, needs the whole identity, issuer, type and root written by hand, and has no `--repo` shortcut.
+- **`cosign verify-blob-attestation`: partly.** Its checks match `gh`'s on signature, certificate chain, log inclusion, subject digest, identity and (with `--certificate-github-workflow-repository`) source repository, including offline with a pinned root, and every negative case fails. It has no runner check, so it cannot match `--deny-self-hosted-runners`. It is also not smaller or simpler: it is 4.6 times the size of `gh` on disk (193 MB against 42 MB, about 13 times the 15 MB `gh` download), and needs the whole identity, issuer, type, repository and root written by hand. Forgetting the repository flag silently drops a check that `gh --repo` always makes.
 - **.NET Sigstore library: partly.** It verifies the bundle and runs offline with a pinned root, but each library left a security-critical check (subject digest, or workflow identity) to the caller, so the first working integration can fail open. Both need a separate modern .NET process on the 5.1 host. Both are single-maintainer projects.
 - **`gh` bundled in the installer (outside the update archive, SHA-256 pinned): same goal achieved, and the simplest way to make verification always available.** The updater already calls `gh`; the code path barely changes. Cost: 42 MB on disk (15 MB download) and owning `gh` version bumps.
 - **Keep `gh` as shipped: same goal achieved when `gh` is present.** Otherwise the updater falls back to the SHA-256 check with a warning.
 
 ## Recommendation
 
-1. **Do not adopt `cosign` or a .NET Sigstore library.** Neither is smaller or simpler than `gh`, and the libraries move security checks into custom code.
-2. **Keep `gh` and decide whether to bundle it.** Bundling makes verification always available and is the only way to later fail closed. That is a decision for the owner, not for this read-only investigation.
+1. **Do not adopt `cosign` or a .NET Sigstore library.** `cosign` is much larger, needs more hand-written policy and lacks a runner check. The libraries move security checks into custom code, and a first integration can fail open. (The size of a self-contained .NET helper was not tested.)
+2. **Keep `gh` and decide whether to bundle it.** Bundling any verifier makes verification always available and would allow failing closed later; bundling `gh` is the smallest change, because the updater already calls it. That is a decision for the owner, not for this read-only investigation. A bundled `gh.exe` can be pinned by the SHA-256 of the release asset, but its own build provenance was not checked in this investigation.
 3. **Fix the updater's offline weakness regardless of binary.** The updater treats any failed `gh` run with a bundle as a failed verification. With the Sigstore TUF hosts unreachable but `github.com` reachable, a genuine release aborts with "failed build provenance verification" although nothing was tampered with. This was reproduced with the real updater function. Pinning a trusted root next to the app and passing `--custom-trusted-root` removes the network dependency, but a pinned root can go stale when Sigstore rotates it, so it needs a refresh path.
 
 ### Suggested follow-up issues (for the owner to file or accept)
@@ -175,5 +182,53 @@ head -n1 trusted_root.jsonl > root.json
 cosign verify-blob-attestation --bundle SessionInsights-win-x64.zip.sigstore.json \
   --type slsaprovenance1 --trusted-root root.json \
   --certificate-identity "https://github.com/$signer@refs/heads/main" \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com SessionInsights-win-x64.zip
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com   --certificate-github-workflow-repository qvotaxon/ai-session-stats SessionInsights-win-x64.zip
 ```
+
+### Negative and offline cases for `cosign`
+
+Each case is the positive `cosign` command above with one change; every one must exit non-zero except where marked.
+
+```sh
+cosign_verify() { cosign verify-blob-attestation --bundle SessionInsights-win-x64.zip.sigstore.json   --type slsaprovenance1 --trusted-root root.json   --certificate-oidc-issuer "${ISSUER:-https://token.actions.githubusercontent.com}"   --certificate-identity "${IDENTITY:-https://github.com/$signer@refs/heads/main}" "$@"; }
+
+cosign_verify --certificate-github-workflow-repository qvotaxon/ai-session-stats tampered.zip       # tampered
+IDENTITY="https://github.com/qvotaxon/ai-session-stats/.github/workflows/release.yml@refs/heads/main"   cosign_verify SessionInsights-win-x64.zip                                                          # wrong signer
+IDENTITY="https://github.com/evil/ai-session-stats/.github/workflows/package-release.yml@refs/heads/main"   cosign_verify SessionInsights-win-x64.zip                                                          # wrong repository in the identity
+ISSUER=https://accounts.google.com cosign_verify SessionInsights-win-x64.zip                         # wrong issuer
+cosign_verify --certificate-github-workflow-repository evil/other SessionInsights-win-x64.zip        # wrong source repository
+
+# Offline: no network and empty caches. Passes with --trusted-root, fails without it.
+export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 HOME="$PWD/empty" USERPROFILE="$PWD/empty" TUF_ROOT="$PWD/empty/tuf"
+mkdir -p empty
+cosign_verify --certificate-github-workflow-repository qvotaxon/ai-session-stats SessionInsights-win-x64.zip   # expect OK
+cosign verify-blob-attestation --bundle SessionInsights-win-x64.zip.sigstore.json --type slsaprovenance1   --certificate-identity "https://github.com/$signer@refs/heads/main"   --certificate-oidc-issuer https://token.actions.githubusercontent.com SessionInsights-win-x64.zip             # no --trusted-root: fails
+```
+
+### The updater with the TUF hosts unreachable
+
+The updater's behaviour was reproduced by extracting `Invoke-GitHubCli` and `Test-ReleaseProvenance` from `scripts/update-release.ps1` into a scratch script (with `$repository` set and `Write-UpdateLog` stubbed), then calling `Test-ReleaseProvenance <archive> <bundle>` with the proxy variables above and an empty `LOCALAPPDATA`. Result: `The downloaded release failed build provenance verification. error creating Sigstore verifier: no valid Sigstore verifiers could be initialized`.
+
+### .NET libraries
+
+Both libraries were exercised from a small console project (`dotnet new console`, one package reference). The two integrations that worked were:
+
+```csharp
+// Sigstore 1.1.1 (net10.0). The caller must also hash the file and compare it with
+// result.Statement.Subject[].Digest["sha256"]; the library does not.
+var root = TrustedRoot.Deserialize(File.ReadAllText("root.json"));          // first line of the trusted root
+var verifier = new SigstoreVerifier(new InMemoryTrustRootProvider(root));
+var policy = new VerificationPolicy {
+    CertificateIdentity = new CertificateIdentity {
+        SubjectAlternativeName = "https://github.com/qvotaxon/ai-session-stats/.github/workflows/package-release.yml@refs/heads/main",
+        Issuer = "https://token.actions.githubusercontent.com" } };
+var (ok, result) = await verifier.TryVerifyStreamAsync(File.OpenRead(archive), SigstoreBundle.Deserialize(bundleJson), policy);
+
+// Sigstore.Net 1.0.3 (net8.0). Its subject policy matches the certificate's OIDC-subject extension, not the
+// SAN, so the SAN must be compared by the caller after a permissive ForRegexSubject policy.
+var policy = VerificationPolicy.ForRegexSubject("https://token.actions.githubusercontent.com", ".*");
+var result = await verifier.VerifyAsync(bundleJson, File.ReadAllBytes(archive), policy, trustedRootJson: rootJson, ct);
+// then: result.SignerIdentity.SubjectAlternativeNameUri must equal the expected workflow SAN.
+```
+
+Negative cases run for both libraries: the tampered archive, a `release.yml` workflow identity, and a wrong issuer. A wrong-source-repository case was not run for the libraries; #140 only requires one tampered or wrong-repository file per tool, and the tampered file was run for each. Offline runs set the same proxy variables and an empty cache, with a supplied trusted root (verifies) and without one (fails).

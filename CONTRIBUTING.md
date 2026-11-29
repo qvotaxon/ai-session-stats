@@ -62,7 +62,7 @@ Report vulnerabilities privately, never in an issue or pull request. See [SECURI
 
 ## Updating the bundled GitHub CLI
 
-The updater verifies releases with a pinned GitHub CLI that Setup installs and every release archive carries (ADR-0014, superseded by ADR-0015). The version and its SHA-256 are in `scripts/tools/gh-pin.json`, the only place to change; the release build downloads that exact asset and fails if the hash differs.
+The updater verifies releases with a pinned GitHub CLI that Setup installs and every release archive carries (ADR-0014, superseded by ADR-0015). The version and its SHA-256 are in `scripts/tools/gh-pin.json`, which the release build reads: it downloads that exact asset and fails if the hash differs. The first-install script `scripts/install.ps1` holds the same three values, and `scripts/tests/install-script.tests.ps1` fails if they differ.
 
 1. Pick a stable `cli/cli` release. Download `gh_<version>_windows_amd64.zip` and `gh_<version>_checksums.txt` into a new empty folder and treat them as untrusted.
 2. Check the zip's SHA-256 against the checksums file, and run `gh release verify-asset v<version> gh_<version>_windows_amd64.zip --repo cli/cli`.

@@ -280,7 +280,13 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [in
         return 'GitHub CLI (gh) is not installed, so the build provenance of this update could not be verified. The download was accepted on its SHA-256 checksum only.'
     }
 
-    $arguments = @('attestation', 'verify', $archivePath, '--repo', $repository)
+    # Pin the signer to the packaging workflow that attests releases and refuse self-hosted runners, so
+    # only a build from that one workflow on a GitHub-hosted runner counts, not any workflow in the repo.
+    # A mismatch makes gh exit non-zero like any failed verification, so it is fatal below, never the
+    # unavailable-verifier warning. --source-ref is deliberately not pinned: release builds run on a push
+    # to main, so the certificate records refs/heads/main and a refs/tags/<tag> pin would reject every release.
+    $arguments = @('attestation', 'verify', $archivePath, '--repo', $repository,
+        '--signer-workflow', "$repository/.github/workflows/package-release.yml", '--deny-self-hosted-runners')
     $offline = $bundlePath -and (Test-Path -LiteralPath $bundlePath)
     if ($offline) {
         # Offline verification with a published bundle needs no gh authentication.

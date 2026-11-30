@@ -288,7 +288,9 @@ internal sealed class ReportCoordinator : IReportCoordinator
     }
 
     internal static IReadOnlyList<string> BuildArguments(ReportRun run) => run.Cli == SessionSource.Claude
-        ? ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json"]
+        // Locked down like Evolve: the report needs only the resumed context. --tools, --settings and the MCP config
+        // are not restored on resume, so they are passed on every call (ADR-0002 amendment, #52).
+        ? ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""]
         : ["-p", ReportConstants.Prompt, $"--resume={run.SessionId}", "-s"];
 
     private Dictionary<string, string>? BuildEnvironment(ReportRun run)

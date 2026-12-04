@@ -76,6 +76,8 @@ jobs:
         run: ./scripts/tests/provenance-verify.tests.ps1
       - name: Update lock tests
         run: ./scripts/tests/update-lock.tests.ps1
+      - name: Update flow tests
+        run: ./scripts/tests/update-flow.tests.ps1
       - name: Install script tests
         run: ./scripts/tests/install-script.tests.ps1
       - name: Claude statusline tests

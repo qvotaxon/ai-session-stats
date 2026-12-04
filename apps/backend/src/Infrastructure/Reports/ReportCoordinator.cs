@@ -24,6 +24,9 @@ internal sealed class ReportActivityTracker : IReportActivity
 {
     private int active;
 
+    /// <summary>The dedicated working folder of Copilot report runs, distinct from Evolve's. Not created yet.</summary>
+    public static string WorkingDirectory { get; } = Path.Combine(Path.GetTempPath(), "ai-session-stats-report");
+
     public bool HasActiveRun => Volatile.Read(ref active) > 0;
 
     public void Begin() => Interlocked.Increment(ref active);
@@ -57,6 +60,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
     private readonly IProcessRunner processes;
     private readonly IExecutableLocator locator;
     private readonly ReportActivityTracker tracker;
+    private readonly IEvolveSessionCleanup cleanup;
+    private readonly ICopilotReportDigestBuilder digestBuilder;
     private readonly IOptions<SessionInsightsOptions> options;
     private readonly TimeProvider clock;
     private readonly ILogger<ReportCoordinator> logger;
@@ -72,6 +77,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
         IProcessRunner processes,
         IExecutableLocator locator,
         ReportActivityTracker tracker,
+        IEvolveSessionCleanup cleanup,
+        ICopilotReportDigestBuilder digestBuilder,
         IOptions<SessionInsightsOptions> options,
         TimeProvider clock,
         ILogger<ReportCoordinator> logger)
@@ -82,6 +89,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
         this.processes = processes;
         this.locator = locator;
         this.tracker = tracker;
+        this.cleanup = cleanup;
+        this.digestBuilder = digestBuilder;
         this.options = options;
         this.clock = clock;
         this.logger = logger;
@@ -209,15 +218,38 @@ internal sealed class ReportCoordinator : IReportCoordinator
         {
             var session = await index.FindAsync(run.SessionId, linked.Token)
                 ?? throw new ReportFailure("The session is no longer available.");
-            if (string.IsNullOrWhiteSpace(session.Cwd) || !fs.Directory.Exists(session.Cwd))
-            {
-                throw new ReportFailure("The session's working directory no longer exists.");
-            }
-
             var cliName = run.Cli == SessionSource.Claude ? options.Value.ClaudeCliPath : options.Value.CopilotCliPath;
             var exe = locator.Locate(cliName) ?? throw new ReportFailure($"CLI '{cliName}' was not found.");
             logger.LogInformation("Report run {RunId} using {Cli} resolved to {Executable}", runId, run.Cli, exe);
-            var result = await processes.RunAsync(new ProcessSpec(exe, BuildArguments(run), session.Cwd, BuildEnvironment(run)), linked.Token);
+
+            ProcessSpec spec;
+            string? copilotSessionId = null;
+            if (run.Cli == SessionSource.Claude)
+            {
+                if (string.IsNullOrWhiteSpace(session.Cwd) || !fs.Directory.Exists(session.Cwd))
+                {
+                    throw new ReportFailure("The session's working directory no longer exists.");
+                }
+
+                spec = new ProcessSpec(exe, BuildClaudeArguments(run), session.Cwd, BuildEnvironment(run));
+            }
+            else
+            {
+                // The app's own id, so the session this run creates can be found and removed afterwards.
+                copilotSessionId = Guid.NewGuid().ToString("D");
+                spec = BuildCopilotSpec(exe, run, session, copilotSessionId);
+            }
+
+            var result = await processes.RunAsync(spec, linked.Token);
+
+            // Reached only after a normal return, never on cancel, timeout or an I/O failure while the process may still
+            // run (ADR-0011). Before the run is marked finished, so SessionIndex keeps holding the new folder back while
+            // it is removed. CancellationToken.None: the process has ended, the cleanup is short, and skipping it on a
+            // late cancel would leave the digest behind.
+            if (copilotSessionId is not null)
+            {
+                await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Report, existedBeforeRun: false, CancellationToken.None);
+            }
 
             lock (gate)
             {
@@ -287,11 +319,68 @@ internal sealed class ReportCoordinator : IReportCoordinator
         }
     }
 
-    internal static IReadOnlyList<string> BuildArguments(ReportRun run) => run.Cli == SessionSource.Claude
-        // Locked down like Evolve: the report needs only the resumed context. --tools, --settings and the MCP config
-        // are not restored on resume, so they are passed on every call (ADR-0002 amendment, #52).
-        ? ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""]
-        : ["-p", ReportConstants.Prompt, $"--resume={run.SessionId}", "-s"];
+    // Locked down like Evolve: the report needs only the resumed context. --tools, --settings and the MCP config
+    // are not restored on resume, so they are passed on every call (ADR-0002 amendment, #52).
+    private static string[] BuildClaudeArguments(ReportRun run) =>
+        ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""];
+
+    // Nothing derived from the session goes on the command line (the Windows .cmd shim has cmd.exe parse it again):
+    // constants plus the generated id. The instruction and the digest go on standard input (ADR-0002 amendment, #57).
+    private ProcessSpec BuildCopilotSpec(string exe, ReportRun run, Session session, string copilotSessionId)
+    {
+        if (cleanup.Exists(copilotSessionId))
+        {
+            // --session-id resumes an existing session: launching would append the digest to it.
+            throw new ReportFailure("Could not start the report. Try again.");
+        }
+
+        RequireEmptyReportFolder();
+
+        if (digestBuilder.Build(session).Text is not { } standardInput)
+        {
+            throw new ReportFailure("The session could not be prepared for a report.");
+        }
+
+        return new ProcessSpec(
+            exe,
+            [.. CopilotLockdown.Arguments, "--session-id", copilotSessionId],
+            ReportActivityTracker.WorkingDirectory,
+            BuildEnvironment(run),
+            standardInput,
+            CopilotLockdown.RemovedEnvironment);
+    }
+
+    // The Copilot CLI runs repo-level hooks (.github/hooks, .github/copilot/settings.json, .claude/settings.json) and a
+    // .mcp.json server found in its trusted working folder, and it leaves that folder empty itself, so a run starts only in an empty one.
+    // Known residual: a same-user attacker can still plant files between this check and the CLI start; same-user write access is the threat model's boundary.
+    private void RequireEmptyReportFolder()
+    {
+        var folder = ReportActivityTracker.WorkingDirectory;
+        try
+        {
+            fs.Directory.CreateDirectory(folder);
+            if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+            {
+                logger.LogWarning("Report working folder {Folder} is a reparse point", folder);
+                throw new ReportFailure(ReportFolderRefusal(folder));
+            }
+
+            var entryCount = fs.Directory.EnumerateFileSystemEntries(folder).Count();
+            if (entryCount > 0)
+            {
+                logger.LogWarning("Report working folder {Folder} holds {EntryCount} entries", folder, entryCount);
+                throw new ReportFailure(ReportFolderRefusal(folder));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Report working folder {Folder} could not be checked ({ExceptionType})", folder, ex.GetType().Name);
+            throw new ReportFailure(ReportFolderRefusal(folder));
+        }
+    }
+
+    private static string ReportFolderRefusal(string folder) =>
+        $"The report working folder {folder} is not empty or cannot be read. Delete it and try again.";
 
     private Dictionary<string, string>? BuildEnvironment(ReportRun run)
     {

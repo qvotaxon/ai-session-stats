@@ -8,16 +8,17 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Reports;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
 namespace SessionInsights.Infrastructure.Sessions;
 
 /// <summary>
-/// Deletes the one Copilot session folder an Evolve analysis created, found by the id it pre-assigned with
+/// Deletes the one Copilot session folder an Evolve analysis or a report run created, found by the id it pre-assigned with
 /// --session-id. Every rule fails closed: when any of them cannot be established, nothing is deleted.
 /// The folder must be a GUID-named direct child of the child CLI's own session-state folder, must be no link,
-/// and its workspace.yaml must name Evolve's working folder as its cwd. No enumeration, no wildcard.
+/// and its workspace.yaml must name the chosen run's working folder (Evolve or Report, a closed choice) as its cwd. No enumeration, no wildcard.
 /// </summary>
 internal sealed class CopilotEvolveSessionCleanup(
     IFileSystem fs,
@@ -45,13 +46,13 @@ internal sealed class CopilotEvolveSessionCleanup(
         }
     }
 
-    public async Task<EvolveSessionCleanupOutcome> RemoveAsync(string sessionId, bool existedBeforeRun, CancellationToken cancellationToken)
+    public async Task<EvolveSessionCleanupOutcome> RemoveAsync(string sessionId, CleanupWorkingFolder folder, bool existedBeforeRun, CancellationToken cancellationToken)
     {
         string? failure = null;
         EvolveSessionCleanupOutcome outcome;
         try
         {
-            outcome = await TryRemoveAsync(sessionId, existedBeforeRun, cancellationToken);
+            outcome = await TryRemoveAsync(sessionId, folder, existedBeforeRun, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -63,7 +64,7 @@ internal sealed class CopilotEvolveSessionCleanup(
         return outcome;
     }
 
-    private async Task<EvolveSessionCleanupOutcome> TryRemoveAsync(string sessionId, bool existedBeforeRun, CancellationToken cancellationToken)
+    private async Task<EvolveSessionCleanupOutcome> TryRemoveAsync(string sessionId, CleanupWorkingFolder expected, bool existedBeforeRun, CancellationToken cancellationToken)
     {
         if (!SessionIdFormat.IsValid(sessionId))
         {
@@ -118,7 +119,7 @@ internal sealed class CopilotEvolveSessionCleanup(
             return EvolveSessionCleanupOutcome.IdMismatch;
         }
 
-        if (!values.TryGetValue("cwd", out var cwd) || !IsEvolveWorkingDirectory(cwd?.ToString()))
+        if (!values.TryGetValue("cwd", out var cwd) || !IsExpectedWorkingDirectory(cwd?.ToString(), expected))
         {
             return EvolveSessionCleanupOutcome.CwdMismatch;
         }
@@ -143,9 +144,17 @@ internal sealed class CopilotEvolveSessionCleanup(
             : null;
     }
 
-    private static bool IsEvolveWorkingDirectory(string? cwd) =>
+    // The only source of the expected folder: two constants chosen by a closed enum, never a caller-supplied path.
+    private static string WorkingDirectoryOf(CleanupWorkingFolder choice) => choice switch
+    {
+        CleanupWorkingFolder.Evolve => SkillAnalysisActivity.WorkingDirectory,
+        CleanupWorkingFolder.Report => ReportActivityTracker.WorkingDirectory,
+        _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, "Unknown working folder choice"),
+    };
+
+    private static bool IsExpectedWorkingDirectory(string? cwd, CleanupWorkingFolder choice) =>
         !string.IsNullOrWhiteSpace(cwd)
-        && string.Equals(TrimSeparators(cwd), TrimSeparators(SkillAnalysisActivity.WorkingDirectory), PathComparison);
+        && string.Equals(TrimSeparators(cwd), TrimSeparators(WorkingDirectoryOf(choice)), PathComparison);
 
     private static string TrimSeparators(string path) => path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
@@ -155,15 +164,15 @@ internal sealed class CopilotEvolveSessionCleanup(
         var id = SessionIdFormat.IsValid(sessionId) ? sessionId : "(invalid)";
         if (outcome == EvolveSessionCleanupOutcome.Removed)
         {
-            logger.LogInformation("Removed Evolve's Copilot session {SessionId}", id);
+            logger.LogInformation("Removed the Copilot session {SessionId} of an Evolve or report run", id);
         }
         else if (exceptionType is null)
         {
-            logger.LogWarning("Kept Evolve's Copilot session {SessionId}: {Outcome}", id, outcome);
+            logger.LogWarning("Kept the Copilot session {SessionId} of an Evolve or report run: {Outcome}", id, outcome);
         }
         else
         {
-            logger.LogWarning("Kept Evolve's Copilot session {SessionId}: {Outcome} ({ExceptionType})", id, outcome, exceptionType);
+            logger.LogWarning("Kept the Copilot session {SessionId} of an Evolve or report run: {Outcome} ({ExceptionType})", id, outcome, exceptionType);
         }
     }
 }

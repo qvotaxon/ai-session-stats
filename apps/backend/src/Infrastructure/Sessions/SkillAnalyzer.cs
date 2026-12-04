@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -32,35 +31,11 @@ internal sealed class SkillAnalyzer(
     private const int MaxPromptLength = 1000;
     private static readonly TimeSpan AnalysisTimeout = TimeSpan.FromMinutes(2);
 
-    // Backslash and u: the start of a JSON unicode escape, built from parts so no tool decodes it in source.
-    private const string UnicodeEscapePrefix = "\\" + "u";
-
-    // Relaxed, so code characters such as < > & ' + stay readable; the escape step below makes the text ASCII.
+    // Relaxed, so code characters such as < > & ' + stay readable; CopilotLockdown.EscapeForCli then makes the text ASCII.
     private static readonly JsonSerializerOptions RelaxedJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    // No -p: with -p the CLI ignores stdin and a multi-line argument is cut at the first newline (#99).
-    private static readonly string[] CopilotArguments =
-    [
-        "--silent", "--no-custom-instructions", "--disable-builtin-mcps",
-        "--disable-mcp-server", "computer-use", "--no-ask-user",
-        "--available-tools=view", "--sync-session=off", "--disallow-temp-dir",
-        "--deny-tool", "shell", "--deny-tool", "write", "--deny-tool", "read",
-        "--deny-tool", "url", "--deny-tool", "memory",
-    ];
-
-    // Inherited variables that would widen the permission, tool, instruction, hook, MCP, autonomy or egress
-    // surface, or change which session the child resumes. Auth, host, home, model and provider variables stay.
-    private static readonly string[] CopilotRemovedEnvironment =
-    [
-        "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL", "COPILOT_PLAN_THEN_AUTOPILOT",
-        "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS", "GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS",
-        "GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP", "COPILOT_SKILLS_DIRS", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
-        "COPILOT_OTEL_ENABLED", "COPILOT_OTEL_FILE_EXPORTER_PATH", "OTEL_EXPORTER_OTLP_ENDPOINT",
-        "COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE",
-    ];
-
     // Test seam: the step that turns the serialised digest into its stdin form. The default is the real one.
-    internal Func<string, string> DigestEscaper { get; init; } = EscapeToAscii;
+    internal Func<string, string> DigestEscaper { get; init; } = CopilotLockdown.EscapeForCli;
 
     private sealed record PromptExample(string Id, string Text, string SessionId, string SessionTitle);
     private sealed record SuggestedSkill(string? Title, string? Description, string? Instructions, string[]? RequestIds);
@@ -164,7 +139,7 @@ internal sealed class SkillAnalyzer(
                 throw new UnprocessableException("Could not start the analysis. Try again.");
             }
 
-            arguments = [.. CopilotArguments, "--session-id", copilotSessionId];
+            arguments = [.. CopilotLockdown.Arguments, "--session-id", copilotSessionId];
         }
 
         var environment = CliEnvironment(cli);
@@ -195,7 +170,7 @@ internal sealed class SkillAnalyzer(
                             SkillAnalysisActivity.WorkingDirectory,
                             environment,
                             standardInput,
-                            cli == SessionSource.Claude ? null : CopilotRemovedEnvironment),
+                            cli == SessionSource.Claude ? null : CopilotLockdown.RemovedEnvironment),
                         linked.Token);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -220,7 +195,7 @@ internal sealed class SkillAnalyzer(
             // the process has ended, the cleanup is short, and skipping it on a late cancel would leave the digest behind.
             if (copilotSessionId is not null)
             {
-                await cleanup.RemoveAsync(copilotSessionId, existedBeforeRun, CancellationToken.None);
+                await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Evolve, existedBeforeRun, CancellationToken.None);
             }
         }
 
@@ -322,26 +297,6 @@ internal sealed class SkillAnalyzer(
             logger.LogWarning("Skill analysis refused: working folder {Folder} holds {EntryCount} entries", folder, entries);
             throw new UnprocessableException(Refused);
         }
-    }
-
-    // Every '@' and every UTF-16 code unit above U+007F becomes a lowercase four-digit JSON escape (a surrogate
-    // pair becomes two, still valid JSON); other ASCII is unchanged.
-    internal static string EscapeToAscii(string json)
-    {
-        var builder = new StringBuilder(json.Length);
-        foreach (var character in json)
-        {
-            if (character == '@' || character > '\u007F')
-            {
-                builder.Append(UnicodeEscapePrefix).Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                builder.Append(character);
-            }
-        }
-
-        return builder.ToString();
     }
 
     private static (int NonAscii, int AtSigns) CountForbidden(string text) =>

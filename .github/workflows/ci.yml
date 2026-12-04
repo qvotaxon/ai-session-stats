@@ -27,7 +27,11 @@ jobs:
       - name: Build
         run: dotnet build SessionInsights.slnx -c Release
       - name: Test
-        run: dotnet test SessionInsights.slnx -c Release --no-build
+        run: dotnet test SessionInsights.slnx -c Release --no-build --logger trx --results-directory "$env:RUNNER_TEMP/test-results"
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/write-test-summary.ps1 -ResultsDirectory "$env:RUNNER_TEMP/test-results" -SummaryPath $env:GITHUB_STEP_SUMMARY
 
   frontend:
     runs-on: ubuntu-latest

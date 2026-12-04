@@ -138,6 +138,10 @@ public sealed class ForkExclusionTests
 public sealed class ReportCoordinatorTests
 {
     private const string Cwd = @"C:\work\demo";
+    private const string SessionTitle = "Quarterly-billing-title";
+    private const string SessionRecap = "Recap-about-invoices";
+    private const string FirstPrompt = "first-prompt-about-invoices";
+    private const string SecondPrompt = "second-prompt-with-@notes.txt";
 
     private sealed class FakeRunner : IProcessRunner
     {
@@ -158,6 +162,8 @@ public sealed class ReportCoordinatorTests
     private readonly ISessionIndex index = Substitute.For<ISessionIndex>();
     private readonly IExecutableLocator locator = Substitute.For<IExecutableLocator>();
     private readonly ReportActivityTracker tracker = new();
+    private readonly IEvolveSessionCleanup cleanup = Substitute.For<IEvolveSessionCleanup>();
+    private ICopilotReportDigestBuilder digest = new CopilotReportDigestBuilder(NullLogger<CopilotReportDigestBuilder>.Instance);
 
     public ReportCoordinatorTests()
     {
@@ -166,11 +172,19 @@ public sealed class ReportCoordinatorTests
     }
 
     private ReportCoordinator Coordinator(TimeSpan? timeout = null) =>
-        new(fs, index, excluded, runner, locator, tracker, Options(timeout), TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
+        new(fs, index, excluded, runner, locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
 
     private Session Given(SessionSource source)
     {
-        var session = new Session { Id = NewId(), Source = source, Cwd = Cwd };
+        var session = new Session
+        {
+            Id = NewId(),
+            Source = source,
+            Cwd = Cwd,
+            Title = SessionTitle,
+            Recap = SessionRecap,
+            SkillPrompts = [new SkillPrompt(FirstPrompt, null), new SkillPrompt(SecondPrompt, null)],
+        };
         index.FindAsync(session.Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(session));
         return session;
     }
@@ -240,23 +254,295 @@ public sealed class ReportCoordinatorTests
 
     private async Task RunAsync(IOptions<SessionInsightsOptions> options, Session session)
     {
-        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
+        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, cleanup, digest, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task Copilot_run_is_silent_and_captures_stdout()
+    private static readonly string[] ExpectedLockdownArguments =
+    [
+        "--silent", "--no-custom-instructions", "--disable-builtin-mcps",
+        "--disable-mcp-server", "computer-use", "--no-ask-user",
+        "--available-tools=view", "--sync-session=off", "--disallow-temp-dir",
+        "--deny-tool", "shell", "--deny-tool", "write", "--deny-tool", "read",
+        "--deny-tool", "url", "--deny-tool", "memory",
+    ];
+
+    private static readonly string[] ExpectedRemovedEnvironment =
+    [
+        "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL", "COPILOT_PLAN_THEN_AUTOPILOT",
+        "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS", "GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS",
+        "GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP", "COPILOT_SKILLS_DIRS", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
+        "COPILOT_OTEL_ENABLED", "COPILOT_OTEL_FILE_EXPORTER_PATH", "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE",
+    ];
+
+    private void AssertNoCleanup() =>
+        cleanup.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+
+    private async Task<(ReportRun Run, Session Session)> RunCopilotAsync()
     {
         var session = Given(SessionSource.Copilot);
         var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+        return (run, session);
+    }
 
+    [Fact]
+    public async Task Copilot_run_starts_a_fresh_session_with_the_lockdown_arguments_and_a_generated_id()
+    {
+        var (run, session) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        run.Forked.ShouldBeFalse();
+        call.Arguments.Count.ShouldBe(21);
+        call.Arguments.Take(19).ShouldBe(ExpectedLockdownArguments);
+        call.Arguments[19].ShouldBe("--session-id");
+        SessionIdFormat.IsValid(call.Arguments[20]).ShouldBeTrue();
+        string.Equals(call.Arguments[20], session.Id, StringComparison.OrdinalIgnoreCase).ShouldBeFalse();
+        call.Arguments.ShouldNotContain("-p");
+        call.Arguments.ShouldNotContain("-s");
+        call.Arguments.ShouldNotContain(argument => argument.StartsWith("--resume", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Copilot_run_arguments_hold_nothing_derived_from_the_session()
+    {
+        var (_, session) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        foreach (var argument in call.Arguments)
+        {
+            argument.IndexOfAny(['&', '|', '^', '<', '>', '"', '%']).ShouldBe(-1);
+            argument.Any(char.IsWhiteSpace).ShouldBeFalse();
+            argument.ShouldNotContain(session.Id, Case.Insensitive);
+            argument.ShouldNotContain(SessionTitle);
+            argument.ShouldNotContain(SessionRecap);
+            argument.ShouldNotContain(FirstPrompt);
+            argument.ShouldNotContain(SecondPrompt);
+            argument.ShouldNotContain(Cwd, Case.Insensitive);
+            argument.ShouldNotContain(ReportConstants.Prompt);
+        }
+    }
+
+    [Fact]
+    public async Task Copilot_run_uses_the_report_folder_never_the_session_folder_and_creates_it()
+    {
+        fs.Directory.Exists(ReportActivityTracker.WorkingDirectory).ShouldBeFalse();
+
+        var (_, session) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        call.WorkingDirectory.ShouldBe(ReportActivityTracker.WorkingDirectory);
+        call.WorkingDirectory.ShouldNotBe(session.Cwd.ShouldNotBeNull());
+        call.WorkingDirectory.ShouldNotBe(SkillAnalysisActivity.WorkingDirectory);
+        fs.Directory.Exists(ReportActivityTracker.WorkingDirectory).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Copilot_run_removes_the_inherited_copilot_variables_and_keeps_copilot_home()
+    {
+        var session = Given(SessionSource.Copilot);
+        var options = Options();
+        options.Value.CopilotHome = @"C:\cfg\copilot";
+
+        await RunAsync(options, session);
+
+        var call = runner.Calls.Single();
+        call.RemoveEnvironment.ShouldNotBeNull().ShouldBe(ExpectedRemovedEnvironment);
+        call.RemoveEnvironment.ShouldNotContain("COPILOT_HOME");
+        call.RemoveEnvironment.ShouldNotContain("COPILOT_GITHUB_TOKEN");
+        call.RemoveEnvironment.ShouldNotContain("GH_TOKEN");
+        call.RemoveEnvironment.ShouldNotContain("GITHUB_TOKEN");
+        call.Environment.ShouldNotBeNull().ShouldBe(new Dictionary<string, string> { ["COPILOT_HOME"] = @"C:\cfg\copilot" });
+    }
+
+    [Fact]
+    public async Task Claude_run_removes_no_environment_and_sends_no_standard_input()
+    {
+        var session = Given(SessionSource.Claude);
+
+        await RunAsync(Options(), session);
+
+        var call = runner.Calls.Single();
+        call.RemoveEnvironment.ShouldBeNull();
+        call.StandardInput.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Copilot_run_sends_the_instruction_and_the_digest_on_standard_input()
+    {
+        await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        var input = call.StandardInput.ShouldNotBeNull();
+        input.ShouldStartWith(CopilotReportDigestBuilder.Instruction);
+        input.ShouldContain(FirstPrompt);
+        input.ShouldContain(SessionRecap);
+        input.ShouldNotContain("@");
+        input.ShouldNotContain(Cwd, Case.Insensitive);
+        input.Split('\n').ShouldNotContain(ReportConstants.Prompt);
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_a_refused_digest_fails_before_any_process_starts()
+    {
+        digest = Substitute.For<ICopilotReportDigestBuilder>();
+        digest.Build(Arg.Any<Session>()).Returns(CopilotReportInput.Refused);
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldNotBeNull().ShouldNotContain(FirstPrompt);
+        runner.Calls.ShouldBeEmpty();
+        AssertNoCleanup();
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_an_existing_session_id_fails_before_any_process_starts()
+    {
+        cleanup.Exists(Arg.Any<string>()).Returns(true);
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        runner.Calls.ShouldBeEmpty();
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_removes_its_own_session_once_after_the_process_and_before_the_run_is_finished()
+    {
+        var order = new List<string>();
+        ReportRun? started = null;
+        var statusDuringCleanup = ReportStatus.Queued;
+        DateTimeOffset? finishedAtDuringCleanup = DateTimeOffset.MinValue;
+        var activeDuringCleanup = false;
+        runner.Behaviour = (_, _) =>
+        {
+            order.Add("process");
+            return Task.FromResult(new ProcessResult(0, "# Report", string.Empty));
+        };
+        cleanup.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                order.Add("cleanup");
+                statusDuringCleanup = started!.Status;
+                finishedAtDuringCleanup = started.FinishedAt;
+                activeDuringCleanup = tracker.HasActiveRun;
+                return Task.FromResult(EvolveSessionCleanupOutcome.Removed);
+            });
+
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator();
+        started = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(started.Id, TestContext.Current.CancellationToken);
+
+        order.ShouldBe(["process", "cleanup"]);
+        statusDuringCleanup.ShouldBe(ReportStatus.Running);
+        finishedAtDuringCleanup.ShouldBeNull();
+        activeDuringCleanup.ShouldBeTrue();
+        started.Status.ShouldBe(ReportStatus.Succeeded);
+        var generatedId = runner.Calls.Single().Arguments[20];
+        await cleanup.Received(1).RemoveAsync(generatedId, CleanupWorkingFolder.Report, false, Arg.Any<CancellationToken>());
+        cleanup.Received(1).Exists(generatedId);
+    }
+
+    [Fact]
+    public async Task Copilot_run_removes_its_session_after_a_non_zero_exit_and_fails_the_run()
+    {
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(3, "partial", string.Empty));
+
+        var (run, _) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.ExitCode.ShouldBe(3);
+        await cleanup.Received(1).RemoveAsync(call.Arguments[20], CleanupWorkingFolder.Report, false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Copilot_run_does_not_clean_up_after_a_cancel()
+    {
+        var session = Given(SessionSource.Copilot);
+        var started = new TaskCompletionSource();
+        runner.Behaviour = async (_, ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return new ProcessResult(0, string.Empty, string.Empty);
+        };
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        var execution = coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+        await started.Task;
+        coordinator.Cancel(session.Id, run.Id);
+        await execution;
+
+        run.Status.ShouldBe(ReportStatus.Cancelled);
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_does_not_clean_up_after_a_timeout()
+    {
+        var session = Given(SessionSource.Copilot);
+        runner.Behaviour = async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return new ProcessResult(0, string.Empty, string.Empty);
+        };
+        var coordinator = Coordinator(TimeSpan.FromMilliseconds(50));
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_does_not_clean_up_after_an_io_failure_while_the_process_may_still_run()
+    {
+        runner.Behaviour = (_, _) => throw new System.IO.IOException("pipe broke");
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_captures_stdout_as_the_report_even_when_the_session_folder_is_gone()
+    {
+        fs.Directory.Delete(Cwd, true);
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(0, "  # The report \n", string.Empty));
+
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator();
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
 
-        runner.Calls.Single().Arguments.ShouldBe(["-p", ReportConstants.Prompt, $"--resume={session.Id}", "-s"]);
         run.Status.ShouldBe(ReportStatus.Succeeded);
-        run.Forked.ShouldBeFalse();
+        (await coordinator.ReadContentAsync(run, TestContext.Current.CancellationToken)).ShouldBe("# The report");
+    }
+
+    [Fact]
+    public async Task Claude_run_still_fails_when_the_session_folder_is_gone()
+    {
+        fs.Directory.Delete(Cwd, true);
+
+        var session = Given(SessionSource.Claude);
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        runner.Calls.ShouldBeEmpty();
     }
 
     [Fact]

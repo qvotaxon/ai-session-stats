@@ -15,7 +15,7 @@ jobs:
     if: >-
       github.repository == 'qvotaxon/ai-session-stats' &&
       github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Verify owner-only release approval is configured
         env:
@@ -30,7 +30,7 @@ jobs:
               .reviewers[0].type == "User" and .reviewers[0].reviewer.login == "qvotaxon")'
 
   release-validation:
-    runs-on: windows-latest
+    runs-on: windows-2025
     permissions:
       contents: read
     steps:
@@ -49,7 +49,7 @@ jobs:
   release-please:
     needs: release-authorization
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: write
@@ -89,7 +89,7 @@ jobs:
             github.event.pull_request.head.repo.full_name == github.repository &&
             github.event.pull_request.head.ref == 'release-please--branches--main' &&
             contains(github.event.pull_request.labels.*.name, 'autorelease: pending'))) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read

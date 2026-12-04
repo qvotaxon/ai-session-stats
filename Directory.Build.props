@@ -4,5 +4,10 @@
     <Nullable>enable</Nullable>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>SessionInsights.$(MSBuildProjectName.Replace('SessionInsights.', ''))</RootNamespace>
+    <!-- The release build publishes the Web project self-contained for win-x64 (`-r win-x64` also applies to every
+         project it references), so each lock file records that runtime and locked-mode restore can run there. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
   </PropertyGroup>
 </Project>

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-11-28). Becomes Accepted when the owner and the msdc-harness owner agree the format; the status changes only on their word (#62).
+Accepted (2026-12-04). The owner accepted the format, which the msdc-harness owner agreed and released in msdc-harness 0.34.1 (#62).
 
 ## Prologue (Summary)
 
@@ -84,7 +84,7 @@ In the context of detecting which msdc-harness version a Claude or Copilot sessi
 - Positive: `hookPath` and `contract` can be compared on sessions that have both, which shows when the path regex is no longer needed.
 - Negative: sessions started by msdc-harness versions before 0.34.1, which do not print the line, stay on the path regex or `unknown`. Copilot sessions started by such versions keep skill-invocation evidence only.
 - Negative: the contract is shared across two repositories. A change to the hook's output shape, such as moving the version out of `additionalContext`, breaks the parser unseen unless the line's format is kept.
-- Follow-up: the owner and the msdc-harness owner accept or change the format, and the status becomes Accepted (trigger: this pull request is reviewed).
+- Follow-up: the owner and the msdc-harness owner accept or change the format (done: Accepted 2026-12-04, with the format shipped as proposed apart from the reading rule above).
 - Follow-up: #63 tracks the emitter in the msdc-harness repository; it is released in plugin version 0.34.1 (done).
 - Negative: Copilot CLI has not been measured with the 0.34.1 emitter. The recording of `sessionStart` output was checked (above), the line itself on Copilot was not; the msdc-harness side lists it as unverified.
 - Follow-up: #65 (this repository) implements the parser, adds the `contract` evidence value to `docs/api-contract.md` and the Harness page, and starts reading `hook.end` output for Copilot. Trigger: this ADR is Accepted and #64 is merged (done).

@@ -312,7 +312,7 @@ Assert ($healthIndex -gt 0 -and $toolsIndex -gt $healthIndex) 'The verifier tool
 Assert ($updaterText -notmatch 'provenanceWarning') 'The updater still carries a provenance warning path.'
 Assert ($updaterText -notmatch 'SHA-256 checksum only') 'The updater still accepts a download on its SHA-256 checksum alone.'
 Assert ($updaterText -match "(?s)Stop-Tray\s+Assert-VerifierInstalled") 'The updater does not require the verifier before downloading.'
-Assert ($updaterText -match '(?m)^\s*Test-ReleaseProvenance \$archivePath \$bundlePath( \(\$VerifierTimeoutSeconds \* 1000\))?\s*$') 'The updater must call Test-ReleaseProvenance and let it throw, not collect a warning.'
+Assert ($updaterText -match '(?m)^\s*Test-ReleaseProvenance \$archivePath \$bundlePath \$releaseCommit( \(\$VerifierTimeoutSeconds \* 1000\))?\s*$') 'The updater must call Test-ReleaseProvenance and let it throw, not collect a warning.'
 Assert ($updaterText -notmatch 'Get-Command gh') 'The updater uses a gh on PATH instead of the bundled verifier.'
 # The verifier is looked up once, by its absolute path in the tools folder. Any other Get-Command (a fallback to a gh
 # on PATH under any name) would make an update depend on what else is installed.
@@ -323,7 +323,7 @@ $findFunction = $findAst.Find({
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Find-GitHubCli'
 }, $true)
 Assert ($findFunction -and $findFunction.Extent.Text -match 'Get-Command \$bundled ') 'Find-GitHubCli must look only for the bundled gh by its absolute path.'
-$verifyIndex = $updaterText.IndexOf('Test-ReleaseProvenance $archivePath $bundlePath')
+$verifyIndex = $updaterText.IndexOf('Test-ReleaseProvenance $archivePath $bundlePath $releaseCommit')
 $extractIndex = $updaterText.IndexOf('ExtractToDirectory')
 Assert ($verifyIndex -gt 0 -and $extractIndex -gt $verifyIndex) 'The archive must be verified before it is extracted.'
 $trayText = Get-Content (Join-Path $root 'scripts/tray.ps1') -Raw

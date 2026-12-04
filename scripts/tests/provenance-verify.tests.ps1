@@ -12,7 +12,7 @@ function Get-ParsedScript([string] $path) {
 # Extract the verification functions from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
 $functionTexts = @{}
-foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Assert-VerifierInstalled', 'Update-VerifierTools', 'Test-ReleaseProvenance')) {
+foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Assert-VerifierInstalled', 'Update-VerifierTools', 'Get-GitHubJson', 'Resolve-TagCommit', 'Test-ReleaseProvenance')) {
     $functionAst = $updaterAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -30,6 +30,8 @@ if (-not $installFunction) { throw 'Install-VerifierToolsIfMissing not found.' }
 Invoke-Expression $installFunction.Extent.Text
 
 $repository = 'qvotaxon/ai-session-stats'
+$apiRoot = "https://api.github.com/repos/$repository"
+$commit = '0123456789abcdef0123456789abcdef01234567'
 $script:logged = @()
 function Write-UpdateLog { param($message) $script:logged += $message }
 function Assert([bool] $condition, [string] $message) {
@@ -114,7 +116,7 @@ try {
     $env:GH_MOCK_EXIT = '0'
     $env:GH_MOCK_OUTPUT = 'Verification succeeded!'
     $script:logged = @()
-    $result = Test-ReleaseProvenance $archivePath $bundlePath
+    $result = Test-ReleaseProvenance $archivePath $bundlePath $commit
     Assert ($null -eq $result) 'A successful verification should return nothing.'
     Assert (($script:logged -join "`n") -like '*Build provenance verified*') 'A successful verification was not logged.'
 
@@ -137,31 +139,46 @@ try {
         return [pscustomobject]@{ TimedOut = $timedOut; ExitCode = $code; Output = $output }
     }
     $script:calls = @()
-    $null = Test-ReleaseProvenance $archivePath $bundlePath
+    $null = Test-ReleaseProvenance $archivePath $bundlePath $commit
     $recorded = $script:calls[0] -join ' '
     Assert ($recorded -like '*--signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml*') 'The verification does not pin the signer workflow.'
     Assert ($recorded -like '*--deny-self-hosted-runners*') 'The verification does not deny self-hosted runners.'
     Assert ($recorded -like "*--bundle $bundlePath*") 'The verification does not use the published bundle.'
     Assert ($recorded -notlike '*--custom-trusted-root*') 'Without a pinned root file the live root should be used.'
+    Assert ($recorded -like "*--source-digest $commit*") 'The verification does not pin the commit of the release tag.'
+    Assert ($recorded -like '*--source-ref refs/heads/main*') 'The verification does not pin refs/heads/main.'
+
+    # 2a. Without the tag's commit the update is refused and the verifier never runs.
+    foreach ($badCommit in @($null, '', 'main', '0123456')) {
+        $script:calls = @()
+        Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $badCommit } 'commit of the release tag is unknown'
+        Assert ($script:calls.Count -eq 0) 'The verifier ran without the commit of the release tag.'
+    }
+
+    # 2b. A verifier failure on a digest mismatch (the archive was built from another commit) refuses the update.
+    $script:calls = @()
+    $script:exitCodes = @(1)
+    $script:outputs = @('Error: verifying with issuer "sigstore.dev": expected SourceRepositoryDigest to be 0123456789abcdef0123456789abcdef01234567, got fedcba9876543210fedcba9876543210fedcba98')
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
 
     # 3. A release without its bundle is not applied, and the verifier is never run for it.
     foreach ($missing in @($null, '', (Join-Path $testRoot 'no-such-bundle.json'))) {
         $script:calls = @()
-        Assert-NotApplied { Test-ReleaseProvenance $archivePath $missing } 'does not include its build provenance bundle'
+        Assert-NotApplied { Test-ReleaseProvenance $archivePath $missing $commit } 'does not include its build provenance bundle'
         Assert ($script:calls.Count -eq 0) 'The verifier ran although the release has no bundle.'
     }
 
     # 4. Without the installed verifier the update is not applied and the message tells the user to run Setup again.
     $script:ghAvailable = $false
     $script:calls = @()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'not installed with this copy of Session Insights'
-    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'SessionInsights-Setup.exe'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'not installed with this copy of Session Insights'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'SessionInsights-Setup.exe'
     Assert-Throws { Assert-VerifierInstalled } 'not installed with this copy of Session Insights'
     Assert ($script:calls.Count -eq 0) 'No verifier was available, yet one ran.'
     # 4b. A gh on PATH is never used: with only a PATH gh the update is still refused and nothing runs.
     $script:pathGhAvailable = $true
     $script:calls = @()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'not installed with this copy of Session Insights'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'not installed with this copy of Session Insights'
     Assert-Throws { Assert-VerifierInstalled } 'SessionInsights-Setup.exe'
     Assert ($script:calls.Count -eq 0) 'A gh on PATH was used as the verifier.'
     $script:pathGhAvailable = $false
@@ -172,13 +189,13 @@ try {
     $script:calls = @()
     $script:exitCodes = @(1)
     $script:outputs = @('Error: verifying with issuer "sigstore.dev"; expected workflow release.yml, got package-release.yml')
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
 
     # 6. gh cannot load the Sigstore trusted root (no pinned root, TUF unreachable): no verification ran, and the
     #    update is not applied either, with a message that says the verifier could not start.
     $script:exitCodes = @(1)
     $script:outputs = @('error creating Sigstore verifier: no valid Sigstore verifiers could be initialized')
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'could not start because it could not load the Sigstore trusted root'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'could not start because it could not load the Sigstore trusted root'
 
     # 6b. Output that only resembles the start-up message gets the generic failed-verification message.
     foreach ($output in @(
@@ -187,14 +204,14 @@ try {
             'ERROR CREATING SIGSTORE VERIFIER: NO VALID SIGSTORE VERIFIERS COULD BE INITIALIZED')) {
         $script:exitCodes = @(1)
         $script:outputs = @($output)
-        Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+        Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
     }
 
     # 7. A verifier that does not respond: the update is not applied (the shadow reports a timed-out run).
     $script:exitCodes = @()
     $script:outputs = @()
     $script:timeouts = @($true)
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath 30000 } 'did not respond within 30 seconds'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 30000 } 'did not respond within 30 seconds'
     $script:timeouts = @()
 
     # 8. The pinned Sigstore trusted root: used with --custom-trusted-root so no network is needed; a stale root is
@@ -203,20 +220,23 @@ try {
     Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
     $script:calls = @()
     $script:exitCodes = @(0)
-    $null = Test-ReleaseProvenance $archivePath $bundlePath
+    $null = Test-ReleaseProvenance $archivePath $bundlePath $commit
     Assert ($script:calls.Count -eq 1) 'A successful pinned-root verification should run gh once.'
     Assert (($script:calls[0] -join ' ') -like "*--custom-trusted-root $pinnedRoot*") 'The pinned trusted root was not passed to gh.'
 
     $script:calls = @()
     $script:exitCodes = @(1, 0)
-    $null = Test-ReleaseProvenance $archivePath $bundlePath
+    $null = Test-ReleaseProvenance $archivePath $bundlePath $commit
     Assert ($script:calls.Count -eq 2) 'A rejected pinned root should be retried once.'
     Assert (($script:calls[0] -join ' ') -like '*--custom-trusted-root*') 'The first attempt should use the pinned root.'
     Assert (($script:calls[1] -join ' ') -notlike '*--custom-trusted-root*') 'The retry should use the live root.'
+    foreach ($call in $script:calls) {
+        Assert ((($call -join ' ') -like "*--source-digest $commit*") -and (($call -join ' ') -like '*--source-ref refs/heads/main*')) 'Both the pinned-root run and the live-root retry must pin the commit and ref.'
+    }
 
     $script:calls = @()
     $script:exitCodes = @(1, 1)
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
     Assert ($script:calls.Count -eq 2) 'A failure with both roots should not be retried again.'
 
     # 8a. A pinned-root verification that stalls (the path production uses) is not applied, and is not retried or
@@ -225,7 +245,7 @@ try {
     $script:exitCodes = @()
     $script:outputs = @()
     $script:timeouts = @($true)
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath 45000 } 'did not respond within 45 seconds'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 45000 } 'did not respond within 45 seconds'
     Assert ($script:calls.Count -eq 1) 'A stalled pinned-root verification should not be retried.'
     Assert (($script:calls[0] -join ' ') -like '*--custom-trusted-root*') 'The stalled run should have been the pinned-root run.'
     $script:timeouts = @()
@@ -234,11 +254,11 @@ try {
     #     failure in place (not applied), and never a success.
     $script:exitCodes = @(1, 1)
     $script:outputs = @('Error: verifying with issuer "sigstore.dev"', 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized')
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
     $script:outputs = @()
     $script:exitCodes = @(1, 1)
     $script:timeouts = @($false, $true)
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
     $script:timeouts = @()
     Remove-Item -LiteralPath $pinnedRoot
     Invoke-Expression $realRunner
@@ -248,7 +268,7 @@ try {
     $env:GH_MOCK_OUTPUT = 'Verification succeeded!'
     $env:GH_MOCK_STDERR = 'warning: using cached trust root'
     $script:logged = @()
-    $result = Test-ReleaseProvenance $archivePath $bundlePath
+    $result = Test-ReleaseProvenance $archivePath $bundlePath $commit
     Assert ($null -eq $result) 'A stderr line on a successful verification must not fail it.'
     Assert (($script:logged -join "`n") -like '*Build provenance verified*') 'A stderr line aborted a successful verification.'
     Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
@@ -257,7 +277,7 @@ try {
     $env:GH_MOCK_EXIT = '0'
     $env:GH_MOCK_SLEEP = '4'
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath 500 } 'did not respond'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond'
     $stopwatch.Stop()
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh was not stopped by the timeout.'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
@@ -266,7 +286,7 @@ try {
     Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
     $env:GH_MOCK_SLEEP = '4'
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath 500 } 'did not respond'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond'
     $stopwatch.Stop()
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh with a pinned root was not stopped by the timeout.'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
@@ -277,14 +297,34 @@ try {
     $brokenGh = Join-Path $testRoot 'broken-gh.exe'
     Set-Content -LiteralPath $brokenGh -Value 'this is not an executable' -NoNewline
     $script:ghSource = $brokenGh
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'could not be started'
-    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath } 'SessionInsights-Setup.exe'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'could not be started'
+    Assert-Throws { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'SessionInsights-Setup.exe'
     $script:ghSource = $null
 
     # 11. A real failing run (not the shadow): the stand-in exits 1.
     $env:GH_MOCK_EXIT = '1'
     $env:GH_MOCK_OUTPUT = 'verification failed: no matching attestation found'
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
+    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit } 'failed build provenance verification'
+
+    # 11b. Resolve-TagCommit: lightweight and annotated tags resolve to their commit; anything else refuses the update.
+    $tagSha = 'abcdefabcdefabcdefabcdefabcdefabcdefabcd'
+    $script:responses = @{}
+    function Invoke-RestMethod {
+        param($Uri, $Headers, $TimeoutSec, $MaximumRedirection)
+        if (-not $script:responses.ContainsKey($Uri)) { throw '404 Not Found' }
+        return $script:responses[$Uri]
+    }
+    $script:responses["$apiRoot/git/ref/tags/v1.2.3"] = [pscustomobject]@{ object = [pscustomobject]@{ type = 'commit'; sha = $commit } }
+    Assert ((Resolve-TagCommit 'v1.2.3') -eq $commit) 'A lightweight tag did not resolve to its commit.'
+    $script:responses["$apiRoot/git/ref/tags/v1.2.4"] = [pscustomobject]@{ object = [pscustomobject]@{ type = 'tag'; sha = $tagSha; url = "$apiRoot/git/tags/$tagSha" } }
+    $script:responses["$apiRoot/git/tags/$tagSha"] = [pscustomobject]@{ object = [pscustomobject]@{ type = 'commit'; sha = $commit } }
+    Assert ((Resolve-TagCommit 'v1.2.4') -eq $commit) 'An annotated tag did not resolve to its commit.'
+    Assert-NotApplied { Resolve-TagCommit 'v9.9.9' } 'Could not read'
+    $script:responses["$apiRoot/git/ref/tags/v1.2.5"] = [pscustomobject]@{ object = [pscustomobject]@{ type = 'tag'; sha = $tagSha; url = "https://example.invalid/git/tags/$tagSha" } }
+    Assert-NotApplied { Resolve-TagCommit 'v1.2.5' } 'unexpected annotated tag address'
+    $script:responses["$apiRoot/git/ref/tags/v1.2.6"] = [pscustomobject]@{ object = [pscustomobject]@{ type = 'tree'; sha = $commit } }
+    Assert-NotApplied { Resolve-TagCommit 'v1.2.6' } 'Could not resolve the commit of tag v1.2.6'
+    Remove-Item Function:\Invoke-RestMethod
 
     # 12. Update-VerifierTools replaces the installed tools from a verified archive, and leaves them alone when the
     #     archive has none or the copy fails.

@@ -67,6 +67,7 @@ jobs:
             --self-contained true \
             --output release/app \
             -p:Version="$version" \
+            -p:PackageVersion=1.0.0 \
             -p:IncludeSourceRevisionInInformationalVersion=false
           mkdir -p release/app/wwwroot
           cp -R apps/frontend/dist/. release/app/wwwroot/

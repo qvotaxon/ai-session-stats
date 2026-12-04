@@ -58,6 +58,73 @@ public sealed class HarnessUpdatesTests
     }
 
     [Fact]
+    public async Task Copilot_removes_a_real_read_only_cache_without_changing_symbolic_link_targets()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var disk = new FileSystem();
+        var sandbox = disk.Directory.CreateTempSubdirectory("session-insights-cleanup-test-").FullName;
+        var outside = disk.Path.Combine(sandbox, "keep");
+        disk.File.WriteAllText(outside, "keep");
+        disk.File.SetAttributes(outside, FileAttributes.ReadOnly);
+        var path = Substitute.For<IPath>();
+        path.GetTempPath().Returns(sandbox);
+        path.GetFileName(Arg.Any<string>()).Returns(call => disk.Path.GetFileName(call.Arg<string>()));
+        var system = Substitute.For<IFileSystem>();
+        system.Directory.Returns(disk.Directory);
+        system.File.Returns(disk.File);
+        system.Path.Returns(path);
+        var processes = Substitute.For<IProcessRunner>();
+        string? cache = null;
+        string? pack = null;
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var spec = call.Arg<ProcessSpec>();
+            cache = spec.Environment!["COPILOT_CACHE_HOME"];
+            if (spec.Arguments.Contains("update"))
+            {
+                var packs = disk.Path.Combine(cache, ".git", "objects", "pack");
+                disk.Directory.CreateDirectory(packs);
+                pack = disk.Path.Combine(packs, "test.pack");
+                disk.File.WriteAllText(pack, "pack");
+                disk.File.SetAttributes(pack, FileAttributes.ReadOnly);
+                // Windows may require privileges to create symbolic links; its read-only deletion is still exercised.
+                if (!OperatingSystem.IsWindows())
+                {
+                    disk.Directory.CreateSymbolicLink(disk.Path.Combine(cache, "directory-link"), sandbox);
+                    disk.File.CreateSymbolicLink(disk.Path.Combine(cache, "file-link"), outside);
+                }
+            }
+            return new ProcessResult(0, """[{"name":"msdc-harness","version":"1.1.0"}]""", "");
+        });
+        var logger = new ListLogger<HarnessUpdates>();
+        using var updates = CreateCacheUpdates(system, processes, logger);
+        try
+        {
+            await updates.StartAsync(token);
+            try
+            {
+                await WaitForAsync(() => updates.Get().Single(s => s.Source == "copilot").Status == "checked", token);
+            }
+            finally
+            {
+                await updates.StopAsync(token);
+            }
+            disk.Directory.Exists(cache.ShouldNotBeNull()).ShouldBeFalse();
+            disk.File.Exists(pack.ShouldNotBeNull()).ShouldBeFalse();
+            disk.File.ReadAllText(outside).ShouldBe("keep");
+            (disk.File.GetAttributes(outside) & FileAttributes.ReadOnly).ShouldBe(FileAttributes.ReadOnly);
+            logger.Entries.ShouldNotContain(e => e.Message.Contains("Could not remove", StringComparison.Ordinal));
+        }
+        finally
+        {
+            disk.File.SetAttributes(outside, FileAttributes.Normal);
+            if (pack is not null && disk.File.Exists(pack)) { disk.File.SetAttributes(pack, FileAttributes.Normal); }
+            if (cache is not null && disk.Directory.Exists(cache)) { disk.Directory.Delete(cache, recursive: true); }
+            disk.Directory.Delete(sandbox, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Copilot_removes_only_matching_cache_directories_older_than_the_run()
     {
         var token = TestContext.Current.CancellationToken;
@@ -121,11 +188,6 @@ public sealed class HarnessUpdatesTests
         directory.Exists(Arg.Any<string>()).Returns(call => fs.Directory.Exists(call.Arg<string>()));
         directory.GetCreationTimeUtc(Arg.Any<string>()).Returns(call => fs.Directory.GetCreationTimeUtc(call.Arg<string>()));
         var failDelete = true;
-        directory.When(d => d.Delete(Arg.Any<string>())).Do(call =>
-        {
-            if (failDelete) { throw (Exception)Activator.CreateInstance(failureType, "private-path-and-credentials")!; }
-            fs.Directory.Delete(call.Arg<string>());
-        });
         directory.When(d => d.Delete(Arg.Any<string>(), Arg.Any<bool>())).Do(call =>
         {
             if (failDelete) { throw (Exception)Activator.CreateInstance(failureType, "private-path-and-credentials")!; }
@@ -176,7 +238,6 @@ public sealed class HarnessUpdatesTests
             await retry.StopAsync(token);
         }
         fs.Directory.EnumerateDirectories(fs.Path.GetTempPath(), "session-insights-copilot-*").ShouldBeEmpty();
-
     }
 
     private static HarnessUpdates CreateCacheUpdates(

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.0...v1.8.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* let Dependabot update the pnpm lockfile from the workspace root ([#193](https://github.com/qvotaxon/ai-session-stats/issues/193)) ([b58f391](https://github.com/qvotaxon/ai-session-stats/commit/b58f3917f9cd14a174a77f69171050298576d37c))
+
 ## [1.8.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.7.0...v1.8.0) (2026-12-04)
 
 

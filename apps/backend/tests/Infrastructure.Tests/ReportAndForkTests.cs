@@ -622,7 +622,7 @@ public sealed class ReportCoordinatorTests
     [InlineData(typeof(UnauthorizedAccessException))]
     public async Task Copilot_run_refuses_a_report_folder_that_cannot_be_enumerated(Type failureType)
     {
-        var failure = (Exception)Activator.CreateInstance(failureType, @"denied for C:\Users\name\secret")!;
+        var failure = (Exception)Activator.CreateInstance(failureType, @"denied for C:\Users\name\secret").ShouldNotBeNull();
         var directory = Substitute.For<IDirectory>();
         directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
         directory.CreateDirectory(Arg.Any<string>()).Returns(call => fs.Directory.CreateDirectory(call.Arg<string>()));

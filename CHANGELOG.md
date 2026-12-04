@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.7.0...v1.7.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* clean up temporary Copilot marketplace caches ([#171](https://github.com/qvotaxon/ai-session-stats/issues/171)) ([6b6dca3](https://github.com/qvotaxon/ai-session-stats/commit/6b6dca39b5ea8a33e89ab2fbe95e19f2c50d8d01))
+* lock down Claude report runs like Evolve ([#167](https://github.com/qvotaxon/ai-session-stats/issues/167)) ([8e3451a](https://github.com/qvotaxon/ai-session-stats/commit/8e3451a36bde09e5fe6d81be984dab27d034b498))
+
 ## [1.7.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.6.0...v1.7.0) (2026-11-29)
 
 

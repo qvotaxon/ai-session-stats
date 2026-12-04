@@ -31,3 +31,11 @@ Several independent layers; any one of them hides a fork:
 - Forks never appear, even after a restart, and exclusion survives deletion of the index (it is a file, not memory).
 - A genuine human session that starts with exactly the report prompt is hidden. Accepted: it is indistinguishable from a fork.
 - The exclusion file grows by one GUID per Claude report run. Negligible.
+
+## Amendment 2026-11-30: Claude report runs are locked down and no longer persist the fork (#52)
+
+Claude report runs now start the CLI with `--tools ""`, `--strict-mcp-config`, `--settings {"disableAllHooks":true}` and `--no-session-persistence`, next to `--resume <id> --fork-session --output-format json`. The report needs only the resumed context, so it gets no tools, no MCP servers and no hooks (hooks firing during a report also inflated harness heartbeat statistics). `--tools`, `--settings` and the MCP configuration are not restored on resume, so they are passed on every call.
+
+A local experiment with Claude Code CLI 2.1.302 showed that `--no-session-persistence` combines with `--resume --fork-session`: the run succeeds, the JSON output still contains a `session_id`, and no new `.jsonl` is written under the Claude projects folder. The same command without the flag writes the fork's `.jsonl`. Forks are therefore no longer persisted by Claude report runs, which narrows the Discussion above but changes no decision.
+
+Layer 1 stays: the returned `session_id` is still added to `excluded-sessions.json` before the run is marked finished. It is harmless when no file is written, and it keeps older forks hidden. Layers 2 to 4 stay as they are, so forks written by earlier versions remain hidden. The Copilot arguments are unchanged (#53, #57).

@@ -133,6 +133,56 @@ public sealed class ForkExclusionTests
 
         (await index.GetAllAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task Copilot_report_sessions_are_excluded_by_their_working_folder_and_other_folders_stay()
+    {
+        var options = Options();
+        options.Value.CopilotRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "copilot-report-index-test");
+        options.Value.ClaudeRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "claude-report-index-test");
+        options.Value.DataRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "si-report-index-test");
+        var folder = ReportActivityTracker.WorkingDirectory;
+        var cwds = new List<string> { folder, folder + System.IO.Path.DirectorySeparatorChar, folder + System.IO.Path.AltDirectorySeparatorChar };
+        if (OperatingSystem.IsWindows())
+        {
+            cwds.Add(folder.ToUpperInvariant());
+        }
+
+        var dropped = cwds.Select(_ => NewId()).ToList();
+        for (var i = 0; i < cwds.Count; i++)
+        {
+            WriteCopilotSession(options, dropped[i], cwds[i]);
+        }
+
+        var kept = NewId();
+        WriteCopilotSession(options, kept, folder + "-other");
+        var index = new SessionIndex(
+            [new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance)],
+            Substitute.For<IExcludedSessions>(),
+            Substitute.For<IReportActivity>(),
+            Substitute.For<ISkillAnalysisActivity>(),
+            options,
+            TimeProvider.System,
+            NullLogger<SessionIndex>.Instance);
+
+        var all = await index.GetAllAsync(TestContext.Current.CancellationToken);
+
+        all.Select(s => s.Id).ShouldBe([kept]);
+        foreach (var id in dropped)
+        {
+            (await index.FindAsync(id, TestContext.Current.CancellationToken)).ShouldBeNull();
+        }
+    }
+
+    private void WriteCopilotSession(IOptions<SessionInsightsOptions> options, string id, string cwd)
+    {
+        WriteLines(fs, System.IO.Path.Combine(options.Value.ResolveCopilotRoot(), id, "events.jsonl"),
+        [
+            Json("session.start", Ts(0), $$"""{"startTime":"{{Ts(0)}}","copilotVersion":"1.0"}"""),
+            Json("user.message", Ts(1), """{"content":"Write the report"}"""),
+        ]);
+        fs.AddFile(System.IO.Path.Combine(options.Value.ResolveCopilotRoot(), id, "workspace.yaml"), new($"cwd: {System.Text.Json.JsonSerializer.Serialize(cwd)}"));
+    }
 }
 
 public sealed class ReportCoordinatorTests

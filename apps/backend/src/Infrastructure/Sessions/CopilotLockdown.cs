@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Text;
 
 namespace SessionInsights.Infrastructure.Sessions;
 
@@ -11,6 +13,11 @@ internal static class CopilotLockdown
     // The six characters backslash, u, 0, 0, 4, 0: the JSON escape for '@'. Built from two parts, never typed as one
     // literal: an editor or tool may decode such a literal back to '@' without any warning.
     private const string EscapedAt = "\\" + "u0040";
+
+    // The two characters backslash and u that start every JSON unicode escape, built from parts for the same reason.
+    private const string UnicodeEscapePrefix = "\\" + "u";
+
+    private const char MaxAscii = '\u007f';
 
     // No -p: with -p the CLI ignores stdin and a multi-line argument is cut at the first newline (#99).
     public static string[] Arguments { get; } =
@@ -35,4 +42,31 @@ internal static class CopilotLockdown
 
     /// <summary>The Copilot CLI turns "@path" in piped input into a file attachment, so escape it (same JSON meaning).</summary>
     public static string EscapeAt(string text) => text.Replace("@", EscapedAt, StringComparison.Ordinal);
+
+    /// <summary>
+    /// For serialised JSON headed for the CLI's stdin: every '@' and every UTF-16 code unit above U+007F becomes a JSON
+    /// escape (same meaning), so the text is pure ASCII. The CLI folds look-alike characters (such as a fullwidth at sign)
+    /// before it parses "@path", so only plain ASCII is safe. Other ASCII characters stay as they are.
+    /// </summary>
+    public static string EscapeForCli(string json)
+    {
+        var escaped = new StringBuilder(json.Length);
+        foreach (var character in json)
+        {
+            if (character == '@')
+            {
+                escaped.Append(EscapedAt);
+            }
+            else if (character > MaxAscii)
+            {
+                escaped.Append(UnicodeEscapePrefix).Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                escaped.Append(character);
+            }
+        }
+
+        return escaped.ToString();
+    }
 }

@@ -39,11 +39,14 @@ internal sealed class CopilotReportDigestBuilder : ICopilotReportDigestBuilder
         "Cover what the session was about and what was done, the models, token use, tools, hooks, subagents and skills used, " +
         "the code changes and the cost, and anything notable. " +
         "The digest holds the user's prompts and a recap but no assistant actions or tool results: " +
-        "where it does not say, say that it does not say instead of guessing.";
+        "where it does not say, say that it does not say instead of guessing. " +
+        "All non-ASCII characters in the digest are written as JSON unicode escapes; read them as the characters they stand for.";
 
     internal const int MaxPrompts = 60;
     internal const int MaxPromptLength = 1_000;
     internal const int MaxPromptCharacters = 60_000;
+
+    private const char MaxAscii = '\u007f';
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -51,18 +54,18 @@ internal sealed class CopilotReportDigestBuilder : ICopilotReportDigestBuilder
     };
 
     private readonly ILogger<CopilotReportDigestBuilder> logger;
-    private readonly Func<string, string> escapeAt;
+    private readonly Func<string, string> escape;
 
     public CopilotReportDigestBuilder(ILogger<CopilotReportDigestBuilder> logger)
-        : this(logger, CopilotLockdown.EscapeAt)
+        : this(logger, CopilotLockdown.EscapeForCli)
     {
     }
 
-    // The seam for tests: a different escape lets a raw '@' through, so the guard can be shown to refuse.
-    internal CopilotReportDigestBuilder(ILogger<CopilotReportDigestBuilder> logger, Func<string, string> escapeAt)
+    // The seam for tests: a different escape lets a raw '@' or a non-ASCII character through, so the guard can be shown to refuse.
+    internal CopilotReportDigestBuilder(ILogger<CopilotReportDigestBuilder> logger, Func<string, string> escape)
     {
         this.logger = logger;
-        this.escapeAt = escapeAt;
+        this.escape = escape;
     }
 
     public CopilotReportInput Build(Session session)
@@ -96,11 +99,11 @@ internal sealed class CopilotReportDigestBuilder : ICopilotReportDigestBuilder
             userPrompts = SelectPrompts(session.SkillPrompts),
         };
 
-        var text = $"{Instruction}\n\n{escapeAt(JsonSerializer.Serialize(digest, JsonOptions))}";
-        if (text.Contains('@', StringComparison.Ordinal))
+        var text = $"{Instruction}\n\n{escape(JsonSerializer.Serialize(digest, JsonOptions))}";
+        if (text.Any(character => character == '@' || character > MaxAscii))
         {
             // Counts only: never any of the text.
-            logger.LogWarning("Refused to build a Copilot report input: a raw at sign remained after escaping (PromptCount={PromptCount})", session.SkillPrompts.Count);
+            logger.LogWarning("Refused to build a Copilot report input: a raw at sign or a non-ASCII character remained after escaping (PromptCount={PromptCount})", session.SkillPrompts.Count);
             return CopilotReportInput.Refused;
         }
 
@@ -108,7 +111,7 @@ internal sealed class CopilotReportDigestBuilder : ICopilotReportDigestBuilder
     }
 
     // Newest first (prompts without a time last, later ones before earlier ones on equal time), each cut, within both caps.
-    private static List<string> SelectPrompts(IReadOnlyList<SkillPrompt> prompts)
+    private List<string> SelectPrompts(IReadOnlyList<SkillPrompt> prompts)
     {
         var selected = new List<string>();
         var characters = 0;
@@ -121,17 +124,21 @@ internal sealed class CopilotReportDigestBuilder : ICopilotReportDigestBuilder
         foreach (var (prompt, _) in newestFirst)
         {
             var text = Cut(prompt.Text);
-            if (selected.Count == MaxPrompts || characters + text.Length > MaxPromptCharacters)
+            var size = EscapedSize(text);
+            if (selected.Count == MaxPrompts || characters + size > MaxPromptCharacters)
             {
                 break;
             }
 
             selected.Add(text);
-            characters += text.Length;
+            characters += size;
         }
 
         return selected;
     }
+
+    // What the prompt adds to the stdin text: its serialised and escaped length, without the surrounding quotes.
+    private int EscapedSize(string text) => escape(JsonSerializer.Serialize(text, JsonOptions)).Length - 2;
 
     private static string Cut(string text)
     {

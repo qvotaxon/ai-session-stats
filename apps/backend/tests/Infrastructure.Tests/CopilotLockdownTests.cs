@@ -83,4 +83,40 @@ public sealed class CopilotLockdownTests
         CopilotLockdown.EscapeAt(text).ShouldBe(text);
         CopilotLockdown.EscapeAt(string.Empty).ShouldBe(string.Empty);
     }
+
+    [Fact]
+    public void EscapeForCli_turns_at_signs_and_the_fullwidth_and_small_look_alikes_into_escapes()
+    {
+        CopilotLockdown.EscapeForCli("@a").ShouldBe("\\" + "u0040a");
+        CopilotLockdown.EscapeForCli("＠a").ShouldBe("\\" + "uff20a");
+        CopilotLockdown.EscapeForCli("﹫a").ShouldBe("\\" + "ufe6ba");
+    }
+
+    [Fact]
+    public void EscapeForCli_writes_every_character_above_ascii_as_lowercase_four_digit_hex()
+    {
+        CopilotLockdown.EscapeForCli("éëX—“日")
+            .ShouldBe("\\" + "u00e9" + "\\" + "u00eb" + "X" + "\\" + "u2014" + "\\" + "u201c" + "\\" + "u65e5");
+    }
+
+    [Fact]
+    public void EscapeForCli_turns_a_surrogate_pair_into_two_escapes()
+    {
+        CopilotLockdown.EscapeForCli("\U0001F600").ShouldBe("\\" + "ud83d" + "\\" + "ude00");
+    }
+
+    [Fact]
+    public void EscapeForCli_keeps_the_last_ascii_character_and_escapes_the_first_beyond_it()
+    {
+        CopilotLockdown.EscapeForCli("\u007f\u0080").ShouldBe("\u007f" + "\\" + "u0080");
+    }
+
+    [Fact]
+    public void EscapeForCli_leaves_ascii_code_characters_and_empty_text_alone()
+    {
+        const string text = "{ } [ ] ; ( ) < > & ' + = / # ! \\n \"k\"";
+
+        CopilotLockdown.EscapeForCli(text).ShouldBe(text);
+        CopilotLockdown.EscapeForCli(string.Empty).ShouldBe(string.Empty);
+    }
 }

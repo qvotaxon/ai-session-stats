@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Reports;
+using SessionInsights.Infrastructure.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -256,5 +257,119 @@ public sealed class CopilotReportDigestBuilderTests
 
         PromptsOf(digest).ShouldBe([text]);
         digest.GetProperty("title").GetString().ShouldBe("t\u00eate");
+    }
+
+    private static string TextOf(CopilotReportInput input)
+    {
+        input.Succeeded.ShouldBeTrue();
+        input.Text.ShouldNotBeNull();
+        return input.Text;
+    }
+
+    [Fact]
+    public void The_instruction_says_that_non_ascii_characters_are_written_as_unicode_escapes()
+    {
+        CopilotReportDigestBuilder.Instruction.ShouldContain("non-ASCII characters in the digest are written as JSON unicode escapes");
+        CopilotReportDigestBuilder.Instruction.ShouldContain("characters they stand for");
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\\");
+        CopilotReportDigestBuilder.Instruction.All(character => character <= 0x7F).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("\uFF20", "uff20")]
+    [InlineData("\uFE6B", "ufe6b")]
+    public void A_look_alike_of_the_at_sign_is_written_as_an_escape_and_the_text_is_pure_ascii(string lookAlike, string escape)
+    {
+        var prompt = $"read {lookAlike}C:/secret/file";
+
+        var input = Create().Build(SessionWith([new SkillPrompt(prompt, Start)], title: $"{lookAlike}title"));
+
+        var text = TextOf(input);
+        text.ShouldContain("\\" + escape);
+        text.ShouldNotContain(lookAlike);
+        text.ShouldNotContain("@");
+        text.All(character => character <= 0x7F).ShouldBeTrue();
+        PromptsOf(DigestOf(input)).ShouldBe([prompt]);
+    }
+
+    [Fact]
+    public void Accents_quotes_dashes_cjk_and_emoji_are_escaped_and_round_trip()
+    {
+        string[] samples = ["caf\u00e9 na\u00efve \u00eb", "\u201csmart\u201d \u2018q\u2019", "a \u2014 b", "\u65e5\u672c\u8a9e", "\U0001F600"];
+        var prompts = samples.Select((sample, index) => new SkillPrompt(sample, Start.AddMinutes(index))).ToList();
+
+        var input = Create().Build(SessionWith(prompts, title: "t\u00eate", recap: "r\u00e9cap \U0001F600"));
+
+        var text = TextOf(input);
+        text.All(character => character <= 0x7F).ShouldBeTrue();
+        text.ShouldContain("\\" + "ud83d" + "\\" + "ude00");
+        var digest = DigestOf(input);
+        PromptsOf(digest).ShouldBe(samples.Reverse());
+        digest.GetProperty("title").GetString().ShouldBe("t\u00eate");
+        digest.GetProperty("recap").GetString().ShouldBe("r\u00e9cap \U0001F600");
+    }
+
+    [Fact]
+    public void Code_characters_stay_unescaped_so_code_prompts_do_not_grow()
+    {
+        const string code = "if (a < b && c > d) { x[0] = 'y' + z; } // = /";
+
+        var text = TextOf(Create().Build(SessionWith([new SkillPrompt(code, Start)])));
+
+        text.ShouldContain(code);
+    }
+
+    [Fact]
+    public void The_guard_refuses_when_the_escape_lets_a_non_ascii_character_through()
+    {
+        var atOnly = new CopilotReportDigestBuilder(logger, CopilotLockdown.EscapeAt);
+
+        var input = atOnly.Build(SessionWith([new SkillPrompt("read \uFF20C:/secret/file", Start)]));
+
+        input.Succeeded.ShouldBeFalse();
+        input.Text.ShouldBeNull();
+        logger.Entries.Count(entry => entry.Level == LogLevel.Warning).ShouldBe(1);
+        logger.AllText().ShouldNotContain(text => text.Contains("secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_guard_refuses_when_only_a_raw_at_gets_through_and_accepts_the_real_escape()
+    {
+        var passesAt = new CopilotReportDigestBuilder(logger, text => CopilotLockdown.EscapeForCli(text).Replace("\\" + "u0040", "@", StringComparison.Ordinal));
+
+        passesAt.Build(SessionWith([new SkillPrompt("read @x", Start)])).Succeeded.ShouldBeFalse();
+        Create().Build(SessionWith([new SkillPrompt("read @x", Start)])).Succeeded.ShouldBeTrue();
+    }
+
+    // The escaped size of a string without quotes or backslashes: one per ASCII character, six per other UTF-16 code unit.
+    private static int EscapedSize(string text) => text.Sum(character => character <= 0x7F ? 1 : 6);
+
+    [Fact]
+    public void The_cap_is_measured_on_the_escaped_size_newest_first()
+    {
+        var prompts = Enumerable.Range(0, 60)
+            .Select(i => new SkillPrompt($"p{i:000}".PadRight(1000, '\u65e5'), Start.AddMinutes(i)))
+            .ToList();
+
+        var selected = PromptsOf(DigestOf(Create().Build(SessionWith(prompts))));
+
+        selected.Length.ShouldBeLessThan(60);
+        selected.Length.ShouldBeGreaterThan(0);
+        selected.Sum(EscapedSize).ShouldBeLessThanOrEqualTo(60_000);
+        selected.Select(prompt => prompt[..4]).ShouldBe(Enumerable.Range(0, selected.Length).Select(i => $"p{59 - i:000}"));
+        (selected.Sum(EscapedSize) + EscapedSize(prompts[59 - selected.Length].Text)).ShouldBeGreaterThan(60_000);
+    }
+
+    [Fact]
+    public void A_plain_ascii_session_still_includes_sixty_prompts_of_one_thousand_characters()
+    {
+        var prompts = Enumerable.Range(0, 70)
+            .Select(i => new SkillPrompt($"p{i:000}".PadRight(1000, 'x'), Start.AddMinutes(i)))
+            .ToList();
+
+        var selected = PromptsOf(DigestOf(Create().Build(SessionWith(prompts))));
+
+        selected.Length.ShouldBe(60);
+        selected.ShouldAllBe(prompt => prompt.Length == 1000);
     }
 }

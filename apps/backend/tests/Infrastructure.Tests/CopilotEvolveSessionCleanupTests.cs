@@ -369,7 +369,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     [Fact]
     public async Task Report_choice_refuses_the_users_own_working_folder()
     {
-        var id = AddSession(cwd: @"C:\work	heir-project");
+        var id = AddSession(cwd: @"C:\work\other-project");
 
         var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Report, false, TestContext.Current.CancellationToken);
 
@@ -392,8 +392,27 @@ public sealed class CopilotEvolveSessionCleanupTests
             }
         }
 
-        typeof(IEvolveSessionCleanup).GetMethod(nameof(IEvolveSessionCleanup.RemoveAsync))!
-            .GetParameters().Select(parameter => parameter.ParameterType)
+        var remove = typeof(IEvolveSessionCleanup).GetMethod(nameof(IEvolveSessionCleanup.RemoveAsync));
+        remove.ShouldNotBeNull();
+        remove.GetParameters().Select(parameter => parameter.ParameterType)
             .ShouldBe([typeof(string), typeof(CleanupWorkingFolder), typeof(bool), typeof(CancellationToken)]);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(-1)]
+    public async Task An_undefined_working_folder_value_fails_and_deletes_nothing(int value)
+    {
+        // Sessions in both known folders: no fallback to either may delete them.
+        var evolve = AddSession(cwd: SkillAnalysisActivity.WorkingDirectory);
+        var report = AddSession(cwd: ReportActivityTracker.WorkingDirectory);
+
+        var evolveOutcome = await Create().RemoveAsync(evolve, (CleanupWorkingFolder)value, false, TestContext.Current.CancellationToken);
+        var reportOutcome = await Create().RemoveAsync(report, (CleanupWorkingFolder)value, false, TestContext.Current.CancellationToken);
+
+        evolveOutcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        reportOutcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        SessionIntact(evolve).ShouldBeTrue();
+        SessionIntact(report).ShouldBeTrue();
     }
 }

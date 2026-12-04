@@ -164,15 +164,15 @@ internal sealed class CopilotEvolveSessionCleanup(
         var id = SessionIdFormat.IsValid(sessionId) ? sessionId : "(invalid)";
         if (outcome == EvolveSessionCleanupOutcome.Removed)
         {
-            logger.LogInformation("Removed Evolve's Copilot session {SessionId}", id);
+            logger.LogInformation("Removed the Copilot session {SessionId} of an Evolve or report run", id);
         }
         else if (exceptionType is null)
         {
-            logger.LogWarning("Kept Evolve's Copilot session {SessionId}: {Outcome}", id, outcome);
+            logger.LogWarning("Kept the Copilot session {SessionId} of an Evolve or report run: {Outcome}", id, outcome);
         }
         else
         {
-            logger.LogWarning("Kept Evolve's Copilot session {SessionId}: {Outcome} ({ExceptionType})", id, outcome, exceptionType);
+            logger.LogWarning("Kept the Copilot session {SessionId} of an Evolve or report run: {Outcome} ({ExceptionType})", id, outcome, exceptionType);
         }
     }
 }

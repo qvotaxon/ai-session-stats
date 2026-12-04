@@ -213,14 +213,21 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
     public async Task Unknown_session_is_not_found() =>
         (await Status(Get($"/api/v1/sessions/{Guid.NewGuid():D}", withToken: true))).ShouldBe(HttpStatusCode.NotFound);
 
-    [Fact]
-    public async Task Index_html_carries_the_token_meta_tag_and_spa_routes_fall_back()
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/index.html")]
+    [InlineData("/some/client/route")]
+    public async Task Served_index_html_never_contains_the_token(string path)
     {
         using var client = factory.CreateClient();
-        var html = await client.GetStringAsync("/some/client/route", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+        var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        html.ShouldContain("name=\"si-token\"");
-        html.ShouldContain(factory.Token);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        html.ShouldContain("spa");
+        html.ShouldNotContain(factory.Token);
+        html.ShouldNotContain("si-token");
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
     }
 
     [Fact]

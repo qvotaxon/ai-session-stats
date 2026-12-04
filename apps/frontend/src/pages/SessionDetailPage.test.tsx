@@ -85,6 +85,29 @@ describe("SessionDetailPage", () => {
     );
   });
 
+  it("labels contract evidence as the version line printed by the plugin", async () => {
+    get.mockResolvedValue(
+      makeDetail({
+        harness: {
+          observations: [
+            {
+              at: "2026-11-04T08:00:00Z",
+              kind: "activation",
+              version: "0.34.1",
+              evidence: "contract",
+              cliVersion: null,
+            },
+          ],
+          activity: [],
+        },
+      }),
+    );
+    renderApp("/sessions/s-1");
+
+    expect(await screen.findByText(/Version line printed by the plugin/)).toBeInTheDocument();
+    expect(screen.getByText("0.34.1")).toBeInTheDocument();
+  });
+
   it("shows the recap banner without a timestamp when none is known", async () => {
     get.mockResolvedValue(makeDetail({ recap: "We are fixing the scheduler.", recapAt: null }));
     renderApp("/sessions/s-1");

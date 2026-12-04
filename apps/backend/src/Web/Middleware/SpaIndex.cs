@@ -1,17 +1,15 @@
 using System;
 using System.IO;
-using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using SessionInsights.Infrastructure.Security;
 
 namespace SessionInsights.Web.Middleware;
 
-/// <summary>Serves the SPA's index.html with the API token injected as &lt;meta name="si-token"&gt;. Used for "/", "/index.html" and the SPA fallback.</summary>
-public sealed class SpaIndexService(string? staticFilesPath, IApiTokenProvider tokens, ILogger<SpaIndexService> logger)
+/// <summary>Serves the SPA's index.html as it is on disk, without the API token. Used for "/", "/index.html" and the SPA fallback.</summary>
+public sealed class SpaIndexService(string? staticFilesPath, ILogger<SpaIndexService> logger)
 {
     private readonly Lock gate = new();
     private string? cachedHtml;
@@ -55,10 +53,7 @@ public sealed class SpaIndexService(string? staticFilesPath, IApiTokenProvider t
                 return cachedHtml;
             }
 
-            var raw = File.ReadAllText(path);
-            var meta = $"<meta name=\"si-token\" content=\"{WebUtility.HtmlEncode(tokens.Token)}\">";
-            var index = raw.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-            cachedHtml = index >= 0 ? raw.Insert(index, meta) : meta + raw;
+            cachedHtml = File.ReadAllText(path);
             cachedStamp = stamp;
             logger.LogInformation("Loaded index.html from the configured static files folder");
             return cachedHtml;

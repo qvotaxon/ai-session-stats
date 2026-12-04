@@ -95,4 +95,4 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
     -Description 'Local dashboard for GitHub Copilot CLI and Claude Code sessions (127.0.0.1:5180).' | Out-Null
 Start-ScheduledTask -TaskName $taskName
-Write-Host 'Installed and started. Open http://localhost:5180'
+Write-Host 'Installed and started. Open Session Insights from the Start Menu or the tray icon (source installs: add the tray with scripts\install-tray.ps1).'

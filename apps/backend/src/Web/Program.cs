@@ -58,7 +58,7 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var staticFilesPath = ResolveStaticFilesPath(bootstrap.StaticFilesPath ?? builder.Configuration["Frontend:StaticFilesPath"], builder.Environment);
-builder.Services.AddSingleton(sp => new SpaIndexService(staticFilesPath, sp.GetRequiredService<IApiTokenProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SpaIndexService>>()));
+builder.Services.AddSingleton(sp => new SpaIndexService(staticFilesPath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SpaIndexService>>()));
 
 var app = builder.Build();
 

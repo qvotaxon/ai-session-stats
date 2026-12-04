@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-01-10)
+Superseded by ADR-0016 (2026-12-04). Only the token-delivery bullet; see [ADR-0016](0016-launchers-hand-the-api-token-to-the-dashboard.md), the rest stands.
 
 ## Prologue (Summary)
 

@@ -191,7 +191,7 @@ public sealed class ReportCoordinatorTests
         excluded.Received().Add(forkId);
         var call = runner.Calls.Single();
         call.WorkingDirectory.ShouldBe(Cwd);
-        call.Arguments.ShouldBe(["-p", ReportConstants.Prompt, "--resume", session.Id, "--fork-session", "--output-format", "json"]);
+        call.Arguments.ShouldBe(["-p", ReportConstants.Prompt, "--resume", session.Id, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""]);
         call.Arguments.ShouldNotContain(a => a.Contains("dangerously") || a.Contains("allow-all"));
         (await coordinator.ReadContentAsync(run, TestContext.Current.CancellationToken)).ShouldBe("# Hello");
         tracker.HasActiveRun.ShouldBeFalse();

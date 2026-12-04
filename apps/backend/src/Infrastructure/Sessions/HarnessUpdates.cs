@@ -25,6 +25,7 @@ internal sealed class HarnessUpdates(
     TimeProvider clock,
     ILogger<HarnessUpdates> logger) : BackgroundService, IHarnessUpdates
 {
+    private const string CopilotCachePrefix = "session-insights-copilot-";
     private string Marketplace => options.Value.HarnessMarketplace;
     private string Plugin => options.Value.HarnessPluginName;
     private static readonly string[] CopilotCatalogPaths =
@@ -120,12 +121,14 @@ internal sealed class HarnessUpdates(
 
     private async Task RunAsync(string source, bool install, CancellationToken stoppingToken)
     {
+        var startedAt = clock.GetUtcNow().UtcDateTime;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
         var token = timeout.Token;
         string? copilotCache = null;
         try
         {
+            if (source == "copilot") { RemoveStaleCopilotCaches(startedAt); }
             var before = (await inventory.GetAsync(token, refresh: true)).Single(i => i.Source == source);
             if (before.Status != "installed")
             {
@@ -140,7 +143,7 @@ internal sealed class HarnessUpdates(
             if (source == "copilot")
             {
                 // A fresh cache lets Copilot resolve the registered source and ref without guessing its checkout name.
-                copilotCache = fs.Directory.CreateTempSubdirectory("session-insights-copilot-").FullName;
+                copilotCache = fs.Directory.CreateTempSubdirectory(CopilotCachePrefix).FullName;
             }
             await CommandAsync(source, ["plugin", "marketplace", "update", Marketplace], token, copilotCache);
             var latest = await LatestAsync(source, copilotCache, token);
@@ -182,14 +185,57 @@ internal sealed class HarnessUpdates(
         }
         finally
         {
-            if (copilotCache is not null)
+            if (copilotCache is not null) { RemoveCopilotCache(copilotCache); }
+        }
+    }
+
+    private void RemoveStaleCopilotCaches(DateTime startedAt)
+    {
+        try
+        {
+            var caches = fs.Directory.EnumerateDirectories(fs.Path.GetTempPath(), CopilotCachePrefix + "*").ToArray();
+            foreach (var cache in caches) { RemoveCopilotCache(cache, startedAt); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not enumerate temporary Copilot marketplace caches ({ErrorType}).", ex.GetType().Name);
+        }
+    }
+
+    private void RemoveCopilotCache(string cache, DateTime? olderThan = null)
+    {
+        try
+        {
+            if (!fs.Directory.Exists(cache) ||
+                (olderThan is { } cutoff && fs.Directory.GetCreationTimeUtc(cache) >= cutoff))
             {
-                try { fs.Directory.Delete(copilotCache, recursive: true); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    logger.LogWarning("Could not remove the temporary Copilot marketplace cache ({ErrorType}).", ex.GetType().Name);
-                }
+                return;
             }
+            ClearReadOnlyAttributes(cache);
+            fs.Directory.Delete(cache, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not remove the temporary Copilot marketplace cache {CacheName} ({ErrorType}).",
+                fs.Path.GetFileName(cache), ex.GetType().Name);
+        }
+    }
+
+    private void ClearReadOnlyAttributes(string path)
+    {
+        var attributes = fs.File.GetAttributes(path);
+        // Do not change attributes outside the cache through symbolic links or junctions.
+        if ((attributes & FileAttributes.ReparsePoint) != 0) { return; }
+        if ((attributes & FileAttributes.Directory) != 0)
+        {
+            foreach (var entry in fs.Directory.EnumerateFileSystemEntries(path))
+            {
+                ClearReadOnlyAttributes(entry);
+            }
+        }
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+        {
+            fs.File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
         }
     }
 

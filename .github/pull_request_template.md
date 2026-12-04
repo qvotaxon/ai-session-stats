@@ -33,6 +33,7 @@ Status: <one line>
 - [ ] `powershell -NoProfile -File scripts/tests/release-readiness.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/update-lock.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/claude-statusline.tests.ps1`
+- [ ] `powershell -NoProfile -File scripts/tests/launch-url.tests.ps1`
 - [ ] `node --test scripts/tests/startup-page.test.mjs`
 - [ ] `node --test scripts/tests/check-adr-headings.test.mjs`
 - [ ] `node scripts/check-adr-headings.mjs docs/adr`

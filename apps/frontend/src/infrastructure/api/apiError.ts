@@ -33,10 +33,16 @@ export class ApiError extends Error {
   }
 }
 
+const OPEN_FROM_LAUNCHER_TITLE = "Session Insights needs to be opened from the Start Menu or the tray icon";
+const OPEN_FROM_LAUNCHER_DETAIL = "Open Session Insights from the Start Menu or the tray icon.";
+
 export const toApiError = (error: unknown): ApiError => {
   if (error instanceof ApiError) return error;
   if (isAxiosError(error)) {
     const status = error.response?.status ?? null;
+    if (status === 401) {
+      return new ApiError(OPEN_FROM_LAUNCHER_DETAIL, status, OPEN_FROM_LAUNCHER_TITLE, OPEN_FROM_LAUNCHER_DETAIL);
+    }
     const parsed = problemDetailsSchema.safeParse(error.response?.data);
     const problem = parsed.success ? parsed.data : undefined;
     const title = problem?.title ?? (status === null ? "Cannot reach the Session Insights service" : "Request failed");

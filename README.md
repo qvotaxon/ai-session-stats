@@ -72,7 +72,7 @@ after a response). This does not read Claude credentials or expose API-credit ba
 
 ## Installing
 
-Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The installer, Start Menu shortcut, and tray show a local startup page until the server is available, then open http://localhost:5180 automatically. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
+Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option wait for the server, then open the dashboard. On the first start after an install or update nothing may appear for up to about three minutes; give it that time, because each extra click opens one more dashboard tab once the server answers. If the server does not answer in that time, they show a local startup page. The tray icon opens the dashboard too (the startup page while the server is down). If the startup page ends on "Open Session Insights from the Start Menu or the tray icon", do exactly that once the server runs. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
 
 For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
 
@@ -95,10 +95,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 What the script verifies: the installer was built by this repository's packaging workflow on a GitHub-hosted runner, from the commit of the release you asked for, and matches its attestation. What it does not: that the code is harmless, or that the repository, its workflows or its maintainers' accounts are uncompromised; the installer is not code-signed. It does not mark the downloaded file as coming from the internet, as a browser download would. It needs `github.com`, `api.github.com`, `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, and GitHub's unauthenticated API limit of 60 requests per hour is enough for it. It refuses a release that publishes no installer bundle, so it works for releases from the first one that carries the bundle (release 1.5.0 and earlier have none); for those, and as an alternative to the script, download `SessionInsights-Setup.exe` directly or verify it by hand as described under [Verify a release](#verify-a-release).
 
 The web server starts before report history is restored and sessions are indexed. Opening
-http://localhost:5180 during that initialization shows a loader and opens the dashboard
-automatically when ready. As with any local website, the address cannot respond before
-the server process starts listening; the installed launch paths cover that earlier gap
-with their local startup page.
+http://127.0.0.1:5180 (or http://localhost:5180) directly, from a bookmark or in a tab you open by hand, shows
+"Open Session Insights from the Start Menu or the tray icon": open the dashboard from the
+Start Menu shortcut or the tray icon instead. After an update, tabs that are already open
+need to be reopened the same way. As with any local website, the address cannot respond
+before the server process starts listening; the installed launch paths cover that earlier
+gap with their local startup page. A source install has no Start Menu shortcut: add the tray
+icon with `scripts\install-tray.ps1` (or `scripts\update.ps1 -Tray`) and open the dashboard
+from it.
 
 ## Continuous integration
 

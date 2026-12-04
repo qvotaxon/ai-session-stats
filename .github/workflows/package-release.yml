@@ -111,7 +111,7 @@ jobs:
           cd ..
           sha256sum SessionInsights-win-x64.zip > SessionInsights-win-x64.zip.sha256
       - name: Generate SBOM
-        uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: sbom-source
           format: spdx-json

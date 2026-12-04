@@ -561,6 +561,114 @@ public sealed class SkillAnalyzerTests
         captured.StandardInput.ShouldBe("""[{"id":"R001","prompt":"Summarize @C:\\x\\secret.txt"},{"id":"R002","prompt":"Summarize @C:\\x\\secret.txt"}]""");
     }
 
+    // The six characters backslash, u and four hex digits, built from parts so no tool decodes them in source.
+    private static string UnicodeEscape(string hex) => "\\" + "u" + hex;
+
+    private static string DataPart(string standardInput) =>
+        standardInput[standardInput.IndexOf("[{\"id\"", StringComparison.Ordinal)..];
+
+    private async Task<string> CopilotInputForAsync(string request)
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        ProcessSpec? captured = null;
+        processes.RunAsync(Arg.Do<ProcessSpec>(spec => captured = spec), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty)));
+
+        await AnalyzeAtRequests(SessionSource.Copilot, request);
+
+        captured.ShouldNotBeNull();
+        return captured.StandardInput.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData('\uFF20', "ff20")]
+    [InlineData('\uFE6B', "fe6b")]
+    public async Task Copilot_input_escapes_look_alike_at_signs_so_no_file_can_be_attached(char lookAlike, string hex)
+    {
+        var input = await CopilotInputForAsync($@"Summarize {lookAlike}C:\x\secret.txt");
+
+        input.ShouldNotContain(lookAlike.ToString());
+        input.ShouldNotContain("@");
+        input.ShouldContain(UnicodeEscape(hex) + @"C:\\x\\secret.txt");
+        input.All(character => character <= 0x7F).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Copilot_input_escapes_every_non_ascii_character_and_round_trips()
+    {
+        const string request = "caf\u00E9 \u201Cquoted\u201D \u2014 \u65E5\u672C\u8A9E \uD83D\uDE00 end";
+
+        var input = await CopilotInputForAsync(request);
+
+        input.All(character => character <= 0x7F).ShouldBeTrue();
+        input.ShouldContain(UnicodeEscape("00e9"));
+        input.ShouldContain(UnicodeEscape("201c"));
+        input.ShouldContain(UnicodeEscape("2014"));
+        input.ShouldContain(UnicodeEscape("65e5"));
+        input.ShouldContain(UnicodeEscape("d83d") + UnicodeEscape("de00"));
+        using var document = JsonDocument.Parse(DataPart(input));
+        document.RootElement[0].GetProperty("prompt").GetString().ShouldBe(request);
+    }
+
+    [Fact]
+    public void Ascii_escape_writes_both_halves_of_a_surrogate_pair_and_a_lone_half_as_escapes()
+    {
+        var escaped = SkillAnalyzer.EscapeToAscii("a😀b\uDE00@");
+
+        escaped.ShouldBe("a" + UnicodeEscape("d83d") + UnicodeEscape("de00") + "b" + UnicodeEscape("de00") + UnicodeEscape("0040"));
+    }
+
+    [Fact]
+    public async Task Copilot_input_leaves_code_characters_unescaped()
+    {
+        const string request = "fn(a) { b[0] = c < d && e > 'f'; g + h / i; }";
+
+        var input = await CopilotInputForAsync(request);
+
+        DataPart(input).ShouldContain(request);
+    }
+
+    [Fact]
+    public async Task Copilot_input_with_a_character_that_slips_past_the_escape_is_refused_before_any_run()
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        var untouched = Substitute.For<IEvolveSessionCleanup>();
+        var analyzer = new SkillAnalyzer(locator, processes, activity, options, untouched, analyzerLog) { DigestEscaper = json => json };
+        const string secret = "SECRET\uFF20path";
+        var session = new Session
+        {
+            Id = "session-a",
+            Source = SessionSource.Copilot,
+            SkillPrompts = [new SkillPrompt(secret, Start), new SkillPrompt(secret, Start.AddMinutes(1))],
+        };
+
+        var thrown = await Should.ThrowAsync<UnprocessableException>(() => analyzer.AnalyzeAsync(
+            [session], null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        thrown.Message.ShouldNotContain("SECRET");
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        untouched.ReceivedCalls().ShouldBeEmpty();
+        analyzerLog.AllText().ShouldNotContain(text => text.Contains("SECRET"));
+    }
+
+    [Fact]
+    public async Task Copilot_input_with_a_raw_at_sign_that_slips_past_the_escape_is_refused()
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        var analyzer = new SkillAnalyzer(locator, processes, activity, options, cleanup, analyzerLog) { DigestEscaper = json => json };
+        var session = new Session
+        {
+            Id = "session-a",
+            Source = SessionSource.Copilot,
+            SkillPrompts = [new SkillPrompt("read @x", Start), new SkillPrompt("read @x", Start.AddMinutes(1))],
+        };
+
+        await Should.ThrowAsync<UnprocessableException>(() => analyzer.AnalyzeAsync(
+            [session], null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
+
     private async Task AnalyzeAtRequests(SessionSource cli, string request)
     {
         var session = new Session

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Threading;
@@ -17,6 +19,181 @@ namespace SessionInsights.Infrastructure.Tests;
 
 public sealed class HarnessUpdatesTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Copilot_removes_read_only_cache_files_even_when_the_command_fails(bool commandFails)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fs = new MockFileSystem();
+        var processes = Substitute.For<IProcessRunner>();
+        string? cache = null;
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var spec = call.Arg<ProcessSpec>();
+            cache = spec.Environment!["COPILOT_CACHE_HOME"];
+            if (spec.Arguments.Contains("update"))
+            {
+                fs.AddFile(fs.Path.Combine(cache, "marketplaces", "repo", ".git", "objects", "pack", "test.pack"),
+                    new MockFileData("pack") { Attributes = FileAttributes.ReadOnly });
+            }
+            return new ProcessResult(commandFails ? 1 : 0, """[{"name":"msdc-harness","version":"1.1.0"}]""", "");
+        });
+        var logger = new ListLogger<HarnessUpdates>();
+        using var updates = CreateCacheUpdates(fs, processes, logger);
+
+        await updates.StartAsync(token);
+        try
+        {
+            await WaitForAsync(() => updates.Get().Single(s => s.Source == "copilot").Status is "checked" or "error", token);
+        }
+        finally
+        {
+            await updates.StopAsync(token);
+        }
+
+        updates.Get().Single(s => s.Source == "copilot").Status.ShouldBe(commandFails ? "error" : "checked");
+        fs.Directory.Exists(cache.ShouldNotBeNull()).ShouldBeFalse();
+        logger.Entries.ShouldNotContain(e => e.Message.Contains("Could not remove", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Copilot_removes_only_matching_cache_directories_older_than_the_run()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fs = new MockFileSystem();
+        var start = DateTimeOffset.UtcNow;
+        var clock = Substitute.For<TimeProvider>();
+        clock.GetUtcNow().Returns(start);
+        var temp = fs.Path.GetTempPath();
+        var old = fs.Path.Combine(temp, "session-insights-copilot-old");
+        var sameAge = fs.Path.Combine(temp, "session-insights-copilot-current");
+        var newer = fs.Path.Combine(temp, "session-insights-copilot-newer");
+        var unrelated = fs.Path.Combine(temp, "other-cache");
+        var nested = fs.Path.Combine(unrelated, "session-insights-copilot-nested");
+        foreach (var path in new[] { old, sameAge, newer, unrelated, nested })
+        {
+            fs.AddFile(fs.Path.Combine(path, "keep"), new MockFileData("data") { Attributes = FileAttributes.ReadOnly });
+            fs.Directory.SetCreationTimeUtc(path, start.UtcDateTime.AddDays(-1));
+        }
+        fs.Directory.SetCreationTimeUtc(sameAge, start.UtcDateTime);
+        fs.Directory.SetCreationTimeUtc(newer, start.UtcDateTime.AddDays(1));
+        var matchingFile = fs.Path.Combine(temp, "session-insights-copilot-file");
+        fs.AddFile(matchingFile, new MockFileData("keep"));
+        var processes = Substitute.For<IProcessRunner>();
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            fs.Directory.Exists(old).ShouldBeFalse();
+            return new ProcessResult(0, """[{"name":"msdc-harness","version":"1.1.0"}]""", "");
+        });
+        using var updates = CreateCacheUpdates(fs, processes, new ListLogger<HarnessUpdates>(), clock);
+
+        await updates.StartAsync(token);
+        try
+        {
+            await WaitForAsync(() => updates.Get().Single(s => s.Source == "copilot").Status == "checked", token);
+        }
+        finally
+        {
+            await updates.StopAsync(token);
+        }
+
+        fs.Directory.Exists(old).ShouldBeFalse();
+        foreach (var path in new[] { sameAge, newer, unrelated, nested })
+        {
+            fs.File.Exists(fs.Path.Combine(path, "keep")).ShouldBeTrue();
+        }
+        fs.File.Exists(matchingFile).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Copilot_logs_cleanup_failure_once_without_paths_and_retries_on_the_next_run(Type failureType)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fs = new MockFileSystem();
+        var directory = Substitute.For<IDirectory>();
+        directory.CreateTempSubdirectory(Arg.Any<string>()).Returns(call => fs.Directory.CreateTempSubdirectory(call.Arg<string>()));
+        directory.EnumerateDirectories(Arg.Any<string>(), Arg.Any<string>()).Returns(call =>
+            fs.Directory.EnumerateDirectories(call.ArgAt<string>(0), call.ArgAt<string>(1)));
+        directory.EnumerateFileSystemEntries(Arg.Any<string>()).Returns(call => fs.Directory.EnumerateFileSystemEntries(call.Arg<string>()));
+        directory.Exists(Arg.Any<string>()).Returns(call => fs.Directory.Exists(call.Arg<string>()));
+        directory.GetCreationTimeUtc(Arg.Any<string>()).Returns(call => fs.Directory.GetCreationTimeUtc(call.Arg<string>()));
+        var failDelete = true;
+        directory.When(d => d.Delete(Arg.Any<string>())).Do(call =>
+        {
+            if (failDelete) { throw (Exception)Activator.CreateInstance(failureType, "private-path-and-credentials")!; }
+            fs.Directory.Delete(call.Arg<string>());
+        });
+        directory.When(d => d.Delete(Arg.Any<string>(), Arg.Any<bool>())).Do(call =>
+        {
+            if (failDelete) { throw (Exception)Activator.CreateInstance(failureType, "private-path-and-credentials")!; }
+            fs.Directory.Delete(call.Arg<string>(), call.Arg<bool>());
+        });
+        var system = Substitute.For<IFileSystem>();
+        system.Directory.Returns(directory);
+        system.File.Returns(fs.File);
+        system.Path.Returns(fs.Path);
+        var processes = Substitute.For<IProcessRunner>();
+        string? firstCache = null;
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            firstCache ??= call.Arg<ProcessSpec>().Environment!["COPILOT_CACHE_HOME"];
+            return new ProcessResult(0, """[{"name":"msdc-harness","version":"1.1.0"}]""", "");
+        });
+        var logger = new ListLogger<HarnessUpdates>();
+        using (var updates = CreateCacheUpdates(system, processes, logger))
+        {
+            await updates.StartAsync(token);
+            try
+            {
+                await WaitForAsync(() => updates.Get().Single(s => s.Source == "copilot").Status == "checked", token);
+            }
+            finally
+            {
+                await updates.StopAsync(token);
+            }
+        }
+        var leftover = firstCache.ShouldNotBeNull();
+        fs.Directory.Exists(leftover).ShouldBeTrue();
+        var warning = logger.Entries.Where(e => e.Message.Contains("Could not remove", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        warning.Properties["CacheName"].ShouldBe(fs.Path.GetFileName(leftover));
+        warning.Properties["ErrorType"].ShouldBe(failureType.Name);
+        logger.AllText().ShouldAllBe(text => !text.Contains(fs.Path.GetTempPath(), StringComparison.Ordinal) &&
+            !text.Contains("private-path-and-credentials", StringComparison.Ordinal));
+
+        failDelete = false;
+        fs.Directory.SetCreationTimeUtc(leftover, DateTime.UtcNow.AddDays(-1));
+        using var retry = CreateCacheUpdates(system, processes, logger);
+        await retry.StartAsync(token);
+        try
+        {
+            await WaitForAsync(() => retry.Get().Single(s => s.Source == "copilot").Status == "checked", token);
+        }
+        finally
+        {
+            await retry.StopAsync(token);
+        }
+        fs.Directory.EnumerateDirectories(fs.Path.GetTempPath(), "session-insights-copilot-*").ShouldBeEmpty();
+
+    }
+
+    private static HarnessUpdates CreateCacheUpdates(
+        IFileSystem fs, IProcessRunner processes, ListLogger<HarnessUpdates> logger, TimeProvider? clock = null)
+    {
+        var inventory = Substitute.For<IHarnessInventory>();
+        inventory.GetAsync(Arg.Any<CancellationToken>(), true).Returns(
+            (IReadOnlyList<HarnessInventoryDto>)
+            [
+                new("claude", "notInstalled", Now, [], null),
+                new("copilot", "installed", Now, [new("1.0.0", true, "user")], null),
+            ]);
+        var locator = Substitute.For<IExecutableLocator>();
+        locator.Locate(Arg.Any<string>()).Returns("/bin/copilot");
+        return new HarnessUpdates(inventory, locator, processes, fs, Options(), clock ?? TimeProvider.System, logger);
+    }
+
     [Theory]
     [InlineData("remote", ".github/plugin/marketplace.json", "./plugins/harness", "0.29.0", null, null, null)]
     [InlineData("pinned", ".claude-plugin/marketplace.json", "plugins/harness", null, "0.28.0", null, null)]

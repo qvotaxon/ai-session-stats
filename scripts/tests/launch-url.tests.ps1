@@ -113,7 +113,8 @@ function Test-Opener([string] $File, $Ast) {
 
     # The URL is never a parameter value: no command gets Get-LaunchUrl, Read-ApiToken, the URL variables or FileName as an argument,
     # nor a variable that was assigned from any of those (copies are followed until the set stops growing).
-    # The token's own origin is a source too: any read of file content (a .NET reader call or Get-Content), and $Matches, which
+    # The token's own origin is a source too: the file-content readers this test knows (the .NET calls ReadAllText, ReadAllLines,
+    # ReadAllBytes, ReadLines, OpenText and OpenRead, and Get-Content with its aliases gc, cat and type), and $Matches, which
     # holds the token after a -cmatch. Paths (Join-Path and the variables holding them) are not sources, only content is.
     $forbidden = @('url', 'fallback', 'token', 'psi', 'matches')
     $isSource = {
@@ -401,8 +402,10 @@ function Invoke-WebRequest {
     throw 'down'
 }
 . ([scriptblock]::Create($functionText))
+$work = [System.Diagnostics.Stopwatch]::StartNew()
 $out = @(Wait-ServerHealthy -Port 5180 -TimeoutSeconds $timeout *>&1)
-[pscustomobject]@{ Out = $out; Calls = @($global:calls) }
+$work.Stop()
+[pscustomobject]@{ Out = $out; Calls = @($global:calls); Elapsed = $work.Elapsed.TotalSeconds }
 '@
     $ps = [powershell]::Create()
     try {
@@ -416,7 +419,10 @@ $out = @(Wait-ServerHealthy -Port 5180 -TimeoutSeconds $timeout *>&1)
             return [pscustomobject]@{ Finished = $false; Seconds = $stopwatch.Elapsed.TotalSeconds; Result = $null }
         }
         $result = @($ps.EndInvoke($handle))
-        return [pscustomobject]@{ Finished = $true; Seconds = $stopwatch.Elapsed.TotalSeconds; Result = $(if ($result.Count -gt 0) { $result[0] } else { $null }) }
+        # Seconds is the time Wait-ServerHealthy itself took, measured inside the runspace, so runspace start-up on a cold
+        # runner is not counted. The 10 s WaitOne above stays as the outer guard against a hang.
+        $workSeconds = if ($result.Count -gt 0) { $result[0].Elapsed } else { $stopwatch.Elapsed.TotalSeconds }
+        return [pscustomobject]@{ Finished = $true; Seconds = $workSeconds; Result = $(if ($result.Count -gt 0) { $result[0] } else { $null }) }
     } finally {
         $ps.Dispose()
     }

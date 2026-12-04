@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureTokenFromFragment, readStoredToken, TOKEN_STORAGE_KEY } from "./apiToken";
 
 const VALID = "Zm9vYmFyLXRlc3QtdG9rZW4tbm90LXJlYWwtMDEyMzQ";
@@ -61,5 +61,60 @@ describe("token capture from the URL fragment", () => {
 
   it("returns null when nothing is stored", () => {
     expect(readStoredToken()).toBeNull();
+  });
+});
+
+describe("in-memory fallback when sessionStorage throws", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+  });
+
+  // The module keeps the fallback in a module-level variable, so each test loads a fresh copy.
+  const loadFresh = async () => {
+    vi.resetModules();
+    return import("./apiToken");
+  };
+
+  it("keeps the token in memory and still strips the fragment", async () => {
+    const { captureTokenFromFragment: capture, readStoredToken: read } = await loadFresh();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    window.history.replaceState(null, "", `/#token=${VALID}`);
+    capture();
+    expect(window.location.hash).toBe("");
+    expect(read()).toBe(VALID);
+  });
+
+  it("reads the in-memory token when only writing storage throws", async () => {
+    const { captureTokenFromFragment: capture, readStoredToken: read } = await loadFresh();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    window.history.replaceState(null, "", `/#token=${VALID}`);
+    capture();
+    expect(window.sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    expect(read()).toBe(VALID);
+  });
+
+  it("drops the in-memory copy once storage accepts a token again", async () => {
+    const { captureTokenFromFragment: capture, readStoredToken: read } = await loadFresh();
+    const failing = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    window.history.replaceState(null, "", `/#token=${OTHER}`);
+    capture();
+    expect(read()).toBe(OTHER);
+
+    failing.mockRestore();
+    window.history.replaceState(null, "", `/#token=${VALID}`);
+    capture();
+    window.sessionStorage.clear();
+    expect(read()).toBeNull();
   });
 });

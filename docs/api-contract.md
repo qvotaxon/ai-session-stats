@@ -138,7 +138,7 @@ SessionDetail also includes `harness`:
 {
   "observations": [
     { "at":"iso|null", "kind":"activation|invocation", "version":"string|null",
-      "evidence":"hookPath|invocation|unknown|conflicting", "cliVersion":"string|null" }
+      "evidence":"contract|hookPath|invocation|unknown|conflicting", "cliVersion":"string|null" }
   ],
   "activity": [
     { "version":"string|null", "cliVersion":"string|null",
@@ -148,17 +148,28 @@ SessionDetail also includes `harness`:
 ```
 
 Only the MSDC harness (`msdc-harness`, or qualified identity `msdc-harness@msdc-plugins`) is recognized.
-Claude observations come from `SessionStart` hook attachments: only a supported version token from a
-`msdc-harness/<version>/` path in `stdout` is retained. Both plain-text paths and JSON-escaped
+Claude observations come from `SessionStart` hook attachments, one observation per attachment. The version
+is read, in order, from the line `msdc-harness-version: <name>@<semver>` that plugin 0.34.1 and later print
+first in the SessionStart context (evidence `contract`), then from a `msdc-harness/<version>/` path in
+`stdout` (evidence `hookPath`), else `unknown` ([ADR-0006](adr/0006-harness-version-line-contract.md)).
+The line is read only from a `hook_success` `stdout` and a `hook_additional_context` `content`, anywhere in the
+text (stdout is a JSON string, so line breaks are escaped), and the first line whose `<name>` equals the
+configured plugin name wins; other names and other `msdc-harness-<key>:` lines are ignored. When both a line and
+paths are found and agree the result is `contract`; when they differ, or several path versions are found, it
+is `conflicting` (version null). Both plain-text paths and JSON-escaped
 path separators inside JSON-valued stdout are supported. No hook stdout or paths are returned or persisted
-by this feature. This is **indirect evidence**, not a verified plugin activation record. Missing or
+by this feature. `hookPath` is **indirect evidence**, not a verified plugin activation record. Missing or
 conflicting versions reset attribution to unknown. Tool executions must start and finish strictly
 within a recorded activation window; same-boundary events, untimed events, and subagent activity
 are unattributed. An untimed activation makes all health attribution for that session unknown.
 
-Copilot observations use populated `pluginName`/`pluginVersion` fields on `skill.invoked` and
-`skill.invoked_ref` events outside report turns. They identify individual invocations only; they
-never establish a loaded-version window. Tool-telemetry copies are not used as fallback without
+Copilot observations come from two sources. A `hook.end` event with `hookType` `sessionStart` whose
+`output.additionalContext` carries the version line for the configured plugin yields an `activation`
+observation with evidence `contract`, which starts a version window like a Claude activation; one without
+the line yields no observation. Tool calls and hooks made by subagents (`parentToolCallId` set) are not
+attributed. Populated `pluginName`/`pluginVersion` fields on `skill.invoked` and
+`skill.invoked_ref` events outside report turns yield `invocation` observations. They identify individual
+invocations only; they never establish a loaded-version window. Tool-telemetry copies are not used as fallback without
 a verified correlation contract. Missing versions are not filled from a majority version or the
 currently installed plugin.
 

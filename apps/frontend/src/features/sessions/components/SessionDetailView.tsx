@@ -20,6 +20,14 @@ import { TokensByModelChart } from "./detail/TokensByModelChart";
 import { ToolCallsChart, ToolDurationChart } from "./detail/ToolCharts";
 import { SourceBadge } from "./SourceBadge";
 
+const evidenceLabel: Record<SessionDetail["harness"]["observations"][number]["evidence"], string> = {
+  contract: "Version line printed by the plugin",
+  hookPath: "Indirect hook-path evidence",
+  invocation: "invocation",
+  unknown: "unknown",
+  conflicting: "conflicting",
+};
+
 export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
   <div className="space-y-6">
     <div>
@@ -102,7 +110,7 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
                 {" · "}
                 {observation.kind}
                 {" · "}
-                {observation.evidence === "hookPath" ? "Indirect hook-path evidence" : observation.evidence}
+                {evidenceLabel[observation.evidence]}
                 {" · "}
                 {observation.at ? formatDateTime(observation.at) : "Timestamp unknown"}
                 {observation.cliVersion ? ` · CLI ${observation.cliVersion}` : ""}

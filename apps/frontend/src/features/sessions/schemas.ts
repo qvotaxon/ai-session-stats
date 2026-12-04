@@ -41,7 +41,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
           at: z.string().nullable(),
           kind: z.enum(["activation", "invocation"]),
           version: z.string().nullable(),
-          evidence: z.enum(["hookPath", "invocation", "unknown", "conflicting"]),
+          evidence: z.enum(["contract", "hookPath", "invocation", "unknown", "conflicting"]),
           cliVersion: z.string().nullable(),
         }),
       ),

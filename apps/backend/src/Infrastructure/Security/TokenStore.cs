@@ -4,6 +4,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 
@@ -18,14 +19,17 @@ public interface IApiTokenProvider
 
 /// <summary>
 /// Generates a random token on first run and stores it in DataRoot\token with a user-only ACL.
+/// A token issued before this release is replaced once; the file DataRoot\token.v2 records that.
 /// Uses the real file system on purpose: the ACL cannot be faked.
 /// </summary>
 internal sealed class ApiTokenProvider : IApiTokenProvider
 {
     private readonly byte[] tokenBytes;
+    private readonly ILogger<ApiTokenProvider> logger;
 
-    public ApiTokenProvider(IOptions<SessionInsightsOptions> options)
+    public ApiTokenProvider(IOptions<SessionInsightsOptions> options, ILogger<ApiTokenProvider> logger)
     {
+        this.logger = logger;
         var path = Path.Combine(options.Value.ResolveDataRoot(), "token");
         Token = LoadOrCreate(path);
         tokenBytes = Encoding.UTF8.GetBytes(Token);
@@ -44,9 +48,11 @@ internal sealed class ApiTokenProvider : IApiTokenProvider
         return bytes.Length == tokenBytes.Length && CryptographicOperations.FixedTimeEquals(bytes, tokenBytes);
     }
 
-    private static string LoadOrCreate(string path)
+    private string LoadOrCreate(string path)
     {
-        if (File.Exists(path))
+        // A token issued before this release has no marker next to it and is replaced once.
+        var markerPath = path + ".v2";
+        if (File.Exists(path) && File.Exists(markerPath))
         {
             var existing = File.ReadAllText(path).Trim();
             if (existing.Length >= 32)
@@ -77,6 +83,20 @@ internal sealed class ApiTokenProvider : IApiTokenProvider
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
+        WriteMarker(markerPath);
         return token;
+    }
+
+    // Written after the token. A failure leaves the marker missing, so the token is replaced once more on the next start.
+    private void WriteMarker(string markerPath)
+    {
+        try
+        {
+            File.WriteAllBytes(markerPath, []);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not write the API token marker file ({ExceptionType}); the token is replaced again on the next start", ex.GetType().Name);
+        }
     }
 }

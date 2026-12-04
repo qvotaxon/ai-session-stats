@@ -10,8 +10,62 @@ param(
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
-$startupPage = [System.Uri](Join-Path $PSScriptRoot 'wwwroot\starting.html')
-$startupUrl = $startupPage.AbsoluteUri + "#port=$Port"
+$startingPageUri = ([System.Uri](Join-Path $PSScriptRoot 'wwwroot\starting.html')).AbsoluteUri
+# The last probe result; the open actions use it to choose between the dashboard and the startup page.
+$script:serverUp = $false
+
+# Reads the token from the user's token file; $null when it is missing or not a token.
+function Read-ApiToken {
+    $root = $env:SessionInsights__DataRoot
+    if (-not $root) { $root = Join-Path $env:LOCALAPPDATA 'SessionInsights' }
+    try {
+        $token = [System.IO.File]::ReadAllText((Join-Path $root 'token')).Trim()
+    } catch {
+        return $null
+    }
+    if ($token -cmatch '^[A-Za-z0-9_-]{43}$') { return $token }
+    return $null
+}
+
+# True only when every process listening on 127.0.0.1:<Port> is the installed server executable.
+# Anything else (no listener, another path, a path that cannot be read, a failed lookup) is false.
+function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
+    try {
+        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+        if ($listeners.Count -eq 0) { return $false }
+        foreach ($listener in $listeners) {
+            $path = (Get-Process -Id $listener.OwningProcess -ErrorAction Stop).Path
+            if (-not $path -or $path -ine $ServerExe) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# The address to open. With the server down, or answered by a process that is not the installed server, it is the
+# startup page, without a token.
+function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri) {
+    $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
+    if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
+        $fallback = "$StartingPageUri#port=$Port"
+        if ($suffix) { $fallback += '&path=changelog' }
+        return $fallback
+    }
+    $url = "http://127.0.0.1:$Port/$suffix"
+    $token = Read-ApiToken
+    if ($token) { $url += "#token=$token" }
+    return $url
+}
+
+# Opens the dashboard (or its changelog). The address goes from Get-LaunchUrl's return value straight into the process
+# API, never through a command parameter.
+function Open-Dashboard([string] $Path) {
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri
+    $psi.UseShellExecute = $true
+    [void][System.Diagnostics.Process]::Start($psi)
+}
 
 # Draws a small bar-chart icon so the tray entry is recognisable without shipping an .ico file.
 function New-TrayIcon([System.Drawing.Color] $accent) {
@@ -52,11 +106,11 @@ $menu.Items.Add('-') | Out-Null
 $quit = $menu.Items.Add('Quit Session Insights')
 $notify.ContextMenuStrip = $menu
 
-$openAction = { Start-Process $startupUrl }
-$open.add_Click($openAction)
-$changelog.add_Click({ Start-Process "$startupUrl&path=changelog" })
-$notify.add_Click({ if ($_.Button -eq 'Left') { Start-Process $startupUrl } })
+$open.add_Click({ Open-Dashboard })
+$changelog.add_Click({ Open-Dashboard -Path 'changelog' })
+$notify.add_Click({ if ($_.Button -eq 'Left') { Open-Dashboard } })
 $restart.add_Click({
+    $script:serverUp = $false
     $notify.Icon = $downIcon
     $notify.Text = 'Session Insights: restarting'
     $script:graceUntil = (Get-Date).AddSeconds(4)
@@ -197,6 +251,7 @@ $pollTimer.add_Tick({
         try { $up = [bool]($script:probe.EndInvoke($script:probeHandle) | Select-Object -First 1) } catch { $up = $false }
         $script:probe.Dispose()
         $script:probe = $null
+        $script:serverUp = $up
         if ((Get-Date) -ge $script:graceUntil) {
             if ($up) { $timer.Interval = 15000 }
             $notify.Icon = if ($up) { $upIcon } else { $downIcon }

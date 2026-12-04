@@ -2,19 +2,93 @@
 .SYNOPSIS
   Starts the Session Insights server and tray icon if they are not running, then opens the dashboard.
 .DESCRIPTION
-  Target of the Start Menu shortcut. Both parts normally start at logon; this brings them back after Session Insights was quit.
+  Target of the Start Menu shortcut and of the installer's post-install run. Both parts normally start at logon; this
+  brings them back after Session Insights was quit. It waits for the server to answer, then opens the dashboard with the
+  token from the user's own token file. If the server does not answer within -WaitSeconds it opens the startup page.
+  Started without -Detached it hands the waiting to a hidden copy of itself and exits, so the console that started it
+  does not stay inside the install folder while it waits.
 #>
 [CmdletBinding()]
 param(
-    [int] $Port = 5180
+    [int] $Port = 5180,
+    [int] $WaitSeconds = 180,
+    [switch] $Detached
 )
 
-foreach ($taskName in 'SessionInsights', 'SessionInsightsTray') {
-    $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    if ($task -and $task.State -ne 'Running') {
-        Start-ScheduledTask -TaskName $taskName
+# Reads the token from the user's token file; $null when it is missing or not a token.
+function Read-ApiToken {
+    $root = $env:SessionInsights__DataRoot
+    if (-not $root) { $root = Join-Path $env:LOCALAPPDATA 'SessionInsights' }
+    try {
+        $token = [System.IO.File]::ReadAllText((Join-Path $root 'token')).Trim()
+    } catch {
+        return $null
+    }
+    if ($token -cmatch '^[A-Za-z0-9_-]{43}$') { return $token }
+    return $null
+}
+
+# True only when every process listening on 127.0.0.1:<Port> is the installed server executable.
+# Anything else (no listener, another path, a path that cannot be read, a failed lookup) is false.
+function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
+    try {
+        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+        if ($listeners.Count -eq 0) { return $false }
+        foreach ($listener in $listeners) {
+            $path = (Get-Process -Id $listener.OwningProcess -ErrorAction Stop).Path
+            if (-not $path -or $path -ine $ServerExe) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
     }
 }
 
-$startupPage = [System.Uri](Join-Path $PSScriptRoot 'wwwroot\starting.html')
-Start-Process ($startupPage.AbsoluteUri + "#port=$Port")
+# The address to open. With the server down, or answered by a process that is not the installed server, it is the
+# startup page, without a token.
+function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri) {
+    $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
+    if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
+        $fallback = "$StartingPageUri#port=$Port"
+        if ($suffix) { $fallback += '&path=changelog' }
+        return $fallback
+    }
+    $url = "http://127.0.0.1:$Port/$suffix"
+    $token = Read-ApiToken
+    if ($token) { $url += "#token=$token" }
+    return $url
+}
+
+# True once the server answers its health check, false when the time runs out.
+function Wait-ServerHealthy([int] $Port, [int] $TimeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        try {
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+            if ($response.StatusCode -eq 200) { return $true }
+        } catch {
+            # Not up yet.
+        }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+if (-not $Detached) {
+    foreach ($taskName in 'SessionInsights', 'SessionInsightsTray') {
+        $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+        if ($task -and $task.State -ne 'Running') {
+            Start-ScheduledTask -TaskName $taskName
+        }
+    }
+    Start-Process powershell.exe -WindowStyle Hidden -WorkingDirectory ([System.IO.Path]::GetTempPath()) -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Port', $Port, '-WaitSeconds', $WaitSeconds, '-Detached'
+    return
+}
+
+$startingPageUri = ([System.Uri](Join-Path $PSScriptRoot 'wwwroot\starting.html')).AbsoluteUri
+$serverUp = Wait-ServerHealthy -Port $Port -TimeoutSeconds $WaitSeconds
+# The address goes from Get-LaunchUrl's return value straight into the process API, never through a command parameter.
+$psi = [System.Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = Get-LaunchUrl -Port $Port -Path '' -ServerUp $serverUp -StartingPageUri $startingPageUri
+$psi.UseShellExecute = $true
+[void][System.Diagnostics.Process]::Start($psi)

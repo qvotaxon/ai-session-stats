@@ -40,4 +40,9 @@ if ($Tray -or $trayInstalled) {
     & (Join-Path $PSScriptRoot 'install-tray.ps1') -InstallPath $InstallPath
 }
 
-Write-Host 'Done. Open http://localhost:5180' -ForegroundColor Green
+if ($Tray -or $trayInstalled) {
+    Write-Host 'Done. Open Session Insights from the tray icon.' -ForegroundColor Green
+}
+else {
+    Write-Host 'Done. Run scripts\update.ps1 -Tray to add the tray icon, then open Session Insights from it.' -ForegroundColor Green
+}

@@ -22,6 +22,7 @@ The decisions that define the trust boundaries are recorded as ADRs in [docs/adr
 - [ADR-0005](docs/adr/0005-tray-self-update.md): tray self-update from GitHub Releases.
 - [ADR-0008](docs/adr/0008-usage-snapshot-store.md): local persisted snapshot store.
 - [ADR-0011](docs/adr/0011-evolve-deletes-its-own-copilot-session.md): Evolve deletes the session it creates.
+- [ADR-0016](docs/adr/0016-launchers-hand-the-api-token-to-the-dashboard.md): the user's own launchers hand the API token to the dashboard; the served page does not carry it.
 
 In scope:
 

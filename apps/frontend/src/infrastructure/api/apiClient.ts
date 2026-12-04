@@ -1,11 +1,8 @@
 import axios from "axios";
+import { readStoredToken } from "./apiToken";
 import { toApiError } from "./apiError";
 
 const TOKEN_HEADER = "X-Session-Insights-Token";
-
-/** The backend injects the token into index.html in production; the Vite dev proxy adds it in development. */
-export const readTokenFromMeta = (): string | null =>
-  document.querySelector<HTMLMetaElement>('meta[name="si-token"]')?.content?.trim() || null;
 
 const apiClient = axios.create({
   baseURL: "/api/v1",
@@ -13,7 +10,7 @@ const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
-  const token = readTokenFromMeta();
+  const token = readStoredToken();
   if (token) {
     config.headers.set(TOKEN_HEADER, token);
   }

@@ -7,7 +7,7 @@ Errors are RFC 9457 ProblemDetails. The service listens on `http://127.0.0.1:518
 
 - Bind to loopback only. Reject (403) any request whose `Host` is not `localhost`/`127.0.0.1`/`[::1]` (with the port), or whose `Origin` (if present) is not one of those hosts.
 - Every `/api/**` request needs header `X-Session-Insights-Token: <token>`; missing or wrong is 401. `/health`, `/startup`, and `/version` are anonymous and return no session data.
-- Token: random, generated on first run, stored in `%LOCALAPPDATA%\SessionInsights\token` (user-only ACL). The server injects it into the served `index.html` as `<meta name="si-token" content="...">`. In Vite dev, the proxy reads the same file and adds the header.
+- Token: random, generated on first run, stored in `%LOCALAPPDATA%\SessionInsights\token` (user-only ACL). The served `index.html` does not carry the token. The user's own launchers (the Start Menu shortcut and the tray) read the token file and open the dashboard at `http://127.0.0.1:<port>` with the token in the URL fragment; the SPA keeps it in `sessionStorage` for the tab, removes the fragment and sends the header. A new token is issued once, on the first server start after this update. In Vite dev, the proxy reads the same file and adds the header.
 - No raw prompt, response, tool arguments or tool output is ever returned. Only metrics, names and counts. The session `title` is truncated to 120 chars. The one exception is `recap` (detail only): the CLI's own summary of the session (Claude `away_summary`, Copilot compaction `<overview>`), truncated to 2000 chars, `null` when the CLI never wrote one.
 
 ## Report forks must never appear as sessions

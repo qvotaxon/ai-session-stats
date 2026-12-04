@@ -5,9 +5,9 @@ using Microsoft.Extensions.Logging;
 
 namespace SessionInsights.Infrastructure.Tests;
 
-internal sealed record LogEntry(LogLevel Level, string Template, IReadOnlyDictionary<string, object?> Properties, string Message);
+internal sealed record LogEntry(LogLevel Level, string Template, IReadOnlyDictionary<string, object?> Properties, string Message, Exception? Exception);
 
-/// <summary>Records every log call with its level, message template, named properties and formatted message.</summary>
+/// <summary>Records every log call with its level, message template, named properties, formatted message and exception argument.</summary>
 internal sealed class ListLogger<T> : ILogger<T>
 {
     private readonly object gate = new();
@@ -44,7 +44,7 @@ internal sealed class ListLogger<T> : ILogger<T>
         properties.Remove("{OriginalFormat}");
         lock (gate)
         {
-            entries.Add(new LogEntry(logLevel, template, properties, formatter(state, exception)));
+            entries.Add(new LogEntry(logLevel, template, properties, formatter(state, exception), exception));
         }
     }
 

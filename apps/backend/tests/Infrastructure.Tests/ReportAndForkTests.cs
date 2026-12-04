@@ -480,7 +480,7 @@ public sealed class ReportCoordinatorTests
             .Returns(_ =>
             {
                 order.Add("cleanup");
-                statusDuringCleanup = started!.Status;
+                statusDuringCleanup = started.ShouldNotBeNull().Status;
                 finishedAtDuringCleanup = started.FinishedAt;
                 activeDuringCleanup = tracker.HasActiveRun;
                 return Task.FromResult(EvolveSessionCleanupOutcome.Removed);
@@ -529,7 +529,7 @@ public sealed class ReportCoordinatorTests
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 
         var execution = coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
-        await started.Task;
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         coordinator.Cancel(session.Id, run.Id);
         await execution;
 
@@ -633,7 +633,7 @@ public sealed class ReportCoordinatorTests
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 
         var execution = coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
-        await started.Task;
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         coordinator.Cancel(session.Id, run.Id);
         await execution;
 

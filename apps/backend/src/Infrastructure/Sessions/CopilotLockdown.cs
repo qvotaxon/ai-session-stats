@@ -40,9 +40,6 @@ internal static class CopilotLockdown
         "COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE",
     ];
 
-    /// <summary>The Copilot CLI turns "@path" in piped input into a file attachment, so escape it (same JSON meaning).</summary>
-    public static string EscapeAt(string text) => text.Replace("@", EscapedAt, StringComparison.Ordinal);
-
     /// <summary>
     /// For serialised JSON headed for the CLI's stdin: every '@' and every UTF-16 code unit above U+007F becomes a JSON
     /// escape (same meaning), so the text is pure ASCII. The CLI folds look-alike characters (such as a fullwidth at sign)

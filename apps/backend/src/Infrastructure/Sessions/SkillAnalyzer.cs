@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +28,12 @@ internal sealed class SkillAnalyzer(
     private const int MaxRequests = 60;
     private const int MaxPromptLength = 1000;
     private static readonly TimeSpan AnalysisTimeout = TimeSpan.FromMinutes(2);
+
+    // Relaxed, so code characters such as < > & ' + stay readable; CopilotLockdown.EscapeForCli then makes the text ASCII.
+    private static readonly JsonSerializerOptions RelaxedJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // Test seam: the step that turns the serialised digest into its stdin form. The default is the real one.
+    internal Func<string, string> DigestEscaper { get; init; } = CopilotLockdown.EscapeForCli;
 
     private sealed record PromptExample(string Id, string Text, string SessionId, string SessionTitle);
     private sealed record SuggestedSkill(string? Title, string? Description, string? Instructions, string[]? RequestIds);
@@ -87,7 +94,30 @@ internal sealed class SkillAnalyzer(
         }
 
         var prompt = BuildPrompt();
-        var input = JsonSerializer.Serialize(examples.Select(example => new { id = example.Id, prompt = example.Text }));
+        var digest = examples.Select(example => new { id = example.Id, prompt = example.Text }).ToArray();
+        string standardInput;
+        if (cli == SessionSource.Claude)
+        {
+            standardInput = JsonSerializer.Serialize(digest);
+        }
+        else
+        {
+            // The Copilot CLI folds look-alike characters and then turns "@<path>" in piped input into a file
+            // attachment, so its stdin is pure ASCII: every other character is a JSON escape (same JSON meaning).
+            standardInput = $"{prompt}\n\n{DigestEscaper(JsonSerializer.Serialize(digest, RelaxedJson))}";
+            var (nonAscii, atSigns) = CountForbidden(standardInput);
+            if (nonAscii > 0 || atSigns > 0)
+            {
+                // Counts only: the input is the user's prompts.
+                logger.LogWarning(
+                    "Skill analysis input refused: {NonAsciiCount} non-ASCII characters and {AtSignCount} at signs remain after escaping",
+                    nonAscii,
+                    atSigns);
+                LogAnalysis("input-refused");
+                throw new UnprocessableException("The analysis input could not be made safe to send, so no analysis was started.");
+            }
+        }
+
         string[] arguments;
         string? copilotSessionId = null;
         var existedBeforeRun = false;
@@ -110,8 +140,6 @@ internal sealed class SkillAnalyzer(
             arguments = [.. CopilotLockdown.Arguments, "--session-id", copilotSessionId];
         }
 
-        // Escape "@" (the CLI would attach "@<path>" as a file); same JSON meaning.
-        var standardInput = cli == SessionSource.Claude ? input : $"{prompt}\n\n{CopilotLockdown.EscapeAt(input)}";
         var environment = CliEnvironment(cli);
 
         ProcessResult result;
@@ -226,6 +254,9 @@ internal sealed class SkillAnalyzer(
         return new SkillAnalysis(sessions.Count, examples.Length, sampled, opportunities);
     }
 
+    private static (int NonAscii, int AtSigns) CountForbidden(string text) =>
+        (text.Count(character => character > '\u007F'), text.Count(character => character == '@'));
+
     private static string BuildPrompt()
     {
         return """
@@ -235,6 +266,7 @@ internal sealed class SkillAnalyzer(
             workflow. Prefer specific project-work patterns over generic categories. Return only JSON with this shape:
             {"opportunities":[{"title":"short skill name","description":"why this is useful","instructions":"complete reusable skill instructions in Markdown","requestIds":["R001","R002"]}]}
             Use only request IDs from the input. If none qualify, return {"opportunities":[]}.
+            Non-ASCII characters in the requests may be written as JSON unicode escapes; read them as the characters they stand for.
             Analyze the JSON requests provided on standard input.
             """;
     }

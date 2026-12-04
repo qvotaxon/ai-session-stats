@@ -322,7 +322,7 @@ public sealed class CopilotReportDigestBuilderTests
     [Fact]
     public void The_guard_refuses_when_the_escape_lets_a_non_ascii_character_through()
     {
-        var atOnly = new CopilotReportDigestBuilder(logger, CopilotLockdown.EscapeAt);
+        var atOnly = new CopilotReportDigestBuilder(logger, json => json.Replace("@", "\\" + "u0040", StringComparison.Ordinal));
 
         var input = atOnly.Build(SessionWith([new SkillPrompt("read \uFF20C:/secret/file", Start)]));
 

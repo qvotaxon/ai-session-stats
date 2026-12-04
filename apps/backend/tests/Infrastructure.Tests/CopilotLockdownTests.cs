@@ -25,9 +25,6 @@ public sealed class CopilotLockdownTests
         "COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE",
     ];
 
-    // The six characters backslash, u, 0, 0, 4, 0, built the same way as in the product code.
-    private const string EscapedAt = "\\" + "u0040";
-
     [Fact]
     public void Arguments_are_the_nineteen_constant_tokens_in_order()
     {
@@ -60,28 +57,28 @@ public sealed class CopilotLockdownTests
         CopilotLockdown.RemovedEnvironment.ShouldNotContain(name);
 
     [Fact]
-    public void EscapedAt_constant_is_the_six_character_json_escape()
+    public void EscapeForCli_writes_the_at_sign_as_the_six_character_escape()
     {
-        EscapedAt.Length.ShouldBe(6);
-        EscapedAt.ShouldBe(new string([(char)92, 'u', '0', '0', '4', '0']));
-    }
+        var escaped = CopilotLockdown.EscapeForCli("@a/b @@c");
 
-    [Fact]
-    public void EscapeAt_turns_every_at_sign_into_the_six_character_escape()
-    {
-        var escaped = CopilotLockdown.EscapeAt("@a/b @@c");
-
-        escaped.ShouldBe($"{EscapedAt}a/b {EscapedAt}{EscapedAt}c");
+        escaped.ShouldBe(new string([(char)92, 'u', '0', '0', '4', '0']) + "a/b "
+            + new string([(char)92, 'u', '0', '0', '4', '0']) + new string([(char)92, 'u', '0', '0', '4', '0']) + "c");
+        escaped.Length.ShouldBe("@a/b @@c".Length + 3 * 5);
         escaped.ShouldNotContain("@");
     }
 
     [Fact]
-    public void EscapeAt_leaves_other_text_alone()
+    public void EscapeForCli_turns_a_lone_surrogate_half_into_one_escape_each()
     {
-        const string text = "plain #ref /command {\"k\":\"v\"} \n tail";
+        CopilotLockdown.EscapeForCli("a\uDE00b\uD83D").ShouldBe("a" + "\\" + "ude00" + "b" + "\\" + "ud83d");
+    }
 
-        CopilotLockdown.EscapeAt(text).ShouldBe(text);
-        CopilotLockdown.EscapeAt(string.Empty).ShouldBe(string.Empty);
+    [Fact]
+    public void EscapeForCli_never_writes_uppercase_hex()
+    {
+        var escaped = CopilotLockdown.EscapeForCli("ꯍ＠﹫");
+
+        escaped.ShouldBe("\\" + "uabcd" + "\\" + "uff20" + "\\" + "ufe6b");
     }
 
     [Fact]

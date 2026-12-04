@@ -47,19 +47,21 @@ In the context of detecting which msdc-harness version a Claude or Copilot sessi
 **The line**
 
 - The SessionStart hook prints one line `msdc-harness-version: <name>@<semver>`, for example `msdc-harness-version: msdc-harness@0.29.0`. `<name>` is the plugin name as a marketplace knows it. `<semver>` is the plugin's own version, with an optional pre-release and build part, the same grammar as `VersionPattern` in `HarnessEvidence.cs`.
-- It is ASCII, printed first in the `additionalContext` text, once per session start, on both Claude and Copilot, followed by a line break. The first position keeps it ahead of any truncation of the doctrine text that follows. The hook's JSON carries the context twice (flat and under `hookSpecificOutput`), so Claude's recorded stdout contains the line twice with the same value; consumers compare distinct values, never occurrences. The header of the msdc-harness hook script (`session-start-doctrine.js`, plugin version 0.33.0, in the msdc-harness repository) documents a 10,000-character output cap, yet Copilot recorded up to about 16,000 characters, so first position is the safest choice but survival of truncation was not verified for Copilot. The doctrine text that follows must not quote the line verbatim, because the consumer matches it anywhere.
+- It is ASCII, printed first in the `additionalContext` text, once per session start, on both Claude and Copilot, followed by a line break. The first position keeps it ahead of any truncation of the doctrine text that follows. The hook's JSON carries the context twice (flat and under `hookSpecificOutput`), so Claude's recorded stdout contains the line twice with the same value; the first occurrence wins. The header of the msdc-harness hook script (`session-start-doctrine.js`, in the msdc-harness repository) documents a 10,000-character output cap, yet Copilot recorded up to about 16,000 characters, so first position is the safest choice but survival of truncation was not verified for Copilot. The doctrine text that follows does not quote the line.
+- The hook runs on every session start, resume, clear and compact, so a transcript can hold several SessionStart outputs. Each is read on its own and the first line of the first one is the version the session started with.
+- msdc-harness prints the line from plugin version 0.34.1 (msdc-harness PR 23769, released). The emitter side of the contract is documented in the msdc-harness repository, in `docs/what-the-hooks-do.md`, section "The version line". When no manifest yields a valid name and version, the hook prints no line rather than a wrong one, and it checks the version as semver 2.0.0.
 - The prefix `msdc-harness-version:` is fixed and does not follow the plugin name, so a renamed plugin still prints a line that a consumer can read and compare with its configured name (`HarnessPluginName`, #64).
 
 **How a consumer reads it**
 
-- The consumer reads the SessionStart text the transcript recorded: `stdout` for Claude, `output.additionalContext` of the `sessionStart` `hook.end` event for Copilot.
-- It finds the pattern `msdc-harness-version: <name>@<semver>` anywhere in that text, not only at a line start, because Claude records it inside a JSON string. `<name>` is one or more of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`; `<semver>` follows `VersionPattern`. Neither class contains a backslash, quote or whitespace, so the escaped `\n` that follows the line ends the match.
+- The consumer reads only the SessionStart hook output the transcript recorded: for Claude the `stdout` of the SessionStart hook attachment (`hook_success`) and the `hook_additional_context` attachment, for Copilot `output.additionalContext` of the `sessionStart` `hook.end` event. It never reads the line from anywhere else in a transcript: the same text appears as quoted content when a session reads a file that contains it, for instance the msdc-harness CHANGELOG or `docs/what-the-hooks-do.md`, and that is not a version signal.
+- Within that output the first occurrence wins. It finds the pattern `msdc-harness-version: <name>@<semver>` anywhere in the recorded text, not only at a line start, because Claude records `stdout` inside a JSON string. `<name>` is one or more of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`; `<semver>` follows `VersionPattern`. Neither class contains a backslash, quote or whitespace, so the escaped `\n` that follows the line ends the match.
 - A match whose `<name>` differs from the configured plugin name is ignored, because another plugin may print its own version lines.
 - Fallback order: the contract line, then the install-path regex (Claude only), then `unknown`.
-- Results, from the distinct versions found in one SessionStart output (a contract line counts only when its `<name>` equals the configured plugin name):
-  - contract versions alone: one distinct version gives `contract`; more than one gives `conflicting`;
+- Results, from one SessionStart output: the contract version is the one on the first matching line (a contract line counts only when its `<name>` equals the configured plugin name), the path versions are the distinct versions the path regex finds, as today:
+  - contract line alone: `contract`;
   - path versions alone: one distinct version gives `hookPath`; more than one gives `conflicting` (as today);
-  - both present: they agree, so `contract` (the contract wins); they differ, so `conflicting`;
+  - both present: the contract version equals the single path version, so `contract` (the contract wins); they differ, or the path regex finds more than one version, so `conflicting`;
   - neither: `unknown`, including when the only contract line was ignored for a name mismatch.
   The evidence value `contract` is added next to `hookPath`, `invocation`, `unknown` and `conflicting`.
 - For Copilot, the `contract` line and the existing `skill.invoked` version are separate observations. A session start that carries the line yields an observation of kind `activation` with evidence `contract`, so activity after it is attributed to that version like a Claude activation; the skill-invocation observations stay as they are.
@@ -80,9 +82,10 @@ In the context of detecting which msdc-harness version a Claude or Copilot sessi
 
 - Positive: the version signal survives a change of install layout; Copilot sessions get a version without a skill invocation; both surfaces share one rule.
 - Positive: `hookPath` and `contract` can be compared on sessions that have both, which shows when the path regex is no longer needed.
-- Negative: sessions started by msdc-harness versions that do not print the line stay on the path regex or `unknown`. Copilot sessions started by such versions keep skill-invocation evidence only.
+- Negative: sessions started by msdc-harness versions before 0.34.1, which do not print the line, stay on the path regex or `unknown`. Copilot sessions started by such versions keep skill-invocation evidence only.
 - Negative: the contract is shared across two repositories. A change to the hook's output shape, such as moving the version out of `additionalContext`, breaks the parser unseen unless the line's format is kept.
 - Follow-up: the owner and the msdc-harness owner accept or change the format, and the status becomes Accepted (trigger: this pull request is reviewed).
-- Follow-up: #63 (msdc-harness repository) emits the line. Trigger: this ADR is Accepted.
+- Follow-up: #63 tracks the emitter in the msdc-harness repository; it is released in plugin version 0.34.1 (done).
+- Negative: Copilot CLI has not been measured with the 0.34.1 emitter. The recording of `sessionStart` output was checked (above), the line itself on Copilot was not; the msdc-harness side lists it as unverified.
 - Follow-up: #65 (this repository) implements the parser, adds the `contract` evidence value to `docs/api-contract.md` and the Harness page, and starts reading `hook.end` output for Copilot. Trigger: this ADR is Accepted and #64 is merged (done).
 - Follow-up: remove the path regex once the oldest plugin version in use prints the line. Owner: the repository owner; trigger: no session in the index has `hookPath` evidence only.

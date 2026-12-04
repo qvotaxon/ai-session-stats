@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Abstractions;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,6 +22,7 @@ internal sealed class SkillAnalyzer(
     IExecutableLocator locator,
     IProcessRunner processes,
     ISkillAnalysisActivity activity,
+    IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
     IEvolveSessionCleanup cleanup,
     ILogger<SkillAnalyzer> logger) : ISkillAnalyzer
@@ -145,12 +147,22 @@ internal sealed class SkillAnalyzer(
         ProcessResult result;
         using (activity.BeginAnalysis())
         {
+            // Before any process and before the cleanup call: nothing may sit in the folder the CLI starts in (#227).
+            try
+            {
+                RequireEmptyWorkingFolder();
+            }
+            catch (UnprocessableException)
+            {
+                LogAnalysis("folder-refused");
+                throw;
+            }
+
             using (var timeout = new CancellationTokenSource(AnalysisTimeout))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
             {
                 try
                 {
-                    Directory.CreateDirectory(SkillAnalysisActivity.WorkingDirectory);
                     result = await processes.RunAsync(
                         new ProcessSpec(
                             executable,
@@ -252,6 +264,39 @@ internal sealed class SkillAnalyzer(
 
         LogAnalysis("ok", result.StdOut.Length, opportunities.Count);
         return new SkillAnalysis(sessions.Count, examples.Length, sampled, opportunities);
+    }
+
+    // The CLI loads repo-level hooks and MCP servers from its working directory when that folder is trusted, and
+    // the digest goes to whatever it starts. So the folder is created if missing and the run is refused unless it
+    // is empty (hidden entries and subfolders count), is not a link, and can be listed. Counts and the folder path
+    // only are logged, never an entry name.
+    private void RequireEmptyWorkingFolder()
+    {
+        const string Refused = "The analysis working folder is not empty or could not be checked, so no analysis was started.";
+        var folder = SkillAnalysisActivity.WorkingDirectory;
+        int entries;
+        try
+        {
+            fs.Directory.CreateDirectory(folder);
+            if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+            {
+                logger.LogWarning("Skill analysis refused: working folder {Folder} is a link", folder);
+                throw new UnprocessableException(Refused);
+            }
+
+            entries = fs.Directory.EnumerateFileSystemEntries(folder).Count();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Skill analysis refused: working folder {Folder} could not be checked ({Failure})", folder, ex.GetType().Name);
+            throw new UnprocessableException(Refused);
+        }
+
+        if (entries > 0)
+        {
+            logger.LogWarning("Skill analysis refused: working folder {Folder} holds {EntryCount} entries", folder, entries);
+            throw new UnprocessableException(Refused);
+        }
     }
 
     private static (int NonAscii, int AtSigns) CountForbidden(string text) =>

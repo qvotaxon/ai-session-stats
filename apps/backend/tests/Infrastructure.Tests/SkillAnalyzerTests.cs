@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Text.Json;
@@ -43,7 +45,7 @@ public sealed class SkillAnalyzerTests
     private const string CopilotHome = @"C:\data\copilot-home";
 
     private SkillAnalyzer Analyzer(IEvolveSessionCleanup? cleanupOverride = null, IOptions<SessionInsightsOptions>? optionsOverride = null) =>
-        new(locator, processes, activity, optionsOverride ?? options, cleanupOverride ?? cleanup, analyzerLog);
+        new(locator, processes, activity, fs, optionsOverride ?? options, cleanupOverride ?? cleanup, analyzerLog);
 
     private readonly ListLogger<SkillAnalyzer> analyzerLog = new();
 
@@ -625,7 +627,7 @@ public sealed class SkillAnalyzerTests
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
         var untouched = Substitute.For<IEvolveSessionCleanup>();
-        var analyzer = new SkillAnalyzer(locator, processes, activity, options, untouched, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, untouched, analyzerLog) { DigestEscaper = json => json };
         const string secret = "SECRET\uFF20path";
         var session = new Session
         {
@@ -647,7 +649,7 @@ public sealed class SkillAnalyzerTests
     public async Task Copilot_input_with_a_raw_at_sign_that_slips_past_the_escape_is_refused()
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
-        var analyzer = new SkillAnalyzer(locator, processes, activity, options, cleanup, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, cleanup, analyzerLog) { DigestEscaper = json => json };
         var session = new Session
         {
             Id = "session-a",
@@ -659,6 +661,143 @@ public sealed class SkillAnalyzerTests
             [session], null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
 
         await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
+
+    private static readonly string EvolveFolder = SkillAnalysisActivity.WorkingDirectory;
+
+    private void CliInstalled(SessionSource cli)
+    {
+        var name = cli == SessionSource.Claude ? "claude" : "copilot";
+        locator.Locate(name).Returns($"/usr/bin/{name}");
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty)));
+    }
+
+    // Runs the analysis and expects the folder check to refuse it; the cleanup is a substitute so any call shows.
+    private async Task AnalyzeAndExpectRefusalAsync(SessionSource cli, IFileSystem? system = null)
+    {
+        CliInstalled(cli);
+        var untouched = Substitute.For<IEvolveSessionCleanup>();
+        var analyzer = new SkillAnalyzer(locator, processes, activity, system ?? fs, options, untouched, analyzerLog);
+
+        var thrown = await Should.ThrowAsync<UnprocessableException>(() => analyzer.AnalyzeAsync(
+            TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        thrown.Message.ShouldBe("The analysis working folder is not empty or could not be checked, so no analysis was started.");
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        _ = untouched.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task A_missing_working_folder_is_created_and_the_run_proceeds(SessionSource cli)
+    {
+        CliInstalled(cli);
+        fs.Directory.Exists(EvolveFolder).ShouldBeFalse();
+
+        await Analyzer().AnalyzeAsync(TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
+
+        fs.Directory.Exists(EvolveFolder).ShouldBeTrue();
+        await processes.Received(1).RunAsync(Arg.Is<ProcessSpec>(spec => spec.WorkingDirectory == EvolveFolder), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task An_empty_existing_working_folder_lets_the_run_proceed(SessionSource cli)
+    {
+        CliInstalled(cli);
+        fs.AddDirectory(EvolveFolder);
+
+        await Analyzer().AnalyzeAsync(TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
+
+        await processes.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude, "file")]
+    [InlineData(SessionSource.Claude, "hidden-file")]
+    [InlineData(SessionSource.Claude, "directory")]
+    [InlineData(SessionSource.Claude, "empty-subdirectory")]
+    [InlineData(SessionSource.Copilot, "file")]
+    [InlineData(SessionSource.Copilot, "hidden-file")]
+    [InlineData(SessionSource.Copilot, "directory")]
+    [InlineData(SessionSource.Copilot, "empty-subdirectory")]
+    public async Task A_working_folder_holding_any_entry_refuses_the_run(SessionSource cli, string kind)
+    {
+        const string secretName = "planted-entry-name";
+        var path = fs.Path.Combine(EvolveFolder, kind == "hidden-file" ? $".{secretName}" : secretName);
+        switch (kind)
+        {
+            case "file":
+                fs.AddFile(path, new MockFileData("{}"));
+                break;
+            case "hidden-file":
+                fs.AddFile(path, new MockFileData("{}"));
+                fs.File.SetAttributes(path, FileAttributes.Hidden);
+                break;
+            case "directory":
+                fs.AddFile(fs.Path.Combine(path, ".mcp.json"), new MockFileData("{}"));
+                break;
+            default:
+                fs.AddDirectory(path);
+                break;
+        }
+
+        await AnalyzeAndExpectRefusalAsync(cli);
+
+        analyzerLog.AllText().ShouldNotContain(text => text.Contains(secretName, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_refusal_logs_the_entry_count_and_the_folder_and_no_entry_name()
+    {
+        fs.AddFile(fs.Path.Combine(EvolveFolder, "one-name.json"), new MockFileData("{}"));
+        fs.AddFile(fs.Path.Combine(EvolveFolder, "two-name.json"), new MockFileData("{}"));
+        fs.AddDirectory(fs.Path.Combine(EvolveFolder, "three-name"));
+
+        await AnalyzeAndExpectRefusalAsync(SessionSource.Claude);
+
+        var entry = analyzerLog.Entries.Single(item => item.Properties.ContainsKey("EntryCount"));
+        entry.Properties["EntryCount"].ShouldBe(3);
+        entry.Properties["Folder"].ShouldBe(EvolveFolder);
+        analyzerLog.AllText().ShouldNotContain(text => text.Contains("-name", StringComparison.Ordinal));
+        analyzerLog.Entries.ShouldContain(item => Equals(item.Properties.GetValueOrDefault("Outcome"), "folder-refused"));
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task A_working_folder_that_is_a_link_refuses_the_run(SessionSource cli)
+    {
+        fs.AddDirectory(EvolveFolder);
+        fs.File.SetAttributes(EvolveFolder, FileAttributes.Directory | FileAttributes.ReparsePoint);
+
+        await AnalyzeAndExpectRefusalAsync(cli);
+
+        analyzerLog.Entries.ShouldContain(item => Equals(item.Properties.GetValueOrDefault("Folder"), EvolveFolder));
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude, typeof(IOException))]
+    [InlineData(SessionSource.Copilot, typeof(IOException))]
+    [InlineData(SessionSource.Claude, typeof(UnauthorizedAccessException))]
+    [InlineData(SessionSource.Copilot, typeof(UnauthorizedAccessException))]
+    public async Task A_working_folder_that_cannot_be_listed_refuses_the_run(SessionSource cli, Type failure)
+    {
+        var file = Substitute.For<IFile>();
+        file.GetAttributes(Arg.Any<string>()).Returns(FileAttributes.Directory);
+        var directory = Substitute.For<IDirectory>();
+        directory.EnumerateFileSystemEntries(Arg.Any<string>())
+            .Returns(_ => throw (Exception)Activator.CreateInstance(failure, "secret-detail")!);
+        var system = Substitute.For<IFileSystem>();
+        system.File.Returns(file);
+        system.Directory.Returns(directory);
+
+        await AnalyzeAndExpectRefusalAsync(cli, system);
+
+        analyzerLog.AllText().ShouldNotContain(text => text.Contains("secret-detail", StringComparison.Ordinal));
     }
 
     private async Task AnalyzeAtRequests(SessionSource cli, string request)

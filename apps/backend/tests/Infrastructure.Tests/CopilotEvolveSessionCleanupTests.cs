@@ -8,7 +8,10 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using System.Reflection;
+using System.Threading;
 using SessionInsights.Application.Common;
+using SessionInsights.Infrastructure.Reports;
 using SessionInsights.Infrastructure.Sessions;
 using Shouldly;
 using Xunit;
@@ -71,7 +74,7 @@ public sealed class CopilotEvolveSessionCleanupTests
         var sibling = AddSession();
         fs.AddFile($@"{Home}\session-store.db", new MockFileData("db"));
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.Removed);
         SessionExists(id).ShouldBeFalse();
@@ -87,7 +90,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession(yaml: $"cwd: '{SkillAnalysisActivity.WorkingDirectory}'\n");
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.Removed);
         SessionExists(id).ShouldBeFalse();
@@ -98,7 +101,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession(cwd: @"C:\repo\real-project");
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.CwdMismatch);
         SessionIntact(id).ShouldBeTrue();
@@ -111,7 +114,7 @@ public sealed class CopilotEvolveSessionCleanupTests
         var id = NewId();
         AddSession(id, yaml: $"id: {id}\nname: x\n");
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.CwdMismatch);
         SessionIntact(id).ShouldBeTrue();
@@ -123,8 +126,8 @@ public sealed class CopilotEvolveSessionCleanupTests
         var trailing = AddSession(cwd: SkillAnalysisActivity.WorkingDirectory + @"\");
         var upper = AddSession(cwd: SkillAnalysisActivity.WorkingDirectory.ToUpperInvariant());
 
-        (await Create().RemoveAsync(trailing, false, TestContext.Current.CancellationToken)).ShouldBe(EvolveSessionCleanupOutcome.Removed);
-        (await Create().RemoveAsync(upper, false, TestContext.Current.CancellationToken)).ShouldBe(EvolveSessionCleanupOutcome.Removed);
+        (await Create().RemoveAsync(trailing, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBe(EvolveSessionCleanupOutcome.Removed);
+        (await Create().RemoveAsync(upper, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBe(EvolveSessionCleanupOutcome.Removed);
     }
 
     [Fact]
@@ -132,7 +135,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession(cwd: @"C:\somewhere\else\ai-session-stats-evolve");
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.CwdMismatch);
         SessionIntact(id).ShouldBeTrue();
@@ -143,7 +146,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession(withWorkspace: false);
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.NoWorkspace);
         fs.File.Exists($@"{StateRoot}\{id}\events.jsonl").ShouldBeTrue();
@@ -158,7 +161,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession(yaml: yaml);
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.Unreadable);
         SessionIntact(id).ShouldBeTrue();
@@ -169,7 +172,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession();
 
-        var outcome = await Create().RemoveAsync(id, true, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, true, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.ExistedBeforeRun);
         SessionIntact(id).ShouldBeTrue();
@@ -186,7 +189,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var sibling = AddSession();
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.InvalidId);
         Create().Exists(id).ShouldBeFalse();
@@ -202,7 +205,7 @@ public sealed class CopilotEvolveSessionCleanupTests
         var folder = $@"{StateRoot}\{id}";
         fs.File.SetAttributes(folder, FileAttributes.Directory | FileAttributes.ReparsePoint);
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.ReparsePoint);
     }
@@ -212,7 +215,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var id = AddSession(yaml: $"id: {NewId()}\ncwd: '{SkillAnalysisActivity.WorkingDirectory}'\n");
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.IdMismatch);
         SessionIntact(id).ShouldBeTrue();
@@ -227,7 +230,7 @@ public sealed class CopilotEvolveSessionCleanupTests
         fs.AddDirectory(folder);
         fs.AddFile($@"{folder}\workspace.yaml", new MockFileData($"id: {id}\ncwd: '{SkillAnalysisActivity.WorkingDirectory}'\n"));
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.OutsideRoot);
         Create().Exists(id).ShouldBeFalse();
@@ -239,7 +242,7 @@ public sealed class CopilotEvolveSessionCleanupTests
     {
         var sibling = AddSession();
 
-        var outcome = await Create().RemoveAsync(NewId(), false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.NotFound);
         SessionIntact(sibling).ShouldBeTrue();
@@ -255,7 +258,7 @@ public sealed class CopilotEvolveSessionCleanupTests
         var failure = (Exception)Activator.CreateInstance(failureType, @"denied for C:\Users\name\file")!;
         var (system, directory) = FileSystemThatFailsToDelete(failure);
 
-        var outcome = await Create(system).RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create(system).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
         directory.Received(1).Delete($@"{StateRoot}\{id}", true);
@@ -273,7 +276,7 @@ public sealed class CopilotEvolveSessionCleanupTests
         var id = AddSession();
         AddSession(id, stateRoot: CopilotRoot);
 
-        var outcome = await Create().RemoveAsync(id, false, TestContext.Current.CancellationToken);
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(EvolveSessionCleanupOutcome.Removed);
         SessionExists(id).ShouldBeFalse();
@@ -290,12 +293,12 @@ public sealed class CopilotEvolveSessionCleanupTests
         var (system, _) = FileSystemThatFailsToDelete(new IOException(@"C:\Users\name\secret"));
         var cleanup = Create();
 
-        await cleanup.RemoveAsync(removed, false, TestContext.Current.CancellationToken);
-        await cleanup.RemoveAsync(mismatch, false, TestContext.Current.CancellationToken);
-        await cleanup.RemoveAsync(unreadable, false, TestContext.Current.CancellationToken);
-        await cleanup.RemoveAsync(NewId(), false, TestContext.Current.CancellationToken);
-        await cleanup.RemoveAsync(@"..\..\Users\name", false, TestContext.Current.CancellationToken);
-        await Create(system).RemoveAsync(failing, false, TestContext.Current.CancellationToken);
+        await cleanup.RemoveAsync(removed, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+        await cleanup.RemoveAsync(mismatch, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+        await cleanup.RemoveAsync(unreadable, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+        await cleanup.RemoveAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+        await cleanup.RemoveAsync(@"..\..\Users\name", CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+        await Create(system).RemoveAsync(failing, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
 
         var text = logger.AllText().ToArray();
         text.ShouldNotBeEmpty();
@@ -320,5 +323,77 @@ public sealed class CopilotEvolveSessionCleanupTests
         fs.AddDirectory($@"{StateRoot}\not-a-guid");
 
         Create().Exists("not-a-guid").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Folder_choices_resolve_to_distinct_constant_folders()
+    {
+        Enum.GetNames<CleanupWorkingFolder>().ShouldBe(["Evolve", "Report"]);
+        ReportActivityTracker.WorkingDirectory.ShouldBe(Path.Combine(Path.GetTempPath(), "ai-session-stats-report"));
+        ReportActivityTracker.WorkingDirectory.ShouldNotBe(SkillAnalysisActivity.WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task Report_choice_removes_a_session_in_the_report_folder()
+    {
+        var id = AddSession(cwd: ReportActivityTracker.WorkingDirectory);
+
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Report, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Removed);
+        SessionExists(id).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Report_choice_refuses_a_session_in_evolves_folder()
+    {
+        var id = AddSession(cwd: SkillAnalysisActivity.WorkingDirectory);
+
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Report, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.CwdMismatch);
+        SessionIntact(id).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Evolve_choice_refuses_a_session_in_the_report_folder()
+    {
+        var id = AddSession(cwd: ReportActivityTracker.WorkingDirectory);
+
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.CwdMismatch);
+        SessionIntact(id).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Report_choice_refuses_the_users_own_working_folder()
+    {
+        var id = AddSession(cwd: @"C:\work	heir-project");
+
+        var outcome = await Create().RemoveAsync(id, CleanupWorkingFolder.Report, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.CwdMismatch);
+        SessionIntact(id).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Cleanup_has_no_overload_that_takes_a_working_folder_path()
+    {
+        foreach (var type in new[] { typeof(IEvolveSessionCleanup), typeof(CopilotEvolveSessionCleanup) })
+        {
+            var methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Where(method => method.Name.Contains("Remove", StringComparison.Ordinal) || method.Name.Contains("Exists", StringComparison.Ordinal));
+
+            foreach (var method in methods)
+            {
+                var strings = method.GetParameters().Count(parameter => parameter.ParameterType == typeof(string));
+                strings.ShouldBe(1, $"{type.Name}.{method.Name} may take the session id as its only string");
+            }
+        }
+
+        typeof(IEvolveSessionCleanup).GetMethod(nameof(IEvolveSessionCleanup.RemoveAsync))!
+            .GetParameters().Select(parameter => parameter.ParameterType)
+            .ShouldBe([typeof(string), typeof(CleanupWorkingFolder), typeof(bool), typeof(CancellationToken)]);
     }
 }

@@ -24,6 +24,9 @@ internal sealed class ReportActivityTracker : IReportActivity
 {
     private int active;
 
+    /// <summary>The dedicated working folder of Copilot report runs, distinct from Evolve's. Not created yet.</summary>
+    public static string WorkingDirectory { get; } = Path.Combine(Path.GetTempPath(), "ai-session-stats-report");
+
     public bool HasActiveRun => Volatile.Read(ref active) > 0;
 
     public void Begin() => Interlocked.Increment(ref active);

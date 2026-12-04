@@ -28,30 +28,6 @@ internal sealed class SkillAnalyzer(
     private const int MaxPromptLength = 1000;
     private static readonly TimeSpan AnalysisTimeout = TimeSpan.FromMinutes(2);
 
-    // The six characters backslash, u, 0, 0, 4, 0: the JSON escape for '@'.
-    private const string EscapedAt = "\\" + "u0040";
-
-    // No -p: with -p the CLI ignores stdin and a multi-line argument is cut at the first newline (#99).
-    private static readonly string[] CopilotArguments =
-    [
-        "--silent", "--no-custom-instructions", "--disable-builtin-mcps",
-        "--disable-mcp-server", "computer-use", "--no-ask-user",
-        "--available-tools=view", "--sync-session=off", "--disallow-temp-dir",
-        "--deny-tool", "shell", "--deny-tool", "write", "--deny-tool", "read",
-        "--deny-tool", "url", "--deny-tool", "memory",
-    ];
-
-    // Inherited variables that would widen the permission, tool, instruction, hook, MCP, autonomy or egress
-    // surface, or change which session the child resumes. Auth, host, home, model and provider variables stay.
-    private static readonly string[] CopilotRemovedEnvironment =
-    [
-        "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL", "COPILOT_PLAN_THEN_AUTOPILOT",
-        "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS", "GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS",
-        "GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP", "COPILOT_SKILLS_DIRS", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
-        "COPILOT_OTEL_ENABLED", "COPILOT_OTEL_FILE_EXPORTER_PATH", "OTEL_EXPORTER_OTLP_ENDPOINT",
-        "COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE",
-    ];
-
     private sealed record PromptExample(string Id, string Text, string SessionId, string SessionTitle);
     private sealed record SuggestedSkill(string? Title, string? Description, string? Instructions, string[]? RequestIds);
 
@@ -131,11 +107,11 @@ internal sealed class SkillAnalyzer(
                 throw new UnprocessableException("Could not start the analysis. Try again.");
             }
 
-            arguments = [.. CopilotArguments, "--session-id", copilotSessionId];
+            arguments = [.. CopilotLockdown.Arguments, "--session-id", copilotSessionId];
         }
 
-        // The Copilot CLI turns "@<path>" in piped input into a file attachment, so escape it (same JSON meaning).
-        var standardInput = cli == SessionSource.Claude ? input : $"{prompt}\n\n{input.Replace("@", EscapedAt)}";
+        // Escape "@" (the CLI would attach "@<path>" as a file); same JSON meaning.
+        var standardInput = cli == SessionSource.Claude ? input : $"{prompt}\n\n{CopilotLockdown.EscapeAt(input)}";
         var environment = CliEnvironment(cli);
 
         ProcessResult result;
@@ -154,7 +130,7 @@ internal sealed class SkillAnalyzer(
                             SkillAnalysisActivity.WorkingDirectory,
                             environment,
                             standardInput,
-                            cli == SessionSource.Claude ? null : CopilotRemovedEnvironment),
+                            cli == SessionSource.Claude ? null : CopilotLockdown.RemovedEnvironment),
                         linked.Token);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -179,7 +155,7 @@ internal sealed class SkillAnalyzer(
             // the process has ended, the cleanup is short, and skipping it on a late cancel would leave the digest behind.
             if (copilotSessionId is not null)
             {
-                await cleanup.RemoveAsync(copilotSessionId, existedBeforeRun, CancellationToken.None);
+                await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Evolve, existedBeforeRun, CancellationToken.None);
             }
         }
 

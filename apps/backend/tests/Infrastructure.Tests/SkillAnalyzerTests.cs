@@ -417,13 +417,13 @@ public sealed class SkillAnalyzerTests
         processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty)));
         var failing = Substitute.For<IEvolveSessionCleanup>();
-        failing.RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        failing.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(EvolveSessionCleanupOutcome.Failed));
 
         var result = await Analyzer(failing).AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
 
         result.RequestsAnalyzed.ShouldBe(2);
-        await failing.Received(1).RemoveAsync(Arg.Any<string>(), false, Arg.Any<CancellationToken>());
+        await failing.Received(1).RemoveAsync(Arg.Any<string>(), CleanupWorkingFolder.Evolve, false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public sealed class SkillAnalyzerTests
                 return Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty));
             });
         var recording = Substitute.For<IEvolveSessionCleanup>();
-        recording.RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        recording.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 events.Add($"cleanup:lease={activity.HasActiveAnalysis}");
@@ -468,7 +468,7 @@ public sealed class SkillAnalyzerTests
         entry.Properties["StdoutChars"].ShouldBe(0);
         entry.Properties["OpportunityCount"].ShouldBe(0);
         await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
-        await existing.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await existing.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

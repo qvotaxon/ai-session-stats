@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using SessionInsights.Application.Common;
 using SessionInsights.Domain.Reports;
@@ -221,8 +225,8 @@ public sealed class ReportCoordinatorTests
         locator.Locate(Arg.Any<string>()).Returns(ci => @"C:\bin\" + ci.Arg<string>() + ".exe");
     }
 
-    private ReportCoordinator Coordinator(TimeSpan? timeout = null) =>
-        new(fs, index, excluded, runner, locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
+    private ReportCoordinator Coordinator(TimeSpan? timeout = null, IFileSystem? system = null, ILogger<ReportCoordinator>? logger = null) =>
+        new(system ?? fs, index, excluded, runner, locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, logger ?? NullLogger<ReportCoordinator>.Instance);
 
     private Session Given(SessionSource source)
     {
@@ -449,6 +453,131 @@ public sealed class ReportCoordinatorTests
         runner.Calls.ShouldBeEmpty();
         AssertNoCleanup();
         tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    private static string ReportFolder => ReportActivityTracker.WorkingDirectory;
+
+    private static string RefusalMessage => $"The report working folder {ReportFolder} is not empty or cannot be read. Delete it and try again.";
+
+    private async Task AssertCopilotRunRefusedAsync(IFileSystem? system = null, ListLogger<ReportCoordinator>? logger = null)
+    {
+        digest = Substitute.For<ICopilotReportDigestBuilder>();
+        digest.Build(Arg.Any<Session>()).Returns(new CopilotReportInput("digest"));
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator(system: system, logger: logger);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe(RefusalMessage);
+        runner.Calls.ShouldBeEmpty();
+        digest.DidNotReceive().Build(Arg.Any<Session>());
+        AssertNoCleanup();
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Copilot_run_in_an_existing_empty_report_folder_runs_normally()
+    {
+        fs.AddDirectory(ReportFolder);
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        runner.Calls.Single().WorkingDirectory.ShouldBe(ReportFolder);
+    }
+
+    [Fact]
+    public async Task Copilot_run_creates_a_missing_report_folder_and_runs_normally()
+    {
+        fs.Directory.Exists(ReportFolder).ShouldBeFalse();
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        runner.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_holding_a_file()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, "leftover.txt"), new MockFileData("x"));
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_holding_only_a_hidden_style_directory()
+    {
+        fs.AddDirectory(fs.Path.Combine(ReportFolder, ".github"));
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_holding_a_nested_entry()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, ".github", "hooks", "hook.json"), new MockFileData("{}"));
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_that_is_a_reparse_point()
+    {
+        fs.AddDirectory(ReportFolder);
+        fs.File.SetAttributes(ReportFolder, FileAttributes.Directory | FileAttributes.ReparsePoint);
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Copilot_run_refuses_a_report_folder_that_cannot_be_enumerated(Type failureType)
+    {
+        var failure = (Exception)Activator.CreateInstance(failureType, @"denied for C:\Users\name\secret")!;
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
+        directory.CreateDirectory(Arg.Any<string>()).Returns(call => fs.Directory.CreateDirectory(call.Arg<string>()));
+        directory.EnumerateFileSystemEntries(Arg.Any<string>()).Throws(failure);
+        var system = Substitute.For<IFileSystem>();
+        system.Path.Returns(fs.Path);
+        system.File.Returns(fs.File);
+        system.FileInfo.Returns(fs.FileInfo);
+        system.DirectoryInfo.Returns(fs.DirectoryInfo);
+        system.Directory.Returns(directory);
+
+        await AssertCopilotRunRefusedAsync(system);
+    }
+
+    [Fact]
+    public async Task Copilot_run_logs_only_the_entry_count_and_folder_when_it_refuses()
+    {
+        const string entryName = "planted-entry-name.json";
+        fs.AddFile(fs.Path.Combine(ReportFolder, entryName), new MockFileData("secret-contents"));
+        var logger = new ListLogger<ReportCoordinator>();
+
+        await AssertCopilotRunRefusedAsync(logger: logger);
+
+        logger.AllText().ShouldNotContain(text => text.Contains("planted-entry") || text.Contains("secret-contents"));
+        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("EntryCount") && Equals(entry.Properties["EntryCount"], 1) && Equals(entry.Properties["Folder"], ReportFolder));
+    }
+
+    [Fact]
+    public async Task Claude_run_ignores_the_state_of_the_report_folder()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, "leftover.txt"), new MockFileData("x"));
+        var session = Given(SessionSource.Claude);
+        var coordinator = Coordinator();
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(0, """{"result":"# Hello","session_id":"","is_error":false}""", string.Empty));
+
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        runner.Calls.Count.ShouldBe(1);
     }
 
     [Fact]

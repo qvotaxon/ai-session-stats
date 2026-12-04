@@ -334,12 +334,13 @@ internal sealed class ReportCoordinator : IReportCoordinator
             throw new ReportFailure("Could not start the report. Try again.");
         }
 
+        RequireEmptyReportFolder();
+
         if (digestBuilder.Build(session).Text is not { } standardInput)
         {
             throw new ReportFailure("The session could not be prepared for a report.");
         }
 
-        fs.Directory.CreateDirectory(ReportActivityTracker.WorkingDirectory);
         return new ProcessSpec(
             exe,
             [.. CopilotLockdown.Arguments, "--session-id", copilotSessionId],
@@ -348,6 +349,38 @@ internal sealed class ReportCoordinator : IReportCoordinator
             standardInput,
             CopilotLockdown.RemovedEnvironment);
     }
+
+    // The Copilot CLI runs repo-level hooks (.github/hooks, .github/copilot/settings.json, .claude/settings.json) and a
+    // .mcp.json server found in its trusted working folder, and it leaves that folder empty itself, so a run starts only in an empty one.
+    // Known residual: a same-user attacker can still plant files between this check and the CLI start; same-user write access is the threat model's boundary.
+    private void RequireEmptyReportFolder()
+    {
+        var folder = ReportActivityTracker.WorkingDirectory;
+        try
+        {
+            fs.Directory.CreateDirectory(folder);
+            if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+            {
+                logger.LogWarning("Report working folder {Folder} is a reparse point", folder);
+                throw new ReportFailure(ReportFolderRefusal(folder));
+            }
+
+            var entryCount = fs.Directory.EnumerateFileSystemEntries(folder).Count();
+            if (entryCount > 0)
+            {
+                logger.LogWarning("Report working folder {Folder} holds {EntryCount} entries", folder, entryCount);
+                throw new ReportFailure(ReportFolderRefusal(folder));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Report working folder {Folder} could not be checked ({ExceptionType})", folder, ex.GetType().Name);
+            throw new ReportFailure(ReportFolderRefusal(folder));
+        }
+    }
+
+    private static string ReportFolderRefusal(string folder) =>
+        $"The report working folder {folder} is not empty or cannot be read. Delete it and try again.";
 
     private Dictionary<string, string>? BuildEnvironment(ReportRun run)
     {

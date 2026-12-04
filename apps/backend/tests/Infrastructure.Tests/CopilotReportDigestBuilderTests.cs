@@ -372,4 +372,99 @@ public sealed class CopilotReportDigestBuilderTests
         selected.Length.ShouldBe(60);
         selected.ShouldAllBe(prompt => prompt.Length == 1000);
     }
+
+    // Every character that ends a line in some reader: LF, CR, NEL, line separator, paragraph separator.
+    private const string LineBreaks = "\n\r\u0085\u2028\u2029";
+
+    private static void AssertInstructionBlankLineAndOneJsonLine(string text)
+    {
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\n");
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\r");
+        var parts = text.Split('\n');
+        parts.Length.ShouldBe(3);
+        parts[0].ShouldBe(CopilotReportDigestBuilder.Instruction);
+        parts[1].ShouldBeEmpty();
+        var json = parts[2];
+        text.ShouldBe(CopilotReportDigestBuilder.Instruction + "\n\n" + json);
+        json.ShouldStartWith("{");
+        json.ShouldNotContain("\n");
+        json.ShouldNotContain("\r");
+        json.ShouldNotContain("\u0085");
+        json.ShouldNotContain("\u2028");
+        json.ShouldNotContain("\u2029");
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.ValueKind.ShouldBe(JsonValueKind.Object);
+    }
+
+    [Fact]
+    public void The_text_is_the_instruction_a_blank_line_and_one_json_object_line()
+    {
+        var input = Create().Build(SessionWith(Prompts(3)));
+
+        AssertInstructionBlankLineAndOneJsonLine(TextOf(input));
+    }
+
+    [Fact]
+    public void Line_breaks_in_the_prompts_title_project_and_recap_never_split_the_json_line()
+    {
+        var hostile = $"a{LineBreaks}b";
+        var input = Create().Build(SessionWith(
+            [new SkillPrompt(hostile, Start), new SkillPrompt(LineBreaks, Start.AddMinutes(1))],
+            title: hostile,
+            project: hostile,
+            recap: hostile));
+
+        AssertInstructionBlankLineAndOneJsonLine(TextOf(input));
+        var digest = DigestOf(input);
+        digest.GetProperty("title").GetString().ShouldBe(hostile);
+        digest.GetProperty("project").GetString().ShouldBe(hostile);
+        digest.GetProperty("recap").GetString().ShouldBe(hostile);
+        PromptsOf(digest).ShouldBe([LineBreaks, hostile]);
+    }
+
+    public enum Field
+    {
+        Prompt,
+        Title,
+        Project,
+        Recap,
+    }
+
+    [Theory]
+    [InlineData(Field.Prompt, "\uff20", "uff20")]
+    [InlineData(Field.Title, "\uff20", "uff20")]
+    [InlineData(Field.Project, "\uff20", "uff20")]
+    [InlineData(Field.Recap, "\uff20", "uff20")]
+    [InlineData(Field.Prompt, "\ufe6b", "ufe6b")]
+    [InlineData(Field.Title, "\ufe6b", "ufe6b")]
+    [InlineData(Field.Project, "\ufe6b", "ufe6b")]
+    [InlineData(Field.Recap, "\ufe6b", "ufe6b")]
+    public void A_look_alike_in_any_field_reaches_the_text_only_as_an_escape(Field field, string lookAlike, string escape)
+    {
+        var value = $"read {lookAlike}C:/secret/file";
+        var session = field switch
+        {
+            Field.Prompt => SessionWith([new SkillPrompt(value, Start)]),
+            Field.Title => SessionWith(title: value),
+            Field.Project => SessionWith(project: value),
+            _ => SessionWith(recap: value),
+        };
+
+        var input = Create().Build(session);
+
+        var text = TextOf(input);
+        text.ShouldContain("\\" + escape + "C:/secret/file");
+        text.ShouldNotContain(lookAlike);
+        text.ShouldNotContain("@");
+        text.All(character => character <= 0x7F).ShouldBeTrue();
+        var digest = DigestOf(input);
+        var back = field switch
+        {
+            Field.Prompt => PromptsOf(digest).Single(),
+            Field.Title => digest.GetProperty("title").GetString(),
+            Field.Project => digest.GetProperty("project").GetString(),
+            _ => digest.GetProperty("recap").GetString(),
+        };
+        back.ShouldBe(value);
+    }
 }

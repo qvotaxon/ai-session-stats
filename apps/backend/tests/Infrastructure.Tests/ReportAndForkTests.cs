@@ -228,16 +228,17 @@ public sealed class ReportCoordinatorTests
     private ReportCoordinator Coordinator(TimeSpan? timeout = null, IFileSystem? system = null, ILogger<ReportCoordinator>? logger = null) =>
         new(system ?? fs, index, excluded, runner, locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, logger ?? NullLogger<ReportCoordinator>.Instance);
 
-    private Session Given(SessionSource source)
+    private Session Given(SessionSource source, string title = SessionTitle, string? project = null, string recap = SessionRecap, IReadOnlyList<SkillPrompt>? prompts = null)
     {
         var session = new Session
         {
             Id = NewId(),
             Source = source,
             Cwd = Cwd,
-            Title = SessionTitle,
-            Recap = SessionRecap,
-            SkillPrompts = [new SkillPrompt(FirstPrompt, null), new SkillPrompt(SecondPrompt, null)],
+            Title = title,
+            Project = project,
+            Recap = recap,
+            SkillPrompts = prompts ?? [new SkillPrompt(FirstPrompt, null), new SkillPrompt(SecondPrompt, null)],
         };
         index.FindAsync(session.Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(session));
         return session;
@@ -438,6 +439,90 @@ public sealed class ReportCoordinatorTests
         input.ShouldNotContain("@");
         input.ShouldNotContain(Cwd, Case.Insensitive);
         input.Split('\n').ShouldNotContain(ReportConstants.Prompt);
+    }
+
+    // LF, CR, NEL, line separator, paragraph separator.
+    private const string LineBreaks = "\n\r\u0085\u2028\u2029";
+
+    [Fact]
+    public async Task Copilot_run_standard_input_is_the_instruction_a_blank_line_and_one_json_object_line()
+    {
+        var hostile = $"a{LineBreaks}b";
+        var session = Given(SessionSource.Copilot, title: hostile, project: hostile, recap: hostile, prompts: [new SkillPrompt(hostile, null), new SkillPrompt(LineBreaks, null)]);
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        var input = runner.Calls.Single().StandardInput.ShouldNotBeNull();
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\n");
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\r");
+        var parts = input.Split('\n');
+        parts.Length.ShouldBe(3);
+        parts[0].ShouldBe(CopilotReportDigestBuilder.Instruction);
+        parts[1].ShouldBeEmpty();
+        input.ShouldBe(CopilotReportDigestBuilder.Instruction + "\n\n" + parts[2]);
+        parts[2].ShouldStartWith("{");
+        foreach (var lineBreak in new[] { "\n", "\r", "\u0085", "\u2028", "\u2029" })
+        {
+            parts[2].ShouldNotContain(lineBreak);
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(parts[2]);
+        document.RootElement.ValueKind.ShouldBe(System.Text.Json.JsonValueKind.Object);
+    }
+
+    [Theory]
+    [InlineData("\uff20", "uff20")]
+    [InlineData("\ufe6b", "ufe6b")]
+    public async Task Copilot_run_standard_input_holds_a_look_alike_in_the_title_project_and_recap_only_as_escapes(string lookAlike, string escape)
+    {
+        var session = Given(SessionSource.Copilot, title: $"t{lookAlike}title", project: $"p{lookAlike}project", recap: $"r{lookAlike}recap");
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        var input = runner.Calls.Single().StandardInput.ShouldNotBeNull();
+        input.ShouldNotContain(lookAlike);
+        input.ShouldNotContain("@");
+        input.All(character => character <= 0x7F).ShouldBeTrue();
+        input.ShouldContain("t\\" + escape + "title");
+        input.ShouldContain("p\\" + escape + "project");
+        input.ShouldContain("r\\" + escape + "recap");
+    }
+
+    [Theory]
+    [InlineData(Field.Title)]
+    [InlineData(Field.Project)]
+    [InlineData(Field.Recap)]
+    public async Task Copilot_run_with_a_character_that_slips_past_the_escape_fails_before_any_process_starts(Field field)
+    {
+        const string secret = "SECRET\uff20path";
+        digest = new CopilotReportDigestBuilder(NullLogger<CopilotReportDigestBuilder>.Instance, json => json);
+        var session = field switch
+        {
+            Field.Title => Given(SessionSource.Copilot, title: secret),
+            Field.Project => Given(SessionSource.Copilot, project: secret),
+            _ => Given(SessionSource.Copilot, recap: secret),
+        };
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldNotBeNull().ShouldNotContain("SECRET");
+        runner.Calls.ShouldBeEmpty();
+        AssertNoCleanup();
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    public enum Field
+    {
+        Title,
+        Project,
+        Recap,
     }
 
     [Fact]

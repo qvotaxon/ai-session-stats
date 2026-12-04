@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-04). The behaviour shipped in pull request #105, which fixed issue #99. The owner accepted it because the Copilot report cleanup (#57) relies on it.
+Accepted (2026-12-04). It shipped in pull request #105 (issue #99) and the Copilot report cleanup (#57) relies on it.
 
 ## Prologue (Summary)
 

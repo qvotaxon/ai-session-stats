@@ -567,7 +567,7 @@ public sealed class SkillAnalyzerTests
     private static string DataPart(string standardInput) =>
         standardInput[standardInput.IndexOf("[{\"id\"", StringComparison.Ordinal)..];
 
-    private async Task<string> CopilotInputFor(string request)
+    private async Task<string> CopilotInputForAsync(string request)
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
         ProcessSpec? captured = null;
@@ -585,7 +585,7 @@ public sealed class SkillAnalyzerTests
     [InlineData('\uFE6B', "fe6b")]
     public async Task Copilot_input_escapes_look_alike_at_signs_so_no_file_can_be_attached(char lookAlike, string hex)
     {
-        var input = await CopilotInputFor($@"Summarize {lookAlike}C:\x\secret.txt");
+        var input = await CopilotInputForAsync($@"Summarize {lookAlike}C:\x\secret.txt");
 
         input.ShouldNotContain(lookAlike.ToString());
         input.ShouldNotContain("@");
@@ -598,7 +598,7 @@ public sealed class SkillAnalyzerTests
     {
         const string request = "caf\u00E9 \u201Cquoted\u201D \u2014 \u65E5\u672C\u8A9E \uD83D\uDE00 end";
 
-        var input = await CopilotInputFor(request);
+        var input = await CopilotInputForAsync(request);
 
         input.All(character => character <= 0x7F).ShouldBeTrue();
         input.ShouldContain(UnicodeEscape("00e9"));
@@ -623,7 +623,7 @@ public sealed class SkillAnalyzerTests
     {
         const string request = "fn(a) { b[0] = c < d && e > 'f'; g + h / i; }";
 
-        var input = await CopilotInputFor(request);
+        var input = await CopilotInputForAsync(request);
 
         DataPart(input).ShouldContain(request);
     }

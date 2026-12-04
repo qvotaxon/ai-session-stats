@@ -163,12 +163,13 @@ conflicting versions reset attribution to unknown. Tool executions must start an
 within a recorded activation window; same-boundary events, untimed events, and subagent activity
 are unattributed. An untimed activation makes all health attribution for that session unknown.
 
-Copilot observations use populated `pluginName`/`pluginVersion` fields on `skill.invoked` and
-`skill.invoked_ref` events outside report turns. They identify individual invocations only; they
-never establish a loaded-version window. A `hook.end` event with `hookType` `sessionStart` whose
+Copilot observations come from two sources. A `hook.end` event with `hookType` `sessionStart` whose
 `output.additionalContext` carries the version line for the configured plugin yields an `activation`
 observation with evidence `contract`, which starts a version window like a Claude activation; one without
-the line yields no observation. Tool calls made by subagents (`parentToolCallId` set) are not attributed. Tool-telemetry copies are not used as fallback without
+the line yields no observation. Tool calls and hooks made by subagents (`parentToolCallId` set) are not
+attributed. Populated `pluginName`/`pluginVersion` fields on `skill.invoked` and
+`skill.invoked_ref` events outside report turns yield `invocation` observations. They identify individual
+invocations only; they never establish a loaded-version window. Tool-telemetry copies are not used as fallback without
 a verified correlation contract. Missing versions are not filled from a majority version or the
 currently installed plugin.
 

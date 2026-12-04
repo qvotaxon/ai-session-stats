@@ -374,6 +374,20 @@ public sealed class HarnessReaderTests
     }
 
     [Fact]
+    public void Copilot_subagent_hooks_are_not_attributed_to_the_session_start_version()
+    {
+        var session = Copilot(
+            SessionStartEnd(1, System.Text.Json.JsonSerializer.Serialize(new { additionalContext = Line })),
+            Json("hook.start", Ts(2), """{"hookInvocationId":"sub","hookType":"preToolUse"}"""),
+            Json("hook.end", Ts(3), """{"hookInvocationId":"sub","hookType":"preToolUse","success":false,"parentToolCallId":"task1"}"""),
+            Json("hook.start", Ts(4), """{"hookInvocationId":"main","hookType":"preToolUse"}"""),
+            Json("hook.end", Ts(5), """{"hookInvocationId":"main","hookType":"preToolUse","success":false}"""));
+
+        session.Harness.Activity.Single(a => a.Version == "0.34.1").HookFailures.ShouldBe(1);
+        session.Harness.Activity.Single(a => a.Version is null).HookFailures.ShouldBe(1);
+    }
+
+    [Fact]
     public void Copilot_session_start_without_the_line_or_for_another_name_or_another_hook_yields_no_observation()
     {
         var session = Copilot(

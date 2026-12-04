@@ -195,7 +195,7 @@ internal sealed class CopilotSessionReader(
                         var hookType = data.Str("hookType") ?? "unknown";
                         var failed = data.Bool("success") == false;
                         var hookDuration = hs.At is { } hStart && at is { } hEnd ? (long)(hEnd - hStart).TotalMilliseconds : 0;
-                        acc.Hook(hookType, failed, hookDuration, at);
+                        acc.Hook(hookType, failed, hookDuration, at, data.Str("parentToolCallId") is null);
                         if (HarnessEvidence.CopilotSessionStart(data, at, cliVersion, options.Value.HarnessPluginName) is { } startObservation)
                         {
                             acc.HarnessObservations.Add(startObservation);

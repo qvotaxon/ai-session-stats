@@ -84,7 +84,7 @@ internal sealed class CopilotSessionReader(
         var windowPending = new ModelAggregate();
         var windowBeforeShutdown = new ModelAggregate();
         var models = new HashSet<string>(StringComparer.Ordinal);
-        var toolStarts = new Dictionary<string, (string Name, DateTimeOffset? At, bool InWindow)>(StringComparer.Ordinal);
+        var toolStarts = new Dictionary<string, (string Name, DateTimeOffset? At, bool InWindow, bool Child)>(StringComparer.Ordinal);
         var hookStarts = new Dictionary<string, (DateTimeOffset? At, bool InWindow)>(StringComparer.Ordinal);
 
         var inWindow = false;
@@ -154,12 +154,12 @@ internal sealed class CopilotSessionReader(
                         break;
 
                     case "tool.execution_start" when data.Str("toolCallId") is { } callId:
-                        toolStarts[callId] = (data.Str("toolName") ?? "unknown", at, inWindow);
+                        toolStarts[callId] = (data.Str("toolName") ?? "unknown", at, inWindow, data.Str("parentToolCallId") is not null);
                         break;
 
                     case "tool.execution_complete" when data.Str("toolCallId") is { } callId:
                         toolStarts.Remove(callId, out var start);
-                        start = start.Name is null ? ("unknown", null, inWindow) : start;
+                        start = start.Name is null ? ("unknown", null, inWindow, false) : start;
                         if (start.InWindow)
                         {
                             break;
@@ -168,7 +168,7 @@ internal sealed class CopilotSessionReader(
                         var denied = data.Get("error").Str("code") == "denied";
                         var succeeded = data.Bool("success") ?? true;
                         var toolDuration = start.At is { } s && at is { } e ? (long)(e - s).TotalMilliseconds : 0;
-                        acc.Tool(start.Name, succeeded, toolDuration, at);
+                        acc.Tool(start.Name, succeeded, toolDuration, at, !start.Child, start.At);
                         if (denied)
                         {
                             acc.Guard(GuardKind.PermissionDenial, start.Name, at);
@@ -196,6 +196,11 @@ internal sealed class CopilotSessionReader(
                         var failed = data.Bool("success") == false;
                         var hookDuration = hs.At is { } hStart && at is { } hEnd ? (long)(hEnd - hStart).TotalMilliseconds : 0;
                         acc.Hook(hookType, failed, hookDuration, at);
+                        if (HarnessEvidence.CopilotSessionStart(data, at, cliVersion, options.Value.HarnessPluginName) is { } startObservation)
+                        {
+                            acc.HarnessObservations.Add(startObservation);
+                        }
+
                         if (failed)
                         {
                             acc.Guard(GuardKind.HookFailure, hookType, at);

@@ -219,4 +219,170 @@ public sealed class HarnessReaderTests
         session.Harness.Activity.Single().Version.ShouldBeNull();
         session.Harness.Activity.Single().ToolFailures.ShouldBe(1);
     }
+
+    private const string Line = "msdc-harness-version: msdc-harness@0.34.1";
+
+    // Claude records the hook's JSON document as stdout: line breaks are the two characters \n.
+    private static string JsonStdout(string context) =>
+        $$$"""{"additionalContext":"{{{context}}}","hookSpecificOutput":{"additionalContext":"{{{context}}}"}}""";
+
+    private static string AdditionalContext(string timestamp, params string[] content) =>
+        Attachment(timestamp, new { type = "hook_additional_context", hookEvent = "SessionStart", hookName = "SessionStart:startup", content });
+
+    private static string Attachment(string timestamp, object attachment) =>
+        System.Text.Json.JsonSerializer.Serialize(new { type = "attachment", timestamp, version = "2.1.302", attachment });
+
+    // A test parses several transcripts in turn, so each starts from an empty file system.
+    private Session ClaudeFresh(params string[] lines)
+    {
+        foreach (var file in fs.AllFiles.ToArray())
+        {
+            fs.RemoveFile(file);
+        }
+
+        return Claude(lines);
+    }
+
+    private static (string? Version, string Evidence) Only(Session session) =>
+        session.Harness.Observations.Select(o => (o.Version, o.Evidence)).Single();
+
+    [Fact]
+    public void Claude_reads_the_contract_line_from_escaped_stdout_with_the_context_present_twice()
+    {
+        var session = Claude(Activation(0, null, stdout: JsonStdout($@"{Line}\nDoctrine text")), ToolStart(1, "a"), ToolEnd(2, "a", true));
+
+        Only(session).ShouldBe(("0.34.1", "contract"));
+        session.Harness.Activity.Single(a => a.Version == "0.34.1").ToolFailures.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Claude_reads_the_contract_line_from_a_hook_additional_context_attachment()
+    {
+        Only(ClaudeFresh(AdditionalContext(Ts(0), $"{Line}\nDoctrine text"))).ShouldBe(("0.34.1", "contract"));
+        Only(ClaudeFresh(AdditionalContext(Ts(0), "other", Line))).ShouldBe(("0.34.1", "contract"));
+    }
+
+    [Fact]
+    public void Claude_path_only_stays_hookPath_and_a_contract_agreeing_with_the_path_wins()
+    {
+        Only(ClaudeFresh(Activation(0, "0.34.1"))).ShouldBe(("0.34.1", "hookPath"));
+        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout($@"{Line}\nscripts C:\\plugins\\msdc-harness\\0.34.1\\scripts"))))
+            .ShouldBe(("0.34.1", "contract"));
+    }
+
+    [Fact]
+    public void Claude_a_contract_disagreeing_with_the_path_is_conflicting_and_resets_attribution()
+    {
+        var session = Claude(
+            Activation(0, null, stdout: JsonStdout($@"{Line}\nscripts C:\\plugins\\msdc-harness\\0.33.0\\scripts")),
+            ToolStart(1, "a"), ToolEnd(2, "a"));
+
+        Only(session).ShouldBe((null, "conflicting"));
+        session.Harness.Activity.ShouldAllBe(a => a.Version == null);
+    }
+
+    [Fact]
+    public void Claude_a_contract_with_several_path_versions_is_conflicting()
+    {
+        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(
+            $@"{Line}\nC:\\plugins\\msdc-harness\\0.34.1\\a C:\\plugins\\msdc-harness\\0.33.0\\b"))))
+            .ShouldBe((null, "conflicting"));
+    }
+
+    [Fact]
+    public void Claude_ignores_a_line_for_another_plugin_name()
+    {
+        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nx"))))
+            .ShouldBe((null, "unknown"));
+        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nmsdc-harness-version: msdc-harness@0.34.1\n"))))
+            .ShouldBe(("0.34.1", "contract"));
+    }
+
+    [Fact]
+    public void Claude_ignores_a_line_quoted_outside_session_start_output()
+    {
+        var quoted = Attachment(Ts(1), new { type = "hook_success", hookEvent = "PostToolUse", stdout = Line });
+        var toolResult = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            type = "user",
+            timestamp = Ts(2),
+            message = new { content = new object[] { new { type = "tool_result", tool_use_id = "a", content = $"CHANGELOG: {Line}" } } },
+        });
+        var otherAttachment = Attachment(Ts(3), new { type = "text", hookEvent = "SessionStart", content = Line });
+
+        var session = ClaudeFresh(ToolStart(0, "a"), quoted, toolResult, ToolEnd(4, "a"));
+
+        session.Harness.Observations.ShouldBeEmpty();
+        Only(ClaudeFresh(otherAttachment)).ShouldBe((null, "unknown"));
+    }
+
+    [Fact]
+    public void Claude_the_line_twice_in_one_output_is_one_result_and_the_first_of_two_different_lines_wins()
+    {
+        ClaudeFresh(Activation(0, null, stdout: JsonStdout($@"{Line}\nbody"))).Harness.Observations.Count.ShouldBe(1);
+
+        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(
+            @"msdc-harness-version: msdc-harness@0.34.1\nmsdc-harness-version: msdc-harness@0.35.0\n"))))
+            .ShouldBe(("0.34.1", "contract"));
+    }
+
+    [Fact]
+    public void Claude_ignores_unknown_harness_keys_and_a_name_that_only_starts_like_the_plugin()
+    {
+        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-channel: stable\nmsdc-harness-version: msdc-harness-x@0.34.1\n"))))
+            .ShouldBe((null, "unknown"));
+    }
+
+    private Session Copilot(params string[] lines)
+    {
+        var id = NewId();
+        WriteLines(fs, Path.Combine(Settings.Value.CopilotRoot!, id, "events.jsonl"), lines);
+        var reader = new CopilotSessionReader(fs, Settings, NullLogger<CopilotSessionReader>.Instance);
+        return reader.Parse(reader.Discover().Single(), Now)!;
+    }
+
+    private static string SessionStartEnd(int minute, string output, string hookType = "sessionStart") =>
+        Json("hook.end", Ts(minute), $$"""{"hookInvocationId":"h{{minute}}","hookType":"{{hookType}}","success":true,"output":{{output}}}""");
+
+    [Fact]
+    public void Copilot_session_start_with_the_line_yields_a_contract_activation_and_attributes_later_activity()
+    {
+        var context = System.Text.Json.JsonSerializer.Serialize(new { additionalContext = $"{Line}\nDoctrine" });
+        var session = Copilot(
+            Json("session.start", Ts(0), """{"copilotVersion":"1.0.117"}"""),
+            SessionStartEnd(1, context),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"a","toolName":"view"}"""),
+            Json("tool.execution_complete", Ts(3), """{"toolCallId":"a","success":false}"""));
+
+        var observation = session.Harness.Observations.Single();
+        (observation.Kind, observation.Version, observation.Evidence, observation.CliVersion)
+            .ShouldBe(("activation", "0.34.1", "contract", "1.0.117"));
+        session.Harness.Activity.Single(a => a.Version == "0.34.1").ToolFailures.ShouldBe(1);
+        session.HookTotal.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Copilot_subagent_tool_calls_are_not_attributed_to_the_session_start_version()
+    {
+        var session = Copilot(
+            SessionStartEnd(1, System.Text.Json.JsonSerializer.Serialize(new { additionalContext = Line })),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"c","toolName":"view","parentToolCallId":"task1"}"""),
+            Json("tool.execution_complete", Ts(3), """{"toolCallId":"c","success":false}"""));
+
+        session.Harness.Activity.Single(a => a.Version is null).ToolFailures.ShouldBe(1);
+        session.Harness.Activity.ShouldNotContain(a => a.Version == "0.34.1" && a.ToolCalls > 0);
+    }
+
+    [Fact]
+    public void Copilot_session_start_without_the_line_or_for_another_name_or_another_hook_yields_no_observation()
+    {
+        var session = Copilot(
+            SessionStartEnd(1, """{"additionalContext":"plain doctrine"}"""),
+            SessionStartEnd(2, """{"additionalContext":"msdc-harness-version: other@1.0.0\nx"}"""),
+            SessionStartEnd(3, "{}"),
+            SessionStartEnd(4, """{"additionalContext":"msdc-harness-version: msdc-harness@0.34.1\n"}""", "userPromptSubmitted"),
+            Json("skill.invoked", Ts(5), """{"name":"s","pluginName":"msdc-harness","pluginVersion":"0.24.0"}"""));
+
+        session.Harness.Observations.Select(o => (o.Kind, o.Version, o.Evidence)).ShouldBe([("invocation", "0.24.0", "invocation")]);
+    }
 }

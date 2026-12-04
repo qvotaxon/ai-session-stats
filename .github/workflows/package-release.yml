@@ -31,7 +31,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -41,13 +41,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
       - name: Build frontend
         working-directory: apps/frontend
         run: |
@@ -130,7 +128,7 @@ jobs:
   attest-archive:
     needs: build
     if: inputs.preview == false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write
@@ -161,7 +159,7 @@ jobs:
 
   installer:
     needs: build
-    runs-on: windows-latest
+    runs-on: windows-2025
     permissions:
       contents: read
     steps:
@@ -209,7 +207,7 @@ jobs:
   attest-installer:
     needs: installer
     if: inputs.preview == false
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write
@@ -236,7 +234,7 @@ jobs:
   publish:
     needs: [installer, attest-archive, attest-installer]
     if: ${{ !cancelled() && needs.installer.result == 'success' && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: write

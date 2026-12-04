@@ -1,5 +1,6 @@
 {
   "name": "ai-session-stats",
   "private": true,
-  "description": "Workspace root. Exists so Dependabot can resolve the pnpm workspace and update pnpm-lock.yaml; the app lives in apps/frontend."
+  "description": "Workspace root. Exists so Dependabot can resolve the pnpm workspace and update pnpm-lock.yaml; the app lives in apps/frontend.",
+  "packageManager": "pnpm@10.34.9"
 }

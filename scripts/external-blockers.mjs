@@ -1,29 +1,32 @@
 // Deterministic part of the weekly external-blocker workflow (.github/workflows/issue-external-blockers.md, ADR-0018).
 //
 // Modes (first argument):
-//   collect         Runs in the write job after apply-upstream and only reads. Writes the Watch-for lines and the releases
-//                   published since the last run to a file that the agent job downloads.
-//   skip-if-empty   Runs in the agent job, offline. Skips the agent when the collected file holds nothing to match.
 //   apply-upstream  Runs in its own write job before the agent. Resolves, without AI, the blockers whose linked upstream
 //                   issue or pull request is closed as completed or merged.
+//   collect         Runs in the same job after apply-upstream and only reads. Writes the Watch-for lines and the releases
+//                   published since the last run to a file that the agent job downloads, and sets the job output
+//                   `matchable`, which the agent job's `if` reads: no Watch-for line or no new release, no agent run.
 //   apply-watch     Runs as a custom safe-output job after the agent. Re-checks every match the agent reports and only then
 //                   acts on it. The agent never writes.
 //
-// Gates (ADR-0018): the target issue is open, authored by the repository owner and labelled blocked:external; at most one
-// issue is closed per mode and run; only a pure tracker is closed, always as completed, always after the evidence comment.
-// Issue bodies, release notes and the agent's output are untrusted: they are parsed or compared, never executed, and only
-// values this script validated reach a command.
+// Gates (ADR-0018): the target issue is open, authored by the repository owner and labelled blocked:external; a label the
+// owner changed by hand after a workflow acted is left alone (no label change, no comment, no closure); at most ONE issue is
+// closed per run across apply-upstream and apply-watch, and only a pure tracker, always as completed, after the evidence
+// comment. Issue bodies, release notes and the agent's output are untrusted: they are parsed or compared, never executed,
+// and only values this script validated reach a command.
 //
 // The collected data and the results are plain JSON so the weekly planning run can read them.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export const MARKER = 'Filed by issue-management workflow';
+export const WORKFLOW_ID = 'issue-external-blockers';
 export const LABEL_EXTERNAL = 'blocked:external';
 export const LABEL_BLOCKED = 'status:blocked';
 export const RELEASE_REPOS = Object.freeze(['anthropics/claude-code', 'github/copilot-cli']);
+export const MAX_CLOSURES_PER_RUN = 1;
 const MAX_RELEASE_BODY = 4000;
 const DEFAULT_LOOKBACK_DAYS = 14;
 
@@ -90,18 +93,46 @@ export function classifyUpstream(item) {
   return item.state_reason === 'completed' ? 'resolved' : 'check';
 }
 
+const labelName = (l) => (typeof l === 'string' ? l : l.name);
+
+export function hasLabel(issue, name) {
+  return (issue.labels ?? []).some((l) => labelName(l) === name);
+}
+
 // The gates every write target passes, re-checked by every mode.
 export function isEligible(issue, owner) {
   return (
     issue.state === 'open' &&
     !issue.pull_request &&
     String(issue.user?.login ?? '').toLowerCase() === String(owner).toLowerCase() &&
-    (issue.labels ?? []).some((l) => (typeof l === 'string' ? l : l.name) === LABEL_EXTERNAL)
+    hasLabel(issue, LABEL_EXTERNAL)
   );
 }
 
-export function hasLabel(issue, name) {
-  return (issue.labels ?? []).some((l) => (typeof l === 'string' ? l : l.name) === name);
+// ADR-0018 "Respecting owner changes". Workflow writes have the Actions identity as actor, so an event whose actor is the
+// owner's account is a change by hand (local agents act as the owner and count too). A label is held when the owner's
+// account changed it after somebody else (the workflow) did: the workflow then leaves it alone. A label the owner set
+// and nothing else touched (for example when filing the issue) is not held.
+// events: the issue's events, oldest first: [{ event, label: { name }, actor: { login } }].
+export function heldLabels(events, owner) {
+  const me = String(owner).toLowerCase();
+  const workflowActed = new Set();
+  const held = new Set();
+  for (const e of events ?? []) {
+    if (e.event !== 'labeled' && e.event !== 'unlabeled') continue;
+    const label = e.label?.name;
+    if (!label) continue;
+    if (String(e.actor?.login ?? '').toLowerCase() === me) {
+      if (workflowActed.has(label)) held.add(label);
+    } else {
+      workflowActed.add(label);
+    }
+  }
+  return held;
+}
+
+function readHeld(api, repo, issue, owner) {
+  return heldLabels(api(`repos/${repo}/issues/${issue.number}/events?per_page=100`) ?? [], owner);
 }
 
 // The release the agent names must be a release page of a watched repository; returns { repo, tag } or null.
@@ -117,19 +148,19 @@ export function parseReleaseUrl(url) {
   return { repo: m[1], tag };
 }
 
+// The first line is the marker. The workflow line and the hidden id are the second sign: custom jobs do not get
+// gh-aw's generated footer, so they write their own.
 export function commentBody(evidence, runUrl) {
-  const lines = [MARKER, '', ...evidence];
-  if (runUrl) lines.push('', `Run: ${runUrl}`);
+  const lines = [MARKER, '', ...evidence, '', `Generated by the ${WORKFLOW_ID} workflow${runUrl ? `: ${runUrl}` : ''}`, `<!-- gh-aw-workflow-id: ${WORKFLOW_ID} -->`];
   return lines.join('\n');
 }
 
 // --- GitHub access (the only code that touches the network) ---
 
-export function ghApi(path, { method = 'GET', fields = {}, input } = {}) {
+export function ghApi(path, { method = 'GET', fields = {} } = {}) {
   const args = ['api', '--method', method, path];
   for (const [k, v] of Object.entries(fields)) args.push('-f', `${k}=${v}`);
-  if (input !== undefined) args.push('--input', '-');
-  const out = execFileSync('gh', args, { encoding: 'utf8', input: input === undefined ? undefined : JSON.stringify(input), stdio: ['pipe', 'pipe', 'pipe'] });
+  const out = execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return out.trim() ? JSON.parse(out) : null;
 }
 
@@ -148,26 +179,32 @@ function upstreamStates(api, upstream) {
   });
 }
 
-// True when something other than the external blocker still blocks the issue. Errors count as blocking: keep the label.
+// True unless every other blocker is closed as COMPLETED (CONTRIBUTING.md "After a merge"): an open one, one closed as
+// not planned, or an error all keep status:blocked.
 export function otherBlockers(api, repo, issue) {
+  const done = (d) => d.state === 'closed' && d.state_reason === 'completed';
   try {
     const native = api(`repos/${repo}/issues/${issue.number}/dependencies/blocked_by?per_page=100`) ?? [];
-    if (native.some((d) => d.state === 'open')) return true;
-    return localDependsOn(issue.body).some((n) => api(`repos/${repo}/issues/${n}`).state === 'open');
+    if (!native.every(done)) return true;
+    return !localDependsOn(issue.body).every((n) => done(api(`repos/${repo}/issues/${n}`)));
   } catch {
     return true;
   }
 }
 
-// Comment, unlabel, close. `budget.closures` is the number of closures left in this run.
-export function resolveIssue(api, repo, issue, evidence, runUrl, budget) {
+// Label first, then comment, then close: a failure part-way never repeats the comment on the next run, because the
+// issue no longer carries blocked:external. `budget.closures` is the number of closures left in this run.
+// Returns { done: false, ... } without writing when the issue must be left alone.
+export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget) {
+  const held = readHeld(api, repo, issue, owner);
+  if (held.has(LABEL_EXTERNAL)) return { done: false, held: true, reason: `${LABEL_EXTERNAL} was changed by hand after the workflow acted` };
   const tracker = isPureTracker(issue.body);
   if (tracker && budget.closures < 1) return { done: false, reason: 'closure limit reached' };
-  api(`repos/${repo}/issues/${issue.number}/comments`, { method: 'POST', fields: { body: commentBody(evidence, runUrl) } });
   api(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_EXTERNAL)}`, { method: 'DELETE' });
-  if (hasLabel(issue, LABEL_BLOCKED) && !otherBlockers(api, repo, issue)) {
+  if (hasLabel(issue, LABEL_BLOCKED) && !held.has(LABEL_BLOCKED) && !otherBlockers(api, repo, issue)) {
     api(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_BLOCKED)}`, { method: 'DELETE' });
   }
+  api(`repos/${repo}/issues/${issue.number}/comments`, { method: 'POST', fields: { body: commentBody(evidence, runUrl) } });
   if (tracker) {
     api(`repos/${repo}/issues/${issue.number}`, { method: 'PATCH', fields: { state: 'closed', state_reason: 'completed' } });
     budget.closures -= 1;
@@ -175,28 +212,36 @@ export function resolveIssue(api, repo, issue, evidence, runUrl, budget) {
   return { done: true, closed: tracker };
 }
 
-export function applyUpstream({ api, repo, owner, runUrl }) {
-  const budget = { closures: 1 };
-  const result = { resolved: [], check: [], waiting: [] };
+const message = (err) => String(err?.message ?? err).split('\n')[0].slice(0, 300);
+
+export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURES_PER_RUN }) {
+  const budget = { closures };
+  const result = { resolved: [], check: [], waiting: [], held: [], failed: [] };
   for (const issue of listOwnerBlockers(api, repo, owner)) {
-    const { upstream, watch } = parseBlockers(issue.body, repo);
-    if (upstream.length === 0) continue;
-    const states = upstreamStates(api, upstream);
-    const link = (u) => `https://github.com/${u.repo}/issues/${u.number}`;
-    const odd = states.filter((s) => s.status === 'check');
-    if (odd.length > 0) {
-      result.check.push({ issue: issue.number, reason: 'an upstream item was closed without being completed or merged, or could not be read', items: odd.map(link) });
-      continue;
+    try {
+      const { upstream, watch } = parseBlockers(issue.body, repo);
+      if (upstream.length === 0) continue;
+      const states = upstreamStates(api, upstream);
+      const link = (u) => `https://github.com/${u.repo}/issues/${u.number}`;
+      const odd = states.filter((s) => s.status === 'check');
+      if (odd.length > 0) {
+        result.check.push({ issue: issue.number, reason: 'an upstream item was closed without being completed or merged, or could not be read', items: odd.map(link) });
+        continue;
+      }
+      if (states.some((s) => s.status === 'open') || watch.length > 0) {
+        result.waiting.push({ issue: issue.number });
+        continue;
+      }
+      const evidence = ['Every upstream item this issue waits for is resolved (closed as completed, or merged):', ...states.map((s) => `- ${link(s)}`)];
+      const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget);
+      if (r.done) result.resolved.push({ issue: issue.number, closed: r.closed, evidence: states.map(link) });
+      else if (r.held) result.held.push({ issue: issue.number, reason: r.reason });
+      else result.waiting.push({ issue: issue.number, reason: r.reason });
+    } catch (err) {
+      result.failed.push({ issue: issue.number, error: message(err) });
     }
-    if (states.some((s) => s.status === 'open') || watch.length > 0) {
-      result.waiting.push({ issue: issue.number });
-      continue;
-    }
-    const evidence = ['Every upstream item this issue waits for is resolved (closed as completed, or merged):', ...states.map((s) => `- ${link(s)}`)];
-    const r = resolveIssue(api, repo, issue, evidence, runUrl, budget);
-    if (r.done) result.resolved.push({ issue: issue.number, closed: r.closed, evidence: states.map(link) });
-    else result.waiting.push({ issue: issue.number, reason: r.reason });
   }
+  result.closuresUsed = closures - budget.closures;
   return result;
 }
 
@@ -228,51 +273,51 @@ export function isMatchable(data) {
 
 // A match is certain only when the agent says so, the release exists in a watched repository, the quote is verbatim in its
 // notes, and the issue has exactly one Watch-for line and no unresolved upstream item. Anything else is a "please check".
-export function applyWatch({ api, repo, owner, runUrl, items }) {
-  const budget = { closures: 1 };
-  const result = { resolved: [], check: [] };
+export function applyWatch({ api, repo, owner, runUrl, items, closures = MAX_CLOSURES_PER_RUN }) {
+  const budget = { closures };
+  const result = { resolved: [], check: [], held: [], failed: [] };
   const handled = new Set();
   for (const item of items) {
     const number = Number(item.issue_number);
     if (!Number.isInteger(number) || number < 1 || handled.has(number)) continue;
     handled.add(number);
-    let issue;
     try {
-      issue = api(`repos/${repo}/issues/${number}`);
-    } catch {
-      continue;
+      const issue = api(`repos/${repo}/issues/${number}`);
+      if (!isEligible(issue, owner)) continue;
+      const release = parseReleaseUrl(item.release_url);
+      const quote = String(item.quote ?? '').trim();
+      const why = String(item.explanation ?? '').trim().slice(0, 500);
+      const checkEntry = (reason) => ({ issue: number, release_url: release ? item.release_url : null, reason, agent_explanation: why });
+      if (!release) {
+        result.check.push(checkEntry('no valid release link'));
+        continue;
+      }
+      let notes;
+      try {
+        notes = api(`repos/${release.repo}/releases/tags/${encodeURIComponent(release.tag)}`);
+      } catch {
+        result.check.push(checkEntry('the release could not be read'));
+        continue;
+      }
+      const { upstream, watch } = parseBlockers(issue.body, repo);
+      const certain =
+        item.certainty === 'certain' &&
+        quote.length > 0 &&
+        String(notes?.body ?? '').includes(quote) &&
+        watch.length === 1 &&
+        upstreamStates(api, upstream).every((u) => u.status === 'resolved');
+      if (!certain) {
+        result.check.push(checkEntry('possible match, not verified as certain'));
+        continue;
+      }
+      const evidence = [`Watched capability: ${watch[0]}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...quote.split('\n').map((l) => `> ${l}`)];
+      const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget);
+      if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url });
+      else if (r.held) result.held.push({ issue: number, reason: r.reason });
+      else result.check.push(checkEntry(r.reason));
+    } catch (err) {
+      result.failed.push({ issue: number, error: message(err) });
     }
-    if (!isEligible(issue, owner)) continue;
-    const release = parseReleaseUrl(item.release_url);
-    const quote = String(item.quote ?? '').trim();
-    const why = String(item.explanation ?? '').trim().slice(0, 500);
-    const checkEntry = (reason) => ({ issue: number, release_url: release ? item.release_url : null, reason, agent_explanation: why });
-    if (!release) {
-      result.check.push(checkEntry('no valid release link'));
-      continue;
-    }
-    let notes;
-    try {
-      notes = api(`repos/${release.repo}/releases/tags/${encodeURIComponent(release.tag)}`);
-    } catch {
-      result.check.push(checkEntry('the release could not be read'));
-      continue;
-    }
-    const { upstream, watch } = parseBlockers(issue.body, repo);
-    const certain =
-      item.certainty === 'certain' &&
-      quote.length > 0 &&
-      String(notes?.body ?? '').includes(quote) &&
-      watch.length === 1 &&
-      upstreamStates(api, upstream).every((u) => u.status === 'resolved');
-    if (!certain) {
-      result.check.push(checkEntry('possible match, not verified as certain'));
-      continue;
-    }
-    const evidence = [`Watched capability: ${watch[0]}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...quote.split('\n').map((l) => `> ${l}`)];
-    const r = resolveIssue(api, repo, issue, evidence, runUrl, budget);
-    if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url });
-    else result.check.push(checkEntry(r.reason));
   }
   return result;
 }
@@ -289,49 +334,62 @@ export function sinceDate(api, repo, workflowFile, now = new Date()) {
   return new Date(now.getTime() - DEFAULT_LOOKBACK_DAYS * 86400000).toISOString();
 }
 
+// Closures the upstream job used, read from its result file. A missing or unreadable file means the budget is unknown, so
+// nothing may be closed.
+export function closuresLeft(upstreamResultPath) {
+  try {
+    if (!upstreamResultPath || !existsSync(upstreamResultPath)) return 0;
+    const used = Number(JSON.parse(readFileSync(upstreamResultPath, 'utf8')).closuresUsed);
+    return Number.isInteger(used) && used >= 0 ? Math.max(0, MAX_CLOSURES_PER_RUN - used) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function writeJson(path, data) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
-function main(mode) {
-  const repo = process.env.GITHUB_REPOSITORY;
-  const owner = process.env.GITHUB_REPOSITORY_OWNER;
+function setOutput(env, name, value) {
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${name}=${value}\n`);
+}
+
+// Returns the process exit code. `env` and `api` are injectable so a test drives every mode without the network.
+export function main(mode, env = process.env, api = ghApi) {
+  const repo = env.GITHUB_REPOSITORY;
+  const owner = env.GITHUB_REPOSITORY_OWNER;
   if (!repo || !owner) throw new Error('GITHUB_REPOSITORY and GITHUB_REPOSITORY_OWNER are required');
-  const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
-  const out = process.env.BLOCKERS_OUT;
+  const runUrl = env.GITHUB_SERVER_URL && env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL}/${repo}/actions/runs/${env.GITHUB_RUN_ID}` : '';
+  const out = env.BLOCKERS_OUT;
   if (!out) throw new Error('BLOCKERS_OUT is required');
   if (mode === 'collect') {
-    const data = collect({ api: ghApi, repo, owner, since: sinceDate(ghApi, repo, process.env.BLOCKERS_WORKFLOW_FILE ?? 'issue-external-blockers.lock.yml') });
+    const data = collect({ api, repo, owner, since: sinceDate(api, repo, env.BLOCKERS_WORKFLOW_FILE ?? `${WORKFLOW_ID}.lock.yml`) });
     writeJson(out, data);
-    return;
-  }
-  if (mode === 'skip-if-empty') {
-    // Agent job, no network: skip the agent (no AI credits) when the collected data holds nothing to match.
-    const data = JSON.parse(readFileSync(out, 'utf8'));
-    if (!isMatchable(data) && process.env.GH_AW_SAFE_OUTPUTS) {
-      appendFileSync(process.env.GH_AW_SAFE_OUTPUTS, `${JSON.stringify({ type: 'noop', message: 'No Watch for line or no new release since the last run: nothing for the agent to match.' })}\n`);
-    }
-    return;
+    setOutput(env, 'matchable', isMatchable(data) ? 'true' : 'false');
+    return 0;
   }
   if (mode === 'apply-upstream') {
-    writeJson(out, applyUpstream({ api: ghApi, repo, owner, runUrl }));
-    return;
+    const result = applyUpstream({ api, repo, owner, runUrl });
+    writeJson(out, result);
+    setOutput(env, 'failed', result.failed.length > 0 ? 'true' : 'false');
+    return 0;
   }
   if (mode === 'apply-watch') {
-    const raw = JSON.parse(readFileSync(process.env.GH_AW_AGENT_OUTPUT, 'utf8'));
+    const raw = JSON.parse(readFileSync(env.GH_AW_AGENT_OUTPUT, 'utf8'));
     const items = (raw.items ?? []).filter((i) => i.type === 'watch_match');
-    writeJson(out, applyWatch({ api: ghApi, repo, owner, runUrl, items }));
-    return;
+    const result = applyWatch({ api, repo, owner, runUrl, items, closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT) });
+    writeJson(out, result);
+    return result.failed.length > 0 ? 1 : 0;
   }
   throw new Error(`unknown mode: ${mode}`);
 }
 
-if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('external-blockers.mjs')) {
+if (process.argv[1]?.endsWith('external-blockers.mjs')) {
   try {
-    main(process.argv[2]);
+    process.exitCode = main(process.argv[2]);
   } catch (err) {
     console.error(`external-blockers: ${err.message}`);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

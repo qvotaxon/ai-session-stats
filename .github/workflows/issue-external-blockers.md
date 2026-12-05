@@ -21,7 +21,10 @@ tools:
 env:
   BLOCKERS_OUT: /tmp/gh-aw/agent/blockers.json
 jobs:
+  # No Watch-for line or no new release since the last run: no agent run, no AI credits, no threat detection.
   agent:
+    needs: [apply_upstream]
+    if: needs.apply_upstream.outputs.matchable == 'true'
     timeout-minutes: 20
   # Deterministic, no AI: resolves blockers whose linked upstream issue or pull request is closed as completed or merged.
   # It runs before the agent and is the only job here besides the safe-output job that holds issues: write.
@@ -33,6 +36,8 @@ jobs:
       contents: read
       issues: write
       actions: read
+    outputs:
+      matchable: ${{ steps.collect.outputs.matchable }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -42,10 +47,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
       - name: Resolve blockers with a resolved upstream item
+        id: upstream
         env:
           BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-upstream.json
         run: node scripts/external-blockers.mjs apply-upstream
       - name: Collect Watch-for lines and new releases for the agent
+        id: collect
         env:
           BLOCKERS_OUT: ${{ runner.temp }}/blockers.json
         run: node scripts/external-blockers.mjs collect
@@ -55,21 +62,32 @@ jobs:
           name: external-blockers-collected
           path: ${{ runner.temp }}/blockers.json
           retention-days: 1
-      - name: Upload the result for the weekly planning run
+      - name: Upload the result for the weekly planning run and the watch job
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: external-blockers-upstream
           path: ${{ runner.temp }}/external-blockers-upstream.json
           retention-days: 30
+          if-no-files-found: ignore
+      - name: Fail visibly when a write failed
+        if: steps.upstream.outputs.failed == 'true'
+        run: |
+          echo "A write failed for at least one issue; see the result artifact." >&2
+          exit 1
 steps:
   - name: Download the collected data
     uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
     with:
       name: external-blockers-collected
       path: /tmp/gh-aw/agent
-  - name: Skip the agent when there is nothing to match
-    run: node scripts/external-blockers.mjs skip-if-empty
 safe-outputs:
+  # No issue-creating reports: they are writes outside the closed list of ADR-0018 and carry no marker.
+  report-failure-as-issue: false
+  report-missing-tool:
+    create-issue: false
+  report-incomplete:
+    create-issue: false
   jobs:
     watch-match:
       description: "Report that a release of Claude Code or the GitHub Copilot CLI matches the Watch-for line of a blocker issue. The workflow re-checks every field and acts only on a verified, certain match."
@@ -105,17 +123,25 @@ safe-outputs:
           with:
             persist-credentials: false
             sparse-checkout: scripts
+        - name: Download the upstream result, which holds the closures already used in this run
+          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          with:
+            name: external-blockers-upstream
+            path: ${{ runner.temp }}/upstream
         - name: Re-check every match and act on the certain ones
           env:
             GH_TOKEN: ${{ github.token }}
             BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-watch.json
+            BLOCKERS_UPSTREAM_RESULT: ${{ runner.temp }}/upstream/external-blockers-upstream.json
           run: node scripts/external-blockers.mjs apply-watch
         - name: Upload the result for the weekly planning run
+          if: always()
           uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
           with:
             name: external-blockers-watch
             path: ${{ runner.temp }}/external-blockers-watch.json
             retention-days: 30
+            if-no-files-found: ignore
 ---
 
 # Weekly external-blocker watch

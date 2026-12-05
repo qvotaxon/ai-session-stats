@@ -34,9 +34,10 @@ export const TRIAGE_TYPE = 'issue_triage_decide';
 // The only clean threat-detection verdict of gh-aw v1.2.2 is "success" (conclude_threat_detection.sh and
 // parse_threat_detection_results.cjs set success, warning, failure or skipped). Anything else blocks every write.
 export const CLEAN_DETECTION = 'success';
-// Logins that the Actions token writes as. ADR-0018 has an open TODO to confirm it with the first run; every other
-// actor counts as a change by hand, which errs on the side of not overwriting.
-export const WORKFLOW_ACTORS = new Set(['github-actions[bot]', 'github-actions']);
+// ADR-0018 has an open TODO: the login that the Actions token writes labels as is not confirmed. So the gate never
+// looks for that login. A label event by the owner is a change by hand; a label event by anyone else, whatever the
+// login, or by nobody, counts as a workflow write. That fails closed: a wrong guess about the login can only hold
+// more, never overwrite an owner change.
 
 const FAMILIES = ['type', 'area', 'priority', 'effort'];
 const SINGLE_VALUED = new Set(['type', 'priority', 'effort']);
@@ -64,12 +65,13 @@ export const eligibleForTriage = (issue, owner) => isOwnerOpenIssue(issue, owner
 //
 // In plain words:
 //  - A label that was ever removed (by anyone) is never added again.
-//  - A family is held, and gets no write, only when someone other than the workflow added or removed a label in it
-//    AFTER the workflow had written in that family. A change by the owner before any workflow write (for example a
-//    label swapped when the issue was filed) holds nothing, so the workflow may still fill or correct that family.
-//  - The workflow's own removal (during a correction) holds nothing, but it is recorded in `written`, and a family
-//    the workflow has written in is never corrected again.
-export function gateFromEvents(events) {
+//  - A family is held, and gets no write, only when the owner added or removed a label in it AFTER something other
+//    than the owner (the workflow, under any login, or an unknown actor) had written in that family. A change by the
+//    owner before any such write (for example a label swapped when the issue was filed) holds nothing, so the
+//    workflow may still fill or correct that family.
+//  - A write by anyone but the owner (including the workflow's own removal during a correction) holds nothing, but
+//    it is recorded in `written`, and a family that has been written in is never corrected again.
+export function gateFromEvents(events, owner) {
   const sorted = [...events].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const removed = new Set();
   const held = new Set();
@@ -78,8 +80,8 @@ export function gateFromEvents(events) {
     if (event.event === 'unlabeled') removed.add(event.label);
     const family = familyOf(event.label);
     if (!family) continue;
-    const byWorkflow = WORKFLOW_ACTORS.has(String(event.actor ?? '').toLowerCase());
-    if (byWorkflow) written.add(family);
+    const byOwner = event.actor != null && sameLogin(event.actor, owner);
+    if (!byOwner) written.add(family);
     else if (written.has(family)) held.add(family);
   }
   return { removed, held, written };
@@ -288,9 +290,9 @@ function listIssues({ repository, owner, issueNumber }) {
   return ghLines(['api', '--paginate', `repos/${repository}/issues?state=open&creator=${owner}&per_page=100`, '--jq', `.[] | select(.pull_request == null) | ${ISSUE_JQ}`]).map(normalise);
 }
 
-function fetchGate(repository, number) {
+function fetchGate(repository, number, owner) {
   const jq = '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, actor: .actor.login, label: .label.name, at: .created_at}';
-  return gateFromEvents(ghLines(['api', '--paginate', `repos/${repository}/issues/${number}/events?per_page=100`, '--jq', jq]));
+  return gateFromEvents(ghLines(['api', '--paginate', `repos/${repository}/issues/${number}/events?per_page=100`, '--jq', jq]), owner);
 }
 
 function fetchCatalogue(repository) {
@@ -321,7 +323,7 @@ function gatherCandidates({ repository, owner, issueNumber }) {
     if (!eligibleForTriage(issue, owner)) continue;
     // Only an issue with a missing family can become a candidate, so only those need their events read.
     const incomplete = FAMILIES.some((family) => !issue.labels.some((label) => familyOf(label) === family));
-    if (incomplete) gates[issue.number] = fetchGate(repository, issue.number);
+    if (incomplete) gates[issue.number] = fetchGate(repository, issue.number, owner);
   }
   const catalogue = fetchCatalogue(repository);
   return { issues, catalogue, allowed: allowedLabels(catalogue), ...selectCandidates({ issues, gates, owner, limit: MAX_CANDIDATES }) };

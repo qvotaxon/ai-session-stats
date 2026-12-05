@@ -130,6 +130,46 @@ test('planLabels: a label swapped by the owner at filing can still be corrected 
   assert.deepEqual(back.adds, [], 'the removed label is not re-added');
 });
 
+// Whatever login the Actions token writes as, any actor that is not the owner counts as a workflow write.
+for (const actor of ['some-app[bot]', 'app/github-actions', null, undefined]) {
+  test(`gate 3 fails closed: a label write by ${String(actor)} then an owner change holds the family`, () => {
+    for (const event of ['labeled', 'unlabeled']) {
+      const gate = gateFromEvents(
+        [
+          { event: 'labeled', actor, label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+          { event, actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+        ],
+        OWNER,
+      );
+      assert.deepEqual([...gate.held], ['priority'], event);
+      assert.deepEqual([...gate.written], ['priority']);
+    }
+  });
+
+  test(`gate 3 fails closed: from events through the candidate to the plan, no second correction after a write by ${String(actor)}`, () => {
+    const events = [
+      { event: 'unlabeled', actor, label: 'priority:could', at: '2026-01-02T00:00:00Z' },
+      { event: 'labeled', actor, label: 'priority:should', at: '2026-01-02T00:00:01Z' },
+    ];
+    const issues = [issue({ labels: ['priority:should'] })];
+    const { candidates } = selectCandidates({ issues, gates: { 10: gateFromEvents(events, OWNER) }, owner: OWNER, limit: 5 });
+    const plan = planLabels({ candidate: candidates[0], request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });
+    assert.deepEqual(plan.adds, []);
+    assert.equal(plan.correction, null);
+  });
+}
+
+test('gate 3: owner-only events before any write hold nothing, from events through the candidate to the plan', () => {
+  const events = [
+    { event: 'unlabeled', actor: OWNER, label: 'priority:could', at: '2026-01-01T00:00:00Z' },
+    { event: 'labeled', actor: OWNER, label: 'priority:should', at: '2026-01-01T00:00:01Z' },
+  ];
+  const issues = [issue({ labels: ['priority:should'] })];
+  const { candidates } = selectCandidates({ issues, gates: { 10: gateFromEvents(events, OWNER) }, owner: OWNER, limit: 5 });
+  const plan = planLabels({ candidate: candidates[0], request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });
+  assert.equal(plan.correction.next, 'priority:must');
+});
+
 test('planLabels: no correction in a family the workflow already wrote in', () => {
   const written = candidate({ labels: ['priority:should'], written: ['priority'] });
   const plan = planLabels({ candidate: written, request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });

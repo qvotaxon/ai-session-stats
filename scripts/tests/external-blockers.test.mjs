@@ -15,7 +15,7 @@ import {
   otherBlockers,
   isEligible,
   isMatchable,
-  isPureTracker,
+  closeWhenUnblocked,
   localDependsOn,
   parseBlockers,
   parseReleaseUrl,
@@ -93,10 +93,10 @@ test('parseReleaseUrl accepts only release pages of the watched repositories', (
   assert.equal(parseReleaseUrl('https://github.com/github/copilot-cli/releases/tag/v1/../x'), null);
 });
 
-test('pure tracker and local dependencies are read from the owner text only', () => {
-  assert.equal(isPureTracker('Pure tracker: yes'), true);
-  assert.equal(isPureTracker('> Pure tracker: yes'), false);
-  assert.equal(isPureTracker('nothing'), false);
+test('marked issue and local dependencies are read from the owner text only', () => {
+  assert.equal(closeWhenUnblocked('Close when unblocked: yes'), true);
+  assert.equal(closeWhenUnblocked('> Close when unblocked: yes'), false);
+  assert.equal(closeWhenUnblocked('nothing'), false);
   assert.deepEqual(localDependsOn('**Depends on:** #5, #7\n> Depends on: #99'), [5, 7]);
 });
 
@@ -150,8 +150,8 @@ test('applyUpstream leaves an open upstream, a not-planned upstream and a Watch-
   assert.deepEqual(r.waiting.map((c) => c.issue), [1, 3]);
 });
 
-test('applyUpstream closes at most one pure tracker per run, as completed', () => {
-  const body = 'https://github.com/vendor/tool/issues/12\nPure tracker: yes';
+test('applyUpstream closes at most one marked issue per run, as completed', () => {
+  const body = 'https://github.com/vendor/tool/issues/12\nClose when unblocked: yes';
   const api = fakeApi({
     [LIST]: [issue(10, body), issue(11, body)],
     'repos/vendor/tool/issues/12': { state: 'closed', state_reason: 'completed' },
@@ -227,8 +227,8 @@ test('applyWatch refuses an issue by another author, an unlabelled issue, and an
   assert.equal(r.check.length, 1);
 });
 
-test('applyWatch closes at most one pure tracker and handles an issue once', () => {
-  const tracker = (n) => issue(n, 'Watch for: licence info\nPure tracker: yes');
+test('applyWatch closes at most one marked issue and handles an issue once', () => {
+  const tracker = (n) => issue(n, 'Watch for: licence info\nClose when unblocked: yes');
   const api = fakeApi({ [`repos/${REPO}/issues/5`]: tracker(5), [`repos/${REPO}/issues/6`]: tracker(6), ...relRoutes('adds licence type') });
   const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem(), watchItem(), watchItem({ issue_number: 6 })] });
   assert.equal(api.calls.filter((c) => c.method === 'PATCH').length, 1);
@@ -265,7 +265,7 @@ test('heldLabels: owner re-adds or re-removes after the workflow acted are held;
 });
 
 test('applyUpstream leaves an issue alone, with no comment and no closure, when the owner re-added blocked:external', () => {
-  const body = 'https://github.com/vendor/tool/issues/12\nPure tracker: yes';
+  const body = 'https://github.com/vendor/tool/issues/12\nClose when unblocked: yes';
   const api = fakeApi({
     [LIST]: [issue(10, body)],
     'repos/vendor/tool/issues/12': { state: 'closed', state_reason: 'completed' },
@@ -321,7 +321,7 @@ test('closuresLeft and applyWatch share one closure limit per run', () => {
   assert.equal(closuresLeft(file), 0);
   writeFileSync(file, 'not json');
   assert.equal(closuresLeft(file), 0);
-  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info\nPure tracker: yes'), ...relRoutes('adds licence type') });
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info\nClose when unblocked: yes'), ...relRoutes('adds licence type') });
   const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem()], closures: 0 });
   assert.deepEqual(api.writes(), []);
   assert.deepEqual(r.check.map((c) => c.reason), ['closure limit reached']);
@@ -362,7 +362,7 @@ test('main apply-watch reads the upstream closure count, and exits non-zero when
   writeFileSync(agent, JSON.stringify({ items: [{ type: 'other' }, { type: 'watch_match', ...watchItem() }] }));
   const up = join(dir, 'up.json');
   writeFileSync(up, JSON.stringify({ closuresUsed: 1 }));
-  const tracker = issue(5, 'Watch for: licence info\nPure tracker: yes');
+  const tracker = issue(5, 'Watch for: licence info\nClose when unblocked: yes');
   const ok = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: tracker, ...relRoutes('adds licence type') }, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up, GH_AW_DETECTION_CONCLUSION: 'success' });
   assert.equal(ok.code, 0);
   assert.equal(ok.out.resolved.length, 0);

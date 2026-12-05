@@ -11,7 +11,7 @@
 //
 // Gates (ADR-0018): the target issue is open, authored by the repository owner and labelled blocked:external; a label the
 // owner changed by hand after a workflow acted is left alone (no label change, no comment, no closure); at most ONE issue is
-// closed per run across apply-upstream and apply-watch, and only a pure tracker, always as completed, after the evidence
+// closed per run across apply-upstream and apply-watch, and only an issue marked "Close when unblocked: yes", always as completed, after the evidence
 // comment. Issue bodies, release notes and the agent's output are untrusted: they are parsed or compared, never executed,
 // and only values this script validated reach a command.
 //
@@ -32,7 +32,7 @@ const DEFAULT_LOOKBACK_DAYS = 14;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const WATCH_LINE = /^[-*\s]*(?:\*\*)?Watch for:?(?:\*\*)?:?\s*(.+)$/i;
-const PURE_TRACKER_LINE = /^[-*\s]*(?:\*\*)?Pure tracker:?(?:\*\*)?:?\s*yes\s*$/im;
+const CLOSE_WHEN_UNBLOCKED_LINE = /^[-*\s]*(?:\*\*)?Close when unblocked:?(?:\*\*)?:?\s*yes\s*$/im;
 const UPSTREAM_URL = /github\.com\/([\w.-]+\/[\w.-]+)\/(issues|pull)\/(\d+)\b/g;
 const UPSTREAM_REF = /(?<![\w/])([\w.-]+\/[\w.-]+)#(\d+)\b/g;
 const LOCAL_DEPENDS = /^[-*\s]*(?:\*\*)?Depends on:?(?:\*\*)?:?(.*)$/i;
@@ -72,8 +72,8 @@ export function parseBlockers(body, thisRepo) {
   return { upstream: [...upstream.values()].filter((u) => u.repo.toLowerCase() !== here), watch };
 }
 
-export function isPureTracker(body) {
-  return ownLines(body).some((line) => PURE_TRACKER_LINE.test(line));
+export function closeWhenUnblocked(body) {
+  return ownLines(body).some((line) => CLOSE_WHEN_UNBLOCKED_LINE.test(line));
 }
 
 // Same-repository issue numbers named on a "Depends on" line.
@@ -227,7 +227,7 @@ export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget) 
   if (openForeignBlocker(nativeBlockers(api, repo, issue), repo)) {
     return { done: false, reason: 'a native blocker in another repository is not completed' };
   }
-  const tracker = isPureTracker(issue.body);
+  const tracker = closeWhenUnblocked(issue.body);
   if (tracker && budget.closures < 1) return { done: false, reason: 'closure limit reached' };
   api(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_EXTERNAL)}`, { method: 'DELETE' });
   if (hasLabel(issue, LABEL_BLOCKED) && !held.has(LABEL_BLOCKED) && !otherBlockers(api, repo, issue)) {

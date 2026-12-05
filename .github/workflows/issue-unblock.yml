@@ -54,5 +54,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_ACTION: ${{ github.event.action }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: node scripts/unblock-issues.mjs

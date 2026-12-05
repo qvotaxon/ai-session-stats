@@ -7,7 +7,8 @@ const OWNER = 'octo';
 
 const issue = (labels, extra = {}) => ({ number: 10, state: 'open', author: OWNER, labels, ...extra });
 const blocker = (number, state, stateReason = null) => ({ number, state, stateReason, ref: `#${number}` });
-const plan = (labels, blockers, extra) => planUnblock({ issue: issue(labels, extra), blockers, owner: OWNER });
+const plan = (labels, blockers, extra, reopened = false) =>
+  planUnblock({ issue: issue(labels, extra), blockers, owner: OWNER, reopened });
 
 test('parseDependsOn reads the header line, the heading section, URLs and other repositories', () => {
   const body = [
@@ -46,15 +47,19 @@ test('a blocker closed as not planned comments with the marker and adds needs-hu
   ]);
 });
 
-test('a reopened (open) blocker adds status:blocked, once', () => {
-  assert.deepEqual(plan(['agent-ready'], [blocker(1, 'open'), blocker(2, 'closed', 'completed')]).actions, [
+test('a reopened blocker adds status:blocked, once', () => {
+  assert.deepEqual(plan(['agent-ready'], [blocker(1, 'open'), blocker(2, 'closed', 'completed')], {}, true).actions, [
     { type: 'add-label', label: 'status:blocked' },
   ]);
-  assert.deepEqual(plan(['agent-ready', 'status:blocked'], [blocker(1, 'open')]).actions, []);
+  assert.deepEqual(plan(['agent-ready', 'status:blocked'], [blocker(1, 'open')], {}, true).actions, []);
+});
+
+test('an open blocker alone never adds status:blocked on a closed or manual run', () => {
+  assert.deepEqual(plan(['agent-ready'], [blocker(1, 'open'), blocker(2, 'closed', 'completed')]).actions, []);
 });
 
 test('an open blocker wins over a blocker closed for another reason', () => {
-  assert.deepEqual(plan(['agent-ready'], [blocker(1, 'open'), blocker(2, 'closed', 'not_planned')]).actions, [
+  assert.deepEqual(plan(['agent-ready'], [blocker(1, 'open'), blocker(2, 'closed', 'not_planned')], {}, true).actions, [
     { type: 'add-label', label: 'status:blocked' },
   ]);
 });
@@ -69,10 +74,24 @@ test('skips cross-repo, needs-human-decision, not agent-ready, closed, foreign a
   assert.match(plan(['agent-ready'], []).skip, /no native blockers/);
 });
 
-test('an issue that carries the "Filed by local agent" marker is not skipped (ADR-0018 scopes agent-filed issues in)', () => {
-  assert.deepEqual(plan(['agent-ready', 'status:blocked'], [blocker(1, 'closed', 'completed')], { body: 'Filed by local agent' }).actions, [
-    { type: 'remove-label', label: 'status:blocked' },
-  ]);
+test('an issue whose body starts with "Filed by local agent" is skipped; one with it further down, or without it, is not', () => {
+  const done = [blocker(1, 'closed', 'completed')];
+  const labels = ['agent-ready', 'status:blocked'];
+  assert.match(plan(labels, done, { body: 'Filed by local agent\n\n**Context**' }).skip, /local-agent marker/);
+  const remove = [{ type: 'remove-label', label: 'status:blocked' }];
+  assert.deepEqual(plan(labels, done, { body: '**Context**\nFiled by local agent' }).actions, remove);
+  assert.deepEqual(plan(labels, done, { body: ' Filed by local agent' }).actions, remove);
+  assert.deepEqual(plan(labels, done, { body: 'Context only' }).actions, remove);
+  assert.deepEqual(plan(labels, done, {}).actions, remove);
+});
+
+test('unblock reads the body of the target issue, so the marker skip applies end to end', async () => {
+  const issues = { 10: issue(['agent-ready', 'status:blocked'], { body: 'Filed by local agent\nText' }) };
+  const api = fakeApi(issues, { 10: [blocker(1, 'closed', 'completed')] });
+  const lines = [];
+  await unblock({ api, repository: REPO, owner: OWNER, issueNumber: 1, dryRun: false, log: (l) => lines.push(l) });
+  assert.deepEqual(api.writes, []);
+  assert.deepEqual(lines, ['#10: skipped (body starts with the local-agent marker)']);
 });
 
 function fakeApi(issues, edges, events = {}) {
@@ -125,7 +144,7 @@ test('owner removed needs-human-decision after the workflow added it: no label, 
 
 test('owner removed status:blocked by hand: it is not added again while a blocker is open', () => {
   const labelEvents = [ev('labeled', 'status:blocked', BOT), ev('unlabeled', 'status:blocked', OWNER)];
-  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents });
+  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents, reopened: true });
   assert.deepEqual(result.actions, []);
   assert.deepEqual(result.held, [{ type: 'add-label', label: 'status:blocked' }]);
 });
@@ -146,7 +165,7 @@ test('labels the workflow set itself are still managed by the workflow', () => {
 
 test('a label the owner added and removed again is held back (the owner removed it by hand)', () => {
   const labelEvents = [ev('labeled', 'status:blocked', OWNER), ev('unlabeled', 'status:blocked', OWNER)];
-  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents });
+  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents, reopened: true });
   assert.deepEqual(result.actions, []);
 });
 

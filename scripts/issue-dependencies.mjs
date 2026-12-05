@@ -16,6 +16,9 @@ import { execFileSync } from 'node:child_process';
 // ADR-0018: the first line of every comment a workflow writes.
 export const MARKER = 'Filed by issue-management workflow';
 
+// AGENTS.md: every agent-written issue body starts with this line; CONTRIBUTING.md "After a merge" skips those.
+export const AGENT_MARKER = 'Filed by local agent';
+
 export const LABELS = Object.freeze({
   blocked: 'status:blocked',
   ready: 'agent-ready',
@@ -97,8 +100,8 @@ export function handChanges(events, owner) {
 // handChanges. Returns { skip: reason } or { actions, held } (both possibly empty): held names the changes
 // withheld because the owner made the opposite change by hand. Mirrors CONTRIBUTING.md "After a merge",
 // plus the re-block and decision cases.
-export function planUnblock({ issue, blockers, owner, labelEvents = [] }) {
-  const plan = planFromState({ issue, blockers, owner });
+export function planUnblock({ issue, blockers, owner, labelEvents = [], reopened = false }) {
+  const plan = planFromState({ issue, blockers, owner, reopened });
   if (plan.skip) return plan;
   const { removedByHand, setByHand } = handChanges(labelEvents, owner);
   const withheld = (a) =>
@@ -114,18 +117,20 @@ export function planUnblock({ issue, blockers, owner, labelEvents = [] }) {
   return { actions, held };
 }
 
-function planFromState({ issue, blockers, owner }) {
+function planFromState({ issue, blockers, owner, reopened }) {
   const labels = labelNames(issue);
   if (issue.state !== 'open') return { skip: 'not open' };
   if (issue.author !== owner) return { skip: 'not authored by the owner' };
   if (labels.includes(LABELS.crossRepo)) return { skip: 'labelled cross-repo' };
+  if (String(issue.body ?? '').startsWith(AGENT_MARKER)) return { skip: 'body starts with the local-agent marker' };
   if (labels.includes(LABELS.needsDecision)) return { skip: 'labelled needs-human-decision' };
   if (!labels.includes(LABELS.ready)) return { skip: 'not labelled agent-ready' };
   if (blockers.length === 0) return { skip: 'no native blockers' };
 
   const blocked = labels.includes(LABELS.blocked);
   if (blockers.some((b) => b.state !== 'closed')) {
-    return { actions: blocked ? [] : [{ type: 'add-label', label: LABELS.blocked }] };
+    // Only a reopened blocker re-blocks; a closed or manual run never adds the label merely because one is open.
+    return { actions: reopened && !blocked ? [{ type: 'add-label', label: LABELS.blocked }] : [] };
   }
   const notCompleted = blockers.filter((b) => b.stateReason !== 'completed').sort((a, b) => a.number - b.number);
   if (notCompleted.length > 0) {
@@ -146,7 +151,7 @@ function planFromState({ issue, blockers, owner }) {
 
 // Evaluates the issues affected by a change and applies (or, with dryRun, only reports) the plans.
 // issueNumber set: the issues the changed issue blocks. Unset (manual run): every open agent-ready issue.
-export async function unblock({ api, repository, owner, issueNumber, dryRun, log }) {
+export async function unblock({ api, repository, owner, issueNumber, reopened = false, dryRun, log }) {
   const targets = issueNumber ? await api.blocking(issueNumber) : await api.listReadyIssues(owner);
   const results = [];
   for (const number of [...new Set(targets)].sort((a, b) => a - b)) {
@@ -157,12 +162,12 @@ export async function unblock({ api, repository, owner, issueNumber, dryRun, log
     }
     const blockers = await api.blockedBy(number);
     // The label events are read before any label is changed (ADR-0018, gate 3), and only when a change is possible.
-    const first = planUnblock({ issue, blockers, owner });
+    const first = planUnblock({ issue, blockers, owner, reopened });
     if (first.skip) {
       log(`#${number}: skipped (${first.skip})`);
       continue;
     }
-    const plan = first.actions.length === 0 ? first : planUnblock({ issue, blockers, owner, labelEvents: await api.labelEvents(number) });
+    const plan = first.actions.length === 0 ? first : planUnblock({ issue, blockers, owner, reopened, labelEvents: await api.labelEvents(number) });
     for (const action of plan.held) {
       log(`#${number}: left alone, the owner changed it by hand (${action.type === 'comment' ? 'comment' : `${action.type} ${action.label}`})`);
     }
@@ -258,7 +263,7 @@ export function ghApi(repository) {
     async getIssue(n) {
       try {
         const i = JSON.parse(gh(['api', `${base}/${n}`]));
-        return { id: i.id, number: i.number, state: i.state, author: i.user?.login, labels: i.labels };
+        return { id: i.id, number: i.number, state: i.state, author: i.user?.login, labels: i.labels, body: i.body };
       } catch (error) {
         if (String(error.stderr).includes('404')) return null;
         throw error;

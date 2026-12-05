@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.2](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.1...v1.8.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* bind the updater's provenance check to the release tag's commit and to main ([#231](https://github.com/qvotaxon/ai-session-stats/issues/231)) ([116ee41](https://github.com/qvotaxon/ai-session-stats/commit/116ee414ee7761de9baa2cf071c0029697ba4dea))
+* let the update-flow tests resolve the release tag ([#277](https://github.com/qvotaxon/ai-session-stats/issues/277)) ([deabc67](https://github.com/qvotaxon/ai-session-stats/commit/deabc6731403e7b3dd570e827ca94974aa464a2f))
+
 ## [1.8.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.0...v1.8.1) (2026-12-04)
 
 

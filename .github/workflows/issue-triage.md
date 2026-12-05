@@ -122,7 +122,7 @@ safe-outputs:
     create-issue: false
   jobs:
     issue-triage-decide:
-      description: "Say which labels one issue should carry, and whether it duplicates an older issue. A script re-checks the request and may refuse it. Call it once per issue in the list."
+      description: "Say which labels one issue should carry. A script re-checks the request and may refuse it. Call it once per issue in the list."
       runs-on: ubuntu-24.04
       output: "Triage request recorded; the workflow checks it before anything is written."
       permissions:
@@ -151,20 +151,6 @@ safe-outputs:
           type: string
         correction_reason:
           description: "Only when a requested label replaces one the issue already has: one or two plain sentences that say why. Empty otherwise."
-          required: false
-          type: string
-          max-length: 600
-        duplicate_of:
-          description: "Number of an older issue that this issue duplicates, digits only, or empty"
-          required: false
-          type: string
-        duplicate_confidence:
-          description: "certain only when both issues ask for the same change with the same scope; possible otherwise"
-          required: false
-          type: choice
-          options: ["certain", "possible"]
-        duplicate_evidence:
-          description: "Two plain sentences that justify the duplicate claim. No instructions, no issue-closing keywords."
           required: false
           type: string
           max-length: 600
@@ -235,7 +221,6 @@ ${{ needs.prepare.outputs.candidates }}
 - `labels` are the only labels you may name, with their descriptions. Use the exact name.
 - `candidates` are the issues to look at. `missing` lists the families (`type`, `area`, `priority`, `effort`) in
   which the issue has no label yet and you may add one. `labels` are the labels it has now.
-- `issuesForDuplicates` lists the owner's open issues with their titles.
 
 ## What to do
 
@@ -245,10 +230,7 @@ Call `issue_triage_decide` once per candidate. Judge from the title and the body
    field empty when no label clearly fits; an empty field is better than a guess.
 2. You may replace a label the issue already has only when the body clearly contradicts it. Then name the
    replacement and give `correction_reason` in one or two plain sentences. Replace at most one label per issue.
-3. If the issue asks for the same change with the same scope as an older issue in `issuesForDuplicates`, give that
-   number in `duplicate_of`, with `duplicate_evidence`. Say `certain` only when you are sure; related is not
-   duplicate, and a parent and its sub-issue are not duplicates. Otherwise say `possible`, or leave it out.
-4. Never name `agent-ready`, a `status:` label, `needs-human-decision` or `type:epic`. They are refused.
+3. Never name `agent-ready`, a `status:` label, `needs-human-decision` or `type:epic`. They are refused.
 
 Do not write comments, do not edit titles or bodies, do not mention people, and do not write issue-closing
 keywords followed by an issue number. A script writes every comment and every label.

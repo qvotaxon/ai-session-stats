@@ -41,14 +41,13 @@ const issue = (over = {}) => ({
   isPullRequest: false,
   ...over,
 });
-const emptyGate = { removed: new Set(), held: new Set(), reopened: false };
+const emptyGate = { removed: new Set(), held: new Set() };
 const candidate = (over = {}) => ({
   number: 10,
   title: 'A title',
   labels: [],
   held: [],
   removed: [],
-  reopened: false,
   ...over,
 });
 const request = (over = {}) => ({ issue: '10', ...over });
@@ -121,10 +120,6 @@ test('gate 3: labels the owner set when filing, before any workflow write, are n
   assert.equal(gate.removed.size, 0);
 });
 
-test('gate 3: a reopened event is recorded', () => {
-  assert.equal(gateFromEvents([{ event: 'reopened', actor: OWNER, at: '2026-01-01T00:00:00Z' }], OWNER).reopened, true);
-});
-
 test('selectCandidates skips other authors, epics and complete issues, honours held families and the cap', () => {
   const issues = [
     issue({ number: 1, labels: ['type:task', 'area:ci', 'priority:must', 'effort:S'] }),
@@ -134,7 +129,7 @@ test('selectCandidates skips other authors, epics and complete issues, honours h
     issue({ number: 5, labels: ['type:task', 'area:ci', 'priority:must'] }),
     issue({ number: 6, labels: [] }),
   ];
-  const gates = { 5: { removed: new Set(), held: new Set(['effort']), reopened: false } };
+  const gates = { 5: { removed: new Set(), held: new Set(['effort']) } };
   const result = selectCandidates({ issues, owner: OWNER, gates, limit: 10 });
   assert.deepEqual(result.candidates.map((c) => c.number), [2, 6]);
   assert.deepEqual(result.candidates[0].missing, ['area', 'priority', 'effort']);
@@ -254,51 +249,6 @@ test('correction comment starts with the marker, gives old, new and why, and neu
 test('no comment without a correction', () => {
   const [action] = decideTriage({ items: [request({ type_label: 'type:bug' })], candidates: [candidate()], owner: OWNER, allowed, dryRun: false, detection: 'success' });
   assert.equal(action.comment, null);
-});
-
-const dup = (over = {}) => ({ duplicate_of: '3', duplicate_confidence: 'certain', duplicate_evidence: 'Same change, same scope.', ...over });
-const canonicalOk = { 3: { number: 3, authorLogin: OWNER, isPullRequest: false } };
-
-test('a certain duplicate of an older owner issue closes with a link, state reason and marker comment', () => {
-  const [action] = decideTriage({ items: [request(dup())], candidates: [candidate()], owner: OWNER, allowed, canonicals: canonicalOk, dryRun: false, detection: 'success' });
-  assert.equal(action.duplicate.ok, true);
-  assert.deepEqual(action.duplicate.args, ['--reason', 'duplicate', '--duplicate-of', '3']);
-  assert.ok(action.duplicate.comment.startsWith(`${MARKER}\n`));
-  assert.match(action.duplicate.comment, /#3/);
-});
-
-test('a duplicate is only reported, not closed, when uncertain, newer, foreign, a pull request, missing, protected or reopened', () => {
-  const cases = [
-    [dup({ duplicate_confidence: 'possible' }), canonicalOk, candidate()],
-    [dup({ duplicate_of: '30' }), { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } }, candidate()],
-    [dup(), { 3: { number: 3, authorLogin: 'someone', isPullRequest: false } }, candidate()],
-    [dup(), { 3: { number: 3, authorLogin: OWNER, isPullRequest: true } }, candidate()],
-    [dup(), {}, candidate()],
-    [dup(), canonicalOk, candidate({ labels: ['agent-ready'] })],
-    [dup(), canonicalOk, candidate({ labels: ['needs-human-decision'] })],
-    [dup(), canonicalOk, candidate({ reopened: true })],
-  ];
-  for (const [item, canonicals, cand] of cases) {
-    const [action] = decideTriage({ items: [request(item)], candidates: [cand], owner: OWNER, allowed, canonicals, dryRun: false, detection: 'success' });
-    assert.equal(action.duplicate?.ok ?? false, false);
-    assert.equal(action.possibleDuplicate, Number(item.duplicate_of));
-  }
-});
-
-test('at most one duplicate closure per run, and none in dry run', () => {
-  const two = decideTriage({
-    items: [request(dup()), request({ ...dup(), issue: '11' })],
-    candidates: [candidate(), candidate({ number: 11 })],
-    owner: OWNER,
-    allowed,
-    canonicals: canonicalOk,
-    dryRun: false,
-    detection: 'success',
-  });
-  assert.deepEqual(two.map((a) => a.duplicate?.ok ?? false), [true, false]);
-  assert.equal(two[1].possibleDuplicate, 3);
-  const [dry] = decideTriage({ items: [request(dup())], candidates: [candidate()], owner: OWNER, allowed, canonicals: canonicalOk, dryRun: true, detection: 'success' });
-  assert.equal(dry.status, 'dry-run');
 });
 
 test('sanitizeText strips controls, mentions, html and closing keywords, and caps the length', () => {

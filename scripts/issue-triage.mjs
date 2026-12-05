@@ -6,14 +6,15 @@
 //            `type:`, `area:`, `priority:` or `effort:` label in a family the owner has not changed by hand, and builds
 //            the prompt data. The agent runs only when there is such an issue. Writes the report for the weekly run.
 //   apply    After the agent (custom safe-output job). Re-collects from scratch, re-checks every request of the agent
-//            against the gates below, writes labels before comments, and closes at most one certain duplicate.
+//            against the gates below, and writes labels before comments. It closes nothing: duplicates belong to the
+//            weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
 //   project  After `apply` (own job, the only one that holds the Project token). Adds the owner's open issues to the
 //            backlog Project and fills Status, Priority and Effort where the field is empty. No agent output is an
 //            input: the values come from the issue's labels.
 //
 // Gates (ADR-0018, "Enforcement"):
 //   1  every target is an open issue authored by the repository owner (epics get no label triage);
-//   2  a duplicate closure names an older, owner-authored issue and is certain, and only one is closed per run;
+//   2  (closures: not used by this workflow)
 //   3  no label change touches a label the owner changed by hand (gateFromEvents);
 //   4  Project writes set only Status, Priority and Effort, only where the field is empty (planProjectFields);
 //   5  every Project write goes to the backlog Project, built from the owner and a fixed number and checked against
@@ -59,18 +60,13 @@ const isOwnerOpenIssue = (issue, owner) => issue.state === 'open' && !issue.isPu
 export const eligibleForProject = (issue, owner) => isOwnerOpenIssue(issue, owner);
 export const eligibleForTriage = (issue, owner) => isOwnerOpenIssue(issue, owner) && !issue.labels.includes('type:epic');
 
-// Gate 3. events: { event, actor, label, at } for labeled, unlabeled and reopened.
+// Gate 3. events: { event, actor, label, at } for labeled and unlabeled.
 export function gateFromEvents(events) {
   const sorted = [...events].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const removed = new Set();
   const held = new Set();
   const workflowWrote = new Set();
-  let reopened = false;
   for (const event of sorted) {
-    if (event.event === 'reopened') {
-      reopened = true;
-      continue;
-    }
     const family = familyOf(event.label);
     if (event.event === 'unlabeled') {
       removed.add(event.label);
@@ -82,14 +78,14 @@ export function gateFromEvents(events) {
     if (byWorkflow) workflowWrote.add(family);
     else if (workflowWrote.has(family)) held.add(family);
   }
-  return { removed, held, reopened };
+  return { removed, held };
 }
 
 export function selectCandidates({ issues, gates, owner, limit }) {
   const all = [];
   for (const issue of issues) {
     if (!eligibleForTriage(issue, owner)) continue;
-    const gate = gates[issue.number] ?? { removed: new Set(), held: new Set(), reopened: false };
+    const gate = gates[issue.number] ?? { removed: new Set(), held: new Set() };
     const missing = FAMILIES.filter((family) => !gate.held.has(family) && !issue.labels.some((label) => familyOf(label) === family));
     if (missing.length === 0) continue;
     all.push({
@@ -100,7 +96,6 @@ export function selectCandidates({ issues, gates, owner, limit }) {
       missing,
       held: [...gate.held],
       removed: [...gate.removed],
-      reopened: gate.reopened,
     });
   }
   return { candidates: all.slice(0, limit), remaining: Math.max(0, all.length - limit) };
@@ -178,37 +173,8 @@ export function hasCorrectionComment(comments, correction) {
   );
 }
 
-// Gate 2 for one request. canonical is what the API said about the named original, or undefined.
-function planDuplicate({ item, number, candidate, canonicals, owner, closures, runUrl }) {
-  const original = asNumber(item.duplicate_of);
-  if (original === null) return { possibleDuplicate: null, duplicate: null };
-  const refuse = (reason) => ({ possibleDuplicate: original, duplicate: { ok: false, reason } });
-  const evidence = sanitizeText(item.duplicate_evidence, 600);
-  const canonical = canonicals[original];
-  const labels = candidate.labels;
-  if (item.duplicate_confidence !== 'certain') return refuse('not certain');
-  if (!evidence) return refuse('no evidence');
-  if (original >= number) return refuse('the original must be an older issue');
-  if (!canonical || canonical.number !== original || canonical.isPullRequest || !sameLogin(canonical.authorLogin, owner)) {
-    return refuse('the original is not an issue authored by the owner');
-  }
-  if (labels.includes('agent-ready') || labels.includes('needs-human-decision')) return refuse('the issue is waiting for the owner');
-  if (candidate.reopened) return refuse('the issue was reopened by the owner');
-  if (closures.count >= 1) return refuse('only one closure per run');
-  closures.count += 1;
-  return {
-    possibleDuplicate: original,
-    duplicate: {
-      ok: true,
-      of: original,
-      args: ['--reason', 'duplicate', '--duplicate-of', String(original)],
-      comment: `${MARKER}\n\nClosing as a duplicate of #${original}.\n\nEvidence: ${evidence}${runUrl ? `\n\n[Workflow run](${runUrl})` : ''}`,
-    },
-  };
-}
-
 // Pure: decides what to do with the agent's requests. One entry per request, in order.
-export function decideTriage({ items, candidates, owner, allowed, canonicals = {}, dryRun, detection, runUrl = '' }) {
+export function decideTriage({ items, candidates, allowed, dryRun, detection, runUrl = '' }) {
   const verdict = String(detection ?? '').trim();
   if (verdict !== CLEAN_DETECTION) {
     const reason = `threat detection verdict is "${verdict || 'missing'}", not "${CLEAN_DETECTION}"`;
@@ -216,7 +182,6 @@ export function decideTriage({ items, candidates, owner, allowed, canonicals = {
   }
   const byNumber = new Map(candidates.map((candidate) => [candidate.number, candidate]));
   const seen = new Set();
-  const closures = { count: 0 };
   return items.map((item) => {
     const number = asNumber(item.issue);
     const candidate = number === null ? undefined : byNumber.get(number);
@@ -224,7 +189,6 @@ export function decideTriage({ items, candidates, owner, allowed, canonicals = {
     if (seen.has(number)) return { issue: number, status: 'rejected', reason: 'a second request for the same issue' };
     seen.add(number);
     const plan = planLabels({ candidate, request: item, allowed });
-    const { possibleDuplicate, duplicate } = planDuplicate({ item, number, candidate, canonicals, owner, closures, runUrl });
     return {
       issue: number,
       status: dryRun ? 'dry-run' : 'apply',
@@ -233,8 +197,6 @@ export function decideTriage({ items, candidates, owner, allowed, canonicals = {
       correction: plan.correction,
       comment: plan.correction ? correctionComment(plan.correction, runUrl) : null,
       rejected: plan.rejected,
-      possibleDuplicate,
-      duplicate,
     };
   });
 }
@@ -320,7 +282,7 @@ function listIssues({ repository, owner, issueNumber }) {
 }
 
 function fetchGate(repository, number) {
-  const jq = '.[] | select(.event == "labeled" or .event == "unlabeled" or .event == "reopened") | {event, actor: .actor.login, label: .label.name, at: .created_at}';
+  const jq = '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, actor: .actor.login, label: .label.name, at: .created_at}';
   return gateFromEvents(ghLines(['api', '--paginate', `repos/${repository}/issues/${number}/events?per_page=100`, '--jq', jq]));
 }
 
@@ -373,10 +335,6 @@ function collect(outDir) {
   const prompt = {
     labels: catalogue.filter((label) => allowed.has(label.name)).map((label) => ({ name: label.name, description: label.description ?? '' })),
     candidates: candidates.map((c) => ({ number: c.number, title: c.title, body: c.body.slice(0, MAX_BODY_CHARS), labels: c.labels, missing: c.missing })),
-    issuesForDuplicates: issues
-      .filter((issue) => eligibleForProject(issue, environment.owner))
-      .slice(0, 150)
-      .map((issue) => ({ number: issue.number, title: issue.title })),
   };
   const promptText = JSON.stringify(prompt);
   const fits = promptText.length < MAX_PROMPT_CHARS;
@@ -404,27 +362,12 @@ function collect(outDir) {
   setOutput('dry_run', String(environment.dryRun));
 }
 
-function fetchCanonicals(repository, items) {
-  const canonicals = {};
-  for (const item of items) {
-    const original = asNumber(item.duplicate_of);
-    if (original === null || original in canonicals) continue;
-    try {
-      const data = ghJson(['api', `repos/${repository}/issues/${original}`]);
-      canonicals[original] = { number: data.number, authorLogin: data.user?.login, isPullRequest: Boolean(data.pull_request) };
-    } catch {
-      canonicals[original] = null;
-    }
-  }
-  return canonicals;
-}
-
 const firstLine = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 200);
 
 // Writes one planned action. The label write comes before the comment, so a failed write cannot repeat a comment;
 // every step has its own failure record.
 function execute(action, repository) {
-  const record = { issue: action.issue, status: 'applied', adds: action.adds, removes: action.removes, commented: false, closed: false };
+  const record = { issue: action.issue, status: 'applied', adds: action.adds, removes: action.removes, commented: false };
   const base = `repos/${repository}/issues/${action.issue}`;
   try {
     if (action.adds.length > 0) gh(['api', '-X', 'POST', `${base}/labels`, ...action.adds.flatMap((name) => ['-f', `labels[]=${name}`])]);
@@ -436,10 +379,6 @@ function execute(action, repository) {
         record.commented = true;
       }
     }
-    if (action.duplicate?.ok) {
-      gh(['issue', 'close', String(action.issue), '--repo', repository, ...action.duplicate.args, '--comment', action.duplicate.comment]);
-      record.closed = true;
-    }
   } catch (error) {
     record.status = 'failed';
     record.error = firstLine(error);
@@ -449,7 +388,7 @@ function execute(action, repository) {
 
 export function apply(agentOutputPath, outDir) {
   const environment = readEnvironment();
-  const { repository, owner, dryRun, runUrl } = environment;
+  const { repository, dryRun, runUrl } = environment;
   mkdirSync(outDir, { recursive: true });
   const results = [];
   let failed = false;
@@ -457,16 +396,15 @@ export function apply(agentOutputPath, outDir) {
     const parsed = JSON.parse(readFileSync(agentOutputPath, 'utf8'));
     const items = (parsed.items ?? []).filter((item) => item.type === TRIAGE_TYPE);
     const { candidates, allowed } = gatherCandidates(environment);
-    const canonicals = fetchCanonicals(repository, items);
-    const planned = decideTriage({ items, candidates, owner, allowed, canonicals, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
+    const planned = decideTriage({ items, candidates, allowed, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
     for (const action of planned) {
       if (action.status !== 'apply') {
-        results.push({ issue: action.issue, status: action.status, adds: action.adds, removes: action.removes, correction: action.correction, possibleDuplicate: action.possibleDuplicate, wouldClose: action.duplicate?.ok === true, reason: action.reason, rejected: action.rejected });
+        results.push({ issue: action.issue, status: action.status, adds: action.adds, removes: action.removes, correction: action.correction, reason: action.reason, rejected: action.rejected });
         continue;
       }
       const record = execute(action, repository);
       if (record.status === 'failed') failed = true;
-      results.push({ ...record, correction: action.correction, possibleDuplicate: action.possibleDuplicate, rejected: action.rejected });
+      results.push({ ...record, correction: action.correction, rejected: action.rejected });
     }
   } catch (error) {
     failed = true;

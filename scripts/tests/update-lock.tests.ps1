@@ -77,9 +77,27 @@ function Invoke-FailingUpdate {
     Assert $state.DialogReached 'The updater did not reach its error dialog.'
 }
 
+# The installed application carries a version resource, as a real install does. The assembly is compiled in a child
+# process: this file shadows Add-Type, and a child keeps the test process from loading (and locking) the file.
+$installedDll = Join-Path $installPath 'SessionInsights.Web.dll'
+function Set-InstalledVersion([string] $version) {
+    Remove-Item -LiteralPath $installedDll -Force -ErrorAction SilentlyContinue
+    $env:FIXTURE_DLL = $installedDll
+    $env:FIXTURE_SOURCE = "using System.Reflection; [assembly: AssemblyInformationalVersion(`"$version`")] [assembly: AssemblyFileVersion(`"$version.0`")] [assembly: AssemblyVersion(`"$version.0`")] public class InstalledVersionFixture { }"
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command 'Add-Type -TypeDefinition $env:FIXTURE_SOURCE -OutputAssembly $env:FIXTURE_DLL' | Out-Null
+    } finally {
+        Remove-Item Env:\FIXTURE_DLL -ErrorAction SilentlyContinue
+        Remove-Item Env:\FIXTURE_SOURCE -ErrorAction SilentlyContinue
+    }
+    $read = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($installedDll).ProductVersion
+    if ($read -ne $version) { throw "The fixture assembly reads back as '$read', not '$version'." }
+}
+
 try {
     New-Item -ItemType Directory -Path $installPath -Force | Out-Null
     New-Item -ItemType File -Path (Join-Path $installPath 'SessionInsights.Web.exe') | Out-Null
+    if ($env:OS -eq 'Windows_NT') { Set-InstalledVersion '1.0.3' }   # older than the requested v1.0.4
     $state.VerifierInstalled = $true   # the lock and download-failure cases below are about something else
     Invoke-FailingUpdate
     Assert ($state.TaskChanges -eq 4) 'The failed updater did not stop and restore the tray.'
@@ -229,6 +247,27 @@ try {
     Assert ($log -like '*Build provenance verified*') 'A verified archive was not logged as verified.'
     Assert ($log -like '*Tag v1.0.4 points to commit 0123456789abcdef0123456789abcdef01234567*') 'The commit of the release tag was not resolved before verification.'
     Assert ($log -like '*Unexpected assembly load*') 'A verified archive did not proceed to extraction.'
+
+    # The installed version is read before anything is downloaded. An install whose version cannot be read, and a
+    # requested release that is not newer than the installed one, are refused with nothing downloaded; the tray that was
+    # stopped for the update is restored (two stops and starts in all), and the install is left alone.
+    if ($env:OS -eq 'Windows_NT') {
+        Set-FlowVerifier 0 'Verification succeeded!'
+        Remove-Item -LiteralPath $installedDll -Force
+        $log = Invoke-FlowCase 'An installed version that cannot be read' $true $true
+        Assert ($log -like '*SessionInsights-Setup.exe*' -and $log -like '*the update was not applied*') 'An unreadable installed version was not reported with the run-Setup message.'
+        Assert ($state.Downloads -eq 0) 'The updater downloaded the release although the installed version cannot be read.'
+        Assert ($state.TaskChanges -eq 4) 'An unreadable installed version did not leave the tray restored.'
+        Assert ($log -notlike '*Unexpected assembly load*') 'The update continued although the installed version cannot be read.'
+
+        Set-InstalledVersion '1.0.4'
+        $log = Invoke-FlowCase 'A requested release equal to the installed version' $true $true
+        Assert ($log -like '*newer*' -and $log -like '*the update was not applied*') 'A release equal to the installed version was not refused as not newer.'
+        Assert ($state.Downloads -eq 0) 'The updater downloaded a release that is not newer than the installed version.'
+        Assert ($state.TaskChanges -eq 4) 'A release that is not newer did not leave the tray restored.'
+        Assert ($log -notlike '*Unexpected assembly load*') 'The update continued although the release is not newer.'
+        Set-InstalledVersion '1.0.3'
+    }
 } finally {
     Remove-Item Env:\GH_FLOW_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_FLOW_OUTPUT -ErrorAction SilentlyContinue

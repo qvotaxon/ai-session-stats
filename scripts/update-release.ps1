@@ -408,7 +408,7 @@ function Assert-ArchiveVersion([string] $ExpectedTag, [string] $archiveVersion) 
 }
 
 try {
-    $oldTrayInstalled =[bool](Get-ScheduledTask -TaskName 'SessionInsightsTray' -ErrorAction SilentlyContinue)
+    $oldTrayInstalled = [bool](Get-ScheduledTask -TaskName 'SessionInsightsTray' -ErrorAction SilentlyContinue)
     if ($ExpectedTag -notmatch '^v\d+\.\d+\.\d+$') {
         throw 'The requested release tag is invalid.'
     }

@@ -84,10 +84,13 @@ steps:
 safe-outputs:
   # No issue-creating reports: they are writes outside the closed list of ADR-0018 and carry no marker.
   report-failure-as-issue: false
+  report-failed-jobs: false
   report-missing-tool:
     create-issue: false
   report-incomplete:
     create-issue: false
+  threat-detection:
+    report-as-issue: false
   jobs:
     watch-match:
       description: "Report that a release of Claude Code or the GitHub Copilot CLI matches the Watch-for line of a blocker issue. The workflow re-checks every field and acts only on a verified, certain match."

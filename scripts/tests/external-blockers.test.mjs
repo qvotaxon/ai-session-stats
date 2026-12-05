@@ -35,7 +35,7 @@ function fakeApi(routes) {
   const api = (path, opts = {}) => {
     calls.push({ path, method: opts.method ?? 'GET', fields: opts.fields });
     const key = path.split('?')[0];
-    if (key.endsWith('/events') && !(key in routes)) return [];
+    if ((key.endsWith('/events') || key.endsWith('/dependencies/blocked_by')) && !(key in routes) && !(path in routes)) return [];
     if (!(key in routes) && !(path in routes)) {
       if ((opts.method ?? 'GET') !== 'GET') return null;
       throw new Error(`no route ${path}`);
@@ -295,7 +295,7 @@ test('otherBlockers: only a blocker closed as completed lets status:blocked go',
   assert.equal(otherBlockers(route([{ state: 'closed', state_reason: 'not_planned' }]), REPO, i), true);
   assert.equal(otherBlockers(route([{ state: 'open' }]), REPO, i), true);
   assert.equal(otherBlockers(route([]), REPO, issue(10, 'Depends on: #7')), true);
-  assert.equal(otherBlockers(fakeApi({}), REPO, i), true);
+  assert.equal(otherBlockers(fakeApi({ [`repos/${REPO}/issues/10/dependencies/blocked_by`]: boom }), REPO, i), true);
 });
 
 test('a failing write is recorded per issue, the next issue is still handled, and no comment follows a failed label write', () => {
@@ -331,8 +331,9 @@ function runMain(mode, routes, extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'eb-'));
   const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: OWNER, BLOCKERS_OUT: join(dir, 'out.json'), GITHUB_OUTPUT: join(dir, 'gh-output'), ...extraEnv };
   writeFileSync(env.GITHUB_OUTPUT, '');
-  const code = main(mode, env, fakeApi(routes));
-  return { code, output: readFileSync(env.GITHUB_OUTPUT, 'utf8'), out: JSON.parse(readFileSync(env.BLOCKERS_OUT, 'utf8')) };
+  const api = fakeApi(routes);
+  const code = main(mode, env, api);
+  return { code, calls: api.calls, output: readFileSync(env.GITHUB_OUTPUT, 'utf8'), out: JSON.parse(readFileSync(env.BLOCKERS_OUT, 'utf8')) };
 }
 
 test('main collect sets matchable=true only with a Watch-for issue and a new release (this output gates the agent job)', () => {
@@ -362,10 +363,64 @@ test('main apply-watch reads the upstream closure count, and exits non-zero when
   const up = join(dir, 'up.json');
   writeFileSync(up, JSON.stringify({ closuresUsed: 1 }));
   const tracker = issue(5, 'Watch for: licence info\nPure tracker: yes');
-  const ok = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: tracker, ...relRoutes('adds licence type') }, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up });
+  const ok = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: tracker, ...relRoutes('adds licence type') }, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up, GH_AW_DETECTION_CONCLUSION: 'success' });
   assert.equal(ok.code, 0);
   assert.equal(ok.out.resolved.length, 0);
   assert.equal(ok.out.check[0].reason, 'closure limit reached');
-  const bad = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: boom }, { GH_AW_AGENT_OUTPUT: agent });
+  const bad = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: boom }, { GH_AW_AGENT_OUTPUT: agent, GH_AW_DETECTION_CONCLUSION: 'success' });
   assert.equal(bad.code, 1);
+});
+
+test('main apply-watch writes nothing and exits 1 unless the detection verdict is exactly success', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem() }] }));
+  const up = join(dir, 'up.json');
+  writeFileSync(up, JSON.stringify({ closuresUsed: 0 }));
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes('adds licence type') };
+  const base = { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up };
+  for (const verdict of ['warning', 'failure', 'skipped', '', 'SUCCESS', 'success-ish', undefined]) {
+    const r = runMain('apply-watch', routes, verdict === undefined ? base : { ...base, GH_AW_DETECTION_CONCLUSION: verdict });
+    assert.equal(r.code, 1, `verdict ${verdict}`);
+    assert.deepEqual(r.calls, [], `verdict ${verdict}`);
+    assert.deepEqual(r.out.resolved, []);
+    assert.equal(r.out.check.length, 1);
+    assert.match(r.out.check[0].reason, /threat detection/);
+  }
+  const ok = runMain('apply-watch', routes, { ...base, GH_AW_DETECTION_CONCLUSION: ' success\n' });
+  assert.equal(ok.code, 0);
+  assert.equal(ok.out.resolved.length, 1);
+});
+
+test('events are read in pages so the newest hand change is seen; an issue with too many events is held (fail closed)', () => {
+  const filler = Array.from({ length: 100 }, () => ev('labeled', 'priority:should', BOT));
+  const body = 'https://github.com/vendor/tool/issues/12';
+  const up = { 'repos/vendor/tool/issues/12': { state: 'closed', state_reason: 'completed' } };
+  const paged = fakeApi({
+    [LIST]: [issue(10, body)],
+    ...up,
+    [`repos/${REPO}/issues/10/events?per_page=100&page=1`]: [ev('labeled', 'blocked:external', OWNER), ev('unlabeled', 'blocked:external', BOT), ...filler.slice(2)],
+    [`repos/${REPO}/issues/10/events?per_page=100&page=2`]: [ev('labeled', 'blocked:external', OWNER)],
+  });
+  const r = applyUpstream({ api: paged, repo: REPO, owner: OWNER });
+  assert.deepEqual(paged.writes(), []);
+  assert.deepEqual(r.held.map((h) => h.issue), [10]);
+  const routes = { [LIST]: [issue(10, body)], ...up };
+  for (let p = 1; p <= 10; p += 1) routes[`repos/${REPO}/issues/10/events?per_page=100&page=${p}`] = filler;
+  const endless = fakeApi(routes);
+  const r2 = applyUpstream({ api: endless, repo: REPO, owner: OWNER });
+  assert.deepEqual(endless.writes(), []);
+  assert.deepEqual(r2.held.map((h) => h.issue), [10]);
+});
+
+test('an open native blocker in another repository keeps blocked:external; a completed one does not', () => {
+  const body = 'https://github.com/vendor/tool/issues/12';
+  const base = { [LIST]: [issue(10, body)], 'repos/vendor/tool/issues/12': { state: 'closed', state_reason: 'completed' } };
+  const dep = `repos/${REPO}/issues/10/dependencies/blocked_by`;
+  const foreign = fakeApi({ ...base, [dep]: [{ number: 4, state: 'open', repository_url: 'https://api.github.com/repos/other/lib' }] });
+  const r = applyUpstream({ api: foreign, repo: REPO, owner: OWNER });
+  assert.deepEqual(foreign.writes(), []);
+  assert.equal(r.waiting[0].issue, 10);
+  const done = fakeApi({ ...base, [dep]: [{ number: 4, state: 'closed', state_reason: 'completed', repository_url: 'https://api.github.com/repos/other/lib' }] });
+  assert.equal(applyUpstream({ api: done, repo: REPO, owner: OWNER }).resolved.length, 1);
 });

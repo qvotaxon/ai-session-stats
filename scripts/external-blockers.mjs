@@ -131,8 +131,19 @@ export function heldLabels(events, owner) {
   return held;
 }
 
+const EVENT_PAGE = 100;
+const MAX_EVENT_PAGES = 10;
+
+// Every event of the issue, oldest first, so the newest hand change is never dropped. If the issue has more events than
+// the pages allow, fail closed: both labels count as held.
 function readHeld(api, repo, issue, owner) {
-  return heldLabels(api(`repos/${repo}/issues/${issue.number}/events?per_page=100`) ?? [], owner);
+  const events = [];
+  for (let page = 1; page <= MAX_EVENT_PAGES; page += 1) {
+    const batch = api(`repos/${repo}/issues/${issue.number}/events?per_page=${EVENT_PAGE}&page=${page}`) ?? [];
+    events.push(...batch);
+    if (batch.length < EVENT_PAGE) return heldLabels(events, owner);
+  }
+  return new Set([LABEL_EXTERNAL, LABEL_BLOCKED]);
 }
 
 // The release the agent names must be a release page of a watched repository; returns { repo, tag } or null.
@@ -181,10 +192,25 @@ function upstreamStates(api, upstream) {
 
 // True unless every other blocker is closed as COMPLETED (CONTRIBUTING.md "After a merge"): an open one, one closed as
 // not planned, or an error all keep status:blocked.
+const done = (d) => d.state === 'closed' && d.state_reason === 'completed';
+
+function nativeBlockers(api, repo, issue) {
+  return api(`repos/${repo}/issues/${issue.number}/dependencies/blocked_by?per_page=100`) ?? [];
+}
+
+// A native blocker that lives in another repository and is not completed: the docs do not say whether such dependencies
+// exist, so the workflow never resolves an issue that has one.
+export function openForeignBlocker(native, repo) {
+  const here = `/repos/${String(repo).toLowerCase()}`;
+  return native.some((d) => {
+    const url = String(d.repository_url ?? '').toLowerCase();
+    return url !== '' && !url.endsWith(here) && !done(d);
+  });
+}
+
 export function otherBlockers(api, repo, issue) {
-  const done = (d) => d.state === 'closed' && d.state_reason === 'completed';
   try {
-    const native = api(`repos/${repo}/issues/${issue.number}/dependencies/blocked_by?per_page=100`) ?? [];
+    const native = nativeBlockers(api, repo, issue);
     if (!native.every(done)) return true;
     return !localDependsOn(issue.body).every((n) => done(api(`repos/${repo}/issues/${n}`)));
   } catch {
@@ -198,6 +224,9 @@ export function otherBlockers(api, repo, issue) {
 export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget) {
   const held = readHeld(api, repo, issue, owner);
   if (held.has(LABEL_EXTERNAL)) return { done: false, held: true, reason: `${LABEL_EXTERNAL} was changed by hand after the workflow acted` };
+  if (openForeignBlocker(nativeBlockers(api, repo, issue), repo)) {
+    return { done: false, reason: 'a native blocker in another repository is not completed' };
+  }
   const tracker = isPureTracker(issue.body);
   if (tracker && budget.closures < 1) return { done: false, reason: 'closure limit reached' };
   api(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_EXTERNAL)}`, { method: 'DELETE' });
@@ -378,6 +407,14 @@ export function main(mode, env = process.env, api = ghApi) {
   if (mode === 'apply-watch') {
     const raw = JSON.parse(readFileSync(env.GH_AW_AGENT_OUTPUT, 'utf8'));
     const items = (raw.items ?? []).filter((i) => i.type === 'watch_match');
+    // Threat detection runs in warn mode, so this job starts even when detection flagged or failed. Only the exact
+    // verdict `success` is clean; anything else (warning, failure, skipped, empty, unset) writes nothing.
+    const verdict = String(env.GH_AW_DETECTION_CONCLUSION ?? '').trim();
+    if (verdict !== 'success') {
+      const refused = { resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `threat detection concluded "${verdict}", not "success": nothing was written` })), held: [], failed: [] };
+      writeJson(out, refused);
+      return 1;
+    }
     const result = applyWatch({ api, repo, owner, runUrl, items, closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT) });
     writeJson(out, result);
     return result.failed.length > 0 ? 1 : 0;

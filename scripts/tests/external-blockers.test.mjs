@@ -482,4 +482,50 @@ test('collectedWindow reads the collected releases and is empty when the file is
   assert.deepEqual(collectedWindow(collectedFile()), WIN);
   assert.deepEqual(collectedWindow(join(tmpdir(), 'does-not-exist-eb.json')), []);
   assert.deepEqual(collectedWindow(undefined), []);
+  const broken = join(mkdtempSync(join(tmpdir(), 'eb-')), 'broken.json');
+  writeFileSync(broken, '{ not valid json');
+  assert.deepEqual(collectedWindow(broken), [], 'invalid JSON gives an empty window');
+});
+
+test('isWholeLineQuote needs every quoted line to be a real line of the notes, not just one of them', () => {
+  const notes = '## v2\n- Adds licence type to the status output\n- Something else entirely here';
+  assert.equal(isWholeLineQuote('Adds licence type to the status output', notes), true);
+  assert.equal(isWholeLineQuote('Adds licence type to the status output\nFixes a crash', notes), false, 'one real line plus an invented one');
+  assert.equal(isWholeLineQuote('Invented first line goes here\nAdds licence type to the status output', notes), false);
+});
+
+test('isWholeLineQuote edges: 20 characters or 4 words is enough, 19 characters and 3 words is not', () => {
+  const notes = 'abcdefg hijklm nopq\nabcdefg hijklm nopqr\na b c d\nab cd';
+  assert.equal(isWholeLineQuote('abcdefg hijklm nopq', notes), false, '19 characters, 3 words');
+  assert.equal(isWholeLineQuote('abcdefg hijklm nopqr', notes), true, '20 characters, 3 words');
+  assert.equal(isWholeLineQuote('a b c d', notes), true, '7 characters, 4 words');
+  assert.equal(isWholeLineQuote('ab cd', notes), false, '5 characters, 2 words');
+});
+
+test('applyWatch refuses a release of the other watched repository when the window holds only the same tag of another repository', () => {
+  const copilot = 'https://github.com/github/copilot-cli/releases/tag/v2';
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE), 'repos/github/copilot-cli/releases/tags/v2': { body: NOTE } });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem({ release_url: copilot })] });
+  assert.deepEqual(api.writes(), []);
+  assert.match(r.check[0].reason, /not one of the releases collected/);
+});
+
+test('applyWatch makes the Watch-for text inert in the public comment', () => {
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info for @alice <b>now</b>'), ...relRoutes(NOTE) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
+  assert.equal(r.resolved.length, 1);
+  const body = api.calls.find((c) => c.method === 'POST').fields.body;
+  assert.ok(body.includes('Watched capability: licence info for @​alice &lt;b>now'));
+  assert.ok(!body.includes('@alice'));
+  assert.ok(!body.includes('<b>'));
+});
+
+test('applyWatch strips C0 control characters from the quote in the public comment', () => {
+  const dirty = 'Adds licence\u0001 type to the\u0007 status output';
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(dirty) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem({ quote: dirty })] });
+  assert.equal(r.resolved.length, 1);
+  const body = api.calls.find((c) => c.method === 'POST').fields.body;
+  assert.ok(!body.includes('\u0001') && !body.includes('\u0007'));
+  assert.ok(body.includes('> Adds licence type to the status output'));
 });

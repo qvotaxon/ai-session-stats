@@ -12,7 +12,7 @@ function Get-ParsedScript([string] $path) {
 # Extract the verification functions from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
 $functionTexts = @{}
-foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Assert-VerifierInstalled', 'Update-VerifierTools', 'Test-ReleaseProvenance')) {
+foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Assert-VerifierInstalled', 'Update-VerifierTools', 'Test-ReleaseProvenance', 'Get-AppVersion', 'Assert-NewerThanInstalled', 'Assert-ArchiveVersion')) {
     $functionAst = $updaterAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -28,26 +28,6 @@ $installFunction = $installTaskAst.Find({
 }, $true)
 if (-not $installFunction) { throw 'Install-VerifierToolsIfMissing not found.' }
 Invoke-Expression $installFunction.Extent.Text
-
-# TEMPORARY red-step stubs: each version function is loaded from the updater when it exists there. Until then a stub
-# stands in that does not implement the behaviour (it never throws, and the reader returns nothing), so every case below
-# fails on its own assertion. The follow-up change that adds the real functions removes this block and adds the three
-# names to the throwing extraction list above.
-foreach ($functionName in @('Get-AppVersion', 'Assert-NewerThanInstalled', 'Assert-ArchiveVersion')) {
-    $functionAst = $updaterAst.Find({
-        param($node)
-        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
-    }, $true)
-    if ($functionAst) {
-        Invoke-Expression $functionAst.Extent.Text
-    } elseif ($functionName -eq 'Get-AppVersion') {
-        function Get-AppVersion([string] $path) { return $null }
-    } elseif ($functionName -eq 'Assert-NewerThanInstalled') {
-        function Assert-NewerThanInstalled($ExpectedTag, $installedVersion) { }
-    } else {
-        function Assert-ArchiveVersion($ExpectedTag, $archiveVersion) { }
-    }
-}
 
 $repository = 'qvotaxon/ai-session-stats'
 $script:logged = @()

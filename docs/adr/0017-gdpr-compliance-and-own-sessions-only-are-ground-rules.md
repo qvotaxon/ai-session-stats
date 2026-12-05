@@ -33,6 +33,7 @@ What we will do:
 - Write both rules as requirements of the app in the README: always fully compliant with the GDPR (AVG), and own sessions only.
 - Write both as hard rules for AI agents in `AGENTS.md`, which `CLAUDE.md` imports.
 - Treat any request that needs other people's transcripts as a stop-and-ask for the owner. The owner's answer settles scope questions, never GDPR compliance.
+- Carry a privacy checklist item in the pull request template (`.github/pull_request_template.md`) for changes that touch session data. It asks the author to confirm that the change reads, stores, exports or sends only the running user's own session data, and, where personal data is touched, to say in the pull request text how the GDPR is met. A change that touches no session data ticks it as not applicable.
 - Keep own sessions only as the scope that keeps GDPR compliance true: the tool only reads the transcripts of the user running it, so it never reads, collects or analyses other people's session transcripts.
 
 What we will not do:
@@ -45,12 +46,13 @@ What we will not do:
 Positive:
 
 - The boundary is written where people and agents read it, and reviewers can cite it.
+- Every pull request prompts its author to check session-data changes against both rules, and gives the reviewer something concrete to check.
 
 Negative:
 
 - Team-level views of usage are ruled out until the owner decides otherwise in a new ADR.
-- The rules are text. Nothing in CI checks them.
+- The rules and the checklist item are text. Nothing in CI checks them, and an author can tick the item wrongly.
 
 Follow-ups:
 
-- Open question: how compliance is checked in practice, for example a checklist in the pull request template for changes that touch stored or exported session data. Owner: the repository owner. Trigger: the first pull request that changes what session data is stored or exported, or the owner's decision before then. This pull request adds no checklist.
+- Decide whether to enforce the checklist item in CI. Owner: the repository owner. Trigger: the first pull request that touches session data and misses the item, or the owner's decision before then. > TODO: confirm whether the owner wants CI enforcement at all.

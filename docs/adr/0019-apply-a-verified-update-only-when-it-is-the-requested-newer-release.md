@@ -28,13 +28,13 @@ ADR-0015 made provenance verification mandatory, and its 2026-12-04 amendment (#
 - After the provenance verifier check and before anything is downloaded, the updater reads the `ProductVersion` of the installed `SessionInsights.Web.dll`, cuts it at `+`, and requires the requested release to be newer by the tray's rule: a preview `X.Y.Z-preview` may update to the stable `X.Y.Z`. An installed version that cannot be read or has another format refuses the update with a message that says to run the latest Setup once. A release that is not newer is refused with a message that names both versions. The tray, already stopped for the update, is restored on either refusal.
 - After extraction and the archive completeness check, and before the server is stopped or anything is replaced, the updater reads the `ProductVersion` of the extracted `app\SessionInsights.Web.dll`, cuts it at `+`, and requires it to equal the requested release without its leading `v`, by ordinal comparison. A mismatch is refused with a message that names both versions.
 - The archive completeness check now also requires `app\SessionInsights.Web.dll`.
-- Every refusal ends with "so the update was not applied" and leaves the install untouched, as in ADR-0015.
+- Every refusal says "so the update was not applied" and leaves the install untouched, as in ADR-0015.
 - We do not add a switch that turns either check off, we do not change `scripts/tray.ps1`, and we do not change the digest and ref pins, the version stamp in the build or the archive layout. We add no version file and no check after the swap.
 
 ## Consequences (Results)
 
 - Positive: an update installs exactly the release it was asked for, and the installed version only increases, whichever script starts the updater.
-- Positive: the two checks of this ADR are offline, so they add no failure mode, no network call and no rate-limit use. The overall update flow still has the tag lookup from #231.
+- Positive: the two checks of this ADR are offline, so they add no network call, no network failure mode and no rate-limit use. The overall update flow still has the tag lookup from #231.
 - Negative: an update is refused when the installed or the archive version cannot be read, for example for a damaged file. The user runs the latest Setup once.
 - Negative: the checks reach an install only through the updater installed on it. The tray launches a copy of the installed updater, so the update that delivers this change is run by the older updater, and the checks apply from the release after the one that contains this change. Trigger: that following release is the first that is checked.
 - Follow-up: if the packaging stops stamping the version through `-p:Version`, the archive check and the readiness test that pins the stamp fail by design, and this ADR is revisited. Owner: the author of that packaging change.

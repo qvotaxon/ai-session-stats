@@ -12,7 +12,7 @@ function Get-ParsedScript([string] $path) {
 # Extract the verification functions from the updater so the real policy is exercised without network.
 $updaterAst = Get-ParsedScript (Join-Path $root 'scripts/update-release.ps1')
 $functionTexts = @{}
-foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Assert-VerifierInstalled', 'Update-VerifierTools', 'Get-GitHubJson', 'Resolve-TagCommit', 'Test-ReleaseProvenance')) {
+foreach ($functionName in @('Invoke-GitHubCli', 'Find-GitHubCli', 'Assert-VerifierInstalled', 'Update-VerifierTools', 'Get-GitHubJson', 'Resolve-TagCommit', 'Test-ReleaseProvenance', 'Get-AppVersion', 'Assert-NewerThanInstalled', 'Assert-ArchiveVersion')) {
     $functionAst = $updaterAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
@@ -381,6 +381,69 @@ try {
     Remove-Item -LiteralPath (Join-Path $archiveRoot 'tools') -Recurse -Force
     Install-VerifierToolsIfMissing $archiveRoot $toolsRoot
     Assert (-not (Test-Path -LiteralPath $toolsRoot)) 'The install script created tools from an archive that has none.'
+
+    # 14. The application version in a verified archive is the requested release: ordinal equality, after the build
+    #     metadata suffix is cut (as /version does). Anything unreadable or in another format is not applied.
+    $archiveCases = @(
+        @{ Version = '1.9.0'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.10.0'; Tag = 'v1.10.0'; Refused = $false },
+        @{ Version = '1.9.0+abc'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.7.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'does not match the requested version' },
+        @{ Version = '1.9.0-preview'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = '1.9.0.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = '1.9'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = 'garbage'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = ''; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = $null; Tag = 'v1.9.0'; Refused = $true; Message = 'version' }
+    )
+    foreach ($case in $archiveCases) {
+        $version = $case.Version
+        $tag = $case.Tag
+        if ($case.Refused) {
+            Assert-NotApplied { Assert-ArchiveVersion $tag $version } $case.Message
+        } else {
+            Assert-ArchiveVersion $tag $version   # accepted: no throw
+        }
+    }
+
+    # 14b. The installed version must be readable, in the release format, and older than the requested release. The
+    #      comparison is numeric, not textual (1.9.0 is older than 1.10.0), and a preview of X may move to stable X.
+    $installedCases = @(
+        @{ Version = '1.8.1'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.9.0'; Tag = 'v1.10.0'; Refused = $false },
+        @{ Version = '1.9.0-preview'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.8.1+abc'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.9.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'newer' },
+        @{ Version = '2.0.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'newer' },
+        @{ Version = '1.10.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'newer' },
+        @{ Version = ''; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = $null; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = '1.8.1.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = '1.8.1-beta'; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = 'garbage'; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' }
+    )
+    foreach ($case in $installedCases) {
+        $version = $case.Version
+        $tag = $case.Tag
+        if ($case.Refused) {
+            Assert-NotApplied { Assert-NewerThanInstalled $tag $version } $case.Message
+        } else {
+            Assert-NewerThanInstalled $tag $version   # accepted: no throw
+        }
+    }
+
+    # 14c. The reader returns the version resource of a file, and an empty value (never a throw) for a file without
+    #      one and for a file that is not there. A refusal then follows from the checks above.
+    $noResource = Join-Path $testRoot 'no-version-resource.dll'
+    Set-Content -LiteralPath $noResource -Value 'not a binary' -NoNewline
+    Assert ([string]::IsNullOrEmpty((Get-AppVersion $noResource))) 'A file without a version resource did not read as empty.'
+    Assert ([string]::IsNullOrEmpty((Get-AppVersion (Join-Path $testRoot 'no-such-file.dll')))) 'A missing file did not read as empty.'
+    if ($env:OS -eq 'Windows_NT') {
+        $testHostPath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $expectedVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($testHostPath).ProductVersion
+        Assert (-not [string]::IsNullOrEmpty($expectedVersion)) 'The test host has no version resource to read.'
+        Assert ((Get-AppVersion $testHostPath) -eq $expectedVersion) 'The reader did not return the ProductVersion of a file with a version resource.'
+    }
 } finally {
     Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_EXIT -ErrorAction SilentlyContinue

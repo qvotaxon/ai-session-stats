@@ -33,7 +33,7 @@ What we will do:
 - Write both rules as requirements of the app in the README: always fully compliant with the GDPR (AVG), and own sessions only.
 - Write both as hard rules for AI agents in `AGENTS.md`, which `CLAUDE.md` imports.
 - Treat any request that needs other people's transcripts as a stop-and-ask for the owner. The owner's answer settles scope questions, never GDPR compliance.
-- Keep own sessions only as the scope that keeps GDPR compliance true: the tool only reads the transcripts of the user running it, so it never processes other people's personal data in session transcripts.
+- Keep own sessions only as the scope that keeps GDPR compliance true: the tool only reads the transcripts of the user running it, so it never reads, collects or analyses other people's session transcripts.
 
 What we will not do:
 

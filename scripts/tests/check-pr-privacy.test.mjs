@@ -63,6 +63,17 @@ test('4: lone CR and CRLF line breaks are normalised, with a closed fence before
   assertPasses(`## Summary\r\n\r\n\`\`\`\r\ncode\r\n\`\`\`\r\n\r\n## Scope notes\r\n\r\n${TICKED}\r\n`);
 });
 
+test('4a: a CRLF-closed fence hides the line inside it', () => {
+  assertFails('## Scope notes\r\n\r\n```\r\n' + TICKED + '\r\n```\r\n', NO_LINE);
+});
+
+test('4c: U+2028 and U+2029 inside a fence or comment opener line do not stop it opening', () => {
+  assertFails(`\`\`\`js x\n${TICKED}\n\`\`\`\n`, NO_LINE);
+  assertFails(`\`\`\`js x\n${TICKED}\n\`\`\`\n`, NO_LINE);
+  assertFails(`<!-- a b\n${TICKED}\n-->\n`, NO_LINE);
+  assertFails(`<!-- a b\n${TICKED}\n-->\n`, NO_LINE);
+});
+
 test('4b: a leading BOM is stripped', () => {
   assertPasses(`﻿${TICKED}\n`);
 });

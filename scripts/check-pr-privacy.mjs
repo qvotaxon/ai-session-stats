@@ -12,9 +12,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PRIVACY_LINE = /^- \[( |x|X)\] Privacy \(ADR-0017\):/;
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,}) *$/;
-const COMMENT_OPEN = /^ {0,3}(<!--.*)$/;
+const COMMENT_OPEN = /^ {0,3}(<!--.*)$/s;
 
 const DEPENDABOT_LOGIN = 'dependabot[bot]';
 const RELEASE_PLEASE_BRANCH = 'release-please--branches--main';

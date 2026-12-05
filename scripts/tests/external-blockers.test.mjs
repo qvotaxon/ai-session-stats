@@ -8,6 +8,7 @@ import {
   applyWatch,
   classifyUpstream,
   closuresLeft,
+  collectedWindow,
   collect,
   commentBody,
   heldLabels,
@@ -15,6 +16,7 @@ import {
   otherBlockers,
   isEligible,
   isMatchable,
+  isWholeLineQuote,
   closeWhenUnblocked,
   localDependsOn,
   parseBlockers,
@@ -191,12 +193,19 @@ test('collect returns Watch-for issues and releases since the last run, and noth
 });
 
 const REL = 'https://github.com/anthropics/claude-code/releases/tag/v2';
+const NOTE = 'Adds licence type to the status output';
+const WIN = [{ repo: 'anthropics/claude-code', tag: 'v2' }];
+function collectedFile() {
+  const file = join(mkdtempSync(join(tmpdir(), 'eb-')), 'blockers.json');
+  writeFileSync(file, JSON.stringify({ releases: WIN }));
+  return file;
+}
 const relRoutes = (notes) => ({ 'repos/anthropics/claude-code/releases/tags/v2': { body: notes } });
-const watchItem = (extra = {}) => ({ type: 'watch_match', issue_number: 5, certainty: 'certain', release_url: REL, quote: 'adds licence type', explanation: 'x', ...extra });
+const watchItem = (extra = {}) => ({ type: 'watch_match', issue_number: 5, certainty: 'certain', release_url: REL, quote: NOTE, explanation: 'x', ...extra });
 
 test('applyWatch acts on a certain match whose quote is verbatim in the release notes', () => {
-  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info', { labels: ['blocked:external'] }), ...relRoutes('This release adds licence type to status') });
-  const r = applyWatch({ api, repo: REPO, owner: OWNER, runUrl: '', items: [watchItem()] });
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info', { labels: ['blocked:external'] }), ...relRoutes(NOTE) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [watchItem()] });
   assert.deepEqual(r.resolved.map((x) => x.issue), [5]);
   const body = api.calls.find((c) => c.method === 'POST').fields.body;
   assert.match(body, /^Filed by issue-management workflow\n/);
@@ -207,7 +216,7 @@ test('applyWatch never acts on an uncertain or unverified match: it goes to the 
   const base = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes('unrelated notes') };
   for (const item of [watchItem({ certainty: 'possible' }), watchItem(), watchItem({ release_url: 'https://github.com/evil/x/releases/tag/v1' }), watchItem({ quote: '' })]) {
     const api = fakeApi(base);
-    const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [item] });
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [item] });
     assert.deepEqual(api.writes(), []);
     assert.equal(r.check.length, 1);
     assert.equal(r.resolved.length, 0);
@@ -216,21 +225,21 @@ test('applyWatch never acts on an uncertain or unverified match: it goes to the 
 
 test('applyWatch refuses an issue by another author, an unlabelled issue, and an issue with two Watch-for lines', () => {
   for (const i of [issue(5, 'Watch for: a', { author: 'stranger' }), issue(5, 'Watch for: a', { labels: [] })]) {
-    const api = fakeApi({ [`repos/${REPO}/issues/5`]: i, ...relRoutes('adds licence type') });
-    const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem()] });
+    const api = fakeApi({ [`repos/${REPO}/issues/5`]: i, ...relRoutes(NOTE) });
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
     assert.deepEqual(api.writes(), []);
     assert.deepEqual(r, { resolved: [], check: [], held: [], failed: [] });
   }
-  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: a\nWatch for: b'), ...relRoutes('adds licence type') });
-  const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem()] });
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: a\nWatch for: b'), ...relRoutes(NOTE) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
   assert.deepEqual(api.writes(), []);
   assert.equal(r.check.length, 1);
 });
 
 test('applyWatch closes at most one marked issue and handles an issue once', () => {
   const tracker = (n) => issue(n, 'Watch for: licence info\nClose when unblocked: yes');
-  const api = fakeApi({ [`repos/${REPO}/issues/5`]: tracker(5), [`repos/${REPO}/issues/6`]: tracker(6), ...relRoutes('adds licence type') });
-  const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem(), watchItem(), watchItem({ issue_number: 6 })] });
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: tracker(5), [`repos/${REPO}/issues/6`]: tracker(6), ...relRoutes(NOTE) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem(), watchItem(), watchItem({ issue_number: 6 })] });
   assert.equal(api.calls.filter((c) => c.method === 'PATCH').length, 1);
   assert.deepEqual(r.resolved.map((x) => x.issue), [5]);
   assert.deepEqual(r.check.map((x) => x.issue), [6]);
@@ -321,8 +330,8 @@ test('closuresLeft and applyWatch share one closure limit per run', () => {
   assert.equal(closuresLeft(file), 0);
   writeFileSync(file, 'not json');
   assert.equal(closuresLeft(file), 0);
-  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info\nClose when unblocked: yes'), ...relRoutes('adds licence type') });
-  const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem()], closures: 0 });
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info\nClose when unblocked: yes'), ...relRoutes(NOTE) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()], closures: 0 });
   assert.deepEqual(api.writes(), []);
   assert.deepEqual(r.check.map((c) => c.reason), ['closure limit reached']);
 });
@@ -363,7 +372,7 @@ test('main apply-watch reads the upstream closure count, and exits non-zero when
   const up = join(dir, 'up.json');
   writeFileSync(up, JSON.stringify({ closuresUsed: 1 }));
   const tracker = issue(5, 'Watch for: licence info\nClose when unblocked: yes');
-  const ok = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: tracker, ...relRoutes('adds licence type') }, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up, GH_AW_DETECTION_CONCLUSION: 'success' });
+  const ok = runMain('apply-watch', { [`repos/${REPO}/issues/5`]: tracker, ...relRoutes(NOTE) }, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'success' });
   assert.equal(ok.code, 0);
   assert.equal(ok.out.resolved.length, 0);
   assert.equal(ok.out.check[0].reason, 'closure limit reached');
@@ -377,8 +386,8 @@ test('main apply-watch writes nothing and exits 1 unless the detection verdict i
   writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem() }] }));
   const up = join(dir, 'up.json');
   writeFileSync(up, JSON.stringify({ closuresUsed: 0 }));
-  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes('adds licence type') };
-  const base = { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up };
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) };
+  const base = { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_UPSTREAM_RESULT: up, BLOCKERS_COLLECTED: collectedFile() };
   for (const verdict of ['warning', 'failure', 'skipped', '', 'SUCCESS', 'success-ish', undefined]) {
     const r = runMain('apply-watch', routes, verdict === undefined ? base : { ...base, GH_AW_DETECTION_CONCLUSION: verdict });
     assert.equal(r.code, 1, `verdict ${verdict}`);
@@ -423,4 +432,54 @@ test('an open native blocker in another repository keeps blocked:external; a com
   assert.equal(r.waiting[0].issue, 10);
   const done = fakeApi({ ...base, [dep]: [{ number: 4, state: 'closed', state_reason: 'completed', repository_url: 'https://api.github.com/repos/other/lib' }] });
   assert.equal(applyUpstream({ api: done, repo: REPO, owner: OWNER }).resolved.length, 1);
+});
+
+test('isWholeLineQuote: whole lines or bullets only, and not trivially short', () => {
+  const notes = '## v2\n- Adds licence type to the status output\n* Fixes a crash on startup when offline\nshort one';
+  assert.equal(isWholeLineQuote('Adds licence type to the status output', notes), true);
+  assert.equal(isWholeLineQuote('- Adds licence type to the status output', notes), true);
+  assert.equal(isWholeLineQuote('Adds licence type to the status output\nFixes a crash on startup when offline', notes), true);
+  assert.equal(isWholeLineQuote('licence type to the status', notes), false, 'fragment of a line');
+  assert.equal(isWholeLineQuote('a', 'a'), false, 'one character');
+  assert.equal(isWholeLineQuote('short one', notes), false, 'under 20 characters and 4 words');
+  assert.equal(isWholeLineQuote('', notes), false);
+});
+
+test('applyWatch rejects a one-character quote, a fragment, and a tag outside the window', () => {
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(`${NOTE}\nmore`) };
+  for (const [extra, reason] of [
+    [{ quote: 'a' }, /possible match/],
+    [{ quote: 'licence type to the' }, /possible match/],
+    [{ release_url: 'https://github.com/anthropics/claude-code/releases/tag/v9' }, /not one of the releases collected/],
+  ]) {
+    const api = fakeApi(routes);
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem(extra)] });
+    assert.deepEqual(api.writes(), []);
+    assert.match(r.check[0].reason, reason);
+  }
+  const api = fakeApi(routes);
+  const r = applyWatch({ api, repo: REPO, owner: OWNER, items: [watchItem()] });
+  assert.deepEqual(api.writes(), [], 'an empty window acts on nothing');
+  assert.equal(r.check.length, 1);
+});
+
+test('applyWatch makes mentions and HTML in the quote inert in the public comment, and a good quote still works', () => {
+  const nasty = 'Thanks @someone <img src=x onerror=1> closes #7 for the new licence type';
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(nasty) });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem({ quote: nasty })] });
+  assert.equal(r.resolved.length, 1);
+  const body = api.calls.find((c) => c.method === 'POST').fields.body;
+  assert.ok(!/@someone/.test(body));
+  assert.ok(body.includes('@\u200bsomeone'));
+  assert.ok(!body.includes('<img'));
+  assert.ok(body.includes('&lt;img'));
+  assert.ok(body.includes('closes `#7`'));
+  const good = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) });
+  assert.equal(applyWatch({ window: WIN, api: good, repo: REPO, owner: OWNER, items: [watchItem()] }).resolved.length, 1);
+});
+
+test('collectedWindow reads the collected releases and is empty when the file is missing or broken', () => {
+  assert.deepEqual(collectedWindow(collectedFile()), WIN);
+  assert.deepEqual(collectedWindow(join(tmpdir(), 'does-not-exist-eb.json')), []);
+  assert.deepEqual(collectedWindow(undefined), []);
 });

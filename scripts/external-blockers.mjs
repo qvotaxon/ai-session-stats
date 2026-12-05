@@ -300,9 +300,51 @@ export function isMatchable(data) {
   return (data?.watching?.length ?? 0) > 0 && (data?.releases?.length ?? 0) > 0;
 }
 
-// A match is certain only when the agent says so, the release exists in a watched repository, the quote is verbatim in its
-// notes, and the issue has exactly one Watch-for line and no unresolved upstream item. Anything else is a "please check".
-export function applyWatch({ api, repo, owner, runUrl, items, closures = MAX_CLOSURES_PER_RUN }) {
+const normalizeLine = (line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim();
+const splitLines = (text) => String(text ?? '').replace(/\r\n|\r/g, '\n').split('\n').map(normalizeLine).filter(Boolean);
+
+// The quote must be made of whole lines (or bullets) of the release notes, not a fragment, and must say something:
+// at least 20 characters or 4 words. This is a mechanical check that the agent quoted the notes; it does not check
+// that the quote shows the watched capability, which stays the agent's judgment.
+export function isWholeLineQuote(quote, notesBody) {
+  const quoted = splitLines(quote);
+  if (quoted.length === 0) return false;
+  const joined = quoted.join(' ');
+  if (joined.length < 20 && joined.split(/\s+/).length < 4) return false;
+  const lines = new Set(splitLines(notesBody));
+  return quoted.every((line) => lines.has(line));
+}
+
+// Text that reaches a public comment: no mentions, no HTML, no auto-closing keywords, no control characters. Same approach
+// as the housekeeping workflow's sanitizeText; kept here so the two workflows do not depend on each other.
+export function sanitizeQuote(text, max = 500) {
+  return String(text ?? '')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    .replace(/@/g, '@​')
+    .replace(/</g, '&lt;')
+    .replace(/\b(close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+(#\d+)/gi, '$1 `$2`')
+    .slice(0, max)
+    .trim();
+}
+
+// The releases that collect found in this run, read from its artifact. Missing or unreadable means an empty window,
+// so no match can be acted on.
+export function collectedWindow(collectedPath) {
+  try {
+    if (!collectedPath || !existsSync(collectedPath)) return [];
+    const data = JSON.parse(readFileSync(collectedPath, 'utf8'));
+    return (data.releases ?? []).map((r) => ({ repo: String(r.repo), tag: String(r.tag) }));
+  } catch {
+    return [];
+  }
+}
+
+// What is checked before an agent-reported match is acted on, all mechanically: the issue gates; the release link is a
+// release page of a watched repository AND one of the releases collected in this run (the window); the quote is whole
+// lines of that release's notes and not trivially short; the agent says `certain`; the issue has exactly one Watch-for
+// line and no unresolved upstream item. Whether the quote really shows the capability is the agent's judgment and is not
+// checked. Anything that fails a check is a "please check" entry.
+export function applyWatch({ api, repo, owner, runUrl, items, window = [], closures = MAX_CLOSURES_PER_RUN }) {
   const budget = { closures };
   const result = { resolved: [], check: [], held: [], failed: [] };
   const handled = new Set();
@@ -321,6 +363,10 @@ export function applyWatch({ api, repo, owner, runUrl, items, closures = MAX_CLO
         result.check.push(checkEntry('no valid release link'));
         continue;
       }
+      if (!window.some((w) => w.repo === release.repo && w.tag === release.tag)) {
+        result.check.push(checkEntry('the release is not one of the releases collected in this run'));
+        continue;
+      }
       let notes;
       try {
         notes = api(`repos/${release.repo}/releases/tags/${encodeURIComponent(release.tag)}`);
@@ -331,15 +377,14 @@ export function applyWatch({ api, repo, owner, runUrl, items, closures = MAX_CLO
       const { upstream, watch } = parseBlockers(issue.body, repo);
       const certain =
         item.certainty === 'certain' &&
-        quote.length > 0 &&
-        String(notes?.body ?? '').includes(quote) &&
+        isWholeLineQuote(quote, notes?.body) &&
         watch.length === 1 &&
         upstreamStates(api, upstream).every((u) => u.status === 'resolved');
       if (!certain) {
         result.check.push(checkEntry('possible match, not verified as certain'));
         continue;
       }
-      const evidence = [`Watched capability: ${watch[0]}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...quote.split('\n').map((l) => `> ${l}`)];
+      const evidence = [`Watched capability: ${sanitizeQuote(watch[0])}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...splitLines(quote).map((l) => `> ${sanitizeQuote(l)}`)];
       const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget);
       if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url });
       else if (r.held) result.held.push({ issue: number, reason: r.reason });
@@ -415,7 +460,7 @@ export function main(mode, env = process.env, api = ghApi) {
       writeJson(out, refused);
       return 1;
     }
-    const result = applyWatch({ api, repo, owner, runUrl, items, closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT) });
+    const result = applyWatch({ api, repo, owner, runUrl, items, window: collectedWindow(env.BLOCKERS_COLLECTED), closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT) });
     writeJson(out, result);
     return result.failed.length > 0 ? 1 : 0;
   }

@@ -93,7 +93,7 @@ safe-outputs:
     report-as-issue: false
   jobs:
     watch-match:
-      description: "Report that a release of Claude Code or the GitHub Copilot CLI matches the Watch-for line of a blocker issue. The workflow re-checks every field and acts only on a verified, certain match."
+      description: "Report that a release of Claude Code or the GitHub Copilot CLI matches the Watch-for line of a blocker issue. The workflow checks mechanically that the release is one collected in this run, that the quote is whole lines of its notes, and the issue gates; it does not check that the quote shows the capability."
       runs-on: ubuntu-latest
       output: "Watch-for matches checked"
       permissions:
@@ -113,7 +113,7 @@ safe-outputs:
           required: true
           type: string
         quote:
-          description: "A verbatim passage from that release's notes that shows the capability"
+          description: "One or more whole lines (or bullets) of that release's notes, copied exactly, at least 20 characters or 4 words, that show the capability"
           required: true
           type: string
         explanation:
@@ -131,10 +131,16 @@ safe-outputs:
           with:
             name: external-blockers-upstream
             path: ${{ runner.temp }}/upstream
-        - name: Re-check every match and act on the certain ones
+        - name: Download the data collected in this run, which defines the release window
+          uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+          with:
+            name: external-blockers-collected
+            path: ${{ runner.temp }}/collected
+        - name: Check every match mechanically and act on those that pass
           env:
             GH_TOKEN: ${{ github.token }}
             BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-watch.json
+            BLOCKERS_COLLECTED: ${{ runner.temp }}/collected/blockers.json
             BLOCKERS_UPSTREAM_RESULT: ${{ runner.temp }}/upstream/external-blockers-upstream.json
           run: node scripts/external-blockers.mjs apply-watch
         - name: Upload the result for the weekly planning run
@@ -165,7 +171,7 @@ For each issue in `watching`, compare each Watch-for line with the notes of ever
 
 - `certainty: certain` only when the release notes state the capability outright, in words that could not describe anything else. A related feature, a partial capability or an announcement of a future change is `possible`.
 - `release_url` is the `url` of that release, copied from the file.
-- `quote` is one passage copied character for character from that release's notes. Do not paraphrase or shorten it with an ellipsis.
+- `quote` is one or more whole lines (or bullets) of that release's notes, copied exactly, at least 20 characters or 4 words. A fragment of a line, a paraphrase or an ellipsis is rejected.
 - When unsure, say `possible`. A possible match is never acted on: it goes to the weekly report as "please check".
 - Report at most one match per issue: the best one.
 

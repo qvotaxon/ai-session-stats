@@ -71,8 +71,11 @@ jobs:
     needs: [prepare]
     if: needs.prepare.outputs.has_candidates == 'true'
     timeout-minutes: 20
-  # Runs before the agent, so gh-aw cannot gate it on the agent: its steps run only when no issue needs the agent.
-  # When the agent runs, the same sync is the last step of the custom safe-output job, after the labels.
+  # Runs before the agent on every run, so gh-aw cannot gate it on the agent or on its output: the Project is synced
+  # even when the agent is skipped, says noop or is refused. The step cannot fail the job (the agent needs this job),
+  # so an expired token does not stop the labelling; the failure shows in the step annotation and the step summary.
+  # When the agent asked for labels, the same sync runs again as the last step of the custom safe-output job, after
+  # the labels were written. The sync is idempotent: it adds an item once and fills only empty fields.
   project:
     needs: [prepare]
     runs-on: ubuntu-24.04
@@ -81,14 +84,13 @@ jobs:
       contents: read
       issues: read
     steps:
-      - if: needs.prepare.outputs.has_candidates != 'true'
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: scripts/issue-triage.mjs
           sparse-checkout-cone-mode: false
       - name: Add the owner's issues to the backlog Project and fill empty fields
-        if: needs.prepare.outputs.has_candidates != 'true'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_PROJECT_TOKEN: ${{ secrets.GH_AW_PROJECT_GITHUB_TOKEN }}
@@ -100,15 +102,18 @@ jobs:
           VAR_DRY_RUN: ${{ vars.ISSUE_TRIAGE_DRY_RUN }}
         run: node scripts/issue-triage.mjs project --out "$RUNNER_TEMP/triage"
       - name: Keep the Project result for the weekly planning run
-        if: always() && needs.prepare.outputs.has_candidates != 'true'
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: issue-triage-project
+          name: issue-triage-project-before-agent
           path: ${{ runner.temp }}/triage/project.json
           retention-days: 14
           if-no-files-found: ignore
 safe-outputs:
   report-failure-as-issue: false
+  report-failed-jobs: false
+  threat-detection:
+    report-as-issue: false
   report-incomplete:
     create-issue: false
   report-missing-tool:

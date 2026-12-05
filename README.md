@@ -146,27 +146,27 @@ Releases are still unsigned. Authenticode signing requires a trusted code-signin
 Stable release assets carry a signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) (Sigstore) that records the repository, commit, workflow and runner that produced each artifact, plus an attested SPDX SBOM for the archive. Verify a downloaded asset with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
-gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --source-ref refs/heads/main
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --source-ref refs/heads/main
 ```
 
-`--repo` alone accepts any workflow in this repository. `--signer-workflow` pins the check to the packaging workflow that signs releases, and `--deny-self-hosted-runners` rejects builds from self-hosted runners.
+`--repo` alone accepts any workflow in this repository. `--signer-workflow` pins the check to the packaging workflow that signs releases, `--deny-self-hosted-runners` rejects builds from self-hosted runners, and `--source-ref refs/heads/main` requires the build to come from the `main` branch, because release builds run on a push to `main` (the same source-ref check as `scripts/install.ps1`).
 
 Online verification queries GitHub's attestations API and needs `gh auth login`, even for this public repository. For a check that needs no authentication, download the published `SessionInsights-win-x64.zip.sigstore.json` bundle next to the archive and pass it with `--bundle`:
 
 ```sh
-gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --bundle SessionInsights-win-x64.zip.sigstore.json
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --source-ref refs/heads/main --bundle SessionInsights-win-x64.zip.sigstore.json
 ```
 
 The installer has its own published bundle, `SessionInsights-Setup.exe.sigstore.json`, and is verified the same way, again without a login:
 
 ```sh
-gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --bundle SessionInsights-Setup.exe.sigstore.json
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --source-ref refs/heads/main --bundle SessionInsights-Setup.exe.sigstore.json
 ```
 
 The earlier releases carry no installer bundle: release 1.5.0 is attested but has none, so verify it with the online form above (it needs `gh auth login`), and releases before 1.5.0 carry no attestation at the time of writing.
 
-The tray updater performs this check automatically, with the same signer-workflow and self-hosted-runner flags, after download and before installing, using the published bundle and the verifier described below. The check is mandatory: the updater never falls back to the SHA-256 checksum alone. If the verifier is not installed, does not respond within two minutes, or cannot start, if the release does not publish its bundle, or if the verification fails, the update is not applied: nothing is extracted or replaced, the current installation is left untouched, the tray is restored, and the dialog says why. Previews are manual installs, are not attested and are never offered by the updater.
+The tray updater performs this check automatically, with the same signer-workflow, self-hosted-runner and source-ref flags, after download and before installing, using the published bundle and the verifier described below. The updater also binds the verified archive to the requested release: the application version inside the archive must equal the requested release, and the requested release must be newer than the installed version, otherwise the update is not applied and nothing is replaced. The check is mandatory: the updater never falls back to the SHA-256 checksum alone. If the verifier is not installed, does not respond within two minutes, or cannot start, if the release does not publish its bundle, or if the verification fails, the update is not applied: nothing is extracted or replaced, the current installation is left untouched, the tray is restored, and the dialog says why. Previews are manual installs, are not attested and are never offered by the updater.
 
 The verifier is installed with the app: Setup places a pinned `gh` and the Sigstore trusted root in `%LOCALAPPDATA%\SessionInsights\tools`, outside the folder the updater swaps, so an update can never replace the verifier that checks it. The updater runs that `gh` by absolute path (it does not use a `gh` on `PATH`), with the pinned trusted root, so verifying the published bundle needs no login and no network access. If the pinned root rejects a bundle (it can go stale when Sigstore rotates its root), the updater retries once with the live root, which needs the network, and a failure there is fatal. After an archive has been verified and the new version is healthy, the updater replaces the installed tools with the ones in that archive.
 

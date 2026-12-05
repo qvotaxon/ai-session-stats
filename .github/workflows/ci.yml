@@ -88,3 +88,5 @@ jobs:
         run: node --test scripts/tests/issue-housekeeping.test.mjs
       - name: Startup page tests
         run: node --test scripts/tests/startup-page.test.mjs
+      - name: Issue dependency tests
+        run: node --test scripts/tests/issue-dependencies.test.mjs

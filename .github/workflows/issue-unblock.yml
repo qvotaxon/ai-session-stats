@@ -1,0 +1,59 @@
+name: Issue unblock
+
+# Plain Actions, no AI step. When an issue is closed or reopened, this reads the issues it blocks (native
+# "blocked by" relations) and sets status labels as CONTRIBUTING.md "After a merge" describes. Logic and
+# tests: scripts/issue-dependencies.mjs, scripts/tests/issue-dependencies.test.mjs.
+#
+# ADR-0018 rules for an issue-management workflow:
+# - Kill switch: the repository variable ISSUE_MANAGEMENT_ENABLED must be "true". A manual run does not need it.
+# - Event runs only start for an issue authored by the repository owner; the script checks the author of
+#   every target issue again, and also on manual runs.
+# - Any comment it writes starts with "Filed by issue-management workflow".
+# A manual run evaluates every open agent-ready issue; set dry_run to only report.
+
+on:
+  issues:
+    types: [closed, reopened]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report what would change and write nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  unblock:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.ISSUE_MANAGEMENT_ENABLED == 'true' && github.event.issue.user.login == github.repository_owner)
+    # One group per changed issue, on the job, so a skipped run joins no group and runs for different issues
+    # never replace each other. Within one issue a newer pending run replaces an older one, which is safe
+    # because the script reads the live state. (GitHub documents `queue: max` for workflow and job
+    # concurrency, but actionlint rejects `queue` at both levels at present, so it is not used.)
+    concurrency:
+      group: issue-unblock-${{ github.event.issue.number || 'manual' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Test the unblock logic
+        run: node --test scripts/tests/issue-dependencies.test.mjs
+      - name: Unblock issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/unblock-issues.mjs

@@ -248,7 +248,7 @@ test('correction comment starts with the marker, gives old, new and why, and neu
   assert.match(action.comment, /priority:must/);
   assert.doesNotMatch(action.comment, /@someone/);
   assert.doesNotMatch(action.comment, /fixes #12/i);
-  assert.doesNotMatch(action.comment, /<script>/);
+  assert.equal(action.comment.includes('<'), false);
 });
 
 test('no comment without a correction', () => {

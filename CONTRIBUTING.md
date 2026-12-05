@@ -78,7 +78,7 @@ The `Issue unblock` workflow works from native "blocked by" relations, when an i
 - adds `status:blocked` only when a blocker was reopened (an issue with an open blocker and no label is not labelled by a closed or manual run);
 - when every blocker is closed and one was not completed, adds `needs-human-decision` and comments `Filed by issue-management workflow`, then on the second line `dependency <ref> was closed but not completed; this needs an owner decision.`
 
-Limits of this workflow: it changes only `status:blocked` and `needs-human-decision`; every comment it writes starts with `Filed by issue-management workflow`; it never closes an issue and never touches `agent-ready`. It leaves a label alone that the owner's account (including local agents) changed by hand after the workflow acted. A closure made with `GITHUB_TOKEN` starts no workflow, so the steps above still apply for those and for any issue the workflow skipped. Set each dependency as a native relation as well as in "Depends on".
+Limits of this workflow: it changes only `status:blocked` and `needs-human-decision`; every comment it writes starts with `Filed by issue-management workflow`; it never closes an issue and never touches `agent-ready`. It never adds a label the owner's account (including local agents) removed, and never removes a label the owner's account added after the workflow had written that label; a label the owner set at filing, before any workflow wrote it, stays managed. A closure made with `GITHUB_TOKEN` starts no workflow, so the steps above still apply for those and for any issue the workflow skipped. Set each dependency as a native relation as well as in "Depends on".
 
 ## Security
 

@@ -149,11 +149,26 @@ test('owner removed status:blocked by hand: it is not added again while a blocke
   assert.deepEqual(result.held, [{ type: 'add-label', label: 'status:blocked' }]);
 });
 
-test('owner added status:blocked by hand: it is not removed when every blocker is completed', () => {
+test('a label the owner set at filing, before any workflow wrote, stays managed and is removed', () => {
+  // The shape of the real history of #69, #70 and #76: one owner `labeled` event, nothing else.
   const labelEvents = [ev('labeled', 'status:blocked', OWNER)];
+  const result = planUnblock({ issue: issue(['agent-ready', 'status:blocked']), blockers: [blocker(1, 'closed', 'completed')], owner: OWNER, labelEvents });
+  assert.deepEqual(result.actions, [{ type: 'remove-label', label: 'status:blocked' }]);
+  assert.deepEqual(result.held, []);
+});
+
+test('the workflow removed status:blocked, then the owner added it again: held', () => {
+  const labelEvents = [ev('labeled', 'status:blocked', OWNER), ev('unlabeled', 'status:blocked', BOT), ev('labeled', 'status:blocked', OWNER)];
   const result = planUnblock({ issue: issue(['agent-ready', 'status:blocked']), blockers: [blocker(1, 'closed', 'completed')], owner: OWNER, labelEvents });
   assert.deepEqual(result.actions, []);
   assert.deepEqual(result.held, [{ type: 'remove-label', label: 'status:blocked' }]);
+});
+
+test('the owner removed status:blocked before any workflow acted: it is never added again', () => {
+  const labelEvents = [ev('labeled', 'status:blocked', OWNER), ev('unlabeled', 'status:blocked', OWNER)];
+  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents, reopened: true });
+  assert.deepEqual(result.actions, []);
+  assert.deepEqual(result.held, [{ type: 'add-label', label: 'status:blocked' }]);
 });
 
 test('labels the workflow set itself are still managed by the workflow', () => {
@@ -172,7 +187,7 @@ test('a label the owner added and removed again is held back (the owner removed 
 test('unblock reads the label events and logs what it leaves alone; a dry run writes nothing', async () => {
   const issues = { 10: issue(['agent-ready', 'status:blocked']) };
   const edges = { 10: [blocker(1, 'closed', 'completed')] };
-  const events = { 10: [ev('labeled', 'status:blocked', OWNER)] };
+  const events = { 10: [ev('labeled', 'status:blocked', BOT), ev('unlabeled', 'status:blocked', BOT), ev('labeled', 'status:blocked', OWNER)] };
   const lines = [];
   const api = fakeApi(issues, edges, events);
   await unblock({ api, repository: REPO, owner: OWNER, issueNumber: 1, dryRun: false, log: (l) => lines.push(l) });

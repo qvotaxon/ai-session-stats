@@ -82,16 +82,24 @@ const labelNames = (issue) => (issue.labels ?? []).map((l) => (typeof l === 'str
 // actor is the owner's account is a change by hand (local agents act as the owner, and count too).
 // events: the issue's label events, oldest first: [{ event: 'labeled'|'unlabeled', label, actor }].
 //   removedByHand: the owner removed the label at some point; the workflow never adds it again.
-//   setByHand: the owner's account added the label and nothing changed it since; the workflow does not remove it.
+//   setByHand: a workflow event on the label (any actor other than the owner's account) came first, and the
+//     owner's account added the label after it. A label the owner set at filing, before any workflow wrote
+//     it, stays managed (owner decision, 2026-12-05).
 export function handChanges(events, owner) {
   const removedByHand = new Set();
   const last = new Map();
+  const workflowActed = new Set();
   for (const e of events) {
     if (e.event !== 'labeled' && e.event !== 'unlabeled') continue;
     last.set(e.label, e);
+    if (e.actor !== owner) workflowActed.add(e.label);
     if (e.event === 'unlabeled' && e.actor === owner) removedByHand.add(e.label);
   }
-  const setByHand = new Set([...last].filter(([, e]) => e.event === 'labeled' && e.actor === owner).map(([label]) => label));
+  const setByHand = new Set(
+    [...last]
+      .filter(([label, e]) => e.event === 'labeled' && e.actor === owner && workflowActed.has(label))
+      .map(([label]) => label),
+  );
   return { removedByHand, setByHand };
 }
 

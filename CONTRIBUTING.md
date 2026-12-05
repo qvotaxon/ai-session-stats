@@ -60,7 +60,13 @@ Every agent run starts here (pick-up step 1). It needs no PR or issue number, be
 2. Skip any issue not labelled `agent-ready`, any labelled `needs-human-decision` or `cross-repo`, and any whose body starts with `Filed by local agent`. For each other issue, read the issues its "Depends on" names, either in a `Depends on:` header line or under a `### Depends on` heading.
 3. If it names at least one, and every one is `CLOSED` with `COMPLETED` (`gh issue view <d> --json state,stateReason`), run `gh issue edit <m> --remove-label status:blocked`. Leave every other issue as it is; the owner handles a dependency closed for another reason.
 
-The `Issue unblock` workflow does the same for issues that have native "blocked by" relations, whenever an issue is closed or reopened, once the owner sets `ISSUE_MANAGEMENT_ENABLED`. Set each dependency as a native relation as well as in "Depends on"; the steps above still apply to any issue the workflow skipped.
+The `Issue unblock` workflow works from native "blocked by" relations, when an issue is closed or reopened and the owner has set `ISSUE_MANAGEMENT_ENABLED` to `true`. For an open, owner-authored issue labelled `agent-ready` (and neither `needs-human-decision` nor `cross-repo`) that the changed issue blocks, it:
+
+- removes `status:blocked` when every blocker is closed as completed;
+- adds `status:blocked` while any blocker is open;
+- when every blocker is closed and one was not completed, adds `needs-human-decision` and comments `Filed by issue-management workflow`, then on the second line `dependency <ref> was closed but not completed; this needs an owner decision.`
+
+Limits of this workflow: it changes only `status:blocked` and `needs-human-decision`; every comment it writes starts with `Filed by issue-management workflow`; it never closes an issue and never touches `agent-ready`. It leaves a label alone that the owner's account (including local agents) changed by hand after the workflow acted. A closure made with `GITHUB_TOKEN` starts no workflow, so the steps above still apply for those and for any issue the workflow skipped. Set each dependency as a native relation as well as in "Depends on".
 
 ## Security
 

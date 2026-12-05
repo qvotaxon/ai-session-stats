@@ -1,0 +1,609 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  CLEAN_DETECTION,
+  MARKER,
+  agentReadyCandidate,
+  backlogProjectUrl,
+  decideTriage,
+  eligibleForProject,
+  eligibleForTriage,
+  familyOf,
+  gateFromEvents,
+  missingSections,
+  planLabels,
+  planProjectFields,
+  resolveDryRun,
+  sanitizeText,
+  selectCandidates,
+} from '../issue-triage.mjs';
+
+const OWNER = 'octo-owner';
+const allowed = new Set([
+  'type:task',
+  'type:bug',
+  'area:ci',
+  'area:docs',
+  'priority:must',
+  'priority:should',
+  'priority:could',
+  'effort:S',
+  'effort:M',
+]);
+
+const issue = (over = {}) => ({
+  number: 10,
+  title: 'A title',
+  body: '**Context**\nx\n\n**Acceptance criteria**\n- [ ] one',
+  labels: [],
+  author: OWNER,
+  state: 'open',
+  isPullRequest: false,
+  ...over,
+});
+const emptyGate = { removed: new Set(), held: new Set() };
+const candidate = (over = {}) => ({
+  number: 10,
+  title: 'A title',
+  labels: [],
+  held: [],
+  removed: [],
+  ...over,
+});
+const request = (over = {}) => ({ issue: '10', ...over });
+
+test('familyOf names the four planning families only', () => {
+  assert.equal(familyOf('type:task'), 'type');
+  assert.equal(familyOf('area:ci'), 'area');
+  assert.equal(familyOf('priority:must'), 'priority');
+  assert.equal(familyOf('effort:XS'), 'effort');
+  assert.equal(familyOf('agent-ready'), null);
+  assert.equal(familyOf('status:blocked'), null);
+  assert.equal(familyOf('needs-human-decision'), null);
+});
+
+test('dry run: manual runs follow the input, other runs are dry unless the variable is exactly false', () => {
+  assert.equal(resolveDryRun({ eventName: 'workflow_dispatch', inputDryRun: 'true', varDryRun: 'false' }), true);
+  assert.equal(resolveDryRun({ eventName: 'workflow_dispatch', inputDryRun: '', varDryRun: 'false' }), true);
+  assert.equal(resolveDryRun({ eventName: 'workflow_dispatch', inputDryRun: 'false', varDryRun: '' }), false);
+  assert.equal(resolveDryRun({ eventName: 'issues', inputDryRun: '', varDryRun: 'false' }), false);
+  for (const value of [undefined, '', 'False', 'no', '0', 'true']) {
+    assert.equal(resolveDryRun({ eventName: 'issues', inputDryRun: '', varDryRun: value }), true, String(value));
+  }
+});
+
+test('eligibility: only open, owner-authored issues; epics get no label triage but stay in the Project', () => {
+  assert.equal(eligibleForTriage(issue(), OWNER), true);
+  assert.equal(eligibleForTriage(issue({ author: 'someone' }), OWNER), false);
+  assert.equal(eligibleForTriage(issue({ state: 'closed' }), OWNER), false);
+  assert.equal(eligibleForTriage(issue({ isPullRequest: true }), OWNER), false);
+  assert.equal(eligibleForTriage(issue({ labels: ['type:epic'] }), OWNER), false);
+  assert.equal(eligibleForProject(issue({ labels: ['type:epic'] }), OWNER), true);
+  assert.equal(eligibleForProject(issue({ author: 'someone' }), OWNER), false);
+  assert.equal(eligibleForProject(issue({ isPullRequest: true }), OWNER), false);
+});
+
+test('gate 3: a label the owner removes before any workflow write is never re-added, and its family is not held', () => {
+  const gate = gateFromEvents(
+    [
+      { event: 'labeled', actor: OWNER, label: 'priority:could', at: '2026-01-01T00:00:00Z' },
+      { event: 'unlabeled', actor: OWNER, label: 'priority:could', at: '2026-01-01T00:00:05Z' },
+      { event: 'labeled', actor: OWNER, label: 'priority:should', at: '2026-01-01T00:00:06Z' },
+    ],
+    OWNER,
+  );
+  assert.deepEqual([...gate.removed], ['priority:could']);
+  assert.equal(gate.held.size, 0);
+});
+
+test('gate 3: an owner change after a workflow write in the family holds it, whether it adds or removes', () => {
+  for (const event of ['labeled', 'unlabeled']) {
+    const gate = gateFromEvents(
+      [
+        { event: 'labeled', actor: 'github-actions[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+        { event, actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+      ],
+      OWNER,
+    );
+    assert.deepEqual([...gate.held], ['priority'], event);
+  }
+});
+
+test('gate 3: the own removal of the workflow does not hold the family but records that it wrote there', () => {
+  const gate = gateFromEvents(
+    [
+      { event: 'unlabeled', actor: 'github-actions[bot]', label: 'effort:S', at: '2026-01-02T00:00:00Z' },
+      { event: 'labeled', actor: 'github-actions[bot]', label: 'effort:M', at: '2026-01-02T00:00:01Z' },
+    ],
+    OWNER,
+  );
+  assert.equal(gate.held.size, 0);
+  assert.deepEqual([...gate.written], ['effort']);
+  assert.deepEqual([...gate.removed], ['effort:S']);
+});
+
+test('planLabels: a label swapped by the owner at filing can still be corrected once', () => {
+  const swapped = candidate({ labels: ['priority:should'], removed: ['priority:could'], held: [], written: [] });
+  const plan = planLabels({ candidate: swapped, request: request({ priority_label: 'priority:must', correction_reason: 'The body says it blocks the release.' }), allowed });
+  assert.equal(plan.correction.next, 'priority:must');
+  const back = planLabels({ candidate: swapped, request: request({ priority_label: 'priority:could', correction_reason: 'x' }), allowed });
+  assert.deepEqual(back.adds, [], 'the removed label is not re-added');
+});
+
+// Whatever login the Actions token writes as, any actor that is not the owner counts as a workflow write.
+for (const actor of ['some-app[bot]', 'app/github-actions', null, undefined]) {
+  test(`gate 3 fails closed: a label write by ${String(actor)} then an owner change holds the family`, () => {
+    for (const event of ['labeled', 'unlabeled']) {
+      const gate = gateFromEvents(
+        [
+          { event: 'labeled', actor, label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+          { event, actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+        ],
+        OWNER,
+      );
+      assert.deepEqual([...gate.held], ['priority'], event);
+      assert.deepEqual([...gate.written], ['priority']);
+    }
+  });
+
+  test(`gate 3 fails closed: from events through the candidate to the plan, no second correction after a write by ${String(actor)}`, () => {
+    const events = [
+      { event: 'unlabeled', actor, label: 'priority:could', at: '2026-01-02T00:00:00Z' },
+      { event: 'labeled', actor, label: 'priority:should', at: '2026-01-02T00:00:01Z' },
+    ];
+    const issues = [issue({ labels: ['priority:should'] })];
+    const { candidates } = selectCandidates({ issues, gates: { 10: gateFromEvents(events, OWNER) }, owner: OWNER, limit: 5 });
+    const plan = planLabels({ candidate: candidates[0], request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });
+    assert.deepEqual(plan.adds, []);
+    assert.equal(plan.correction, null);
+  });
+}
+
+test('gate 3: owner-only events before any write hold nothing, from events through the candidate to the plan', () => {
+  const events = [
+    { event: 'unlabeled', actor: OWNER, label: 'priority:could', at: '2026-01-01T00:00:00Z' },
+    { event: 'labeled', actor: OWNER, label: 'priority:should', at: '2026-01-01T00:00:01Z' },
+  ];
+  const issues = [issue({ labels: ['priority:should'] })];
+  const { candidates } = selectCandidates({ issues, gates: { 10: gateFromEvents(events, OWNER) }, owner: OWNER, limit: 5 });
+  const plan = planLabels({ candidate: candidates[0], request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });
+  assert.equal(plan.correction.next, 'priority:must');
+});
+
+test('planLabels: no correction in a family the workflow already wrote in', () => {
+  const written = candidate({ labels: ['priority:should'], written: ['priority'] });
+  const plan = planLabels({ candidate: written, request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });
+  assert.deepEqual(plan.adds, []);
+  assert.equal(plan.correction, null);
+});
+
+test('gate 3: the owner adding a label after the workflow wrote one in that family holds the family', () => {
+  const gate = gateFromEvents(
+    [
+      { event: 'labeled', actor: 'github-actions[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+      { event: 'labeled', actor: OWNER, label: 'area:ci', at: '2026-01-01T00:00:01Z' },
+      { event: 'labeled', actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+    ],
+    OWNER,
+  );
+  assert.deepEqual([...gate.held], ['priority']);
+});
+
+test('gate 3: labels the owner set when filing, before any workflow write, are not held', () => {
+  const gate = gateFromEvents(
+    [
+      { event: 'labeled', actor: OWNER, label: 'priority:must', at: '2026-01-01T00:00:00Z' },
+      { event: 'labeled', actor: 'github-actions[bot]', label: 'effort:S', at: '2026-01-02T00:00:00Z' },
+    ],
+    OWNER,
+  );
+  assert.equal(gate.held.size, 0);
+  assert.equal(gate.removed.size, 0);
+});
+
+test('selectCandidates skips other authors, epics and complete issues, honours held families and the cap', () => {
+  const issues = [
+    issue({ number: 1, labels: ['type:task', 'area:ci', 'priority:must', 'effort:S'] }),
+    issue({ number: 2, labels: ['type:task'] }),
+    issue({ number: 3, author: 'someone' }),
+    issue({ number: 4, labels: ['type:epic'] }),
+    issue({ number: 5, labels: ['type:task', 'area:ci', 'priority:must'] }),
+    issue({ number: 6, labels: [] }),
+  ];
+  const gates = { 5: { removed: new Set(), held: new Set(['effort']) } };
+  const result = selectCandidates({ issues, owner: OWNER, gates, limit: 10 });
+  assert.deepEqual(result.candidates.map((c) => c.number), [2, 6]);
+  assert.deepEqual(result.candidates[0].missing, ['area', 'priority', 'effort']);
+  const capped = selectCandidates({ issues, owner: OWNER, gates, limit: 1 });
+  assert.deepEqual(capped.candidates.map((c) => c.number), [2]);
+  assert.equal(capped.remaining, 1);
+});
+
+test('planLabels adds a label to an empty family and never one outside the allowed set', () => {
+  const plan = planLabels({ candidate: candidate(), request: request({ type_label: 'type:bug', priority_label: 'agent-ready', effort_label: 'effort:XL' }), allowed });
+  assert.deepEqual(plan.adds, ['type:bug']);
+  assert.equal(plan.rejected.length, 2);
+  assert.deepEqual(plan.removes, []);
+});
+
+test('planLabels refuses agent-ready, status labels, needs-human-decision and type:epic even when named for a family', () => {
+  for (const name of ['agent-ready', 'status:in-progress', 'needs-human-decision', 'type:epic']) {
+    const plan = planLabels({ candidate: candidate(), request: request({ type_label: name }), allowed: new Set([...allowed, name]) });
+    assert.deepEqual(plan.adds, [], name);
+  }
+});
+
+test('planLabels puts a label of the wrong family in no family', () => {
+  const plan = planLabels({ candidate: candidate(), request: request({ priority_label: 'effort:S' }), allowed });
+  assert.deepEqual(plan.adds, []);
+});
+
+test('planLabels never re-adds a label that was removed and leaves a held family alone', () => {
+  const plan = planLabels({
+    candidate: candidate({ removed: ['priority:should'], held: ['effort'] }),
+    request: request({ priority_label: 'priority:should', effort_label: 'effort:S' }),
+    allowed,
+  });
+  assert.deepEqual(plan.adds, []);
+  assert.deepEqual(plan.removes, []);
+});
+
+test('planLabels corrects a single-valued label only with a reason and only once per issue', () => {
+  const base = candidate({ labels: ['priority:could', 'effort:M'] });
+  const noReason = planLabels({ candidate: base, request: request({ priority_label: 'priority:must' }), allowed });
+  assert.deepEqual(noReason.adds, []);
+  assert.equal(noReason.correction, null);
+
+  const one = planLabels({
+    candidate: base,
+    request: request({ priority_label: 'priority:must', effort_label: 'effort:S', correction_reason: 'The body says it blocks the release.' }),
+    allowed,
+  });
+  assert.deepEqual(one.adds, ['priority:must']);
+  assert.deepEqual(one.removes, ['priority:could']);
+  assert.equal(one.correction.old, 'priority:could');
+  assert.equal(one.correction.next, 'priority:must');
+  assert.equal(one.rejected.length, 1, 'the second correction is refused');
+});
+
+test('planLabels treats area as multi-valued: adds only when the issue has none, at most three', () => {
+  const has = planLabels({ candidate: candidate({ labels: ['area:ci'] }), request: request({ area_labels: 'area:docs' }), allowed });
+  assert.deepEqual(has.adds, []);
+  const none = planLabels({ candidate: candidate(), request: request({ area_labels: 'area:ci, area:docs, area:ci' }), allowed });
+  assert.deepEqual(none.adds, ['area:ci', 'area:docs']);
+});
+
+test('decideTriage refuses everything unless the detection verdict is exactly the clean one', () => {
+  assert.equal(CLEAN_DETECTION, 'success');
+  for (const verdict of ['warning', 'failure', 'skipped', '', undefined, 'Success', 'success ok']) {
+    const actions = decideTriage({
+      items: [request({ type_label: 'type:bug' })],
+      candidates: [candidate()],
+      owner: OWNER,
+      allowed,
+      dryRun: false,
+      detection: verdict,
+    });
+    assert.equal(actions[0].status, 'rejected', String(verdict));
+    assert.deepEqual(actions[0].adds ?? [], []);
+  }
+  const ok = decideTriage({ items: [request({ type_label: 'type:bug' })], candidates: [candidate()], owner: OWNER, allowed, dryRun: false, detection: ' success\n' });
+  assert.equal(ok[0].status, 'apply');
+});
+
+test('decideTriage ignores issues that are not candidates and answers one item per issue only', () => {
+  const actions = decideTriage({
+    items: [request({ issue: '99', type_label: 'type:bug' }), request({ type_label: 'type:bug' }), request({ type_label: 'type:task' }), { issue: 'abc' }],
+    candidates: [candidate()],
+    owner: OWNER,
+    allowed,
+    dryRun: false,
+    detection: 'success',
+  });
+  assert.deepEqual(actions.map((a) => a.status), ['rejected', 'apply', 'rejected', 'rejected']);
+  assert.deepEqual(actions[1].adds, ['type:bug']);
+});
+
+test('decideTriage in dry run writes nothing but still plans', () => {
+  const [action] = decideTriage({ items: [request({ type_label: 'type:bug' })], candidates: [candidate()], owner: OWNER, allowed, dryRun: true, detection: 'success' });
+  assert.equal(action.status, 'dry-run');
+  assert.deepEqual(action.adds, ['type:bug']);
+});
+
+test('correction comment starts with the marker, gives old, new and why, and neutralises mentions and closing keywords', () => {
+  const [action] = decideTriage({
+    items: [request({ priority_label: 'priority:must', correction_reason: 'cc @someone, this fixes #12 <script>' })],
+    candidates: [candidate({ labels: ['priority:could'] })],
+    owner: OWNER,
+    allowed,
+    dryRun: false,
+    detection: 'success',
+  });
+  assert.ok(action.comment.startsWith(`${MARKER}\n`));
+  assert.match(action.comment, /priority:could/);
+  assert.match(action.comment, /priority:must/);
+  assert.doesNotMatch(action.comment, /@someone/);
+  assert.doesNotMatch(action.comment, /fixes #12/i);
+  assert.equal(action.comment.includes('<'), false);
+});
+
+test('no comment without a correction', () => {
+  const [action] = decideTriage({ items: [request({ type_label: 'type:bug' })], candidates: [candidate()], owner: OWNER, allowed, dryRun: false, detection: 'success' });
+  assert.equal(action.comment, null);
+});
+
+test('sanitizeText strips controls, mentions, html and closing keywords, and caps the length', () => {
+  assert.equal(sanitizeText('a\u0000b'), 'ab');
+  assert.doesNotMatch(sanitizeText('ping @owner'), /@owner/);
+  assert.equal(sanitizeText('x'.repeat(50), 10).length, 10);
+  assert.match(sanitizeText('Resolves #5'), /`#5`/);
+});
+
+test('missingSections names Context and Acceptance criteria when absent, and agentReadyCandidate follows them', () => {
+  assert.deepEqual(missingSections('**Context**\nx\n**Acceptance criteria**\n- [ ] a'), []);
+  assert.deepEqual(missingSections('## Context\nx'), ['Acceptance criteria']);
+  assert.deepEqual(missingSections(''), ['Context', 'Acceptance criteria']);
+  const labels = ['type:task', 'area:ci', 'priority:must', 'effort:S'];
+  assert.equal(agentReadyCandidate(issue({ labels })), true);
+  assert.equal(agentReadyCandidate(issue({ labels: [...labels, 'agent-ready'] })), false);
+  assert.equal(agentReadyCandidate(issue({ labels: [...labels, 'needs-human-decision'] })), false);
+  assert.equal(agentReadyCandidate(issue({ labels: [...labels, 'status:blocked'] })), false);
+  assert.equal(agentReadyCandidate(issue({ labels: labels.slice(0, 3) })), false);
+  assert.equal(agentReadyCandidate(issue({ labels, body: 'no sections' })), false);
+});
+
+const fields = {
+  Status: { id: 'F1', options: { Todo: 'o1', 'In Progress': 'o2', Done: 'o3' } },
+  Priority: { id: 'F2', options: { must: 'p1', should: 'p2', could: 'p3' } },
+  Effort: { id: 'F3', options: { XS: 'e1', S: 'e2', M: 'e3', L: 'e4' } },
+  Wave: { id: 'F4', options: { 'Wave 0': 'w0' } },
+  Readiness: { id: 'F5', options: { 'agent-ready': 'r1' } },
+};
+
+test('gate 4: the field plan fills Status, Priority and Effort when empty and nothing else', () => {
+  const plan = planProjectFields({ current: {}, labels: ['priority:should', 'effort:M', 'agent-ready'], fields });
+  assert.deepEqual(plan.map((w) => [w.field, w.option]), [['Status', 'Todo'], ['Priority', 'should'], ['Effort', 'M']]);
+  assert.ok(plan.every((w) => w.fieldId && w.optionId));
+});
+
+test('gate 4: a field that has a value is never overwritten, Wave and Readiness are never set', () => {
+  const plan = planProjectFields({ current: { Status: 'Done', Priority: 'could', Wave: 'Wave 0', Readiness: 'needs-human-decision' }, labels: ['priority:must', 'effort:L'], fields });
+  assert.deepEqual(plan.map((w) => w.field), ['Effort']);
+  for (const w of planProjectFields({ current: {}, labels: ['priority:must', 'effort:L', 'agent-ready', 'type:task'], fields })) {
+    assert.ok(['Status', 'Priority', 'Effort'].includes(w.field));
+  }
+});
+
+test('gate 4: an option the Project does not have is skipped, not invented', () => {
+  const plan = planProjectFields({ current: {}, labels: ['priority:urgent', 'effort:XXL'], fields });
+  assert.deepEqual(plan.map((w) => w.field), ['Status']);
+});
+
+test('gate 5: the backlog Project URL is built from the owner and the number and compared exactly', () => {
+  assert.equal(backlogProjectUrl(OWNER, '2'), `https://github.com/users/${OWNER}/projects/2`);
+  assert.throws(() => backlogProjectUrl(OWNER, '2; rm'));
+  assert.throws(() => backlogProjectUrl('bad owner', '2'));
+  assert.throws(() => backlogProjectUrl(OWNER, ''));
+});
+
+test('hasCorrectionComment recognises this workflow\'s earlier comment about the same correction only', async () => {
+  const { hasCorrectionComment } = await import('../issue-triage.mjs');
+  const correction = { family: 'priority', old: 'priority:could', next: 'priority:must' };
+  const earlier = { body: `${MARKER}\n\nChanged the priority: label from \`priority:could\` to \`priority:must\`.` };
+  assert.equal(hasCorrectionComment([earlier], correction), true);
+  assert.equal(hasCorrectionComment([{ body: earlier.body.replace(MARKER, 'Filed by local agent') }], correction), false);
+  assert.equal(hasCorrectionComment([earlier], { ...correction, next: 'priority:should' }), false);
+});
+
+// ---- the commands, with a fake `gh` ----
+
+const { apply, syncProject, setGhRunner } = await import('../issue-triage.mjs');
+const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join } = await import('node:path');
+
+const PROJECT_URL = `https://github.com/users/${OWNER}/projects/2`;
+const queryOf = (args) => (args.find((a) => a.startsWith('query=')) ?? '').slice(6);
+const rawIssue = (labels = []) =>
+  JSON.stringify({ number: 5, title: 'T', body: '', labels: labels.map((name) => ({ name })), user: { login: OWNER }, state: 'open', node_id: 'N5' });
+
+function fakeGh({ url = PROJECT_URL, items = [] } = {}) {
+  const calls = [];
+  const runner = (args) => {
+    calls.push(args);
+    const query = queryOf(args);
+    if (query.includes('projectV2(number')) {
+      const options = (names) => names.map((name) => ({ id: `id-${name}`, name }));
+      const fields = [
+        { id: 'F-Status', name: 'Status', options: options(['Todo', 'Done']) },
+        { id: 'F-Priority', name: 'Priority', options: options(['must', 'should', 'could']) },
+      ];
+      const page = { id: 'P1', url, fields: { nodes: fields }, items: { pageInfo: { hasNextPage: false }, nodes: items } };
+      return JSON.stringify({ data: { user: { projectV2: page } } });
+    }
+    if (query.includes('addProjectV2ItemById')) return JSON.stringify({ data: { addProjectV2ItemById: { item: { id: 'I1' } } } });
+    if (query.includes('node(id')) return JSON.stringify({ data: { node: { fieldValues: { nodes: [] } } } });
+    if (query.includes('updateProjectV2ItemFieldValue')) return '{}';
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue(['priority:should']);
+    return '';
+  };
+  return { calls, runner };
+}
+
+const existingItem = { id: 'I9', content: { number: 5, repository: { nameWithOwner: 'o/r' } }, fieldValues: { nodes: [] } };
+const mutations = (calls) => calls.filter((args) => /addProjectV2ItemById|updateProjectV2ItemFieldValue/.test(queryOf(args)));
+
+function run(env, fn) {
+  const saved = { ...process.env };
+  Object.assign(process.env, { GITHUB_REPOSITORY: 'o/r', REPO_OWNER: OWNER, ISSUE_NUMBER: '5', GH_PROJECT_TOKEN: 'x', PROJECT_NUMBER: '2', ...env });
+  try {
+    return fn();
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    setGhRunner(null);
+    process.exitCode = 0;
+  }
+}
+const live = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'false' };
+const dry = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'true' };
+const tempDir = () => mkdtempSync(join(tmpdir(), 'triage-'));
+
+test('project sync live: adds the missing item, then fills only empty fields', () => {
+  const fake = fakeGh();
+  run(live, () => {
+    setGhRunner(fake.runner);
+    syncProject(tempDir());
+  });
+  const queries = mutations(fake.calls).map((args) => queryOf(args));
+  assert.equal(queries.filter((q) => q.includes('addProjectV2ItemById')).length, 1);
+  assert.equal(queries.filter((q) => q.includes('updateProjectV2ItemFieldValue')).length, 2, 'Status and Priority');
+});
+
+test('project sync is idempotent: an item with its fields set is not added or changed', () => {
+  const values = [{ name: 'Todo', field: { name: 'Status' } }, { name: 'should', field: { name: 'Priority' } }];
+  const fake = fakeGh({ items: [{ ...existingItem, fieldValues: { nodes: values } }] });
+  run(live, () => {
+    setGhRunner(fake.runner);
+    syncProject(tempDir());
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+});
+
+test('project sync dry run adds nothing for a missing item', () => {
+  const fake = fakeGh();
+  run(dry, () => {
+    setGhRunner(fake.runner);
+    syncProject(tempDir());
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+});
+
+test('project sync dry run sets no field of an existing item but records the plan', () => {
+  const fake = fakeGh({ items: [existingItem] });
+  const out = tempDir();
+  run(dry, () => {
+    setGhRunner(fake.runner);
+    syncProject(out);
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].set, ['Status=Todo', 'Priority=should']);
+});
+
+test('gate 5: a Project whose URL is not the backlog URL is never written, and the run fails', () => {
+  const fake = fakeGh({ url: `https://github.com/users/${OWNER}/projects/99`, items: [existingItem] });
+  const out = tempDir();
+  let exitCode;
+  run(live, () => {
+    setGhRunner(fake.runner);
+    syncProject(out);
+    exitCode = process.exitCode;
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+  assert.equal(exitCode, 1);
+  assert.match(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].error, /not the backlog Project/);
+});
+
+function applyWith(env, detection = 'success') {
+  const calls = [];
+  const runner = (args) => {
+    calls.push(args);
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue([]);
+    if (args.join(' ').includes('/labels?')) return `${JSON.stringify({ name: 'type:bug', description: '' })}\n`;
+    return '';
+  };
+  const dir = tempDir();
+  const file = join(dir, 'agent_output.json');
+  writeFileSync(file, JSON.stringify({ items: [{ type: 'issue_triage_decide', issue: '5', type_label: 'type:bug' }] }));
+  run({ ...env, GH_AW_DETECTION_CONCLUSION: detection }, () => {
+    setGhRunner(runner);
+    apply(file, join(dir, 'out'));
+  });
+  return calls;
+}
+const labelWrites = (calls) => calls.filter((args) => args.includes('POST') && String(args[3]).endsWith('/labels'));
+
+test('apply writes the label when live and detection is clean', () => {
+  assert.equal(labelWrites(applyWith(live)).length, 1);
+});
+
+test('apply in dry run plans but writes no label', () => {
+  assert.equal(labelWrites(applyWith(dry)).length, 0);
+});
+
+test('apply writes nothing when the detection verdict is not clean', () => {
+  assert.equal(labelWrites(applyWith(live, 'warning')).length, 0);
+});
+
+test('workflow shape: the pre-agent Project step runs on every run and cannot fail the job; issue-creating reports are off', () => {
+  const root = new URL('../../.github/workflows/', import.meta.url);
+  const md = readFileSync(new URL('issue-triage.md', root), 'utf8');
+  const lock = readFileSync(new URL('issue-triage.lock.yml', root), 'utf8');
+  const project = md.slice(md.indexOf('\n  project:'), md.indexOf('\nsafe-outputs:'));
+  assert.doesNotMatch(project, /has_candidates/);
+  assert.match(project, /continue-on-error: true/);
+  assert.match(md, /report-failed-jobs: false/);
+  assert.match(md, /report-as-issue: false/);
+  assert.equal(lock.includes('Report failed jobs'), false);
+  assert.equal(lock.includes('Log detection run'), false);
+  const conclusion = lock.slice(lock.indexOf('\n  conclusion:'), lock.indexOf('\n  detection:'));
+  assert.doesNotMatch(conclusion, /issues: write/);
+});
+
+// ---- the owner identity in gate 3 ----
+
+test('gate 3: the owner login is compared without regard to case', () => {
+  for (const login of ['OCTO-OWNER', 'Octo-Owner']) {
+    const gate = gateFromEvents(
+      [
+        { event: 'labeled', actor: 'some-app[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+        { event: 'unlabeled', actor: login, label: 'priority:should', at: '2026-01-02T00:00:00Z' },
+      ],
+      OWNER,
+    );
+    assert.deepEqual([...gate.held], ['priority'], login);
+  }
+});
+
+test('gate 3: a look-alike login never counts as the owner', () => {
+  for (const actor of ['octo-owner[bot]', ' octo-owner', 'octo-owner ', 'xocto-owner', 'octo-owner-2', 'octo']) {
+    const gate = gateFromEvents([{ event: 'labeled', actor, label: 'priority:should', at: '2026-01-01T00:00:00Z' }], OWNER);
+    assert.deepEqual([...gate.written], ['priority'], `${actor} is a write by someone else`);
+    assert.equal(gate.held.size, 0, actor);
+    const after = gateFromEvents(
+      [
+        { event: 'labeled', actor, label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+        { event: 'labeled', actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+      ],
+      OWNER,
+    );
+    assert.deepEqual([...after.held], ['priority'], `${actor} then the owner`);
+  }
+});
+
+test('apply reads the label events with the owner: after the owner removed what the workflow added, the family is not written again', () => {
+  const events = [
+    { event: 'labeled', actor: 'some-app[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+    { event: 'unlabeled', actor: OWNER, label: 'priority:should', at: '2026-01-02T00:00:00Z' },
+  ];
+  const catalogue = ['type:bug', 'priority:could'].map((name) => JSON.stringify({ name, description: '' })).join('\n');
+  const calls = [];
+  const runner = (args) => {
+    calls.push(args);
+    const text = args.join(' ');
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue([]);
+    if (text.includes('/events')) return events.map((e) => JSON.stringify(e)).join('\n');
+    if (text.includes('/labels?')) return catalogue;
+    return '';
+  };
+  const dir = tempDir();
+  const file = join(dir, 'agent_output.json');
+  const item = { type: 'issue_triage_decide', issue: '5', type_label: 'type:bug', priority_label: 'priority:could' };
+  writeFileSync(file, JSON.stringify({ items: [item] }));
+  run({ ...live, GH_AW_DETECTION_CONCLUSION: 'success' }, () => {
+    setGhRunner(runner);
+    apply(file, join(dir, 'out'));
+  });
+  const written = labelWrites(calls).flatMap((args) => args.filter((a) => a.startsWith('labels[]=')));
+  assert.deepEqual(written, ['labels[]=type:bug']);
+});

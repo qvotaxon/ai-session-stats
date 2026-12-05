@@ -84,5 +84,7 @@ jobs:
         run: ./scripts/tests/launch-url.tests.ps1
       - name: Test summary tests
         run: ./scripts/tests/write-test-summary.tests.ps1
+      - name: Issue housekeeping tests
+        run: node --test scripts/tests/issue-housekeeping.test.mjs
       - name: Startup page tests
         run: node --test scripts/tests/startup-page.test.mjs

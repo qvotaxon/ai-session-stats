@@ -1,0 +1,401 @@
+// Deterministic half of the weekly issue housekeeping workflow (ADR-0018, issue #243).
+//
+// The workflow `.github/workflows/issue-housekeeping.md` runs two commands from this file:
+//
+//   collect  Before the agent. Lists the owner's open issues, open and merged pull requests and branches, builds
+//            the report (claims, contradictory labels, inactivity, stale drafts and branches), and builds the
+//            candidate list that the agent may judge. The agent sees nothing else. Writes report.json,
+//            candidates.json and the step summary.
+//   apply    After the agent. Re-collects from scratch, re-checks every closure the agent asked for against the
+//            gates below, and closes at most one issue per class. In dry-run mode it closes nothing and writes
+//            nothing but the actions file.
+//
+// Gates (ADR-0018, "Enforcement"): the issue is open and authored by the repository owner; a duplicate names a
+// canonical issue that is older, is an issue (not a pull request) and is authored by the owner; a done issue has
+// a merged pull request by the owner that references it and at least one acceptance criterion, and the agent
+// has an evidence line for every criterion that is not ticked; at most one closure per class per run.
+// The agent's text is evidence only: the state reason, the comment skeleton, the marker line and the links come
+// from this file.
+//
+// Everything the agent output and the issue data contain is untrusted text. Nothing here is passed to a shell:
+// `gh` is started with an argument array.
+
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const MARKER = 'Filed by issue-management workflow';
+export const CLOSE_TYPE = 'housekeeping_close_issue';
+
+const HOUR = 3600e3;
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+const CLAIM_LABEL = 'status:in-progress';
+const DEFAULT_WEEKS = 8;
+const MAX_CANDIDATES = 15;
+const MAX_ISSUES_FOR_DUPLICATES = 150;
+const MAX_OUTPUT_CHARS = 400_000;
+
+export function labelNames(issue) {
+  return (issue.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name));
+}
+
+// Manual runs choose through the `dry-run` input (default true); scheduled runs are dry until the repository
+// variable ISSUE_HOUSEKEEPING_DRY_RUN is the exact string "false". Anything else is dry.
+export function resolveDryRun({ eventName, inputDryRun, varDryRun }) {
+  if (eventName === 'workflow_dispatch') return inputDryRun !== 'false';
+  return varDryRun !== 'false';
+}
+
+export function parseWeeks(value, fallback = DEFAULT_WEEKS) {
+  const weeks = Number(value);
+  return Number.isInteger(weeks) && weeks >= 1 && weeks <= 104 ? weeks : fallback;
+}
+
+// The checkbox lines under an "Acceptance criteria" heading (Markdown heading or bold line).
+export function acceptanceCriteria(body) {
+  const lines = (body ?? '').split(/\r?\n/);
+  const start = lines.findIndex((line) => /^\s*(?:#{1,6}\s*|\*\*)acceptance criteria\b/i.test(line));
+  if (start < 0) return [];
+  const criteria = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:#{1,6}\s|\*\*[^*]+\*\*\s*:?\s*$)/.test(line)) break;
+    const match = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/.exec(line);
+    if (match) criteria.push({ ticked: match[1] !== ' ', text: match[2].trim() });
+  }
+  return criteria;
+}
+
+// Issue numbers named in a "Depends on" line or under a "Depends on" heading (CONTRIBUTING.md).
+export function dependsOn(body) {
+  const found = new Set();
+  let inSection = false;
+  for (const line of (body ?? '').split(/\r?\n/)) {
+    if (/^#{1,6}\s/.test(line)) inSection = /depends on/i.test(line);
+    else if (inSection || /depends on/i.test(line)) {
+      for (const match of line.matchAll(/#(\d+)/g)) found.add(Number(match[1]));
+    }
+  }
+  return [...found];
+}
+
+export function isOwnerPr(pr, owner) {
+  return pr.author?.login === owner && pr.isCrossRepository === false;
+}
+
+// A pull request is an issue's own when its first body line starts with a closing or "Refs" keyword for it,
+// or when it comes from the branch `<type>/<n>-...` (CONTRIBUTING.md, pick-up step 3). A mere mention is not.
+export function prReferencesIssue(pr, number) {
+  const first = (pr.body ?? '').split(/\r?\n/).find((line) => line.trim() !== '') ?? '';
+  const keyword = new RegExp(`^\\s*(?:refs?|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\\s+#${number}\\b`, 'i');
+  const branch = new RegExp(`^[a-z]+/${number}-`);
+  return keyword.test(first) || branch.test(pr.headRefName ?? '');
+}
+
+export function contradictions(issue, openNumbers) {
+  const labels = new Set(labelNames(issue));
+  const reasons = [];
+  if (labels.has('agent-ready') && labels.has('needs-human-decision')) {
+    reasons.push('agent-ready together with needs-human-decision');
+  }
+  if (labels.has(CLAIM_LABEL) && labels.has('status:blocked')) {
+    reasons.push('status:in-progress together with status:blocked');
+  }
+  if (labels.has('status:blocked') && !labels.has('blocked:external')) {
+    if (!dependsOn(issue.body).some((number) => openNumbers.has(number))) {
+      reasons.push('status:blocked, but no open issue is named under Depends on');
+    }
+  }
+  return reasons;
+}
+
+const age = (iso, now) => now - Date.parse(iso);
+
+// ctx: { owner, now, issues (open, owner), closedIssues, prs (all states), claimTimes, branches, defaultBranch }
+export function analyse(ctx, weeks = DEFAULT_WEEKS) {
+  const { owner, now } = ctx;
+  const issues = ctx.issues.filter((issue) => issue.author?.login === owner);
+  const openNumbers = new Set(issues.map((issue) => issue.number));
+  const ours = ctx.prs.filter((pr) => isOwnerPr(pr, owner));
+  const brief = (issue) => ({ number: issue.number, title: issue.title });
+
+  const staleClaims = [];
+  const claimTimeUnknown = [];
+  for (const issue of issues.filter((i) => labelNames(i).includes(CLAIM_LABEL))) {
+    const claimedAt = ctx.claimTimes[issue.number];
+    if (!claimedAt) {
+      claimTimeUnknown.push(issue.number);
+      continue;
+    }
+    const hasPr = ours.some(
+      (pr) => (pr.state === 'OPEN' || pr.state === 'MERGED') && prReferencesIssue(pr, issue.number),
+    );
+    if (age(claimedAt, now) > DAY && !hasPr) {
+      staleClaims.push({ ...brief(issue), claimedAt, hours: Math.floor(age(claimedAt, now) / HOUR) });
+    }
+  }
+
+  const contradictoryLabels = issues
+    .map((issue) => ({ ...brief(issue), reasons: contradictions(issue, openNumbers) }))
+    .filter((entry) => entry.reasons.length > 0);
+
+  const inactiveIssues = issues
+    .filter((issue) => age(issue.updatedAt, now) > weeks * WEEK)
+    .map((issue) => ({ ...brief(issue), updatedAt: issue.updatedAt, weeks: Math.floor(age(issue.updatedAt, now) / WEEK) }));
+
+  const openPrs = ours.filter((pr) => pr.state === 'OPEN');
+  const staleDraftPrs = openPrs
+    .filter((pr) => pr.isDraft && age(pr.updatedAt, now) > weeks * WEEK)
+    .map((pr) => ({ number: pr.number, title: pr.title, updatedAt: pr.updatedAt }));
+  const prBranches = new Set(openPrs.map((pr) => pr.headRefName));
+  const staleBranches = ctx.branches
+    .filter((branch) => branch.name !== ctx.defaultBranch && !prBranches.has(branch.name))
+    .filter((branch) => age(branch.committedDate, now) > weeks * WEEK)
+    .map((branch) => ({ name: branch.name, lastCommit: branch.committedDate }));
+
+  const doneCandidates = [];
+  for (const issue of issues) {
+    const labels = labelNames(issue);
+    if (labels.includes('type:epic') || labels.includes('needs-human-decision')) continue;
+    const criteria = acceptanceCriteria(issue.body);
+    const merged = ours.filter((pr) => pr.state === 'MERGED' && prReferencesIssue(pr, issue.number));
+    if (criteria.length === 0 || merged.length === 0) continue;
+    doneCandidates.push({
+      number: issue.number,
+      title: issue.title,
+      unticked: criteria.filter((c) => !c.ticked).map((c) => c.text),
+      mergedPrs: merged.map((pr) => ({ number: pr.number, title: pr.title, body: (pr.body ?? '').slice(0, 2000) })),
+    });
+  }
+
+  const duplicatePool = [
+    ...issues.map((issue) => ({ number: issue.number, title: issue.title, state: 'open', body: (issue.body ?? '').slice(0, 400) })),
+    ...ctx.closedIssues
+      .filter((issue) => issue.author?.login === owner)
+      .map((issue) => ({ number: issue.number, title: issue.title, state: 'closed', body: '' })),
+  ].slice(0, MAX_ISSUES_FOR_DUPLICATES);
+
+  const candidates = {
+    done: doneCandidates.slice(0, MAX_CANDIDATES),
+    issuesForDuplicates: duplicatePool,
+  };
+  const report = {
+    generatedAt: new Date(now).toISOString(),
+    weeks,
+    staleClaims,
+    claimTimeUnknown,
+    contradictoryLabels,
+    inactiveIssues,
+    staleDraftPrs,
+    staleBranches,
+    doneCandidateNumbers: doneCandidates.map((c) => c.number),
+  };
+  return { report, candidates, openIssues: issues, doneCandidates };
+}
+
+export function sanitizeText(text, max = 2000) {
+  return String(text ?? '')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    .replace(/@/g, '@​')
+    .replace(/</g, '&lt;')
+    .replace(/\b(close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+(#\d+)/gi, '$1 `$2`')
+    .slice(0, max)
+    .trim();
+}
+
+const asNumber = (value) => (/^#?\d+$/.test(String(value ?? '').trim()) ? Number(String(value).trim().replace('#', '')) : null);
+
+// Checks one closure request from the agent. `canonical` is what the API said about the named original
+// ({ number, authorLogin, isPullRequest } or null when it does not exist). Returns { ok, reason } or
+// { ok, kind, issue, args, comment }, where args are the arguments for `gh issue close`.
+export function validateClosure(item, analysis, owner, canonical, runUrl = '') {
+  const number = asNumber(item.issue);
+  if (number === null) return { ok: false, reason: 'issue is not a number' };
+  const issue = analysis.openIssues.find((candidate) => candidate.number === number);
+  if (!issue) return { ok: false, reason: `#${number} is not an open issue authored by the owner` };
+  const evidence = sanitizeText(item.evidence);
+  if (evidence === '') return { ok: false, reason: `#${number}: no evidence` };
+  const tail = runUrl ? `\n\n[Workflow run](${runUrl})` : '';
+
+  if (item.class === 'duplicate') {
+    const original = asNumber(item.canonical);
+    if (original === null || original >= number) return { ok: false, reason: `#${number}: the original must be an older issue` };
+    if (!canonical || canonical.number !== original || canonical.isPullRequest || canonical.authorLogin !== owner) {
+      return { ok: false, reason: `#${number}: #${original} is not an issue authored by the owner` };
+    }
+    return {
+      ok: true,
+      kind: 'duplicate',
+      issue: number,
+      args: ['--reason', 'duplicate', '--duplicate-of', String(original)],
+      comment: `${MARKER}\n\nClosing as a duplicate of #${original}.\n\nEvidence: ${evidence}${tail}`,
+    };
+  }
+
+  if (item.class === 'completed') {
+    const candidate = analysis.doneCandidates.find((entry) => entry.number === number);
+    if (!candidate) return { ok: false, reason: `#${number}: no merged pull request by the owner references it, or it has no acceptance criteria` };
+    const lines = String(item.criteria ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length !== candidate.unticked.length) {
+      return { ok: false, reason: `#${number}: ${candidate.unticked.length} unticked criteria need one evidence line each, got ${lines.length}` };
+    }
+    const prs = candidate.mergedPrs.map((pr) => `#${pr.number}`).join(', ');
+    const criteria = lines.map((line) => `- ${sanitizeText(line, 500)}`).join('\n');
+    return {
+      ok: true,
+      kind: 'completed',
+      issue: number,
+      args: ['--reason', 'completed'],
+      comment:
+        `${MARKER}\n\nClosing as completed: ${prs} merged and references this issue.\n\n` +
+        `Evidence: ${evidence}${criteria ? `\n\nCriteria not ticked in the body:\n${criteria}` : ''}${tail}`,
+    };
+  }
+  return { ok: false, reason: `#${number}: unknown class` };
+}
+
+// ---- GitHub access (only used by the commands below) ----
+
+function gh(args) {
+  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
+}
+const ghJson = (args) => JSON.parse(gh(args));
+
+function listBranches(repository) {
+  const [owner, name] = repository.split('/');
+  const query =
+    'query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){defaultBranchRef{name} ' +
+    'refs(refPrefix:"refs/heads/",first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{name target{... on Commit{committedDate}}}}}}';
+  const branches = [];
+  let defaultBranch = 'main';
+  let cursor = '';
+  for (;;) {
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+    if (cursor) args.push('-f', `cursor=${cursor}`);
+    const data = ghJson(args).data.repository;
+    defaultBranch = data.defaultBranchRef?.name ?? defaultBranch;
+    for (const node of data.refs.nodes) branches.push({ name: node.name, committedDate: node.target?.committedDate ?? new Date(0).toISOString() });
+    if (!data.refs.pageInfo.hasNextPage) return { branches, defaultBranch };
+    cursor = data.refs.pageInfo.endCursor;
+  }
+}
+
+function collectContext(repository, owner, now) {
+  const issues = ghJson(['issue', 'list', '--repo', repository, '--state', 'open', '--author', owner, '--limit', '500', '--json', 'number,title,body,labels,updatedAt,author']);
+  const closedIssues = ghJson(['issue', 'list', '--repo', repository, '--state', 'closed', '--author', owner, '--limit', '100', '--json', 'number,title,author']);
+  const prs = ghJson(['pr', 'list', '--repo', repository, '--state', 'all', '--limit', '300', '--json', 'number,title,body,state,isDraft,headRefName,updatedAt,author,isCrossRepository']);
+  const claimTimes = {};
+  for (const issue of issues.filter((i) => labelNames(i).includes(CLAIM_LABEL))) {
+    const lines = gh(['api', '--paginate', `repos/${repository}/issues/${issue.number}/events`, '--jq', `.[] | select(.event=="labeled" and .label.name=="${CLAIM_LABEL}") | .created_at`]);
+    const latest = lines.split('\n').filter(Boolean).sort().at(-1);
+    if (latest) claimTimes[issue.number] = latest;
+  }
+  return { owner, now, issues, closedIssues, prs, claimTimes, ...listBranches(repository) };
+}
+
+function requireEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+function summaryMarkdown(report, dryRun) {
+  const list = (title, rows, line) => `### ${title} (${rows.length})\n${rows.length ? rows.map((row) => `- ${line(row)}`).join('\n') : '- none'}\n`;
+  return [
+    `## Issue housekeeping report${dryRun ? ' (dry run)' : ''}\n`,
+    list('Claims older than 24 hours without a pull request', report.staleClaims, (r) => `#${r.number} ${r.title} (${r.hours} h)`),
+    list('Contradictory labels', report.contradictoryLabels, (r) => `#${r.number} ${r.title}: ${r.reasons.join('; ')}`),
+    list(`Issues without activity for ${report.weeks} weeks`, report.inactiveIssues, (r) => `#${r.number} ${r.title} (${r.weeks} weeks)`),
+    list('Stale draft pull requests', report.staleDraftPrs, (r) => `#${r.number} ${r.title}`),
+    list('Stale branches', report.staleBranches, (r) => `${r.name} (last commit ${r.lastCommit})`),
+  ].join('\n');
+}
+
+function setOutput(name, value) {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+}
+
+function dryRunFromEnv() {
+  return resolveDryRun({
+    eventName: process.env.EVENT_NAME,
+    inputDryRun: process.env.INPUT_DRY_RUN,
+    varDryRun: process.env.VAR_DRY_RUN,
+  });
+}
+
+function collect(outDir) {
+  const repository = requireEnv('GITHUB_REPOSITORY');
+  const owner = requireEnv('REPO_OWNER');
+  const dryRun = dryRunFromEnv();
+  const weeks = parseWeeks(process.env.INACTIVE_WEEKS);
+  const analysis = analyse(collectContext(repository, owner, Date.now()), weeks);
+  const candidates = JSON.stringify(analysis.candidates);
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'report.json'), JSON.stringify({ dryRun, ...analysis.report }, null, 2));
+  writeFileSync(join(outDir, 'candidates.json'), candidates);
+  const summary = summaryMarkdown(analysis.report, dryRun);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  console.log(summary);
+  // The agent only runs when there is something to judge, and never with an oversized prompt.
+  const judge = analysis.candidates.done.length > 0 || analysis.candidates.issuesForDuplicates.length > 1;
+  setOutput('has_candidates', String(judge && candidates.length < MAX_OUTPUT_CHARS));
+  setOutput('candidates', candidates.length < MAX_OUTPUT_CHARS ? candidates : '{}');
+  setOutput('dry_run', String(dryRun));
+}
+
+function apply(agentOutputPath, outDir) {
+  const repository = requireEnv('GITHUB_REPOSITORY');
+  const owner = requireEnv('REPO_OWNER');
+  const dryRun = dryRunFromEnv();
+  const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
+  const items = (JSON.parse(readFileSync(agentOutputPath, 'utf8')).items ?? []).filter((item) => item.type === CLOSE_TYPE);
+  const analysis = analyse(collectContext(repository, owner, Date.now()), parseWeeks(process.env.INACTIVE_WEEKS));
+  const done = new Set();
+  const actions = [];
+  for (const item of items) {
+    const original = asNumber(item.canonical);
+    let canonical = null;
+    if (item.class === 'duplicate' && original !== null) {
+      try {
+        const data = ghJson(['api', `repos/${repository}/issues/${original}`]);
+        canonical = { number: data.number, authorLogin: data.user?.login, isPullRequest: Boolean(data.pull_request) };
+      } catch {
+        canonical = null;
+      }
+    }
+    const result = validateClosure(item, analysis, owner, canonical, runUrl);
+    if (!result.ok) {
+      actions.push({ action: 'rejected', reason: result.reason });
+      continue;
+    }
+    if (done.has(result.kind)) {
+      actions.push({ action: 'rejected', issue: result.issue, reason: `only one ${result.kind} closure per run` });
+      continue;
+    }
+    done.add(result.kind);
+    if (dryRun) {
+      actions.push({ action: 'would-close', kind: result.kind, issue: result.issue, comment: result.comment });
+      continue;
+    }
+    gh(['issue', 'close', String(result.issue), '--repo', repository, ...result.args, '--comment', result.comment]);
+    actions.push({ action: 'closed', kind: result.kind, issue: result.issue });
+  }
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, actions }, null, 2));
+  const lines = actions.map((a) => `- ${a.action}${a.issue ? ` #${a.issue}` : ''}${a.kind ? ` (${a.kind})` : ''}${a.reason ? `: ${a.reason}` : ''}`);
+  const text = `## Issue housekeeping actions${dryRun ? ' (dry run)' : ''}\n${lines.length ? lines.join('\n') : '- none requested'}\n`;
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  console.log(text);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const [command, ...rest] = process.argv.slice(2);
+  const option = (name) => rest[rest.indexOf(name) + 1];
+  if (command === 'collect') collect(option('--out'));
+  else if (command === 'apply') apply(option('--agent-output'), option('--out'));
+  else {
+    console.error('usage: issue-housekeeping.mjs collect --out <dir> | apply --agent-output <file> --out <dir>');
+    process.exit(2);
+  }
+}

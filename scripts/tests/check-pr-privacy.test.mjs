@@ -177,7 +177,7 @@ test('23: the real template fails as it is, with one unticked privacy line', () 
 
 test('24: the real template passes with its privacy box ticked', () => {
   const template = fs.readFileSync(TEMPLATE, 'utf8');
-  assertPasses(template.replace('- [ ] Privacy (ADR-0017):', '- [x] Privacy (ADR-0017):'));
+  assertPasses(template.replace(/^- \[ \] Privacy \(ADR-0017\):/m, '- [x] Privacy (ADR-0017):'));
 });
 
 // Scanner order

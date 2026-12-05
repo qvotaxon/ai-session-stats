@@ -83,17 +83,58 @@ test('eligibility: only open, owner-authored issues; epics get no label triage b
   assert.equal(eligibleForProject(issue({ isPullRequest: true }), OWNER), false);
 });
 
-test('gate 3: any unlabeled event removes a label for good and holds its family', () => {
+test('gate 3: a label the owner removes before any workflow write is never re-added, and its family is not held', () => {
   const gate = gateFromEvents(
     [
       { event: 'labeled', actor: OWNER, label: 'priority:could', at: '2026-01-01T00:00:00Z' },
-      { event: 'unlabeled', actor: OWNER, label: 'priority:could', at: '2026-01-02T00:00:00Z' },
-      { event: 'unlabeled', actor: 'github-actions[bot]', label: 'effort:S', at: '2026-01-02T00:00:00Z' },
+      { event: 'unlabeled', actor: OWNER, label: 'priority:could', at: '2026-01-01T00:00:05Z' },
+      { event: 'labeled', actor: OWNER, label: 'priority:should', at: '2026-01-01T00:00:06Z' },
     ],
     OWNER,
   );
-  assert.deepEqual([...gate.removed].sort(), ['effort:S', 'priority:could']);
-  assert.deepEqual([...gate.held].sort(), ['effort', 'priority']);
+  assert.deepEqual([...gate.removed], ['priority:could']);
+  assert.equal(gate.held.size, 0);
+});
+
+test('gate 3: an owner change after a workflow write in the family holds it, whether it adds or removes', () => {
+  for (const event of ['labeled', 'unlabeled']) {
+    const gate = gateFromEvents(
+      [
+        { event: 'labeled', actor: 'github-actions[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+        { event, actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+      ],
+      OWNER,
+    );
+    assert.deepEqual([...gate.held], ['priority'], event);
+  }
+});
+
+test('gate 3: the own removal of the workflow does not hold the family but records that it wrote there', () => {
+  const gate = gateFromEvents(
+    [
+      { event: 'unlabeled', actor: 'github-actions[bot]', label: 'effort:S', at: '2026-01-02T00:00:00Z' },
+      { event: 'labeled', actor: 'github-actions[bot]', label: 'effort:M', at: '2026-01-02T00:00:01Z' },
+    ],
+    OWNER,
+  );
+  assert.equal(gate.held.size, 0);
+  assert.deepEqual([...gate.written], ['effort']);
+  assert.deepEqual([...gate.removed], ['effort:S']);
+});
+
+test('planLabels: a label swapped by the owner at filing can still be corrected once', () => {
+  const swapped = candidate({ labels: ['priority:should'], removed: ['priority:could'], held: [], written: [] });
+  const plan = planLabels({ candidate: swapped, request: request({ priority_label: 'priority:must', correction_reason: 'The body says it blocks the release.' }), allowed });
+  assert.equal(plan.correction.next, 'priority:must');
+  const back = planLabels({ candidate: swapped, request: request({ priority_label: 'priority:could', correction_reason: 'x' }), allowed });
+  assert.deepEqual(back.adds, [], 'the removed label is not re-added');
+});
+
+test('planLabels: no correction in a family the workflow already wrote in', () => {
+  const written = candidate({ labels: ['priority:should'], written: ['priority'] });
+  const plan = planLabels({ candidate: written, request: request({ priority_label: 'priority:must', correction_reason: 'Because.' }), allowed });
+  assert.deepEqual(plan.adds, []);
+  assert.equal(plan.correction, null);
 });
 
 test('gate 3: the owner adding a label after the workflow wrote one in that family holds the family', () => {

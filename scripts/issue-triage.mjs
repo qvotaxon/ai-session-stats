@@ -60,32 +60,36 @@ const isOwnerOpenIssue = (issue, owner) => issue.state === 'open' && !issue.isPu
 export const eligibleForProject = (issue, owner) => isOwnerOpenIssue(issue, owner);
 export const eligibleForTriage = (issue, owner) => isOwnerOpenIssue(issue, owner) && !issue.labels.includes('type:epic');
 
-// Gate 3. events: { event, actor, label, at } for labeled and unlabeled.
+// Gate 3. events: { event, actor, label, at } for labeled and unlabeled, per label family.
+//
+// In plain words:
+//  - A label that was ever removed (by anyone) is never added again.
+//  - A family is held, and gets no write, only when someone other than the workflow added or removed a label in it
+//    AFTER the workflow had written in that family. A change by the owner before any workflow write (for example a
+//    label swapped when the issue was filed) holds nothing, so the workflow may still fill or correct that family.
+//  - The workflow's own removal (during a correction) holds nothing, but it is recorded in `written`, and a family
+//    the workflow has written in is never corrected again.
 export function gateFromEvents(events) {
   const sorted = [...events].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const removed = new Set();
   const held = new Set();
-  const workflowWrote = new Set();
+  const written = new Set();
   for (const event of sorted) {
+    if (event.event === 'unlabeled') removed.add(event.label);
     const family = familyOf(event.label);
-    if (event.event === 'unlabeled') {
-      removed.add(event.label);
-      if (family) held.add(family);
-      continue;
-    }
     if (!family) continue;
     const byWorkflow = WORKFLOW_ACTORS.has(String(event.actor ?? '').toLowerCase());
-    if (byWorkflow) workflowWrote.add(family);
-    else if (workflowWrote.has(family)) held.add(family);
+    if (byWorkflow) written.add(family);
+    else if (written.has(family)) held.add(family);
   }
-  return { removed, held };
+  return { removed, held, written };
 }
 
 export function selectCandidates({ issues, gates, owner, limit }) {
   const all = [];
   for (const issue of issues) {
     if (!eligibleForTriage(issue, owner)) continue;
-    const gate = gates[issue.number] ?? { removed: new Set(), held: new Set() };
+    const gate = gates[issue.number] ?? { removed: new Set(), held: new Set(), written: new Set() };
     const missing = FAMILIES.filter((family) => !gate.held.has(family) && !issue.labels.some((label) => familyOf(label) === family));
     if (missing.length === 0) continue;
     all.push({
@@ -96,6 +100,7 @@ export function selectCandidates({ issues, gates, owner, limit }) {
       missing,
       held: [...gate.held],
       removed: [...gate.removed],
+      written: [...gate.written],
     });
   }
   return { candidates: all.slice(0, limit), remaining: Math.max(0, all.length - limit) };
@@ -127,6 +132,7 @@ export function planLabels({ candidate, request, allowed }) {
   let correction = null;
   const held = new Set(candidate.held ?? []);
   const removedByHand = new Set(candidate.removed ?? []);
+  const written = new Set(candidate.written ?? []);
   const requests = [
     ['type', words(request.type_label).slice(0, 1)],
     ['priority', words(request.priority_label).slice(0, 1)],
@@ -143,6 +149,7 @@ export function planLabels({ candidate, request, allowed }) {
       else if (current.length === 0) adds.push(name);
       else if (!SINGLE_VALUED.has(family)) rejected.push(`${name}: the issue already has an ${family}: label`);
       else if (current.length > 1) rejected.push(`${name}: the issue has several ${family}: labels`);
+      else if (written.has(family)) rejected.push(`${name}: the workflow already wrote in the ${family}: family`);
       else if (correction) rejected.push(`${name}: one correction per issue`);
       else {
         const reason = sanitizeText(request.correction_reason, 500);

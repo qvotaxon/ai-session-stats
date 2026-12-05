@@ -39,3 +39,28 @@ Claude report runs now start the CLI with `--tools ""`, `--strict-mcp-config`, `
 A local experiment with Claude Code CLI 2.1.302 showed that `--no-session-persistence` combines with `--resume --fork-session`: the run succeeds, the JSON output still contains a `session_id`, and no new `.jsonl` is written under the Claude projects folder. The same command without the flag writes the fork's `.jsonl`. Forks are therefore no longer persisted by Claude report runs, which narrows the Discussion above but changes no decision.
 
 Layer 1 stays: the returned `session_id` is still added to `excluded-sessions.json` before the run is marked finished. It is harmless when no file is written, and it keeps older forks hidden. Layers 2 to 4 stay as they are, so forks written by earlier versions remain hidden. The Copilot arguments are unchanged (#53, #57).
+
+## Amendment 2026-12-04: Copilot reports run in a fresh, locked-down session and never resume the user's session (#57)
+
+Copilot report runs no longer resume the user's session. They start a new Copilot session in a dedicated report working directory, `<temp>/ai-session-stats-report`, with the report instruction and a digest of the session on standard input, and delete that session afterwards. This supersedes these statements, which describe the behaviour before this change:
+
+- Prologue (Summary): "Copilot resumes in place", "a Copilot report turn that would pollute the metrics of the original session" and "with the Copilot report turn, and everything until the next real user message, excluded from the original session's tokens, tools, hooks, turns and subagents".
+- Discussion (Context): "Copilot resumes in place, so its report turn pollutes the metrics of the original instead."
+- Solution (Decision), layer 5: it now applies only to Copilot sessions that were reported before this change. A new report no longer adds a turn to the original session.
+
+New layer 6 (Copilot): the report session runs with the report working directory as its `cwd`, and the index drops every session whose `cwd` equals it (the rule that already hides Evolve's sessions). The exact-prompt rule (layer 2) cannot identify the new report session, because its first message is the instruction plus the digest, so layer 6 is what hides it when the backend could not delete it (cancelled or timed-out run, or a failed delete).
+
+Security constraints:
+
+- Arguments. The command line has 21 arguments: 19 constants, `--session-id`, and a GUID the backend generates. The 19 constants are the lockdown that Evolve also uses, kept in one shared place for Evolve and for reports, together with the environment variables removed from the child. Nothing derived from the session goes into the command line, because on Windows the npm `copilot.cmd` shim has `cmd.exe` parse the command line again.
+- Standard input. It holds a constant instruction, a blank line and one JSON line with the digest, and it is pure ASCII: every non-ASCII character and every at sign is written as a JSON unicode escape, which has the same JSON meaning. A raw at sign would make the CLI attach a file, and the CLI folds look-alike characters such as the fullwidth at sign into a real at sign before it parses file references (verified with Copilot CLI 1.0.120), so escaping only the at sign is not enough. A guard refuses the run, before any process starts, if a non-ASCII character or a raw at sign remains. The cap on the digest's prompt text is measured on the escaped size.
+- Cleanup. The shared cleanup (ADR-0011) takes a closed choice, Evolve or Report, never a path, and looks up the working folder itself. It deletes only the session folder this run created, and only after the process returned normally.
+- Working folder. A report run refuses to start unless its working folder is empty, is not a link and can be listed. The CLI loads repository-level hooks and `.mcp.json` from a trusted working folder (verified; the user's configuration trusts the home folder), so anything planted there would run. The CLI leaves the report folder empty after a run. The same risk exists for Evolve's folder and is tracked in #227.
+
+Consequences:
+
+- The original session's history, context and metrics are no longer touched by a report. Layers 1 to 4 are unchanged.
+- The digest holds the user's prompts and the compaction recap but no assistant actions or tool results, so a report on a long session says less about what was done than a resumed one did. The owner checks the quality of a digest-based report on a throwaway session before this change merges.
+- User-level hooks, plugins and MCP servers of the user's Copilot configuration still run in the report session: they receive the digest and their context reaches the model. This is accepted for now, because policies already restrict which hooks users can install. Reconsideration is tracked in #220.
+- A cancelled or timed-out run, or a failed delete, leaves the report session in the user's Copilot history, with the digest in the CLI's own history files. This is accepted as a known limit; a sweep is tracked in #201.
+- The CLI's own session index and logs keep residue that the backend cannot clean.

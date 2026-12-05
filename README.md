@@ -3,6 +3,13 @@ A tool for visualizing ai sessions, their tool calls and other relevant performa
 
 Contributing, including the protocol for AI agents: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Ground rules
+
+These are requirements of the app, not preferences. They apply to every feature, dependency, export and integration. The reasoning is in [ADR-0017](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md).
+
+- **Always fully compliant with the GDPR (in Dutch: AVG; same regulation).** ai-session-stats always complies fully with the GDPR. In practice: data minimisation, purpose limitation, a lawful basis, storage limitation, transparency, and data subject rights (access, deletion, portability) for any personal data the app touches. This is a non-negotiable requirement, not a preference. A change that cannot meet this is not shipped. The owner's answer settles scope questions, never GDPR compliance.
+- **Own sessions only.** ai-session-stats reads and analyses only the transcripts of the user running it, from their own account. Never add code, features, docs or examples that read, collect, upload, aggregate or compare other people's session transcripts (colleagues, team members, other users), even as an option or behind a flag. A request that needs this is a stop-and-ask: it raises GDPR and works council questions that must be settled first.
+
 ## Evolve: find skill opportunities
 
 Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions recorded in the

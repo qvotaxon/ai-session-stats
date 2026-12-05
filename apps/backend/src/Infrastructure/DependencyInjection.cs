@@ -41,6 +41,7 @@ public static class DependencyInjection
         services.AddSingleton<IReportActivity>(sp => sp.GetRequiredService<ReportActivityTracker>());
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton<IExecutableLocator, ExecutableLocator>();
+        services.AddSingleton<ICopilotReportDigestBuilder, CopilotReportDigestBuilder>();
         services.AddSingleton<ReportCoordinator>();
         services.AddSingleton<IReportCoordinator>(sp => sp.GetRequiredService<ReportCoordinator>());
         services.AddHostedService<ReportWorker>();

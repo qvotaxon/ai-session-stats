@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   backend:
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
       - name: Build
         run: dotnet build SessionInsights.slnx -c Release
       - name: Test
@@ -34,7 +34,7 @@ jobs:
         run: ./scripts/write-test-summary.ps1 -ResultsDirectory "$env:RUNNER_TEMP/test-results" -SummaryPath $env:GITHUB_STEP_SUMMARY
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,10 +42,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10
       - name: Install
         run: pnpm --dir apps/frontend install --frozen-lockfile
       - name: Lint
@@ -58,7 +56,7 @@ jobs:
         run: pnpm --dir apps/frontend run build
 
   scripts:
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 15
     defaults:
       run:
@@ -69,7 +67,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .node-version
       - name: Release readiness tests
         run: ./scripts/tests/release-readiness.tests.ps1
       - name: Provenance verification tests

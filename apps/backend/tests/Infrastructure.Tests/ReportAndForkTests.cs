@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using SessionInsights.Application.Common;
 using SessionInsights.Domain.Reports;
@@ -133,11 +137,65 @@ public sealed class ForkExclusionTests
 
         (await index.GetAllAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task Copilot_report_sessions_are_excluded_by_their_working_folder_and_other_folders_stay()
+    {
+        var options = Options();
+        options.Value.CopilotRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "copilot-report-index-test");
+        options.Value.ClaudeRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "claude-report-index-test");
+        options.Value.DataRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "si-report-index-test");
+        var folder = ReportActivityTracker.WorkingDirectory;
+        var cwds = new List<string> { folder, folder + System.IO.Path.DirectorySeparatorChar, folder + System.IO.Path.AltDirectorySeparatorChar };
+        if (OperatingSystem.IsWindows())
+        {
+            cwds.Add(folder.ToUpperInvariant());
+        }
+
+        var dropped = cwds.Select(_ => NewId()).ToList();
+        for (var i = 0; i < cwds.Count; i++)
+        {
+            WriteCopilotSession(options, dropped[i], cwds[i]);
+        }
+
+        var kept = NewId();
+        WriteCopilotSession(options, kept, folder + "-other");
+        var index = new SessionIndex(
+            [new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance)],
+            Substitute.For<IExcludedSessions>(),
+            Substitute.For<IReportActivity>(),
+            Substitute.For<ISkillAnalysisActivity>(),
+            options,
+            TimeProvider.System,
+            NullLogger<SessionIndex>.Instance);
+
+        var all = await index.GetAllAsync(TestContext.Current.CancellationToken);
+
+        all.Select(s => s.Id).ShouldBe([kept]);
+        foreach (var id in dropped)
+        {
+            (await index.FindAsync(id, TestContext.Current.CancellationToken)).ShouldBeNull();
+        }
+    }
+
+    private void WriteCopilotSession(IOptions<SessionInsightsOptions> options, string id, string cwd)
+    {
+        WriteLines(fs, System.IO.Path.Combine(options.Value.ResolveCopilotRoot(), id, "events.jsonl"),
+        [
+            Json("session.start", Ts(0), $$"""{"startTime":"{{Ts(0)}}","copilotVersion":"1.0"}"""),
+            Json("user.message", Ts(1), """{"content":"Write the report"}"""),
+        ]);
+        fs.AddFile(System.IO.Path.Combine(options.Value.ResolveCopilotRoot(), id, "workspace.yaml"), new($"cwd: {System.Text.Json.JsonSerializer.Serialize(cwd)}"));
+    }
 }
 
 public sealed class ReportCoordinatorTests
 {
     private const string Cwd = @"C:\work\demo";
+    private const string SessionTitle = "Quarterly-billing-title";
+    private const string SessionRecap = "Recap-about-invoices";
+    private const string FirstPrompt = "first-prompt-about-invoices";
+    private const string SecondPrompt = "second-prompt-with-@notes.txt";
 
     private sealed class FakeRunner : IProcessRunner
     {
@@ -158,6 +216,8 @@ public sealed class ReportCoordinatorTests
     private readonly ISessionIndex index = Substitute.For<ISessionIndex>();
     private readonly IExecutableLocator locator = Substitute.For<IExecutableLocator>();
     private readonly ReportActivityTracker tracker = new();
+    private readonly IEvolveSessionCleanup cleanup = Substitute.For<IEvolveSessionCleanup>();
+    private ICopilotReportDigestBuilder digest = new CopilotReportDigestBuilder(NullLogger<CopilotReportDigestBuilder>.Instance);
 
     public ReportCoordinatorTests()
     {
@@ -165,12 +225,21 @@ public sealed class ReportCoordinatorTests
         locator.Locate(Arg.Any<string>()).Returns(ci => @"C:\bin\" + ci.Arg<string>() + ".exe");
     }
 
-    private ReportCoordinator Coordinator(TimeSpan? timeout = null) =>
-        new(fs, index, excluded, runner, locator, tracker, Options(timeout), TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
+    private ReportCoordinator Coordinator(TimeSpan? timeout = null, IFileSystem? system = null, ILogger<ReportCoordinator>? logger = null) =>
+        new(system ?? fs, index, excluded, runner, locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, logger ?? NullLogger<ReportCoordinator>.Instance);
 
-    private Session Given(SessionSource source)
+    private Session Given(SessionSource source, string title = SessionTitle, string? project = null, string recap = SessionRecap, IReadOnlyList<SkillPrompt>? prompts = null)
     {
-        var session = new Session { Id = NewId(), Source = source, Cwd = Cwd };
+        var session = new Session
+        {
+            Id = NewId(),
+            Source = source,
+            Cwd = Cwd,
+            Title = title,
+            Project = project,
+            Recap = recap,
+            SkillPrompts = prompts ?? [new SkillPrompt(FirstPrompt, null), new SkillPrompt(SecondPrompt, null)],
+        };
         index.FindAsync(session.Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(session));
         return session;
     }
@@ -240,23 +309,504 @@ public sealed class ReportCoordinatorTests
 
     private async Task RunAsync(IOptions<SessionInsightsOptions> options, Session session)
     {
-        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
+        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, cleanup, digest, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task Copilot_run_is_silent_and_captures_stdout()
+    private static readonly string[] ExpectedLockdownArguments =
+    [
+        "--silent", "--no-custom-instructions", "--disable-builtin-mcps",
+        "--disable-mcp-server", "computer-use", "--no-ask-user",
+        "--available-tools=view", "--sync-session=off", "--disallow-temp-dir",
+        "--deny-tool", "shell", "--deny-tool", "write", "--deny-tool", "read",
+        "--deny-tool", "url", "--deny-tool", "memory",
+    ];
+
+    private static readonly string[] ExpectedRemovedEnvironment =
+    [
+        "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL", "COPILOT_PLAN_THEN_AUTOPILOT",
+        "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS", "GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS",
+        "GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP", "COPILOT_SKILLS_DIRS", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
+        "COPILOT_OTEL_ENABLED", "COPILOT_OTEL_FILE_EXPORTER_PATH", "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "COPILOT_ENABLE_INTERRUPTED_SESSION_RESTORE",
+    ];
+
+    private void AssertNoCleanup() =>
+        cleanup.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+
+    private async Task<(ReportRun Run, Session Session)> RunCopilotAsync()
     {
         var session = Given(SessionSource.Copilot);
         var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+        return (run, session);
+    }
+
+    [Fact]
+    public async Task Copilot_run_starts_a_fresh_session_with_the_lockdown_arguments_and_a_generated_id()
+    {
+        var (run, session) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        run.Forked.ShouldBeFalse();
+        call.Arguments.Count.ShouldBe(21);
+        call.Arguments.Take(19).ShouldBe(ExpectedLockdownArguments);
+        call.Arguments[19].ShouldBe("--session-id");
+        SessionIdFormat.IsValid(call.Arguments[20]).ShouldBeTrue();
+        string.Equals(call.Arguments[20], session.Id, StringComparison.OrdinalIgnoreCase).ShouldBeFalse();
+        call.Arguments.ShouldNotContain("-p");
+        call.Arguments.ShouldNotContain("-s");
+        call.Arguments.ShouldNotContain(argument => argument.StartsWith("--resume", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Copilot_run_arguments_hold_nothing_derived_from_the_session()
+    {
+        var (_, session) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        foreach (var argument in call.Arguments)
+        {
+            argument.IndexOfAny(['&', '|', '^', '<', '>', '"', '%']).ShouldBe(-1);
+            argument.Any(char.IsWhiteSpace).ShouldBeFalse();
+            argument.ShouldNotContain(session.Id, Case.Insensitive);
+            argument.ShouldNotContain(SessionTitle);
+            argument.ShouldNotContain(SessionRecap);
+            argument.ShouldNotContain(FirstPrompt);
+            argument.ShouldNotContain(SecondPrompt);
+            argument.ShouldNotContain(Cwd, Case.Insensitive);
+            argument.ShouldNotContain(ReportConstants.Prompt);
+        }
+    }
+
+    [Fact]
+    public async Task Copilot_run_uses_the_report_folder_never_the_session_folder_and_creates_it()
+    {
+        fs.Directory.Exists(ReportActivityTracker.WorkingDirectory).ShouldBeFalse();
+
+        var (_, session) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        call.WorkingDirectory.ShouldBe(ReportActivityTracker.WorkingDirectory);
+        call.WorkingDirectory.ShouldNotBe(session.Cwd.ShouldNotBeNull());
+        call.WorkingDirectory.ShouldNotBe(SkillAnalysisActivity.WorkingDirectory);
+        fs.Directory.Exists(ReportActivityTracker.WorkingDirectory).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Copilot_run_removes_the_inherited_copilot_variables_and_keeps_copilot_home()
+    {
+        var session = Given(SessionSource.Copilot);
+        var options = Options();
+        options.Value.CopilotHome = @"C:\cfg\copilot";
+
+        await RunAsync(options, session);
+
+        var call = runner.Calls.Single();
+        call.RemoveEnvironment.ShouldNotBeNull().ShouldBe(ExpectedRemovedEnvironment);
+        call.RemoveEnvironment.ShouldNotContain("COPILOT_HOME");
+        call.RemoveEnvironment.ShouldNotContain("COPILOT_GITHUB_TOKEN");
+        call.RemoveEnvironment.ShouldNotContain("GH_TOKEN");
+        call.RemoveEnvironment.ShouldNotContain("GITHUB_TOKEN");
+        call.Environment.ShouldNotBeNull().ShouldBe(new Dictionary<string, string> { ["COPILOT_HOME"] = @"C:\cfg\copilot" });
+    }
+
+    [Fact]
+    public async Task Claude_run_removes_no_environment_and_sends_no_standard_input()
+    {
+        var session = Given(SessionSource.Claude);
+
+        await RunAsync(Options(), session);
+
+        var call = runner.Calls.Single();
+        call.RemoveEnvironment.ShouldBeNull();
+        call.StandardInput.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Copilot_run_sends_the_instruction_and_the_digest_on_standard_input()
+    {
+        await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        var input = call.StandardInput.ShouldNotBeNull();
+        input.ShouldStartWith(CopilotReportDigestBuilder.Instruction);
+        input.ShouldContain(FirstPrompt);
+        input.ShouldContain(SessionRecap);
+        input.ShouldNotContain("@");
+        input.ShouldNotContain(Cwd, Case.Insensitive);
+        input.Split('\n').ShouldNotContain(ReportConstants.Prompt);
+    }
+
+    // LF, CR, NEL, line separator, paragraph separator.
+    private const string LineBreaks = "\n\r\u0085\u2028\u2029";
+
+    [Fact]
+    public async Task Copilot_run_standard_input_is_the_instruction_a_blank_line_and_one_json_object_line()
+    {
+        var hostile = $"a{LineBreaks}b";
+        var session = Given(SessionSource.Copilot, title: hostile, project: hostile, recap: hostile, prompts: [new SkillPrompt(hostile, null), new SkillPrompt(LineBreaks, null)]);
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        var input = runner.Calls.Single().StandardInput.ShouldNotBeNull();
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\n");
+        CopilotReportDigestBuilder.Instruction.ShouldNotContain("\r");
+        var parts = input.Split('\n');
+        parts.Length.ShouldBe(3);
+        parts[0].ShouldBe(CopilotReportDigestBuilder.Instruction);
+        parts[1].ShouldBeEmpty();
+        input.ShouldBe(CopilotReportDigestBuilder.Instruction + "\n\n" + parts[2]);
+        parts[2].ShouldStartWith("{");
+        foreach (var lineBreak in new[] { "\n", "\r", "\u0085", "\u2028", "\u2029" })
+        {
+            parts[2].ShouldNotContain(lineBreak);
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(parts[2]);
+        document.RootElement.ValueKind.ShouldBe(System.Text.Json.JsonValueKind.Object);
+    }
+
+    [Theory]
+    [InlineData("\uff20", "uff20")]
+    [InlineData("\ufe6b", "ufe6b")]
+    public async Task Copilot_run_standard_input_holds_a_look_alike_in_the_title_project_and_recap_only_as_escapes(string lookAlike, string escape)
+    {
+        var session = Given(SessionSource.Copilot, title: $"t{lookAlike}title", project: $"p{lookAlike}project", recap: $"r{lookAlike}recap");
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        var input = runner.Calls.Single().StandardInput.ShouldNotBeNull();
+        input.ShouldNotContain(lookAlike);
+        input.ShouldNotContain("@");
+        input.All(character => character <= 0x7F).ShouldBeTrue();
+        input.ShouldContain("t\\" + escape + "title");
+        input.ShouldContain("p\\" + escape + "project");
+        input.ShouldContain("r\\" + escape + "recap");
+    }
+
+    [Theory]
+    [InlineData(Field.Title)]
+    [InlineData(Field.Project)]
+    [InlineData(Field.Recap)]
+    public async Task Copilot_run_with_a_character_that_slips_past_the_escape_fails_before_any_process_starts(Field field)
+    {
+        const string secret = "SECRET\uff20path";
+        digest = new CopilotReportDigestBuilder(NullLogger<CopilotReportDigestBuilder>.Instance, json => json);
+        var session = field switch
+        {
+            Field.Title => Given(SessionSource.Copilot, title: secret),
+            Field.Project => Given(SessionSource.Copilot, project: secret),
+            _ => Given(SessionSource.Copilot, recap: secret),
+        };
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldNotBeNull().ShouldNotContain("SECRET");
+        runner.Calls.ShouldBeEmpty();
+        AssertNoCleanup();
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    public enum Field
+    {
+        Title,
+        Project,
+        Recap,
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_a_refused_digest_fails_before_any_process_starts()
+    {
+        digest = Substitute.For<ICopilotReportDigestBuilder>();
+        digest.Build(Arg.Any<Session>()).Returns(CopilotReportInput.Refused);
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldNotBeNull().ShouldNotContain(FirstPrompt);
+        runner.Calls.ShouldBeEmpty();
+        AssertNoCleanup();
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    private static string ReportFolder => ReportActivityTracker.WorkingDirectory;
+
+    private static string RefusalMessage => $"The report working folder {ReportFolder} is not empty or cannot be read. Delete it and try again.";
+
+    private async Task AssertCopilotRunRefusedAsync(IFileSystem? system = null, ListLogger<ReportCoordinator>? logger = null)
+    {
+        digest = Substitute.For<ICopilotReportDigestBuilder>();
+        digest.Build(Arg.Any<Session>()).Returns(new CopilotReportInput("digest"));
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator(system: system, logger: logger);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe(RefusalMessage);
+        runner.Calls.ShouldBeEmpty();
+        digest.DidNotReceive().Build(Arg.Any<Session>());
+        AssertNoCleanup();
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Copilot_run_in_an_existing_empty_report_folder_runs_normally()
+    {
+        fs.AddDirectory(ReportFolder);
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        runner.Calls.Single().WorkingDirectory.ShouldBe(ReportFolder);
+    }
+
+    [Fact]
+    public async Task Copilot_run_creates_a_missing_report_folder_and_runs_normally()
+    {
+        fs.Directory.Exists(ReportFolder).ShouldBeFalse();
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        runner.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_holding_a_file()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, "leftover.txt"), new MockFileData("x"));
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_holding_only_a_hidden_style_directory()
+    {
+        fs.AddDirectory(fs.Path.Combine(ReportFolder, ".github"));
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_holding_a_nested_entry()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, ".github", "hooks", "hook.json"), new MockFileData("{}"));
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Fact]
+    public async Task Copilot_run_refuses_a_report_folder_that_is_a_reparse_point()
+    {
+        fs.AddDirectory(ReportFolder);
+        fs.File.SetAttributes(ReportFolder, FileAttributes.Directory | FileAttributes.ReparsePoint);
+
+        await AssertCopilotRunRefusedAsync();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Copilot_run_refuses_a_report_folder_that_cannot_be_enumerated(Type failureType)
+    {
+        var failure = (Exception)Activator.CreateInstance(failureType, @"denied for C:\Users\name\secret").ShouldNotBeNull();
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
+        directory.CreateDirectory(Arg.Any<string>()).Returns(call => fs.Directory.CreateDirectory(call.Arg<string>()));
+        directory.EnumerateFileSystemEntries(Arg.Any<string>()).Throws(failure);
+        var system = Substitute.For<IFileSystem>();
+        system.Path.Returns(fs.Path);
+        system.File.Returns(fs.File);
+        system.FileInfo.Returns(fs.FileInfo);
+        system.DirectoryInfo.Returns(fs.DirectoryInfo);
+        system.Directory.Returns(directory);
+
+        await AssertCopilotRunRefusedAsync(system);
+    }
+
+    [Fact]
+    public async Task Copilot_run_logs_only_the_entry_count_and_folder_when_it_refuses()
+    {
+        const string entryName = "planted-entry-name.json";
+        fs.AddFile(fs.Path.Combine(ReportFolder, entryName), new MockFileData("secret-contents"));
+        var logger = new ListLogger<ReportCoordinator>();
+
+        await AssertCopilotRunRefusedAsync(logger: logger);
+
+        logger.AllText().ShouldNotContain(text => text.Contains("planted-entry") || text.Contains("secret-contents"));
+        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("EntryCount") && Equals(entry.Properties["EntryCount"], 1) && Equals(entry.Properties["Folder"], ReportFolder));
+    }
+
+    [Fact]
+    public async Task Claude_run_ignores_the_state_of_the_report_folder()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, "leftover.txt"), new MockFileData("x"));
+        var session = Given(SessionSource.Claude);
+        var coordinator = Coordinator();
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(0, """{"result":"# Hello","session_id":"","is_error":false}""", string.Empty));
 
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
 
-        runner.Calls.Single().Arguments.ShouldBe(["-p", ReportConstants.Prompt, $"--resume={session.Id}", "-s"]);
         run.Status.ShouldBe(ReportStatus.Succeeded);
-        run.Forked.ShouldBeFalse();
+        runner.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_an_existing_session_id_fails_before_any_process_starts()
+    {
+        cleanup.Exists(Arg.Any<string>()).Returns(true);
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        runner.Calls.ShouldBeEmpty();
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_removes_its_own_session_once_after_the_process_and_before_the_run_is_finished()
+    {
+        var order = new List<string>();
+        ReportRun? started = null;
+        var statusDuringCleanup = ReportStatus.Queued;
+        DateTimeOffset? finishedAtDuringCleanup = DateTimeOffset.MinValue;
+        var activeDuringCleanup = false;
+        runner.Behaviour = (_, _) =>
+        {
+            order.Add("process");
+            return Task.FromResult(new ProcessResult(0, "# Report", string.Empty));
+        };
+        cleanup.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                order.Add("cleanup");
+                statusDuringCleanup = started.ShouldNotBeNull().Status;
+                finishedAtDuringCleanup = started.FinishedAt;
+                activeDuringCleanup = tracker.HasActiveRun;
+                return Task.FromResult(EvolveSessionCleanupOutcome.Removed);
+            });
+
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator();
+        started = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(started.Id, TestContext.Current.CancellationToken);
+
+        order.ShouldBe(["process", "cleanup"]);
+        statusDuringCleanup.ShouldBe(ReportStatus.Running);
+        finishedAtDuringCleanup.ShouldBeNull();
+        activeDuringCleanup.ShouldBeTrue();
+        started.Status.ShouldBe(ReportStatus.Succeeded);
+        var generatedId = runner.Calls.Single().Arguments[20];
+        await cleanup.Received(1).RemoveAsync(generatedId, CleanupWorkingFolder.Report, false, Arg.Any<CancellationToken>());
+        cleanup.Received(1).Exists(generatedId);
+    }
+
+    [Fact]
+    public async Task Copilot_run_removes_its_session_after_a_non_zero_exit_and_fails_the_run()
+    {
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(3, "partial", string.Empty));
+
+        var (run, _) = await RunCopilotAsync();
+        var call = runner.Calls.Single();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.ExitCode.ShouldBe(3);
+        await cleanup.Received(1).RemoveAsync(call.Arguments[20], CleanupWorkingFolder.Report, false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Copilot_run_does_not_clean_up_after_a_cancel()
+    {
+        var session = Given(SessionSource.Copilot);
+        var started = new TaskCompletionSource();
+        runner.Behaviour = async (_, ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return new ProcessResult(0, string.Empty, string.Empty);
+        };
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        var execution = coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        coordinator.Cancel(session.Id, run.Id);
+        await execution;
+
+        run.Status.ShouldBe(ReportStatus.Cancelled);
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_does_not_clean_up_after_a_timeout()
+    {
+        var session = Given(SessionSource.Copilot);
+        runner.Behaviour = async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return new ProcessResult(0, string.Empty, string.Empty);
+        };
+        var coordinator = Coordinator(TimeSpan.FromMilliseconds(50));
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_does_not_clean_up_after_an_io_failure_while_the_process_may_still_run()
+    {
+        runner.Behaviour = (_, _) => throw new System.IO.IOException("pipe broke");
+
+        var (run, _) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        AssertNoCleanup();
+    }
+
+    [Fact]
+    public async Task Copilot_run_captures_stdout_as_the_report_even_when_the_session_folder_is_gone()
+    {
+        fs.Directory.Delete(Cwd, true);
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(0, "  # The report \n", string.Empty));
+
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        (await coordinator.ReadContentAsync(run, TestContext.Current.CancellationToken)).ShouldBe("# The report");
+    }
+
+    [Fact]
+    public async Task Claude_run_still_fails_when_the_session_folder_is_gone()
+    {
+        fs.Directory.Delete(Cwd, true);
+
+        var session = Given(SessionSource.Claude);
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        runner.Calls.ShouldBeEmpty();
     }
 
     [Fact]
@@ -297,7 +847,7 @@ public sealed class ReportCoordinatorTests
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 
         var execution = coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
-        await started.Task;
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         coordinator.Cancel(session.Id, run.Id);
         await execution;
 

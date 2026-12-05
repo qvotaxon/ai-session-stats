@@ -43,4 +43,6 @@ Status: <one line>
 
 ## Scope notes
 
+- [ ] Privacy (ADR-0017): a change that touches session data reads, stores, exports or sends only the running user's own session data. If it touches personal data, this text says how the GDPR is met: data minimisation, purpose limitation, lawful basis, storage limitation, transparency, data subject rights. Tick this box as not applicable when the change touches no session data.
+
 Owner follow-up: <none, or the action only the owner can take>

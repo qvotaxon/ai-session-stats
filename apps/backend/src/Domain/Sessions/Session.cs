@@ -5,7 +5,10 @@ using System.Text.RegularExpressions;
 
 namespace SessionInsights.Domain.Sessions;
 
-/// <summary>A parsed session. Prompt text is held in memory for consent-based local skill analysis and is never returned by the API.</summary>
+/// <summary>
+/// A parsed session. Prompt text is held in memory for two purposes, and is never returned by the API: consent-based local
+/// skill analysis, and the digest sent to the model for a Copilot report (a second purpose, accepted by the owner in #57).
+/// </summary>
 public sealed class Session
 {
     public const int MaxTitleLength = 120;

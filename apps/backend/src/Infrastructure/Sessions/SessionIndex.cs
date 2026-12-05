@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Reports;
 
 namespace SessionInsights.Infrastructure.Sessions;
 
@@ -129,11 +130,11 @@ internal sealed class SessionIndex(
             return false;
         }
 
+        // The folders of Evolve's sessions and of Copilot report sessions (ADR-0002 layer 6): neither is a real session.
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return string.Equals(
-            cwd.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            SkillAnalysisActivity.WorkingDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            comparison);
+        var trimmed = cwd.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(trimmed, SkillAnalysisActivity.WorkingDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), comparison)
+            || string.Equals(trimmed, ReportActivityTracker.WorkingDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), comparison);
     }
 }
 

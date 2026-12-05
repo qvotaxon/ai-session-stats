@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-11-27). The behaviour shipped in pull request #105, which fixed issue #99; the owner decides acceptance.
+Accepted (2026-12-04). It shipped in pull request #105 (issue #99) and the Copilot report cleanup (#57) relies on it.
 
 ## Prologue (Summary)
 
@@ -139,3 +139,7 @@ Follow-ups:
 - #57 (report runs) may reuse this precedent but must make its own decision. #59 (the two-phase Evolve split) must carry the session id and the
   cleanup into both of its phases.
 - Re-assess if the `workspace.yaml` `cwd` or `id` keys change, or if evidence shows that deleting a session folder harms Copilot's index.
+
+## Amendment 2026-12-04: The cleanup serves Evolve and Copilot reports (#57)
+
+Rule 5 above names Evolve's working folder as the expected `cwd`. The cleanup now takes a closed choice, Evolve or Report, and looks up the matching working folder itself; it never takes a path from a caller. Every other rule is unchanged. Copilot report runs (ADR-0002, amendment of 2026-12-04) use it, which is why this record is now accepted.

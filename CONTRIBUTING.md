@@ -72,6 +72,16 @@ The updater verifies releases with a pinned GitHub CLI that Setup installs and e
 3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, the same three values (`$ghVersion`, `$ghAsset`, `$ghSha256`) in `scripts/install.ps1`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed. `scripts/tests/install-script.tests.ps1` fails when the script and the pin differ.
 4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
 
+## Updating the pinned build toolchain
+
+CI and the release build use exact toolchain versions, so a toolchain change shows up as a reviewed diff:
+
+- **.NET SDK**: `version` in `global.json`. Every workflow installs it through `global-json-file`. Dependabot (`dotnet-sdk`) proposes new patch and feature versions; to bump by hand, change the version and run `dotnet restore SessionInsights.slnx`. `rollForward` is for local development only: CI installs the exact version.
+- **NuGet packages**: every project has a `packages.lock.json` (`RestorePackagesWithLockFile` in `Directory.Build.props`), and restore runs in locked mode when `CI` is `true`, which GitHub Actions sets. After you change `Directory.Packages.props` or a project's references, run `dotnet restore SessionInsights.slnx --force-evaluate` and commit the changed lock files. The lock files record `win-x64` (`RuntimeIdentifiers`) because the release build publishes self-contained for it. The runtime packs that publish downloads are not in the lock files (NuGet does not lock them); their version follows the pinned SDK.
+- **pnpm**: `packageManager` in the root `package.json`; `pnpm/action-setup` reads it. Bump it by hand.
+- **Node.js**: `.node-version`, read by `actions/setup-node` through `node-version-file`. Bump it by hand.
+- **Runner images**: the `runs-on` labels (`ubuntu-24.04`, `windows-2025`) in `.github/workflows/`. Bump them by hand when GitHub announces a new image or retires one.
+
 ## Architecture Decision Records
 
 ADRs in `docs/adr/` follow the Alexandrian template: the rules are in `.github/instructions/adr.instructions.md` and the template is `docs/adr/template.md`.

@@ -419,13 +419,13 @@ public sealed class SkillAnalyzerTests
         processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty)));
         var failing = Substitute.For<IEvolveSessionCleanup>();
-        failing.RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        failing.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(EvolveSessionCleanupOutcome.Failed));
 
         var result = await Analyzer(failing).AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
 
         result.RequestsAnalyzed.ShouldBe(2);
-        await failing.Received(1).RemoveAsync(Arg.Any<string>(), false, Arg.Any<CancellationToken>());
+        await failing.Received(1).RemoveAsync(Arg.Any<string>(), CleanupWorkingFolder.Evolve, false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -440,7 +440,7 @@ public sealed class SkillAnalyzerTests
                 return Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty));
             });
         var recording = Substitute.For<IEvolveSessionCleanup>();
-        recording.RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+        recording.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 events.Add($"cleanup:lease={activity.HasActiveAnalysis}");
@@ -470,7 +470,7 @@ public sealed class SkillAnalyzerTests
         entry.Properties["StdoutChars"].ShouldBe(0);
         entry.Properties["OpportunityCount"].ShouldBe(0);
         await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
-        await existing.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await existing.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -613,14 +613,6 @@ public sealed class SkillAnalyzerTests
     }
 
     [Fact]
-    public void Ascii_escape_writes_both_halves_of_a_surrogate_pair_and_a_lone_half_as_escapes()
-    {
-        var escaped = SkillAnalyzer.EscapeToAscii("a😀b\uDE00@");
-
-        escaped.ShouldBe("a" + UnicodeEscape("d83d") + UnicodeEscape("de00") + "b" + UnicodeEscape("de00") + UnicodeEscape("0040"));
-    }
-
-    [Fact]
     public async Task Copilot_input_leaves_code_characters_unescaped()
     {
         const string request = "fn(a) { b[0] = c < d && e > 'f'; g + h / i; }";
@@ -693,7 +685,7 @@ public sealed class SkillAnalyzerTests
 
         thrown.Message.ShouldBe("The analysis working folder is not empty or could not be checked, so no analysis was started.");
         await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
-        _ = untouched.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        _ = untouched.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]

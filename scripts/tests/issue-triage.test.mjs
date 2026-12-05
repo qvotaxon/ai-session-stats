@@ -363,3 +363,158 @@ test('hasCorrectionComment recognises this workflow\'s earlier comment about the
   assert.equal(hasCorrectionComment([{ body: earlier.body.replace(MARKER, 'Filed by local agent') }], correction), false);
   assert.equal(hasCorrectionComment([earlier], { ...correction, next: 'priority:should' }), false);
 });
+
+// ---- the commands, with a fake `gh` ----
+
+const { apply, syncProject, setGhRunner } = await import('../issue-triage.mjs');
+const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join } = await import('node:path');
+
+const PROJECT_URL = `https://github.com/users/${OWNER}/projects/2`;
+const queryOf = (args) => (args.find((a) => a.startsWith('query=')) ?? '').slice(6);
+const rawIssue = (labels = []) =>
+  JSON.stringify({ number: 5, title: 'T', body: '', labels: labels.map((name) => ({ name })), user: { login: OWNER }, state: 'open', node_id: 'N5' });
+
+function fakeGh({ url = PROJECT_URL, items = [] } = {}) {
+  const calls = [];
+  const runner = (args) => {
+    calls.push(args);
+    const query = queryOf(args);
+    if (query.includes('projectV2(number')) {
+      const options = (names) => names.map((name) => ({ id: `id-${name}`, name }));
+      const fields = [
+        { id: 'F-Status', name: 'Status', options: options(['Todo', 'Done']) },
+        { id: 'F-Priority', name: 'Priority', options: options(['must', 'should', 'could']) },
+      ];
+      const page = { id: 'P1', url, fields: { nodes: fields }, items: { pageInfo: { hasNextPage: false }, nodes: items } };
+      return JSON.stringify({ data: { user: { projectV2: page } } });
+    }
+    if (query.includes('addProjectV2ItemById')) return JSON.stringify({ data: { addProjectV2ItemById: { item: { id: 'I1' } } } });
+    if (query.includes('node(id')) return JSON.stringify({ data: { node: { fieldValues: { nodes: [] } } } });
+    if (query.includes('updateProjectV2ItemFieldValue')) return '{}';
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue(['priority:should']);
+    return '';
+  };
+  return { calls, runner };
+}
+
+const existingItem = { id: 'I9', content: { number: 5, repository: { nameWithOwner: 'o/r' } }, fieldValues: { nodes: [] } };
+const mutations = (calls) => calls.filter((args) => /addProjectV2ItemById|updateProjectV2ItemFieldValue/.test(queryOf(args)));
+
+function run(env, fn) {
+  const saved = { ...process.env };
+  Object.assign(process.env, { GITHUB_REPOSITORY: 'o/r', REPO_OWNER: OWNER, ISSUE_NUMBER: '5', GH_PROJECT_TOKEN: 'x', PROJECT_NUMBER: '2', ...env });
+  try {
+    return fn();
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    setGhRunner(null);
+    process.exitCode = 0;
+  }
+}
+const live = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'false' };
+const dry = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'true' };
+const tempDir = () => mkdtempSync(join(tmpdir(), 'triage-'));
+
+test('project sync live: adds the missing item, then fills only empty fields', () => {
+  const fake = fakeGh();
+  run(live, () => {
+    setGhRunner(fake.runner);
+    syncProject(tempDir());
+  });
+  const queries = mutations(fake.calls).map((args) => queryOf(args));
+  assert.equal(queries.filter((q) => q.includes('addProjectV2ItemById')).length, 1);
+  assert.equal(queries.filter((q) => q.includes('updateProjectV2ItemFieldValue')).length, 2, 'Status and Priority');
+});
+
+test('project sync is idempotent: an item with its fields set is not added or changed', () => {
+  const values = [{ name: 'Todo', field: { name: 'Status' } }, { name: 'should', field: { name: 'Priority' } }];
+  const fake = fakeGh({ items: [{ ...existingItem, fieldValues: { nodes: values } }] });
+  run(live, () => {
+    setGhRunner(fake.runner);
+    syncProject(tempDir());
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+});
+
+test('project sync dry run adds nothing for a missing item', () => {
+  const fake = fakeGh();
+  run(dry, () => {
+    setGhRunner(fake.runner);
+    syncProject(tempDir());
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+});
+
+test('project sync dry run sets no field of an existing item but records the plan', () => {
+  const fake = fakeGh({ items: [existingItem] });
+  const out = tempDir();
+  run(dry, () => {
+    setGhRunner(fake.runner);
+    syncProject(out);
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].set, ['Status=Todo', 'Priority=should']);
+});
+
+test('gate 5: a Project whose URL is not the backlog URL is never written, and the run fails', () => {
+  const fake = fakeGh({ url: `https://github.com/users/${OWNER}/projects/99`, items: [existingItem] });
+  const out = tempDir();
+  let exitCode;
+  run(live, () => {
+    setGhRunner(fake.runner);
+    syncProject(out);
+    exitCode = process.exitCode;
+  });
+  assert.equal(mutations(fake.calls).length, 0);
+  assert.equal(exitCode, 1);
+  assert.match(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].error, /not the backlog Project/);
+});
+
+function applyWith(env, detection = 'success') {
+  const calls = [];
+  const runner = (args) => {
+    calls.push(args);
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue([]);
+    if (args.join(' ').includes('/labels?')) return `${JSON.stringify({ name: 'type:bug', description: '' })}\n`;
+    return '';
+  };
+  const dir = tempDir();
+  const file = join(dir, 'agent_output.json');
+  writeFileSync(file, JSON.stringify({ items: [{ type: 'issue_triage_decide', issue: '5', type_label: 'type:bug' }] }));
+  run({ ...env, GH_AW_DETECTION_CONCLUSION: detection }, () => {
+    setGhRunner(runner);
+    apply(file, join(dir, 'out'));
+  });
+  return calls;
+}
+const labelWrites = (calls) => calls.filter((args) => args.includes('POST') && String(args[3]).endsWith('/labels'));
+
+test('apply writes the label when live and detection is clean', () => {
+  assert.equal(labelWrites(applyWith(live)).length, 1);
+});
+
+test('apply in dry run plans but writes no label', () => {
+  assert.equal(labelWrites(applyWith(dry)).length, 0);
+});
+
+test('apply writes nothing when the detection verdict is not clean', () => {
+  assert.equal(labelWrites(applyWith(live, 'warning')).length, 0);
+});
+
+test('workflow shape: the pre-agent Project step runs on every run and cannot fail the job; issue-creating reports are off', () => {
+  const root = new URL('../../.github/workflows/', import.meta.url);
+  const md = readFileSync(new URL('issue-triage.md', root), 'utf8');
+  const lock = readFileSync(new URL('issue-triage.lock.yml', root), 'utf8');
+  const project = md.slice(md.indexOf('\n  project:'), md.indexOf('\nsafe-outputs:'));
+  assert.doesNotMatch(project, /has_candidates/);
+  assert.match(project, /continue-on-error: true/);
+  assert.match(md, /report-failed-jobs: false/);
+  assert.match(md, /report-as-issue: false/);
+  assert.equal(lock.includes('Report failed jobs'), false);
+  assert.equal(lock.includes('Log detection run'), false);
+  const conclusion = lock.slice(lock.indexOf('\n  conclusion:'), lock.indexOf('\n  detection:'));
+  assert.doesNotMatch(conclusion, /issues: write/);
+});

@@ -284,10 +284,16 @@ export function backlogProjectUrl(owner, number) {
 
 // ---- GitHub access (only used by the commands below) ----
 
-function gh(args, token) {
+function defaultRunner(args, token) {
   const env = token ? { ...process.env, GH_TOKEN: token } : process.env;
   return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'], env });
 }
+let runner = defaultRunner;
+// Tests replace the `gh` runner to see which calls a command makes; nothing else uses this.
+export function setGhRunner(replacement) {
+  runner = replacement ?? defaultRunner;
+}
+const gh = (args, token) => runner(args, token);
 const ghLines = (args) => gh(args).split('\n').filter(Boolean).map((line) => JSON.parse(line));
 const ghJson = (args, token) => JSON.parse(gh(args, token));
 
@@ -441,7 +447,7 @@ function execute(action, repository) {
   return record;
 }
 
-function apply(agentOutputPath, outDir) {
+export function apply(agentOutputPath, outDir) {
   const environment = readEnvironment();
   const { repository, owner, dryRun, runUrl } = environment;
   mkdirSync(outDir, { recursive: true });
@@ -510,7 +516,7 @@ function readProject(token, owner, number, repository) {
   return { id: project.id, url: project.url, fields, items };
 }
 
-function syncProject(outDir) {
+export function syncProject(outDir) {
   const { repository, owner, issueNumber, dryRun } = readEnvironment();
   const token = requireEnv('GH_PROJECT_TOKEN');
   const number = requireEnv('PROJECT_NUMBER');

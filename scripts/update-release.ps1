@@ -18,7 +18,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repository = 'qvotaxon/ai-session-stats'
-$releaseApi = "https://api.github.com/repos/$repository/releases/latest"
+$apiRoot = "https://api.github.com/repos/$repository"
+$releaseApi = "$apiRoot/releases/latest"
 $dataRoot = Split-Path -Parent $InstallPath
 $logPath = Join-Path $dataRoot 'update.log'
 $packageRoot = Join-Path $dataRoot ('update-' + [guid]::NewGuid().ToString('N'))
@@ -317,12 +318,43 @@ function Update-VerifierTools([string] $archiveRoot) {
     }
 }
 
+# Reads a GitHub REST resource. A redirect (to another host, or from https to http on Windows PowerShell 5.1, which
+# follows it) is refused instead of followed.
+function Get-GitHubJson([string] $uri) {
+    try {
+        return Invoke-RestMethod -Uri $uri -Headers @{ 'User-Agent' = 'SessionInsightsTray'; 'Accept' = 'application/vnd.github+json'; 'Cache-Control' = 'no-cache' } -TimeoutSec 30 -MaximumRedirection 0
+    } catch {
+        throw "Could not read $uri from GitHub, so the update was not applied. $($_.Exception.Message)"
+    }
+}
+
+# Resolves the commit a release tag points to, through lightweight and annotated tags, with the same rules as
+# Resolve-TagCommit in scripts/install.ps1 (the two scripts run standalone, so each carries its own copy). The update is
+# refused when the commit cannot be resolved, because provenance is pinned to it.
+function Resolve-TagCommit([string] $tag) {
+    $reference = Get-GitHubJson "$apiRoot/git/ref/tags/$tag"
+    $target = $reference.object
+    for ($depth = 0; $target -and $target.type -eq 'tag' -and $depth -lt 5; $depth++) {
+        if (-not ([string] $target.url).StartsWith("$apiRoot/git/tags/", [StringComparison]::Ordinal)) {
+            throw "The tag $tag has an unexpected annotated tag address, so the update was not applied."
+        }
+        $target = (Get-GitHubJson $target.url).object
+    }
+    if (-not $target -or $target.type -ne 'commit' -or [string] $target.sha -notmatch '^[0-9a-f]{40}$') {
+        throw "Could not resolve the commit of tag $tag, so the update was not applied."
+    }
+    return [string] $target.sha
+}
+
 # Verification policy: provenance verification is mandatory and there is no fallback to the SHA-256 check alone.
 # This returns $null when the archive's build provenance was verified and throws otherwise: a missing verifier, a
 # missing bundle, a verifier that does not respond or cannot start, and a verification that fails all abort the update
 # before anything is extracted or installed, with a message the tray shows to the user.
-function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [int] $timeoutMilliseconds = 120000) {
+function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [string] $sourceCommit, [int] $timeoutMilliseconds = 120000) {
     Assert-VerifierInstalled
+    if ([string] $sourceCommit -notmatch '^[0-9a-f]{40}$') {
+        throw 'The commit of the release tag is unknown, so the update was not applied.'
+    }
     $gh = Find-GitHubCli
     if (-not $bundlePath -or -not (Test-Path -LiteralPath $bundlePath -PathType Leaf)) {
         throw 'The release does not include its build provenance bundle, so the update was not applied.'
@@ -330,10 +362,12 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [in
 
     # Pin the signer to the packaging workflow that attests releases and refuse self-hosted runners, so
     # only a build from that one workflow on a GitHub-hosted runner counts, not any workflow in the repo.
-    # --source-ref is deliberately not pinned: release builds run on a push to main, so the certificate
-    # records refs/heads/main and a refs/tags/<tag> pin would reject every release.
+    # Pin the build to the commit of the release tag and to refs/heads/main, so another validly attested build of this
+    # repository (an older release, or a build of another branch) is refused. Stable releases are built by the push to
+    # main that release-please tags, so the certificate records refs/heads/main; a refs/tags/<tag> pin would reject them.
     $arguments = @('attestation', 'verify', $archivePath, '--repo', $repository,
         '--signer-workflow', "$repository/.github/workflows/package-release.yml", '--deny-self-hosted-runners',
+        '--source-digest', $sourceCommit, '--source-ref', 'refs/heads/main',
         '--bundle', $bundlePath)
 
     # The bundled gh verifies against the Sigstore trusted root shipped with it, so no network is needed. That
@@ -423,7 +457,9 @@ try {
         throw 'The downloaded release failed its SHA-256 check.'
     }
 
-    Test-ReleaseProvenance $archivePath $bundlePath ($VerifierTimeoutSeconds * 1000)
+    $releaseCommit = Resolve-TagCommit $ExpectedTag
+    Write-UpdateLog "Tag $ExpectedTag points to commit $releaseCommit."
+    Test-ReleaseProvenance $archivePath $bundlePath $releaseCommit ($VerifierTimeoutSeconds * 1000)
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $packageRoot)

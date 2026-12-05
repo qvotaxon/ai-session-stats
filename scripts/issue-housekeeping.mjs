@@ -112,7 +112,8 @@ export function contradictions(issue, openNumbers) {
 
 const age = (iso, now) => now - Date.parse(iso);
 
-// ctx: { owner, now, issues (open, owner), closedIssues, prs (all states), claimTimes, branches, defaultBranch }
+// ctx: { owner, now, issues (open, owner), closedIssues, prs (all states), claimTimes, reopened (issue numbers
+// with any reopened event), branches, defaultBranch }
 export function analyse(ctx, weeks = DEFAULT_WEEKS) {
   const { owner, now } = ctx;
   const issues = ctx.issues.filter((issue) => issue.author?.login === owner);
@@ -154,10 +155,16 @@ export function analyse(ctx, weeks = DEFAULT_WEEKS) {
     .filter((branch) => age(branch.committedDate, now) > weeks * WEEK)
     .map((branch) => ({ name: branch.name, lastCommit: branch.committedDate }));
 
-  const doneCandidates = [];
-  for (const issue of issues) {
+  // Only these may be closed, in either class: not an epic, not waiting for the owner, and never reopened
+  // (a reopening is the owner's remedy for a wrong closure, ADR-0018).
+  const reopened = new Set(ctx.reopened ?? []);
+  const closable = issues.filter((issue) => {
     const labels = labelNames(issue);
-    if (labels.includes('type:epic') || labels.includes('needs-human-decision')) continue;
+    return !labels.includes('type:epic') && !labels.includes('needs-human-decision') && !reopened.has(issue.number);
+  });
+
+  const doneCandidates = [];
+  for (const issue of closable) {
     const criteria = acceptanceCriteria(issue.body);
     const merged = ours.filter((pr) => pr.state === 'MERGED' && prReferencesIssue(pr, issue.number));
     if (criteria.length === 0 || merged.length === 0) continue;
@@ -170,7 +177,7 @@ export function analyse(ctx, weeks = DEFAULT_WEEKS) {
   }
 
   const duplicatePool = [
-    ...issues.map((issue) => ({ number: issue.number, title: issue.title, state: 'open', body: (issue.body ?? '').slice(0, 400) })),
+    ...closable.map((issue) => ({ number: issue.number, title: issue.title, state: 'open', body: (issue.body ?? '').slice(0, 400) })),
     ...ctx.closedIssues
       .filter((issue) => issue.author?.login === owner)
       .map((issue) => ({ number: issue.number, title: issue.title, state: 'closed', body: '' })),
@@ -191,7 +198,7 @@ export function analyse(ctx, weeks = DEFAULT_WEEKS) {
     staleBranches,
     doneCandidateNumbers: doneCandidates.map((c) => c.number),
   };
-  return { report, candidates, openIssues: issues, doneCandidates };
+  return { report, candidates, openIssues: closable, doneCandidates };
 }
 
 export function sanitizeText(text, max = 2000) {
@@ -286,12 +293,15 @@ function collectContext(repository, owner, now) {
   const closedIssues = ghJson(['issue', 'list', '--repo', repository, '--state', 'closed', '--author', owner, '--limit', '100', '--json', 'number,title,author']);
   const prs = ghJson(['pr', 'list', '--repo', repository, '--state', 'all', '--limit', '300', '--json', 'number,title,body,state,isDraft,headRefName,updatedAt,author,isCrossRepository']);
   const claimTimes = {};
-  for (const issue of issues.filter((i) => labelNames(i).includes(CLAIM_LABEL))) {
-    const lines = gh(['api', '--paginate', `repos/${repository}/issues/${issue.number}/events`, '--jq', `.[] | select(.event=="labeled" and .label.name=="${CLAIM_LABEL}") | .created_at`]);
-    const latest = lines.split('\n').filter(Boolean).sort().at(-1);
-    if (latest) claimTimes[issue.number] = latest;
+  const reopened = [];
+  for (const issue of issues) {
+    const jq = `.[] | select(.event=="reopened" or (.event=="labeled" and .label.name=="${CLAIM_LABEL}")) | "\(.event) \(.created_at)"`;
+    const lines = gh(['api', '--paginate', `repos/${repository}/issues/${issue.number}/events`, '--jq', jq]).split('\n').filter(Boolean);
+    if (lines.some((line) => line.startsWith('reopened '))) reopened.push(issue.number);
+    const latest = lines.filter((line) => line.startsWith('labeled ')).map((line) => line.slice(8)).sort().at(-1);
+    if (latest && labelNames(issue).includes(CLAIM_LABEL)) claimTimes[issue.number] = latest;
   }
-  return { owner, now, issues, closedIssues, prs, claimTimes, ...listBranches(repository) };
+  return { owner, now, issues, closedIssues, prs, claimTimes, reopened, ...listBranches(repository) };
 }
 
 function requireEnv(name) {
@@ -344,6 +354,36 @@ function collect(outDir) {
   setOutput('dry_run', String(dryRun));
 }
 
+// The only clean threat-detection verdict of gh-aw v1.2.2 is "success" (parse_threat_detection_results.cjs sets
+// success, warning, failure or skipped). Anything else, including an empty value, blocks every closure.
+export const CLEAN_DETECTION = 'success';
+
+// Pure: decides what to do with the agent's closure requests. canonicals maps an original's number to what the API
+// said about it. Returns the list of actions; those with action "close" are for the caller to run.
+export function decideClosures({ items, analysis, owner, canonicals = {}, dryRun, detection, runUrl = '' }) {
+  const verdict = String(detection ?? '').trim();
+  if (verdict !== CLEAN_DETECTION) {
+    const reason = `threat detection verdict is "${verdict || 'missing'}", not "${CLEAN_DETECTION}"`;
+    return items.map(() => ({ action: 'rejected', reason }));
+  }
+  const taken = new Set();
+  const actions = [];
+  for (const item of items) {
+    const original = asNumber(item.canonical);
+    const canonical = original === null ? null : (canonicals[original] ?? null);
+    const result = validateClosure(item, analysis, owner, canonical, runUrl);
+    if (!result.ok) {
+      actions.push({ action: 'rejected', reason: result.reason });
+    } else if (taken.has(result.kind)) {
+      actions.push({ action: 'rejected', issue: result.issue, reason: `only one ${result.kind} closure per run` });
+    } else {
+      taken.add(result.kind);
+      actions.push({ action: dryRun ? 'would-close' : 'close', kind: result.kind, issue: result.issue, args: result.args, comment: result.comment });
+    }
+  }
+  return actions;
+}
+
 function apply(agentOutputPath, outDir) {
   const repository = requireEnv('GITHUB_REPOSITORY');
   const owner = requireEnv('REPO_OWNER');
@@ -351,42 +391,37 @@ function apply(agentOutputPath, outDir) {
   const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
   const items = (JSON.parse(readFileSync(agentOutputPath, 'utf8')).items ?? []).filter((item) => item.type === CLOSE_TYPE);
   const analysis = analyse(collectContext(repository, owner, Date.now()), parseWeeks(process.env.INACTIVE_WEEKS));
-  const done = new Set();
-  const actions = [];
-  for (const item of items) {
+  const canonicals = {};
+  for (const item of items.filter((i) => i.class === 'duplicate')) {
     const original = asNumber(item.canonical);
-    let canonical = null;
-    if (item.class === 'duplicate' && original !== null) {
-      try {
-        const data = ghJson(['api', `repos/${repository}/issues/${original}`]);
-        canonical = { number: data.number, authorLogin: data.user?.login, isPullRequest: Boolean(data.pull_request) };
-      } catch {
-        canonical = null;
-      }
+    if (original === null || original in canonicals) continue;
+    try {
+      const data = ghJson(['api', `repos/${repository}/issues/${original}`]);
+      canonicals[original] = { number: data.number, authorLogin: data.user?.login, isPullRequest: Boolean(data.pull_request) };
+    } catch {
+      canonicals[original] = null;
     }
-    const result = validateClosure(item, analysis, owner, canonical, runUrl);
-    if (!result.ok) {
-      actions.push({ action: 'rejected', reason: result.reason });
-      continue;
-    }
-    if (done.has(result.kind)) {
-      actions.push({ action: 'rejected', issue: result.issue, reason: `only one ${result.kind} closure per run` });
-      continue;
-    }
-    done.add(result.kind);
-    if (dryRun) {
-      actions.push({ action: 'would-close', kind: result.kind, issue: result.issue, comment: result.comment });
-      continue;
-    }
-    gh(['issue', 'close', String(result.issue), '--repo', repository, ...result.args, '--comment', result.comment]);
-    actions.push({ action: 'closed', kind: result.kind, issue: result.issue });
   }
+  const planned = decideClosures({ items, analysis, owner, canonicals, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
+  let failed = false;
+  const actions = planned.map((entry) => {
+    const { args, comment, ...recorded } = entry;
+    if (entry.action !== 'close') return entry.action === 'would-close' ? { ...recorded, comment } : recorded;
+    try {
+      gh(['issue', 'close', String(entry.issue), '--repo', repository, ...args, '--comment', comment]);
+      return { ...recorded, action: 'closed' };
+    } catch (error) {
+      failed = true;
+      return { ...recorded, action: 'failed', reason: String(error.message).split('\n')[0].slice(0, 200) };
+    }
+  });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, actions }, null, 2));
   const lines = actions.map((a) => `- ${a.action}${a.issue ? ` #${a.issue}` : ''}${a.kind ? ` (${a.kind})` : ''}${a.reason ? `: ${a.reason}` : ''}`);
   const text = `## Issue housekeeping actions${dryRun ? ' (dry run)' : ''}\n${lines.length ? lines.join('\n') : '- none requested'}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   console.log(text);
+  if (failed) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

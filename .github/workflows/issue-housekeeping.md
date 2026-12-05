@@ -69,6 +69,10 @@ jobs:
 safe-outputs:
   report-failure-as-issue: false
   report-incomplete: false
+  report-missing-tool:
+    create-issue: false
+  report-missing-data:
+    create-issue: false
   jobs:
     housekeeping-close-issue:
       description: "Ask to close one issue as a duplicate of an older issue, or as completed because a merged pull request finished its work. A script re-checks the request and may refuse it. At most one request per class counts."
@@ -117,6 +121,7 @@ safe-outputs:
             INACTIVE_WEEKS: ${{ inputs.inactive_weeks || vars.ISSUE_HOUSEKEEPING_INACTIVE_WEEKS }}
           run: node scripts/issue-housekeeping.mjs apply --agent-output "$GH_AW_AGENT_OUTPUT" --out "$RUNNER_TEMP/housekeeping"
         - name: Keep the actions for the weekly planning run
+          if: always()
           uses: actions/upload-artifact@v7
           with:
             name: issue-housekeeping-actions

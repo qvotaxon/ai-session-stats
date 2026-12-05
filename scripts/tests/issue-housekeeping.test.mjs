@@ -6,6 +6,7 @@ import {
   acceptanceCriteria,
   analyse,
   contradictions,
+  decideClosures,
   dependsOn,
   parseWeeks,
   prReferencesIssue,
@@ -232,4 +233,53 @@ test('agent text cannot ping people, inject markup or close another issue throug
   assert.ok(!/fixes #5/i.test(text));
   assert.ok(!/closes #6/i.test(text));
   assert.equal(sanitizeText('x'.repeat(3000)).length, 2000);
+});
+
+test('epics, issues waiting for the owner and reopened issues can be closed in neither class', () => {
+  const labelled = (number, name) => issue(number, { labels: [{ name }] });
+  const data = ctx({
+    issues: [issue(30), labelled(31, 'type:epic'), labelled(32, 'needs-human-decision'), issue(33), issue(40, { body: doneBody })],
+    prs: [pr(60, { state: 'MERGED', body: 'Refs #40' })],
+    reopened: [33],
+  });
+  const analysis = analyse(data);
+  const original = { number: 30, authorLogin: OWNER, isPullRequest: false };
+  for (const number of [31, 32, 33]) {
+    const result = validateClosure({ issue: String(number), class: 'duplicate', canonical: '30', evidence: 'same' }, analysis, OWNER, original);
+    assert.equal(result.ok, false, `#${number}`);
+  }
+  assert.deepEqual(analysis.candidates.issuesForDuplicates.map((i) => i.number), [30, 40]);
+  const reopenedDone = analyse({ ...data, reopened: [40] });
+  assert.equal(reopenedDone.candidates.done.length, 0);
+  assert.equal(validateClosure({ issue: '40', class: 'completed', evidence: 'x', criteria: 'a' }, reopenedDone, OWNER, null).ok, false);
+});
+
+const planFor = (extra = {}) => {
+  const analysis = analyse(ctx({ issues: [issue(30), issue(31), issue(32), issue(40, { body: doneBody })], prs: [pr(60, { state: 'MERGED', body: 'Refs #40' })] }));
+  const items = [
+    { issue: '31', class: 'duplicate', canonical: '30', evidence: 'same' },
+    { issue: '32', class: 'duplicate', canonical: '30', evidence: 'same' },
+    { issue: '40', class: 'completed', evidence: 'merged', criteria: 'two: met' },
+  ];
+  const canonicals = { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } };
+  return decideClosures({ items, analysis, owner: OWNER, canonicals, dryRun: false, detection: 'success', ...extra });
+};
+
+test('closures need the clean threat-detection verdict and nothing else will do', () => {
+  assert.deepEqual(planFor().map((a) => a.action), ['close', 'rejected', 'close']);
+  for (const detection of ['warning', 'failure', 'skipped', '', undefined, ' ', 'SUCCESS', 'success-ish']) {
+    const actions = planFor({ detection });
+    assert.equal(actions.length, 3);
+    assert.ok(actions.every((a) => a.action === 'rejected'), String(detection));
+  }
+  assert.deepEqual(planFor({ detection: ' success\n' }).map((a) => a.action), ['close', 'rejected', 'close']);
+});
+
+test('only one closure per class is planned, and a dry run plans none to execute', () => {
+  const live = planFor();
+  assert.match(live[1].reason, /only one duplicate/);
+  assert.deepEqual(live.filter((a) => a.action === 'close').map((a) => a.issue), [31, 40]);
+  const dry = planFor({ dryRun: true });
+  assert.deepEqual(dry.map((a) => a.action), ['would-close', 'rejected', 'would-close']);
+  assert.ok(!dry.some((a) => a.action === 'close'));
 });

@@ -549,3 +549,61 @@ test('workflow shape: the pre-agent Project step runs on every run and cannot fa
   const conclusion = lock.slice(lock.indexOf('\n  conclusion:'), lock.indexOf('\n  detection:'));
   assert.doesNotMatch(conclusion, /issues: write/);
 });
+
+// ---- the owner identity in gate 3 ----
+
+test('gate 3: the owner login is compared without regard to case', () => {
+  for (const login of ['OCTO-OWNER', 'Octo-Owner']) {
+    const gate = gateFromEvents(
+      [
+        { event: 'labeled', actor: 'some-app[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+        { event: 'unlabeled', actor: login, label: 'priority:should', at: '2026-01-02T00:00:00Z' },
+      ],
+      OWNER,
+    );
+    assert.deepEqual([...gate.held], ['priority'], login);
+  }
+});
+
+test('gate 3: a look-alike login never counts as the owner', () => {
+  for (const actor of ['octo-owner[bot]', ' octo-owner', 'octo-owner ', 'xocto-owner', 'octo-owner-2', 'octo']) {
+    const gate = gateFromEvents([{ event: 'labeled', actor, label: 'priority:should', at: '2026-01-01T00:00:00Z' }], OWNER);
+    assert.deepEqual([...gate.written], ['priority'], `${actor} is a write by someone else`);
+    assert.equal(gate.held.size, 0, actor);
+    const after = gateFromEvents(
+      [
+        { event: 'labeled', actor, label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+        { event: 'labeled', actor: OWNER, label: 'priority:must', at: '2026-01-02T00:00:00Z' },
+      ],
+      OWNER,
+    );
+    assert.deepEqual([...after.held], ['priority'], `${actor} then the owner`);
+  }
+});
+
+test('apply reads the label events with the owner: after the owner removed what the workflow added, the family is not written again', () => {
+  const events = [
+    { event: 'labeled', actor: 'some-app[bot]', label: 'priority:should', at: '2026-01-01T00:00:00Z' },
+    { event: 'unlabeled', actor: OWNER, label: 'priority:should', at: '2026-01-02T00:00:00Z' },
+  ];
+  const catalogue = ['type:bug', 'priority:could'].map((name) => JSON.stringify({ name, description: '' })).join('\n');
+  const calls = [];
+  const runner = (args) => {
+    calls.push(args);
+    const text = args.join(' ');
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue([]);
+    if (text.includes('/events')) return events.map((e) => JSON.stringify(e)).join('\n');
+    if (text.includes('/labels?')) return catalogue;
+    return '';
+  };
+  const dir = tempDir();
+  const file = join(dir, 'agent_output.json');
+  const item = { type: 'issue_triage_decide', issue: '5', type_label: 'type:bug', priority_label: 'priority:could' };
+  writeFileSync(file, JSON.stringify({ items: [item] }));
+  run({ ...live, GH_AW_DETECTION_CONCLUSION: 'success' }, () => {
+    setGhRunner(runner);
+    apply(file, join(dir, 'out'));
+  });
+  const written = labelWrites(calls).flatMap((args) => args.filter((a) => a.startsWith('labels[]=')));
+  assert.deepEqual(written, ['labels[]=type:bug']);
+});

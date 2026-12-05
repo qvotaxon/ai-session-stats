@@ -32,7 +32,8 @@ What we will do:
 
 - Write both rules as requirements of the app in the README: always fully compliant with the GDPR (AVG), and own sessions only.
 - Write both as hard rules for AI agents in `AGENTS.md`, which `CLAUDE.md` imports.
-- Treat any request that needs other people's transcripts as a stop-and-ask for the owner.
+- Treat any request that needs other people's transcripts as a stop-and-ask for the owner. The owner's answer settles scope questions, never GDPR compliance.
+- Keep own sessions only as the scope that keeps GDPR compliance true: the tool only reads the transcripts of the user running it, so it never processes other people's personal data in session transcripts.
 
 What we will not do:
 
@@ -53,4 +54,3 @@ Negative:
 Follow-ups:
 
 - Open question: how compliance is checked in practice, for example a checklist in the pull request template for changes that touch stored or exported session data. Owner: the repository owner. Trigger: the first pull request that changes what session data is stored or exported, or the owner's decision before then. This pull request adds no checklist.
-- > TODO: confirm whether a dedicated privacy document under `docs/` is wanted beyond the README section.

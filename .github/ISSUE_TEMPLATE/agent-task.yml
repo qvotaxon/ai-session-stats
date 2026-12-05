@@ -40,5 +40,5 @@ body:
     id: depends-on
     attributes:
       label: "Depends on"
-      description: "Issues that must be closed before work starts."
+      description: "Issues that must be closed before work starts. Also set each one as a native \"blocked by\" relation (issue sidebar, Relationships); this field stays for readers."
       placeholder: "None, or #n, #m"

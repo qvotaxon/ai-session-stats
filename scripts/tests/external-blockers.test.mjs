@@ -529,3 +529,24 @@ test('applyWatch strips C0 control characters from the quote in the public comme
   assert.ok(!body.includes('\u0001') && !body.includes('\u0007'));
   assert.ok(body.includes('> Adds licence type to the status output'));
 });
+
+test('applyWatch acts on nothing while an upstream item the issue links is still open, even for a certain, valid match', () => {
+  const body = 'Watch for: licence info\nhttps://github.com/vendor/tool/issues/12';
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, body), ...relRoutes(NOTE), 'repos/vendor/tool/issues/12': { state: 'open' } });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem({ certainty: 'certain' })] });
+  assert.deepEqual(api.writes(), []);
+  assert.equal(r.resolved.length, 0);
+  assert.deepEqual(r.check.map((c) => c.issue), [5]);
+  const done = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, body), ...relRoutes(NOTE), 'repos/vendor/tool/issues/12': { state: 'closed', state_reason: 'completed' } });
+  assert.equal(applyWatch({ window: WIN, api: done, repo: REPO, owner: OWNER, items: [watchItem()] }).resolved.length, 1, 'the same match passes once the upstream item is resolved');
+});
+
+test('applyWatch acts on nothing unless the agent says certain, even with a valid whole-line quote in the window', () => {
+  for (const extra of [{ certainty: 'possible' }, { certainty: undefined }]) {
+    const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) });
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem(extra)] });
+    assert.deepEqual(api.writes(), [], `certainty ${extra.certainty}`);
+    assert.deepEqual(r.check.map((c) => c.issue), [5]);
+    assert.equal(r.resolved.length, 0);
+  }
+});

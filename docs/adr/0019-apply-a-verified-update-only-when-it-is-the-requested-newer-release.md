@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-05). Becomes Accepted when the #272 pull request merges.
+Accepted (2026-12-05)
 
 ## Prologue (Summary)
 
@@ -28,7 +28,7 @@ ADR-0015 made provenance verification mandatory, and its 2026-12-04 amendment (#
 - After the provenance verifier check and before anything is downloaded, the updater reads the `ProductVersion` of the installed `SessionInsights.Web.dll`, cuts it at `+`, and requires the requested release to be newer by the tray's rule: a preview `X.Y.Z-preview` may update to the stable `X.Y.Z`. An installed version that cannot be read or has another format refuses the update with a message that says to run the latest Setup once. A release that is not newer is refused with a message that names both versions. The tray, already stopped for the update, is restored on either refusal.
 - After extraction and the archive completeness check, and before the server is stopped or anything is replaced, the updater reads the `ProductVersion` of the extracted `app\SessionInsights.Web.dll`, cuts it at `+`, and requires it to equal the requested release without its leading `v`, by ordinal comparison. A mismatch is refused with a message that names both versions.
 - The archive completeness check now also requires `app\SessionInsights.Web.dll`.
-- Every refusal says "so the update was not applied" and leaves the install untouched, as in ADR-0015.
+- Every refusal of the two version checks says "so the update was not applied" and leaves the install untouched, as in ADR-0015.
 - We do not add a switch that turns either check off, we do not change `scripts/tray.ps1`, and we do not change the digest and ref pins, the version stamp in the build or the archive layout. We add no version file and no check after the swap.
 
 ## Consequences (Results)

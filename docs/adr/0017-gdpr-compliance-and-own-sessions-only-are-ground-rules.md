@@ -56,3 +56,7 @@ Negative:
 Follow-ups:
 
 - Decide whether to enforce the checklist item in CI. Owner: the repository owner. Trigger: the first pull request that touches session data and misses the item, or the owner's decision before then. > TODO: confirm whether the owner wants CI enforcement at all.
+
+## Amendment 2026-12-05: CI enforces the privacy checklist item (#271)
+
+The owner decided to enforce the privacy checklist item in CI, which settles the follow-up above. The `pr-privacy` check (`.github/workflows/pr-privacy.yml`, `scripts/check-pr-privacy.mjs`) runs on every pull request when it is opened, edited, synchronised or reopened. It fails unless the body holds exactly one privacy line, that is a line that starts with `- [ ] Privacy (ADR-0017):`, at the start of the line and outside code blocks and HTML comments, and that line's box is ticked (`[x]` or `[X]`). A ticked box means either that the change complies or that it touches no session data; the check does not tell the two apart and does not judge whether a change meets the GDPR. Two kinds of pull request are exempt, because their bodies are generated: Dependabot pull requests, exempt by author, and release-please pull requests, exempt by coming from this repository's own release branch (a fork's branch of the same name is not exempt). Whether the check is a required status check is the owner's ruleset setting. Checking which paths touch session data (Option B in #271) is not part of this amendment.

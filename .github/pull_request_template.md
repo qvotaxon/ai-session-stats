@@ -6,6 +6,7 @@ The owner marks the pull request ready and merges it.
 Agents: the "Repository conventions" section of AGENTS.md governs this pull request.
 Title: a plain Conventional Commit with no prefix, for example `feat: show delivered points per sprint`. CI's pr-title check fails any other title.
 With this repo's squash setting the PR title becomes the commit subject that release-please reads.
+Scope notes: keep the line that starts with `- [ ] Privacy (ADR-0017):` and tick it; CI's pr-privacy check fails a body without it ticked.
 Keep every section and every gate line. See CONTRIBUTING.md.
 -->
 
@@ -37,6 +38,7 @@ Status: <one line>
 - [ ] `powershell -NoProfile -File scripts/tests/launch-url.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1`
 - [ ] `node --test scripts/tests/startup-page.test.mjs`
+- [ ] `node --test scripts/tests/check-pr-privacy.test.mjs`
 - [ ] `node --test scripts/tests/check-adr-headings.test.mjs`
 - [ ] `node scripts/check-adr-headings.mjs docs/adr`
 - [ ] Not applicable (docs only; a change under `docs/adr/` runs the two ADR checks): <why>

@@ -1,0 +1,40 @@
+name: PR privacy
+
+# The job id "pr-privacy" is meant to be a required status check on main; the owner sets it in the ruleset.
+# Do not rename the job, give it a name:, add an if: condition, or filter the pull_request trigger
+# by paths or branches. A required check that does not run stays pending and blocks the merge.
+# Bot pull requests are exempted inside the script, never with if:. The PR body reaches the script
+# only through env:, never through ${{ }} in a run: line.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-privacy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-privacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Test the privacy check
+        run: node --test scripts/tests/check-pr-privacy.test.mjs
+      - name: Check the privacy line in the PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: node scripts/check-pr-privacy.mjs

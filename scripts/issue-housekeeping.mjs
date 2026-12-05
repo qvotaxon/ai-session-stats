@@ -288,6 +288,19 @@ function listBranches(repository) {
   }
 }
 
+// jq filter for an issue's events: one line "<event> <created_at>" per reopening and per claim label. It must be
+// a raw string: in a plain template literal "\(" loses its backslash and jq prints the text "(.event)" instead.
+export const EVENTS_JQ = String.raw`.[] | select(.event=="reopened" or (.event=="labeled" and .label.name=="${CLAIM_LABEL}")) | "\(.event) \(.created_at)"`;
+
+export const eventsPath = (repository, number) => `repos/${repository}/issues/${number}/events?per_page=100`;
+
+// Reads the lines that EVENTS_JQ prints: whether the issue was ever reopened, and when it was last claimed.
+export function parseEventLines(output) {
+  const lines = String(output).split('\n').map((line) => line.trim()).filter(Boolean);
+  const claims = lines.filter((line) => line.startsWith('labeled ')).map((line) => line.slice('labeled '.length)).sort();
+  return { reopened: lines.some((line) => line.startsWith('reopened ')), claimedAt: claims.at(-1) ?? null };
+}
+
 function collectContext(repository, owner, now) {
   const issues = ghJson(['issue', 'list', '--repo', repository, '--state', 'open', '--author', owner, '--limit', '500', '--json', 'number,title,body,labels,updatedAt,author']);
   const closedIssues = ghJson(['issue', 'list', '--repo', repository, '--state', 'closed', '--author', owner, '--limit', '100', '--json', 'number,title,author']);
@@ -295,11 +308,10 @@ function collectContext(repository, owner, now) {
   const claimTimes = {};
   const reopened = [];
   for (const issue of issues) {
-    const jq = `.[] | select(.event=="reopened" or (.event=="labeled" and .label.name=="${CLAIM_LABEL}")) | "\(.event) \(.created_at)"`;
-    const lines = gh(['api', '--paginate', `repos/${repository}/issues/${issue.number}/events`, '--jq', jq]).split('\n').filter(Boolean);
-    if (lines.some((line) => line.startsWith('reopened '))) reopened.push(issue.number);
-    const latest = lines.filter((line) => line.startsWith('labeled ')).map((line) => line.slice(8)).sort().at(-1);
-    if (latest && labelNames(issue).includes(CLAIM_LABEL)) claimTimes[issue.number] = latest;
+    // A failed call throws and stops the run: no data means no report and no closure.
+    const events = parseEventLines(gh(['api', '--paginate', eventsPath(repository, issue.number), '--jq', EVENTS_JQ]));
+    if (events.reopened) reopened.push(issue.number);
+    if (events.claimedAt && labelNames(issue).includes(CLAIM_LABEL)) claimTimes[issue.number] = events.claimedAt;
   }
   return { owner, now, issues, closedIssues, prs, claimTimes, reopened, ...listBranches(repository) };
 }

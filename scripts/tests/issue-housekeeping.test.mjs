@@ -6,7 +6,10 @@ import {
   acceptanceCriteria,
   analyse,
   contradictions,
+  EVENTS_JQ,
   decideClosures,
+  eventsPath,
+  parseEventLines,
   dependsOn,
   parseWeeks,
   prReferencesIssue,
@@ -282,4 +285,15 @@ test('only one closure per class is planned, and a dry run plans none to execute
   const dry = planFor({ dryRun: true });
   assert.deepEqual(dry.map((a) => a.action), ['would-close', 'rejected', 'would-close']);
   assert.ok(!dry.some((a) => a.action === 'close'));
+});
+
+test('the events filter keeps its jq interpolation and the output lines are parsed into reopened and claim time', () => {
+  assert.ok(EVENTS_JQ.includes(String.raw`"\(.event) \(.created_at)"`), 'a plain template literal would drop the backslashes');
+  assert.ok(EVENTS_JQ.includes('status:in-progress'));
+  assert.equal(eventsPath('o/r', 7), 'repos/o/r/issues/7/events?per_page=100');
+  assert.deepEqual(parseEventLines(''), { reopened: false, claimedAt: null });
+  assert.deepEqual(parseEventLines('labeled 2026-12-05T10:00:00Z\nlabeled 2026-12-06T10:00:00Z\n'), { reopened: false, claimedAt: '2026-12-06T10:00:00Z' });
+  assert.deepEqual(parseEventLines('reopened 2026-12-05T10:00:00Z\r\n'), { reopened: true, claimedAt: null });
+  // What jq printed before the fix, with no interpolation: it must not read as an event.
+  assert.deepEqual(parseEventLines('(.event) (.created_at)'), { reopened: false, claimedAt: null });
 });

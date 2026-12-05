@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MARKER, parseDependsOn, planMigration, planUnblock, unblock } from '../issue-dependencies.mjs';
+import { MARKER, parseDependsOn, planMigration, planUnblock, runMigration, unblock } from '../issue-dependencies.mjs';
 
 const REPO = 'octo/repo';
 const OWNER = 'octo';
@@ -39,9 +39,10 @@ test('all blockers completed and not blocked changes nothing', () => {
 
 test('a blocker closed as not planned comments with the marker and adds needs-human-decision', () => {
   const { actions } = plan(['agent-ready', 'status:blocked'], [blocker(2, 'closed', 'not_planned'), blocker(1, 'closed', 'completed')]);
+  // The label comes first, so a failure between the two writes never repeats the comment.
   assert.deepEqual(actions, [
-    { type: 'comment', body: `${MARKER}\ndependency #2 was closed but not completed; this needs an owner decision.` },
     { type: 'add-label', label: 'needs-human-decision' },
+    { type: 'comment', body: `${MARKER}\ndependency #2 was closed but not completed; this needs an owner decision.` },
   ]);
 });
 
@@ -74,14 +75,15 @@ test('an issue that carries the "Filed by local agent" marker is not skipped (AD
   ]);
 });
 
-function fakeApi(issues, edges) {
+function fakeApi(issues, edges, events = {}) {
   const writes = [];
   return {
     writes,
     getIssue: async (n) => issues[n] ?? null,
     blocking: async (n) => Object.keys(edges).map(Number).filter((k) => edges[k].some((b) => b.number === n) && issues[k]?.state === 'open'),
     blockedBy: async (n) => edges[n] ?? [],
-    listReadyIssues: async () => Object.keys(issues).map(Number),
+    labelEvents: async (n) => events[n] ?? [],
+    listReadyIssues: async (creator) => Object.keys(issues).map(Number).filter((n) => issues[n].author === creator),
     apply: async (n, action) => writes.push([n, action]),
   };
 }
@@ -101,6 +103,84 @@ test('unblock on an event evaluates the issues the changed issue blocks, and a d
   const live = fakeApi(issues, edges);
   await unblock({ api: live, repository: REPO, owner: OWNER, issueNumber: 1, dryRun: false, log: () => {} });
   assert.deepEqual(live.writes, [[10, { type: 'remove-label', label: 'status:blocked' }]]);
+});
+
+test('a manual run lists only issues authored by the owner', async () => {
+  const issues = { 10: issue(['agent-ready', 'status:blocked']), 12: issue(['agent-ready', 'status:blocked'], { number: 12, author: 'someone' }) };
+  const edges = { 10: [blocker(1, 'closed', 'completed')], 12: [blocker(1, 'closed', 'completed')] };
+  const api = fakeApi(issues, edges);
+  await unblock({ api, repository: REPO, owner: OWNER, dryRun: false, log: () => {} });
+  assert.deepEqual(api.writes, [[10, { type: 'remove-label', label: 'status:blocked' }]]);
+});
+
+const ev = (event, label, actor) => ({ event, label, actor });
+const BOT = 'github-actions[bot]';
+
+test('owner removed needs-human-decision after the workflow added it: no label, no second comment', () => {
+  const labelEvents = [ev('labeled', 'needs-human-decision', BOT), ev('unlabeled', 'needs-human-decision', OWNER)];
+  const result = planUnblock({ issue: issue(['agent-ready', 'status:blocked']), blockers: [blocker(2, 'closed', 'not_planned')], owner: OWNER, labelEvents });
+  assert.deepEqual(result.actions, []);
+  assert.deepEqual(result.held.map((a) => a.type), ['add-label', 'comment']);
+});
+
+test('owner removed status:blocked by hand: it is not added again while a blocker is open', () => {
+  const labelEvents = [ev('labeled', 'status:blocked', BOT), ev('unlabeled', 'status:blocked', OWNER)];
+  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents });
+  assert.deepEqual(result.actions, []);
+  assert.deepEqual(result.held, [{ type: 'add-label', label: 'status:blocked' }]);
+});
+
+test('owner added status:blocked by hand: it is not removed when every blocker is completed', () => {
+  const labelEvents = [ev('labeled', 'status:blocked', OWNER)];
+  const result = planUnblock({ issue: issue(['agent-ready', 'status:blocked']), blockers: [blocker(1, 'closed', 'completed')], owner: OWNER, labelEvents });
+  assert.deepEqual(result.actions, []);
+  assert.deepEqual(result.held, [{ type: 'remove-label', label: 'status:blocked' }]);
+});
+
+test('labels the workflow set itself are still managed by the workflow', () => {
+  const labelEvents = [ev('labeled', 'status:blocked', BOT)];
+  const result = planUnblock({ issue: issue(['agent-ready', 'status:blocked']), blockers: [blocker(1, 'closed', 'completed')], owner: OWNER, labelEvents });
+  assert.deepEqual(result.actions, [{ type: 'remove-label', label: 'status:blocked' }]);
+  assert.deepEqual(result.held, []);
+});
+
+test('a label the owner added and removed again is held back (the owner removed it by hand)', () => {
+  const labelEvents = [ev('labeled', 'status:blocked', OWNER), ev('unlabeled', 'status:blocked', OWNER)];
+  const result = planUnblock({ issue: issue(['agent-ready']), blockers: [blocker(1, 'open')], owner: OWNER, labelEvents });
+  assert.deepEqual(result.actions, []);
+});
+
+test('unblock reads the label events and logs what it leaves alone; a dry run writes nothing', async () => {
+  const issues = { 10: issue(['agent-ready', 'status:blocked']) };
+  const edges = { 10: [blocker(1, 'closed', 'completed')] };
+  const events = { 10: [ev('labeled', 'status:blocked', OWNER)] };
+  const lines = [];
+  const api = fakeApi(issues, edges, events);
+  await unblock({ api, repository: REPO, owner: OWNER, issueNumber: 1, dryRun: false, log: (l) => lines.push(l) });
+  assert.deepEqual(api.writes, []);
+  assert.deepEqual(lines, ['#10: left alone, the owner changed it by hand (remove-label status:blocked)']);
+});
+
+test('runMigration continues after a failed write and totals added, present, skipped and failed', async () => {
+  const attempted = [];
+  const api = {
+    addBlockedBy: async (n, id) => {
+      attempted.push([n, id]);
+      if (id === 2000) throw new Error('boom');
+    },
+  };
+  const report = [
+    { number: 20, add: [{ ref: '#2', id: 2000 }, { ref: '#3', id: 3000 }], present: ['#1'], skipped: [{ ref: 'x/y#3', reason: 'other repository' }] },
+    { number: 21, add: [{ ref: '#4', id: 4000 }], present: [], skipped: [] },
+  ];
+  const lines = [];
+  const totals = await runMigration({ api, report, apply: true, log: (l) => lines.push(l) });
+  assert.deepEqual(attempted, [[20, 2000], [20, 3000], [21, 4000]]);
+  assert.deepEqual(totals, { added: 2, present: 1, skipped: 1, failed: 1 });
+  assert.equal(lines.at(-1), 'added 2, already present 1, skipped 1, failed 1');
+
+  const dry = await runMigration({ api: {}, report, apply: false, log: () => {} });
+  assert.deepEqual(dry, { added: 3, present: 1, skipped: 1, failed: 0 });
 });
 
 test('planMigration adds missing relations only, skips other repositories and itself', async () => {

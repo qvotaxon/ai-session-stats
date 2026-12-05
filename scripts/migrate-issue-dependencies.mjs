@@ -5,9 +5,10 @@
 //   node scripts/migrate-issue-dependencies.mjs <owner/name> --apply    creates the missing relations
 //
 // GH_TOKEN (or a logged-in gh) is read by the GitHub CLI. References to another repository are reported and
-// skipped: the documentation does not say whether a dependency may cross repositories.
+// skipped: the documentation does not say whether a dependency may cross repositories. A failed write does
+// not stop the run; the totals line says how many failed and the exit code is then 1.
 
-import { ghApi, planMigration } from './issue-dependencies.mjs';
+import { ghApi, planMigration, runMigration } from './issue-dependencies.mjs';
 
 const [repository, ...flags] = process.argv.slice(2);
 if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw new Error('usage: migrate-issue-dependencies.mjs <owner/name> [--apply]');
@@ -17,17 +18,5 @@ if (flags.some((f) => f !== '--apply')) throw new Error('unknown flag');
 const api = ghApi(repository);
 const issues = await api.listOpenIssues(repository.split('/')[0]);
 const report = await planMigration({ api, repository, issues });
-
-let created = 0;
-for (const entry of report) {
-  for (const ref of entry.present) console.log(`#${entry.number}: ${ref} already a native blocker`);
-  for (const skipped of entry.skipped) console.log(`#${entry.number}: ${skipped.ref} skipped (${skipped.reason})`);
-  for (const add of entry.add) {
-    console.log(`#${entry.number}: ${apply ? 'blocked by' : 'would add blocked by'} ${add.ref}`);
-    if (apply) {
-      await api.addBlockedBy(entry.number, add.id);
-      created += 1;
-    }
-  }
-}
-console.log(`${apply ? 'created' : 'dry run, would create'} ${apply ? created : report.reduce((n, e) => n + e.add.length, 0)} relation(s)`);
+const totals = await runMigration({ api, report, apply, log: (line) => console.log(line) });
+if (totals.failed > 0) process.exitCode = 1;

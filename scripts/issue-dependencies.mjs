@@ -75,10 +75,46 @@ export function parseDependsOn(body, repository) {
 
 const labelNames = (issue) => (issue.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
 
+// ADR-0018 "Respecting owner changes": workflow writes have the Actions identity as actor, so an event whose
+// actor is the owner's account is a change by hand (local agents act as the owner, and count too).
+// events: the issue's label events, oldest first: [{ event: 'labeled'|'unlabeled', label, actor }].
+//   removedByHand: the owner removed the label at some point; the workflow never adds it again.
+//   setByHand: the owner's account added the label and nothing changed it since; the workflow does not remove it.
+export function handChanges(events, owner) {
+  const removedByHand = new Set();
+  const last = new Map();
+  for (const e of events) {
+    if (e.event !== 'labeled' && e.event !== 'unlabeled') continue;
+    last.set(e.label, e);
+    if (e.event === 'unlabeled' && e.actor === owner) removedByHand.add(e.label);
+  }
+  const setByHand = new Set([...last].filter(([, e]) => e.event === 'labeled' && e.actor === owner).map(([label]) => label));
+  return { removedByHand, setByHand };
+}
+
 // What to do for one open issue, given the current state of its native blockers.
-// issue: { number, state, author, labels }; blockers: [{ ref, number, state, stateReason }].
-// Returns { skip: reason } or { actions: [...] } (possibly empty). Mirrors CONTRIBUTING.md "After a merge".
-export function planUnblock({ issue, blockers, owner }) {
+// issue: { number, state, author, labels }; blockers: [{ ref, number, state, stateReason }]; labelEvents: see
+// handChanges. Returns { skip: reason } or { actions, held } (both possibly empty): held names the changes
+// withheld because the owner made the opposite change by hand. Mirrors CONTRIBUTING.md "After a merge",
+// plus the re-block and decision cases.
+export function planUnblock({ issue, blockers, owner, labelEvents = [] }) {
+  const plan = planFromState({ issue, blockers, owner });
+  if (plan.skip) return plan;
+  const { removedByHand, setByHand } = handChanges(labelEvents, owner);
+  const withheld = (a) =>
+    (a.type === 'add-label' && removedByHand.has(a.label)) || (a.type === 'remove-label' && setByHand.has(a.label));
+  // The decision comment goes with its label: if the owner removed needs-human-decision, no comment either.
+  const decisionHeld = plan.actions.some((a) => a.type === 'add-label' && a.label === LABELS.needsDecision && withheld(a));
+  const actions = [];
+  const held = [];
+  for (const action of plan.actions) {
+    if (withheld(action) || (action.type === 'comment' && decisionHeld)) held.push(action);
+    else actions.push(action);
+  }
+  return { actions, held };
+}
+
+function planFromState({ issue, blockers, owner }) {
   const labels = labelNames(issue);
   if (issue.state !== 'open') return { skip: 'not open' };
   if (issue.author !== owner) return { skip: 'not authored by the owner' };
@@ -94,12 +130,14 @@ export function planUnblock({ issue, blockers, owner }) {
   const notCompleted = blockers.filter((b) => b.stateReason !== 'completed').sort((a, b) => a.number - b.number);
   if (notCompleted.length > 0) {
     return {
+      // Label first: a failure between the two writes then never repeats the comment, because an issue
+      // labelled needs-human-decision is skipped on the next run.
       actions: [
+        { type: 'add-label', label: LABELS.needsDecision },
         {
           type: 'comment',
           body: `${MARKER}\ndependency ${notCompleted[0].ref} was closed but not completed; this needs an owner decision.`,
         },
-        { type: 'add-label', label: LABELS.needsDecision },
       ],
     };
   }
@@ -109,7 +147,7 @@ export function planUnblock({ issue, blockers, owner }) {
 // Evaluates the issues affected by a change and applies (or, with dryRun, only reports) the plans.
 // issueNumber set: the issues the changed issue blocks. Unset (manual run): every open agent-ready issue.
 export async function unblock({ api, repository, owner, issueNumber, dryRun, log }) {
-  const targets = issueNumber ? await api.blocking(issueNumber) : await api.listReadyIssues();
+  const targets = issueNumber ? await api.blocking(issueNumber) : await api.listReadyIssues(owner);
   const results = [];
   for (const number of [...new Set(targets)].sort((a, b) => a - b)) {
     const issue = await api.getIssue(number);
@@ -117,12 +155,18 @@ export async function unblock({ api, repository, owner, issueNumber, dryRun, log
       log(`#${number}: skipped (not found)`);
       continue;
     }
-    const plan = planUnblock({ issue, blockers: await api.blockedBy(number), owner });
-    if (plan.skip) {
-      log(`#${number}: skipped (${plan.skip})`);
+    const blockers = await api.blockedBy(number);
+    // The label events are read before any label is changed (ADR-0018, gate 3), and only when a change is possible.
+    const first = planUnblock({ issue, blockers, owner });
+    if (first.skip) {
+      log(`#${number}: skipped (${first.skip})`);
       continue;
     }
-    if (plan.actions.length === 0) log(`#${number}: no change`);
+    const plan = first.actions.length === 0 ? first : planUnblock({ issue, blockers, owner, labelEvents: await api.labelEvents(number) });
+    for (const action of plan.held) {
+      log(`#${number}: left alone, the owner changed it by hand (${action.type === 'comment' ? 'comment' : `${action.type} ${action.label}`})`);
+    }
+    if (plan.actions.length === 0 && plan.held.length === 0) log(`#${number}: no change`);
     for (const action of plan.actions) {
       const what = action.type === 'comment' ? 'comment' : `${action.type} ${action.label}`;
       log(`#${number}: ${dryRun ? 'would ' : ''}${what}`);
@@ -159,6 +203,41 @@ export async function planMigration({ api, repository, issues }) {
   return report;
 }
 
+// Reports a migration plan and, with apply, creates the relations. A failed write is recorded and the run
+// continues; the totals say how many relations were added, already present, skipped or failed.
+export async function runMigration({ api, report, apply, log }) {
+  const totals = { added: 0, present: 0, skipped: 0, failed: 0 };
+  for (const entry of report) {
+    for (const ref of entry.present) {
+      log(`#${entry.number}: ${ref} already a native blocker`);
+      totals.present += 1;
+    }
+    for (const skipped of entry.skipped) {
+      log(`#${entry.number}: ${skipped.ref} skipped (${skipped.reason})`);
+      totals.skipped += 1;
+    }
+    for (const add of entry.add) {
+      if (!apply) {
+        log(`#${entry.number}: would add blocked by ${add.ref}`);
+        totals.added += 1;
+        continue;
+      }
+      try {
+        await api.addBlockedBy(entry.number, add.id);
+        log(`#${entry.number}: blocked by ${add.ref}`);
+        totals.added += 1;
+      } catch {
+        log(`#${entry.number}: FAILED to add blocked by ${add.ref}`);
+        totals.failed += 1;
+      }
+    }
+  }
+  log(
+    `${apply ? 'added' : 'dry run, would add'} ${totals.added}, already present ${totals.present}, skipped ${totals.skipped}, failed ${totals.failed}`,
+  );
+  return totals;
+}
+
 // GitHub CLI backed API. `gh` reads GH_TOKEN from the environment. No shell, fixed argument lists.
 export function ghApi(repository) {
   const gh = (args, input) =>
@@ -193,8 +272,13 @@ export function ghApi(repository) {
         .filter((i) => i.state === 'open')
         .map((i) => i.number);
     },
-    async listReadyIssues() {
-      return list(`${base}?state=open&labels=${LABELS.ready}&per_page=100`)
+    async labelEvents(n) {
+      return list(`${base}/${n}/events`)
+        .filter((e) => e.event === 'labeled' || e.event === 'unlabeled')
+        .map((e) => ({ event: e.event, label: e.label?.name, actor: e.actor?.login }));
+    },
+    async listReadyIssues(creator) {
+      return list(`${base}?state=open&labels=${LABELS.ready}&creator=${creator}&per_page=100`)
         .filter((i) => !i.pull_request)
         .map((i) => i.number);
     },

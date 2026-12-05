@@ -23,15 +23,18 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: issue-unblock
-  cancel-in-progress: false
-
 jobs:
   unblock:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (vars.ISSUE_MANAGEMENT_ENABLED == 'true' && github.event.issue.user.login == github.repository_owner)
+    # One group per changed issue, on the job, so a skipped run joins no group and runs for different issues
+    # never replace each other. Within one issue a newer pending run replaces an older one, which is safe
+    # because the script reads the live state. (`queue: max` is documented for workflow-level concurrency
+    # only, and actionlint rejects it on a job, so it is not used.)
+    concurrency:
+      group: issue-unblock-${{ github.event.issue.number || 'manual' }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

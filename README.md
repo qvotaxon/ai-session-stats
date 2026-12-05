@@ -3,6 +3,13 @@ A tool for visualizing ai sessions, their tool calls and other relevant performa
 
 Contributing, including the protocol for AI agents: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Ground rules
+
+These are requirements of the app, not preferences. They apply to every feature, dependency, export and integration. The reasoning is in [ADR-0017](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md).
+
+- **Always fully compliant with the GDPR (in Dutch: AVG; same regulation).** ai-session-stats always complies fully with the GDPR. In practice: data minimisation, purpose limitation, a lawful basis, storage limitation, transparency, and data subject rights (access, deletion, portability) for any personal data the app touches. This is a non-negotiable requirement, not a preference. A change that cannot meet this is not shipped. The owner's answer settles scope questions, never GDPR compliance.
+- **Own sessions only.** ai-session-stats reads and analyses only the transcripts of the user running it, from their own account. Never add code, features, docs or examples that read, collect, upload, aggregate or compare other people's session transcripts (colleagues, team members, other users), even as an option or behind a flag. A request that needs this is a stop-and-ask: it raises GDPR and works council questions that must be settled first.
+
 ## Evolve: find skill opportunities
 
 Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions recorded in the
@@ -143,7 +150,7 @@ gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-sta
 gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
 ```
 
-`--repo` alone accepts any workflow in this repository. `--signer-workflow` pins the check to the packaging workflow that signs releases, and `--deny-self-hosted-runners` rejects builds from self-hosted runners.
+`--repo` alone accepts any workflow in this repository. `--signer-workflow` pins the check to the packaging workflow that signs releases, and `--deny-self-hosted-runners` rejects builds from self-hosted runners. To also tie an asset to its release, add `--source-digest <commit of the release tag>` and `--source-ref refs/heads/main`.
 
 Online verification queries GitHub's attestations API and needs `gh auth login`, even for this public repository. For a check that needs no authentication, download the published `SessionInsights-win-x64.zip.sigstore.json` bundle next to the archive and pass it with `--bundle`:
 
@@ -159,7 +166,7 @@ gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats
 
 The earlier releases carry no installer bundle: release 1.5.0 is attested but has none, so verify it with the online form above (it needs `gh auth login`), and releases before 1.5.0 carry no attestation at the time of writing.
 
-The tray updater performs this check automatically, with the same signer-workflow and self-hosted-runner flags, after download and before installing, using the published bundle and the verifier described below. The check is mandatory: the updater never falls back to the SHA-256 checksum alone. If the verifier is not installed, does not respond within two minutes, or cannot start, if the release does not publish its bundle, or if the verification fails, the update is not applied: nothing is extracted or replaced, the current installation is left untouched, the tray is restored, and the dialog says why. Previews are manual installs, are not attested and are never offered by the updater.
+The tray updater performs this check automatically, with the same signer-workflow and self-hosted-runner flags plus `--source-digest` set to the commit of the release tag it installs (resolved through the GitHub API; the update is refused if it cannot be resolved) and `--source-ref refs/heads/main`, where stable releases are built, after download and before installing, using the published bundle and the verifier described below. The check is mandatory: the updater never falls back to the SHA-256 checksum alone. If the verifier is not installed, does not respond within two minutes, or cannot start, if the release does not publish its bundle, or if the verification fails, the update is not applied: nothing is extracted or replaced, the current installation is left untouched, the tray is restored, and the dialog says why. Previews are manual installs, are not attested and are never offered by the updater.
 
 The verifier is installed with the app: Setup places a pinned `gh` and the Sigstore trusted root in `%LOCALAPPDATA%\SessionInsights\tools`, outside the folder the updater swaps, so an update can never replace the verifier that checks it. The updater runs that `gh` by absolute path (it does not use a `gh` on `PATH`), with the pinned trusted root, so verifying the published bundle needs no login and no network access. If the pinned root rejects a bundle (it can go stale when Sigstore rotates its root), the updater retries once with the live root, which needs the network, and a failure there is fatal. After an archive has been verified and the new version is healthy, the updater replaces the installed tools with the ones in that archive.
 

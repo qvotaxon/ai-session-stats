@@ -32,6 +32,7 @@ Status: <one line>
 - [ ] `pnpm --dir apps/frontend run build`
 - [ ] `powershell -NoProfile -File scripts/tests/release-readiness.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/update-lock.tests.ps1`
+- [ ] `powershell -NoProfile -File scripts/tests/update-flow.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/claude-statusline.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/launch-url.tests.ps1`
 - [ ] `powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1`
@@ -41,5 +42,7 @@ Status: <one line>
 - [ ] Not applicable (docs only; a change under `docs/adr/` runs the two ADR checks): <why>
 
 ## Scope notes
+
+- [ ] Privacy (ADR-0017): a change that touches session data reads, stores, exports or sends only the running user's own session data. If it touches personal data, this text says how the GDPR is met: data minimisation, purpose limitation, lawful basis, storage limitation, transparency, data subject rights. Tick this box as not applicable when the change touches no session data.
 
 Owner follow-up: <none, or the action only the owner can take>

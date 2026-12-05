@@ -405,6 +405,42 @@ function Test-ReleaseProvenance([string] $archivePath, [string] $bundlePath, [st
     throw "The downloaded release failed build provenance verification, so the update was not applied. $($result.Output)"
 }
 
+# Returns the ProductVersion of a file, or an empty string for a missing file or one without a version resource.
+# It never throws, so the checks below refuse with their own message.
+function Get-AppVersion([string] $path) {
+    try {
+        $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion
+        if ($version) { return [string]$version }
+    } catch {
+        Write-UpdateLog "Could not read the version of ${path}: $($_.Exception.Message)"
+    }
+    return ''
+}
+
+# The requested release has to be newer than the installed one, by the tray's rule: a preview of X may move to
+# stable X. The installed version is cut at '+' like /version does. Called before anything is downloaded.
+function Assert-NewerThanInstalled([string] $ExpectedTag, [string] $installedVersion) {
+    $installed = ([string]$installedVersion -split '\+')[0]
+    if ($installed -notmatch '^\d+\.\d+\.\d+(-preview)?$') {
+        throw 'The installed application version could not be read, so the update was not applied. Run the latest SessionInsights-Setup.exe from the GitHub release page once, then update again.'
+    }
+    $isPreview = $installed.EndsWith('-preview')
+    $current = [version]($installed -replace '-preview$', '')
+    $requested = [version]$ExpectedTag.Substring(1)
+    if (-not ($requested -gt $current -or ($isPreview -and $requested -eq $current))) {
+        throw "The requested release $ExpectedTag is not newer than the installed version $installed, so the update was not applied."
+    }
+}
+
+# The application in a verified archive has to be the requested release. The version resource is part of the attested
+# archive. The version is cut at '+' like /version does and compared by ordinal equality.
+function Assert-ArchiveVersion([string] $ExpectedTag, [string] $archiveVersion) {
+    $archive = ([string]$archiveVersion -split '\+')[0]
+    if (-not [string]::Equals($archive, $ExpectedTag.Substring(1), [StringComparison]::Ordinal)) {
+        throw "The application version in the release archive ('$archive') does not match the requested version ($ExpectedTag), so the update was not applied."
+    }
+}
+
 try {
     $oldTrayInstalled = [bool](Get-ScheduledTask -TaskName 'SessionInsightsTray' -ErrorAction SilentlyContinue)
     if ($ExpectedTag -notmatch '^v\d+\.\d+\.\d+$') {
@@ -424,6 +460,8 @@ try {
     $trayStopped = $true
     Stop-Tray
     Assert-VerifierInstalled
+    $installedVersion = Get-AppVersion (Join-Path $InstallPath 'SessionInsights.Web.dll')
+    Assert-NewerThanInstalled $ExpectedTag $installedVersion
 
     $headers = @{ 'User-Agent' = 'SessionInsightsTray'; 'Cache-Control' = 'no-cache' }
     $zipName = 'SessionInsights-win-x64.zip'
@@ -465,6 +503,7 @@ try {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $packageRoot)
     $newAppPath = Join-Path $packageRoot 'app'
     if (-not (Test-Path (Join-Path $newAppPath 'SessionInsights.Web.exe')) -or
+        -not (Test-Path (Join-Path $newAppPath 'SessionInsights.Web.dll')) -or
         -not (Test-Path (Join-Path $newAppPath 'wwwroot\index.html')) -or
         -not (Test-Path (Join-Path $packageRoot 'scripts\install-task.ps1')) -or
         -not (Test-Path (Join-Path $packageRoot 'scripts\install-tray.ps1')) -or
@@ -472,6 +511,8 @@ try {
         -not (Test-Path (Join-Path $newAppPath 'update-release.ps1'))) {
         throw 'The verified release archive does not contain a complete application.'
     }
+    $archiveVersion = Get-AppVersion (Join-Path $newAppPath 'SessionInsights.Web.dll')
+    Assert-ArchiveVersion $ExpectedTag $archiveVersion
 
     Get-ChildItem -LiteralPath $InstallPath -Filter 'appsettings*.json' -File |
         ForEach-Object {

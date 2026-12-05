@@ -82,6 +82,21 @@ function New-ReleaseArchive([bool] $incomplete) {
     Set-Content -LiteralPath (Join-Path $serverRoot "$zipName.sigstore.json") -Value '{}' -NoNewline
 }
 
+# The installed application's version resource, which the updater reads before it downloads anything. It is built in a
+# child process: this file shadows Add-Type, and a child keeps the test process from loading (and locking) the file.
+function New-InstalledApplication([string] $version) {
+    $dll = Join-Path $installPath 'SessionInsights.Web.dll'
+    $env:FIXTURE_DLL = $dll
+    $env:FIXTURE_SOURCE = "using System.Reflection; [assembly: AssemblyInformationalVersion(`"$version`")] [assembly: AssemblyFileVersion(`"$version.0`")] [assembly: AssemblyVersion(`"$version.0`")] public class InstalledVersionFixture { }"
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command 'Add-Type -TypeDefinition $env:FIXTURE_SOURCE -OutputAssembly $env:FIXTURE_DLL' | Out-Null
+    } finally {
+        Microsoft.PowerShell.Management\Remove-Item Env:\FIXTURE_DLL, Env:\FIXTURE_SOURCE -ErrorAction SilentlyContinue
+    }
+    $read = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion
+    if ($read -ne $version) { throw "The fixture assembly reads back as '$read', not '$version'." }
+}
+
 function Get-FolderState([string] $path) {
     return (Get-ChildItem -LiteralPath $path -Recurse -File | Sort-Object FullName | ForEach-Object {
             $_.FullName.Substring($path.Length) + '=' + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
@@ -186,6 +201,7 @@ try {
     Set-Content -LiteralPath (Join-Path $toolsPath 'trusted_root.jsonl') -Value '{}' -NoNewline
     Set-Content -LiteralPath (Join-Path $installPath 'SessionInsights.Web.exe') -Value 'old-server' -NoNewline
     Set-Content -LiteralPath (Join-Path $installPath 'appsettings.json') -Value '{"Port":5180}' -NoNewline
+    if ($isWindowsHost) { New-InstalledApplication '1.0.3' }   # older than the v1.0.4 the cases update to
     New-ReleaseArchive $false
     $downloadedOnly = @($zipName, "$zipName.sha256", "$zipName.sigstore.json") | Sort-Object
 

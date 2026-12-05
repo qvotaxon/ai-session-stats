@@ -3,7 +3,7 @@ $updater = Join-Path (Split-Path -Parent $PSScriptRoot) 'update-release.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-lock-test-' + [guid]::NewGuid().ToString('N'))
 $installPath = Join-Path $testRoot 'app'
 $lockPath = Join-Path $testRoot 'update.lock'
-$state = [pscustomobject]@{ TaskChanges = 0; DialogReached = $false; Contended = $false; Owner = $null; Release = $null; VerifierInstalled = $false; PathGh = $false; GhSource = $null; VerifierTimeoutSeconds = 0; Downloads = 0 }
+$state = [pscustomobject]@{ TaskChanges = 0; DialogReached = $false; Contended = $false; Owner = $null; Release = $null; VerifierInstalled = $false; PathGh = $false; GhSource = $null; VerifierTimeoutSeconds = 0; Downloads = 0; TagUnresolvable = $false }
 
 function Assert([bool] $condition, [string] $message) {
     if (-not $condition) { throw $message }
@@ -16,8 +16,14 @@ function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm, $ErrorAct
 function Register-ScheduledTask { param($TaskName, $Xml, [switch]$Force, $ErrorAction) $state.TaskChanges++ }
 function Start-ScheduledTask { param($TaskName, $ErrorAction) $state.TaskChanges++ }
 $ghMock = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-lock-gh-' + [guid]::NewGuid().ToString('N') + $(if ($env:OS -eq 'Windows_NT') { '.cmd' } else { '.sh' }))
+# The release lookup returns $state.Release; the tag lookup returns a lightweight tag on a fixed commit unless
+# $state.TagUnresolvable says GitHub cannot resolve it.
 function Invoke-RestMethod {
-    param($Uri, $Headers, $TimeoutSec)
+    param($Uri, $Headers, $TimeoutSec, $MaximumRedirection)
+    if ($Uri -like '*/git/ref/tags/*') {
+        if ($state.TagUnresolvable) { throw '404 Not Found' }
+        return [pscustomobject]@{ object = [pscustomobject]@{ type = 'commit'; sha = '0123456789abcdef0123456789abcdef01234567' } }
+    }
     if (-not $state.Release) { throw 'Simulated download failure.' }
     return $state.Release
 }
@@ -190,6 +196,14 @@ try {
     Assert ($log -like '*failed build provenance verification*') 'A failed provenance verification did not stop the update.'
     Assert ($log -notlike '*Unexpected assembly load*') 'The update continued past a failed provenance verification.'
 
+    # A release tag whose commit cannot be resolved is not applied, and the verifier never accepts it.
+    Set-FlowVerifier 0 'Verification succeeded!'
+    $state.TagUnresolvable = $true
+    $log = Invoke-FlowCase 'An unresolvable release tag' $true $true
+    $state.TagUnresolvable = $false
+    Assert ($log -like '*the update was not applied*' -and $log -like '*git/ref/tags/v1.0.4*') 'An unresolvable release tag did not stop the update.'
+    Assert ($log -notlike '*Build provenance verified*' -and $log -notlike '*Unexpected assembly load*') 'The update continued although the release tag could not be resolved.'
+
     # A verifier that cannot start (cannot load the Sigstore trusted root) is not applied either.
     Set-FlowVerifier 1 'error creating Sigstore verifier: no valid Sigstore verifiers could be initialized'
     $log = Invoke-FlowCase 'A verifier that cannot start' $true $true
@@ -231,6 +245,7 @@ try {
     Set-FlowVerifier 0 'Verification succeeded!'
     $log = Invoke-FlowCase 'A verified archive' $true $true
     Assert ($log -like '*Build provenance verified*') 'A verified archive was not logged as verified.'
+    Assert ($log -like '*Tag v1.0.4 points to commit 0123456789abcdef0123456789abcdef01234567*') 'The commit of the release tag was not resolved before verification.'
     Assert ($log -like '*Unexpected assembly load*') 'A verified archive did not proceed to extraction.'
 
     # The installed version is read before anything is downloaded. An install whose version cannot be read, and a

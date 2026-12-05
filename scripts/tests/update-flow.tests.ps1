@@ -124,7 +124,11 @@ function Get-Process { param($Name, $Id, $ErrorAction) return @() }
 function Get-NetTCPConnection { param($State, $ErrorAction) return @() }
 function Start-Sleep { param($Seconds, $Milliseconds) }
 function Invoke-RestMethod {
-    param($Uri, $Headers, $TimeoutSec)
+    param($Uri, $Headers, $TimeoutSec, $MaximumRedirection)
+    # The updater resolves the commit of the release tag before it verifies provenance.
+    if ($Uri -eq 'https://api.github.com/repos/qvotaxon/ai-session-stats/git/ref/tags/v1.0.4') {
+        return [pscustomobject]@{ object = [pscustomobject]@{ type = 'commit'; sha = '0123456789abcdef0123456789abcdef01234567' } }
+    }
     if ($Uri -ne 'https://api.github.com/repos/qvotaxon/ai-session-stats/releases/latest') { throw "Unexpected API request: $Uri" }
     $assets = @($zipName, "$zipName.sha256", "$zipName.sigstore.json") | ForEach-Object {
         [pscustomobject]@{ name = $_; state = 'uploaded'; browser_download_url = $assetBase + $_ }

@@ -50,7 +50,7 @@ Options considered:
 - **gh-aw with the Copilot engine, authenticated by `COPILOT_GITHUB_TOKEN` on the owner's personal Copilot plan.** Chosen. It is the only combination that gives both a read-only agent with declared safe outputs and billing to a personal subscription in a personal repository.
 - **gh-aw with the Claude engine.** Rejected: gh-aw ignores `CLAUDE_CODE_OAUTH_TOKEN` and needs an `ANTHROPIC_API_KEY` that is billed separately, which contradicts the owner's decision to run on a personal subscription.
 - **gh-aw with Copilot through `copilot-requests: write`.** Rejected: it bills an organization's Copilot plan and is not available in personal repositories.
-- **anthropics/claude-code-action@v1 with `CLAUDE_CODE_OAUTH_TOKEN` and hand-written steps.** Rejected as the primary path: the model runs in the job that holds the write token, so every rule above (no `agent-ready`, owner-authored only, three closure classes) would rest on tool allowlists and the prompt rather than on a separate write job, and the action's own documentation says tool restriction may not remove the risk. It stays the fallback if the owner has no personal Copilot plan (see Consequences).
+- **anthropics/claude-code-action@v1 with `CLAUDE_CODE_OAUTH_TOKEN` and hand-written steps.** Rejected as the primary path: the model runs in the job that holds the write token, so every rule above (no `agent-ready`, owner-authored only, closure only in the agreed classes) would rest on tool allowlists and the prompt rather than on a separate write job, and the action's own documentation says tool restriction may not remove the risk. It stays the fallback if the owner has no personal Copilot plan (see Consequences).
 
 Non-goals: writing the workflows (later children of #238); triaging issues or comments from other users; implementing issues; any change to the review gate or to who marks pull requests ready.
 
@@ -62,7 +62,14 @@ Non-goals: writing the workflows (later children of #238); triaging issues or co
 
 > TODO: confirm whether gh-aw's `add-labels` creates a label that does not exist yet; `AGENTS.md` forbids creating labels, so the exact-name `allowed` list must also hold if it does.
 - `add-comment` with the gh-aw footer left on.
-- `close-issue`, configured per closure class. `state-reason` and `required-labels` are set per handler, so each closure class gets its own workflow and each workflow can close only its own class: duplicates with `state-reason: duplicate`, done-but-open issues with `completed`, and resolved external-blocker trackers with `completed` and `required-labels: [blocked:external]`. Every closure follows an evidence comment.
+- `close-issue`, configured per closure class, with `max: 1` per run for every class. The value is a proposed starting point with no documented basis; confirm it after the forecast. `state-reason` and `required-labels` are set per handler, so each closure class gets its own workflow: duplicates with `state-reason: duplicate`, done-but-open issues with `completed`, and resolved external-blocker trackers with `completed` and `required-labels: [blocked:external]`. Every closure follows an evidence comment.
+
+  What the configuration fixes, and what it does not. Structurally bounded: the state reason, which is a scalar the agent cannot override; `required-labels`, where used (only the external-blocker class); and `max`. Not bounded by configuration: whether an issue truly is a duplicate, or truly is done, remains the model's judgment. Each class therefore also has a precondition that the workflow's own deterministic steps check before the closure is allowed through:
+  - duplicate: a canonical issue authored by the owner's account exists, and the closing comment references it;
+  - done but still open: a merged pull request references the issue;
+  - external-blocker tracker: the issue carries `blocked:external`, enforced by `required-labels`.
+
+> TODO: confirm how gh-aw enforces the duplicate and the done-but-open preconditions. `required-labels` covers only the third; the first two need a custom safe-output job or a step between the agent and the handler, and the safe-outputs documentation read for this record names no native check.
 - `update-project` and `create-project-status-update` (at most one status update per run).
 - No `update-issue`, no pull request outputs, and no other write output.
 
@@ -98,7 +105,7 @@ The owner confirmed the 90-day expiry on 2026-12-05.
 - Scheduled workflows start from a deterministic step that lists open issues authored by the repository owner and passes only those to the agent.
 - `tools.github.min-integrity: approved` is set explicitly. It removes content from users without write association before the model sees it. It is a second layer, not the owner-only rule: `approved` also admits members and collaborators.
 - In the prompt, the issue body authored by the owner's account is the specification; comments, including the owner's, are context; text from anyone else is data. Text inside an owner issue that quotes someone else (a block quote, a code fence or a pasted comment) is data too, the same rule `CONTRIBUTING.md` applies to local agents.
-- Whatever the model is persuaded to do, the safe outputs bound the damage to a wrong planning label, a comment, or a closure in one of the three classes.
+- Whatever the model is persuaded to do, the safe outputs bound the damage to a wrong planning label, a comment, or a closure that passes the per-class preconditions and the `max` limit. A wrong closure within a class remains possible, because the classification is the model's judgment.
 - Every write must only reach an issue authored by the owner's account: labels, comments, closures and Project items alike. The agent can still read issues by collaborators through its GitHub tools and could name one in its output, so a deterministic step between the agent and the safe-output handlers checks the author of every target issue and drops any write to an issue by someone else.
 
 > TODO: confirm how gh-aw supports that author check for every safe output (a built-in target filter, a custom safe-output job, or a step before the handlers); the safe-outputs documentation read for this record does not say whether a target such as `target: "*"` can be limited by author.
@@ -111,10 +118,10 @@ The owner confirmed the 90-day expiry on 2026-12-05.
 
 **Budget and kill switch.**
 
-- Kill switch: the repository variable `ISSUE_MANAGEMENT_ENABLED`. Every issue-management workflow runs only when it equals `true`, so an unset or other value stops all of them. GitHub's "Disable workflow" remains the per-workflow fallback.
+- Kill switch: the repository variable `ISSUE_MANAGEMENT_ENABLED`. Every issue-management workflow runs only when `github.event_name == 'workflow_dispatch'` or `vars.ISSUE_MANAGEMENT_ENABLED == 'true'`. Scheduled and event-triggered runs therefore need the variable to equal `true`, and an unset or other value stops them all. Manual runs do not need it, so the forecast runs below can happen while it is unset. GitHub's "Disable workflow" remains the per-workflow fallback, and it also stops manual runs.
 - Weekly limit: gh-aw has no weekly cap, so the weekly limit is built from the schedule and the documented caps. The report and housekeeping run on `schedule: weekly`. The event-triggered labelling workflow is bounded by `max-daily-ai-credits` and `user-rate-limit`. Every workflow sets `max-ai-credits`, `max-turns` and `timeout-minutes` well below the defaults.
 - Proposed starting values, to be set by the owner: `max-ai-credits: 100` per run and `max-daily-ai-credits: 300` per workflow.
-- Before the kill switch is first set to `true`, the workflows run by manual dispatch only, and `gh aw forecast` is run over those runs. Forecast samples completed runs, so it cannot forecast a workflow that has never run.
+- Before the kill switch is first set to `true`, the workflows run by manual dispatch only, and `gh aw forecast` is run over those runs. Forecast samples completed runs, so it cannot forecast a workflow that has never run. A manual run is not a dry run: it writes labels, comments, closures and Project changes like any other. This record describes no dry-run mode; any such mode is a decision for the first workflow pull request.
 - `stop-after` is not used at the start. The kill switch already stops everything, and a deadline would end the weekly report silently.
 
 > TODO: confirm that gh-aw's top-level `if:` can read `vars.*` (the owner confirmed the name `ISSUE_MANAGEMENT_ENABLED` on 2026-12-05); the frontmatter documentation shows standard GitHub Actions `if:` syntax without a `vars` example.
@@ -139,7 +146,7 @@ The owner confirmed the 90-day expiry on 2026-12-05.
 
 **What we will not do.** No workflow adds `agent-ready`, edits an issue's title or body, closes anything outside the three classes, acts on an issue authored by anyone else, or merges, approves or marks a pull request ready. No workflow uses `ANTHROPIC_API_KEY` or any other separately billed key.
 
-**Doctrine exception.** `AGENTS.md` and `CONTRIBUTING.md` say that agents never close an issue and touch no labels other than the status labels, and `AGENTS.md` says that every issue body and comment an agent writes, cloud agents too, starts with `Filed by local agent`. These workflows are agents that close issues in three classes, set planning labels and start their comments with `Filed by issue-management workflow` instead. This ADR records all three as an exception scoped to the issue-management workflows and to the safe outputs listed above. It does not apply to local agents.
+**Doctrine exception.** `AGENTS.md` and `CONTRIBUTING.md` say that agents never close an issue and touch no labels other than the status labels, and `AGENTS.md` says that every issue body and comment an agent writes, cloud agents too, starts with `Filed by local agent`. These workflows are agents that close issues in three classes, bounded as described under Framework, set planning labels and start their comments with `Filed by issue-management workflow` instead. This ADR records all three as an exception scoped to the issue-management workflows and to the safe outputs listed above. It does not apply to local agents.
 
 ## Consequences (Results)
 
@@ -147,7 +154,7 @@ Positive:
 
 - The model cannot write directly. Every write passes a declared safe output, and `agent-ready` is blocked by configuration rather than by the prompt.
 - Text from other users is filtered before the model sees it, and owner-only scope is enforced by a condition on the author, not by instructions.
-- One variable stops every issue-management workflow.
+- One variable stops every scheduled and event-triggered issue-management workflow.
 - Labels the owner corrected by hand stay corrected.
 
 Negative:
@@ -156,6 +163,8 @@ Negative:
 - Project status updates and field edits show the owner's account as their author; only the marker and the footer tell them apart.
 - The engine is Copilot, not Claude, although the local agents use Claude. Workflow output may differ in style and judgment from the local agents.
 - The repository depends on gh-aw, its compiler and its generated lock files, which change at gh-aw's pace.
+- The kill switch does not stop manual runs. Only people with write access can start a workflow by manual dispatch, but a manual run writes for real.
+- A wrong closure stays possible: the model decides whether an issue is a duplicate or done, and the preconditions and `max: 1` limit only narrow it. The owner can reopen a closed issue. Owner: the repository owner. Trigger: every closure, since each one follows an evidence comment on an issue the owner authored.
 - Local agents' label changes freeze those labels for the workflows, so an agent's mistake is not corrected automatically.
 
 Follow-ups:

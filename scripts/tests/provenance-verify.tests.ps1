@@ -29,6 +29,26 @@ $installFunction = $installTaskAst.Find({
 if (-not $installFunction) { throw 'Install-VerifierToolsIfMissing not found.' }
 Invoke-Expression $installFunction.Extent.Text
 
+# TEMPORARY red-step stubs: each version function is loaded from the updater when it exists there. Until then a stub
+# stands in that does not implement the behaviour (it never throws, and the reader returns nothing), so every case below
+# fails on its own assertion. The follow-up change that adds the real functions removes this block and adds the three
+# names to the throwing extraction list above.
+foreach ($functionName in @('Get-AppVersion', 'Assert-NewerThanInstalled', 'Assert-ArchiveVersion')) {
+    $functionAst = $updaterAst.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
+    }, $true)
+    if ($functionAst) {
+        Invoke-Expression $functionAst.Extent.Text
+    } elseif ($functionName -eq 'Get-AppVersion') {
+        function Get-AppVersion([string] $path) { return $null }
+    } elseif ($functionName -eq 'Assert-NewerThanInstalled') {
+        function Assert-NewerThanInstalled($ExpectedTag, $installedVersion) { }
+    } else {
+        function Assert-ArchiveVersion($ExpectedTag, $archiveVersion) { }
+    }
+}
+
 $repository = 'qvotaxon/ai-session-stats'
 $script:logged = @()
 function Write-UpdateLog { param($message) $script:logged += $message }
@@ -143,6 +163,7 @@ try {
     Assert ($recorded -like '*--deny-self-hosted-runners*') 'The verification does not deny self-hosted runners.'
     Assert ($recorded -like "*--bundle $bundlePath*") 'The verification does not use the published bundle.'
     Assert ($recorded -notlike '*--custom-trusted-root*') 'Without a pinned root file the live root should be used.'
+    Assert ($recorded -like '*--source-ref refs/heads/main*') 'The verification does not pin the source ref to main, as the install script does.'
 
     # 3. A release without its bundle is not applied, and the verifier is never run for it.
     foreach ($missing in @($null, '', (Join-Path $testRoot 'no-such-bundle.json'))) {
@@ -206,6 +227,7 @@ try {
     $null = Test-ReleaseProvenance $archivePath $bundlePath
     Assert ($script:calls.Count -eq 1) 'A successful pinned-root verification should run gh once.'
     Assert (($script:calls[0] -join ' ') -like "*--custom-trusted-root $pinnedRoot*") 'The pinned trusted root was not passed to gh.'
+    Assert (($script:calls[0] -join ' ') -like '*--source-ref refs/heads/main*') 'The pinned-root verification does not pin the source ref to main.'
 
     $script:calls = @()
     $script:exitCodes = @(1, 0)
@@ -213,11 +235,17 @@ try {
     Assert ($script:calls.Count -eq 2) 'A rejected pinned root should be retried once.'
     Assert (($script:calls[0] -join ' ') -like '*--custom-trusted-root*') 'The first attempt should use the pinned root.'
     Assert (($script:calls[1] -join ' ') -notlike '*--custom-trusted-root*') 'The retry should use the live root.'
+    # The same checks apply to both attempts, so a retry on the live root cannot accept what the pinned root refused.
+    Assert (($script:calls[0] -join ' ') -like '*--source-ref refs/heads/main*') 'The first attempt does not pin the source ref to main.'
+    Assert (($script:calls[1] -join ' ') -like '*--source-ref refs/heads/main*') 'The live-root retry does not pin the source ref to main.'
 
     $script:calls = @()
     $script:exitCodes = @(1, 1)
     Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath } 'failed build provenance verification'
     Assert ($script:calls.Count -eq 2) 'A failure with both roots should not be retried again.'
+    foreach ($attempt in $script:calls) {
+        Assert (($attempt -join ' ') -like '*--source-ref refs/heads/main*') 'A verification attempt does not pin the source ref to main.'
+    }
 
     # 8a. A pinned-root verification that stalls (the path production uses) is not applied, and is not retried or
     #     read as a success.
@@ -341,6 +369,69 @@ try {
     Remove-Item -LiteralPath (Join-Path $archiveRoot 'tools') -Recurse -Force
     Install-VerifierToolsIfMissing $archiveRoot $toolsRoot
     Assert (-not (Test-Path -LiteralPath $toolsRoot)) 'The install script created tools from an archive that has none.'
+
+    # 14. The application version in a verified archive is the requested release: ordinal equality, after the build
+    #     metadata suffix is cut (as /version does). Anything unreadable or in another format is not applied.
+    $archiveCases = @(
+        @{ Version = '1.9.0'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.10.0'; Tag = 'v1.10.0'; Refused = $false },
+        @{ Version = '1.9.0+abc'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.7.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'does not match the requested version' },
+        @{ Version = '1.9.0-preview'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = '1.9.0.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = '1.9'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = 'garbage'; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = ''; Tag = 'v1.9.0'; Refused = $true; Message = 'version' },
+        @{ Version = $null; Tag = 'v1.9.0'; Refused = $true; Message = 'version' }
+    )
+    foreach ($case in $archiveCases) {
+        $version = $case.Version
+        $tag = $case.Tag
+        if ($case.Refused) {
+            Assert-NotApplied { Assert-ArchiveVersion $tag $version } $case.Message
+        } else {
+            Assert-ArchiveVersion $tag $version   # accepted: no throw
+        }
+    }
+
+    # 14b. The installed version must be readable, in the release format, and older than the requested release. The
+    #      comparison is numeric, not textual (1.9.0 is older than 1.10.0), and a preview of X may move to stable X.
+    $installedCases = @(
+        @{ Version = '1.8.1'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.9.0'; Tag = 'v1.10.0'; Refused = $false },
+        @{ Version = '1.9.0-preview'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.8.1+abc'; Tag = 'v1.9.0'; Refused = $false },
+        @{ Version = '1.9.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'newer' },
+        @{ Version = '2.0.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'newer' },
+        @{ Version = '1.10.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'newer' },
+        @{ Version = ''; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = $null; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = '1.8.1.0'; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = '1.8.1-beta'; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' },
+        @{ Version = 'garbage'; Tag = 'v1.9.0'; Refused = $true; Message = 'SessionInsights-Setup.exe' }
+    )
+    foreach ($case in $installedCases) {
+        $version = $case.Version
+        $tag = $case.Tag
+        if ($case.Refused) {
+            Assert-NotApplied { Assert-NewerThanInstalled $tag $version } $case.Message
+        } else {
+            Assert-NewerThanInstalled $tag $version   # accepted: no throw
+        }
+    }
+
+    # 14c. The reader returns the version resource of a file, and an empty value (never a throw) for a file without
+    #      one and for a file that is not there. A refusal then follows from the checks above.
+    $noResource = Join-Path $testRoot 'no-version-resource.dll'
+    Set-Content -LiteralPath $noResource -Value 'not a binary' -NoNewline
+    Assert ([string]::IsNullOrEmpty((Get-AppVersion $noResource))) 'A file without a version resource did not read as empty.'
+    Assert ([string]::IsNullOrEmpty((Get-AppVersion (Join-Path $testRoot 'no-such-file.dll')))) 'A missing file did not read as empty.'
+    if ($env:OS -eq 'Windows_NT') {
+        $testHostPath = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $expectedVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($testHostPath).ProductVersion
+        Assert (-not [string]::IsNullOrEmpty($expectedVersion)) 'The test host has no version resource to read.'
+        Assert ((Get-AppVersion $testHostPath) -eq $expectedVersion) 'The reader did not return the ProductVersion of a file with a version resource.'
+    }
 } finally {
     Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_EXIT -ErrorAction SilentlyContinue

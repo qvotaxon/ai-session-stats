@@ -387,4 +387,45 @@ foreach ($workflowFile in @('.github/workflows/ci.yml', '.github/workflows/relea
     Assert ($workflowText -match 'scripts/tests/install-script\.tests\.ps1') "$workflowFile does not run the install script tests."
 }
 
+# The updater binds a verified update to the requested release, and pins the source ref to main as the install script
+# does. Both rest on how releases are built, so a workflow change that breaks either premise fails here.
+# Stable releases come only from a push to main.
+Assert ($release -match '(?ms)^on:\r?\n  push:\r?\n    branches: \[main\]') 'Releases are no longer built on a push to main, so the updater source ref pin would refuse every update.'
+$releasePleaseJob = [regex]::Match($release, '(?ms)^  release-please:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
+Assert ($releasePleaseJob.Success -and $releasePleaseJob.Value -match "(?m)^    if: github\.event_name == 'push'\s*$") 'The release-please job does not run only for a push.'
+$stableReleaseJob = [regex]::Match($release, '(?ms)^  release:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
+Assert ($stableReleaseJob.Success -and $stableReleaseJob.Value -match '(?m)^    needs: \[[^\]]*\brelease-please\b[^\]]*\]') 'A stable release does not need the release-please job, so it could be built outside a push to main.'
+# The application version the updater compares with the requested release is stamped from the release tag.
+Assert ($workflow.Contains('-p:Version="$version"')) 'The packaging workflow does not stamp the application version from the release tag.'
+
+# The updater's version and order checks sit directly in the main try block, in this order: the installed version is
+# read right after the verifier check and before the release is looked up, and the archive version is read after the
+# provenance and completeness checks and before the server is stopped. Restore-PreviousInstall holds its own stop and
+# move calls ahead of the main body, so only the statements of that block are searched.
+function Get-StatementText($statement) { return ($statement.Extent.Text -replace '\s+', ' ').Trim() }
+$mainTries = @($updaterAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })
+Assert ($mainTries.Count -eq 1) 'The updater does not have exactly one top-level try block.'
+$mainStatements = @($mainTries[0].Body.Statements)
+function Find-MainStatement([string] $text) {
+    $found = @($mainStatements | Where-Object { (Get-StatementText $_) -eq $text })
+    Assert ($found.Count -eq 1) "The statement '$text' is not a single direct statement of the main try block."
+    return $found[0].Extent.StartOffset
+}
+function Find-MainStatementLike([string] $pattern) {
+    $found = @($mainStatements | Where-Object { (Get-StatementText $_) -like $pattern })
+    Assert ($found.Count -eq 1) "No single direct statement of the main try block matches '$pattern'."
+    return $found[0].Extent.StartOffset
+}
+$verifierAt = Find-MainStatement 'Assert-VerifierInstalled'
+$assetsAt = Find-MainStatementLike '$zipAsset, $checksumAsset, $bundleAsset = Get-ReleaseAssets*'
+$provenanceAt = Find-MainStatementLike 'Test-ReleaseProvenance $archivePath $bundlePath*'
+$completeAt = Find-MainStatementLike '*does not contain a complete application*'
+$serverStoppedAt = Find-MainStatement '$serverStopped = $true'
+$installedReadAt = Find-MainStatement '$installedVersion = Get-AppVersion (Join-Path $InstallPath ''SessionInsights.Web.dll'')'
+$installedCheckAt = Find-MainStatement 'Assert-NewerThanInstalled $ExpectedTag $installedVersion'
+$archiveReadAt = Find-MainStatement '$archiveVersion = Get-AppVersion (Join-Path $newAppPath ''SessionInsights.Web.dll'')'
+$archiveCheckAt = Find-MainStatement 'Assert-ArchiveVersion $ExpectedTag $archiveVersion'
+Assert ($verifierAt -lt $installedReadAt -and $installedReadAt -lt $installedCheckAt -and $installedCheckAt -lt $assetsAt) 'The installed version check must come after the verifier check and before the release is looked up.'
+Assert ($provenanceAt -lt $completeAt -and $completeAt -lt $archiveReadAt -and $archiveReadAt -lt $archiveCheckAt -and $archiveCheckAt -lt $serverStoppedAt) 'The archive version check must come after the provenance and completeness checks and before the server is stopped.'
+
 Write-Host 'Release readiness tests passed.'

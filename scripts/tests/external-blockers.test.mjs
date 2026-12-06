@@ -550,3 +550,45 @@ test('applyWatch acts on nothing unless the agent says certain, even with a vali
     assert.equal(r.resolved.length, 0);
   }
 });
+
+const UP_A = 'https://github.com/vendor/tool/issues/12';
+const UP_B = 'https://github.com/vendor/tool/issues/13';
+const UP_ROUTE_A = 'repos/vendor/tool/issues/12';
+const UP_ROUTE_B = 'repos/vendor/tool/issues/13';
+const COMPLETED = { state: 'closed', state_reason: 'completed' };
+
+function watchWithUpstream(body, upstreamRoutes) {
+  const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, body), ...relRoutes(NOTE), ...upstreamRoutes });
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
+  return { api, r };
+}
+
+function assertNotActedOn({ api, r }, why) {
+  assert.deepEqual(api.writes(), [], why);
+  assert.equal(r.resolved.length, 0, why);
+  assert.deepEqual(r.check.map((c) => c.issue), [5], why);
+}
+
+test('applyWatch acts on nothing while the only upstream item is in the check state: closed as not planned, or unreadable', () => {
+  const body = `Watch for: licence info\n${UP_A}`;
+  assertNotActedOn(watchWithUpstream(body, { [UP_ROUTE_A]: { state: 'closed', state_reason: 'not_planned' } }), 'closed as not planned');
+  assertNotActedOn(
+    watchWithUpstream(body, {
+      [UP_ROUTE_A]: () => {
+        throw new Error('boom');
+      },
+    }),
+    'upstream item cannot be read',
+  );
+  assert.equal(watchWithUpstream(body, { [UP_ROUTE_A]: COMPLETED }).r.resolved.length, 1, 'the same match passes once the upstream item is completed');
+});
+
+test('applyWatch needs every upstream link resolved, in whichever order the links are listed', () => {
+  for (const [first, second] of [[UP_A, UP_B], [UP_B, UP_A]]) {
+    const body = `Watch for: licence info\n${first}\n${second}`;
+    assertNotActedOn(watchWithUpstream(body, { [UP_ROUTE_A]: COMPLETED, [UP_ROUTE_B]: { state: 'open' } }), `A completed, B open (${first} listed first)`);
+    assertNotActedOn(watchWithUpstream(body, { [UP_ROUTE_A]: { state: 'open' }, [UP_ROUTE_B]: COMPLETED }), `A open, B completed (${first} listed first)`);
+  }
+  const both = watchWithUpstream(`Watch for: licence info\n${UP_A}\n${UP_B}`, { [UP_ROUTE_A]: COMPLETED, [UP_ROUTE_B]: COMPLETED });
+  assert.equal(both.r.resolved.length, 1, 'both completed passes');
+});

@@ -1775,7 +1775,12 @@ test('#305 an issue with sub-issues is an epic, and so is the exact label type:e
 test('#305 status:blocked without any native blocker is reported under risks', () => {
   const model = build([issue(1, ['status:blocked']), issue(2, ['status:blocked']), issue(3, ['status:blocked']), issue(4, ['status:blocked'], { state: 'closed' })], { 2: [blocker(3)] });
   assert.deepEqual(blockingChains(model).blockedWithoutBlocker, [{ number: 1, title: 'Issue 1' }, { number: 3, title: 'Issue 3' }]);
-  assert.match(sectionOf(render(model), 'Risks'), /- status:blocked without a native blocker: #1 Issue 1\n- status:blocked without a native blocker: #3 Issue 3/);
+  assert.match(sectionOf(render(model), 'Risks'), /- blocked label without a native blocker: #1 Issue 1\n- blocked label without a native blocker: #3 Issue 3/);
+});
+
+test('#305 more than MAX_PER_CATEGORY blocked issues without a blocker are all counted in Risks', () => {
+  const model = build(Array.from({ length: 17 }, (_, i) => issue(i + 1, ['status:blocked'])));
+  assert.equal(sectionCounts(render(model)).Risks, 17);
 });
 
 test('#305 pull requests are listed by number', () => {

@@ -586,7 +586,7 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...bullets('inversion', facts.chains.inversions, (item) => `#${item.issue} (${item.wave}) is blocked by #${item.blocker} (${item.blockerWave ?? 'no wave'})`),
     ...bullets(null, facts.chains.foreignBlockers, (item) => `#${item.issue} is blocked by an open issue in another repository`),
     ...bullets(null, facts.chains.closedNotCompleted, (item) => `#${item.issue} blocked by ${refText(item.blocker)}, closed but not completed`),
-    ...bullets('status:blocked without a native blocker', facts.chains.blockedWithoutBlocker ?? [], ref),
+    ...bullets('blocked label without a native blocker', facts.chains.blockedWithoutBlocker ?? [], ref),
     ...bullets(null, facts.epics, (item) => `epic #${item.issue}: ${item.reason}`),
     ...findings.risks.flatMap(findingLines),
     ...(writes.sync?.deferred > 0 ? [`- Project sync deferred ${writes.sync.deferred} writes (budget of ${MAX_PROJECT_WRITES} reached)`] : []),
@@ -619,8 +619,8 @@ export function syncLine(sync, { dryRun = false } = {}) {
 }
 
 // Items per section of a rendered body; "none" counts as 0. A bullet is one item, "and N more" is N items, and the
-// `sync:` line of the Project writes is a summary, not an item. A label never starts with `#` or holds a colon, so a
-// title that ends in "and N more" is not mistaken for the cap line.
+// `sync:` line of the Project writes is a summary, not an item. A bullet label never starts with `#` or holds a colon (a
+// new label must keep to this), so a title that ends in "and N more" is not mistaken for the cap line.
 const MORE_LINE = /^- (?:[^#:][^:]*: )?and ([0-9]+) more$/;
 export function sectionCounts(body) {
   const counts = {};

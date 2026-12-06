@@ -19,6 +19,7 @@ import {
   buildModel,
   cap,
   closedByWorkflows,
+  collect,
   doneThisWeek,
   downloadArtifact,
   epicsWithoutProgress,
@@ -85,7 +86,7 @@ test('the Q7 constants are pinned', () => {
   assert.equal(NEXT_PER_WAVE, 3);
   assert.equal(MAX_BODY_CHARS, 20000);
   assert.equal(MAX_PER_CATEGORY, 10);
-  assert.equal(MAX_PROJECT_WRITES, 50);
+  assert.equal(MAX_PROJECT_WRITES, 49);
 });
 
 test('waveOf accepts only an exact "Wave N" that is also a Project option', () => {
@@ -1213,26 +1214,32 @@ test('the write budget counts attempts: adds first, the highest issue numbers ar
     assert.equal(live.mutations().length, MAX_PROJECT_WRITES);
     assert.ok(live.mutations().slice(0, 10).every((call) => queryOf(call).includes('addProjectV2ItemById')));
     const writes = readJson(dir, 'writes.json');
-    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 10, filled: 40, deferred: 10, failed: 0, unmatched: 0, errorClass: null });
-    assert.deepEqual(readJson(dir, 'sync-items.json').lines.at(-1), `deferred: ${Array.from({ length: 10 }, (_, i) => `#${141 + i}`).join(', ')}`);
+    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 10, filled: 39, deferred: 11, failed: 0, unmatched: 0, errorClass: null });
+    assert.deepEqual(readJson(dir, 'sync-items.json').lines.at(-1), `deferred: ${Array.from({ length: 11 }, (_, i) => `#${140 + i}`).join(', ')}`);
   });
   const dry = makeRunner({ issues: [...fresh, ...known], items });
   inTmp((dir) => {
     withRunner(dry, () => runSync({ env: DRY_ENV, outDir: dir }));
     assert.equal(dry.mutations().length, 0);
     const { sync } = readJson(dir, 'writes.json');
-    assert.deepEqual([sync.added, sync.filled, sync.deferred], [10, 40, 10]);
+    assert.deepEqual([sync.added, sync.filled, sync.deferred], [10, 39, 11]);
   });
 });
 
-test('failed mutations count against the budget: at most 50 attempts, failed equals attempted', () => {
+test('the cap is 49 sync writes plus 1 status update, 50 in all', () => {
+  assert.equal(MAX_PROJECT_WRITES, 49);
+  const run = status({ now: T(6) });
+  assert.equal(run.statusMutations.length, 1, 'the status update is its own single write');
+});
+
+test('failed mutations count against the budget: at most MAX_PROJECT_WRITES attempts, failed equals attempted', () => {
   const known = Array.from({ length: 60 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
   const fake = makeRunner({ issues: known, items: known.map((raw) => projectItem(raw.number)), failSet: () => true });
   inTmp((dir) => {
     withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
     assert.equal(fake.mutations().length, MAX_PROJECT_WRITES);
     const { sync } = readJson(dir, 'writes.json');
-    assert.deepEqual([sync.filled, sync.failed, sync.deferred, sync.complete, sync.errorClass], [0, 50, 10, true, 'gh-failed']);
+    assert.deepEqual([sync.filled, sync.failed, sync.deferred, sync.complete, sync.errorClass], [0, MAX_PROJECT_WRITES, 60 - MAX_PROJECT_WRITES, true, 'gh-failed']);
   });
 });
 
@@ -1646,15 +1653,73 @@ test('a failed live re-read counts as an attempt and as failed, and the deferral
   inTmp((dir) => {
     withRunner(unreadable, () => runSync({ env: ENV, outDir: dir }));
     const { sync } = readJson(dir, 'writes.json');
-    assert.deepEqual([sync.failed, sync.deferred, sync.filled, sync.errorClass], [50, 10, 0, 'gh-failed']);
+    assert.deepEqual([sync.failed, sync.deferred, sync.filled, sync.errorClass], [MAX_PROJECT_WRITES, 60 - MAX_PROJECT_WRITES, 0, 'gh-failed']);
   });
   const many = Array.from({ length: 52 }, (_, i) => rawIssue(i + 1, { labels: rawLabels('priority:should', 'effort:M') }));
   inTmp((dir) => {
     withRunner(makeRunner({ issues: many }), () => runSync({ env: DRY_ENV, outDir: dir }));
     const { sync, writes } = readJson(dir, 'writes.json');
-    assert.deepEqual([sync.added, sync.filled, sync.deferred], [50, 0, 106]);
+    assert.deepEqual([sync.added, sync.filled, sync.deferred], [MAX_PROJECT_WRITES, 0, 156 - MAX_PROJECT_WRITES]);
     assert.equal(writes.at(-1), `deferred: ${Array.from({ length: 52 }, (_, i) => `#${i + 1}`).join(', ')}`);
   });
+});
+
+test('collect needs no Project token, writes model.json from live reads, and the status step can read it back', async () => {
+  const minutesBefore = (iso, minutes) => new Date(Date.parse(iso) - minutes * 60000).toISOString();
+  const fake = restRunner({
+    'issues?state=open': [[rawIssue(1, { milestone: { title: 'Wave 1' }, updated_at: at(-1) }), rawIssue(3, { updated_at: at(-24 * 10) }), rawIssue(9, { pull_request: {} })]],
+    'issues?state=closed': [[rawIssue(2, { state: 'closed', state_reason: 'completed', closed_at: at(-30), updated_at: at(-30) })]],
+    '/issues/2/events': [[{ event: 'closed', created_at: at(-30), actor: { login: 'github-actions' } }]],
+    '/issues/1/events': [[]],
+    '/issues/2/comments': [[{ user: { login: 'github-actions' }, created_at: minutesBefore(at(-30), 3), body: `${MARKER}\nrest` }]],
+    'pulls?state=open': [[]],
+    'pulls?state=closed': [],
+    '/jobs': { jobs: [{ name: 'agent', conclusion: 'skipped' }] },
+    '/runs': { workflow_runs: [{ id: 77, created_at: at(-20), conclusion: 'success' }] },
+    'issue-housekeeping-report': (args) => {
+      mkdirSyncFor(args.at(-1));
+      writeFileSync(join(args.at(-1), 'report.json'), JSON.stringify({ dryRun: true, claimTimeUnknown: [1] }));
+      return '';
+    },
+  });
+  const env = { EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'octo/repo', REPO_OWNER: 'octo-owner' };
+  const blockedBy = [];
+  const api = { blockedBy: async (number) => (blockedBy.push(number), []) };
+  const dir = mkdtempSync(join(tmpdir(), 'planning-'));
+  try {
+    setPlanningRunner(fake.runner);
+    try {
+      await collect({ env, outDir: dir, now: T(6), api });
+    } finally {
+      setPlanningRunner(null);
+    }
+    assert.deepEqual(blockedBy, [1, 3], 'native blockers are read for open owner issues only');
+    const data = readJson(dir, 'model.json');
+    assert.deepEqual(data.nodes.map((node) => node.number), [1, 2, 3]);
+    assert.deepEqual(data.facts.done.issues.map((item) => item.number), [2]);
+    assert.deepEqual(data.facts.closed.items.map((item) => [item.number, item.class]), [[2, 'completed']]);
+    // Both upstream workflows have a run in the week; only the housekeeping artifact could be downloaded.
+    assert.deepEqual(data.facts.upstream.housekeeping, { found: true, conclusion: 'success', dryRun: true, line: 'success, dry run' });
+    assert.equal(data.facts.upstream.externalBlockers.line, 'success');
+    assert.equal(data.facts.upstream.watch, 'no watch matches to check this week');
+    assert.deepEqual(data.facts.findings.available, { housekeeping: true, upstream: false, watch: false });
+    assert.deepEqual(data.facts.findings.needsOwner.map((entry) => entry.category), ['claim time unknown']);
+    const result = withRunner(makeRunner({ items: [] }), () => runStatusUpdate({ env: DRY_ENV, outDir: dir, now: T(6) }));
+    assert.match(result.summary, /Done this week 1/);
+    assert.throws(() => readPlanningEnv(env), PlanningError, 'the Project commands still need the token');
+    await assert.rejects(collect({ env: { ...env, EVENT_NAME: 'push' }, outDir: dir, now: T(6), api }), PlanningError);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runSync hands per-item lines to the caller for a dry run only', () => {
+  const issues = [rawIssue(5, { labels: rawLabels('priority:should') })];
+  const dry = inTmp((dir) => withRunner(makeRunner({ issues, items: [projectItem(5)] }), () => runSync({ env: DRY_ENV, outDir: dir })));
+  assert.deepEqual(dry.lines, ['#5 would fill Priority=should']);
+  const live = inTmp((dir) => withRunner(makeRunner({ issues, items: [projectItem(5)] }), () => runSync({ env: ENV, outDir: dir })));
+  assert.deepEqual(live.lines, []);
+  assert.equal(live.filled, 1);
 });
 
 test('a dry run of an old model.json keeps the collected week on line 2, whatever the clock says', () => {

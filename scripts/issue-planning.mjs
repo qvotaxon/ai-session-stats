@@ -10,8 +10,9 @@
 // `isCrossRepository === false` is not the owner's.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ghApi as dependenciesApi } from './issue-dependencies.mjs';
 import { prReferencesIssue } from './issue-housekeeping.mjs';
 import { MARKER, agentReadyCandidate, backlogProjectUrl, eligibleForProject, missingSections, planProjectFields, resolveDryRun, sanitizeText } from './issue-triage.mjs';
@@ -21,7 +22,9 @@ export const EPIC_STALE_WEEKS = 4;
 export const NEXT_PER_WAVE = 3;
 export const MAX_BODY_CHARS = 20000;
 export const MAX_PER_CATEGORY = 10;
-export const MAX_PROJECT_WRITES = 50;
+// ADR-0018 caps a run at 50 Project writes: this many for adding items and filling fields (the sync), and one more
+// for the weekly status update, which is its own single write and not counted here.
+export const MAX_PROJECT_WRITES = 49;
 
 // An issue with one of these labels is never proposed as a next item or as an agent-ready candidate.
 const NOT_PROPOSABLE = Object.freeze(['blocked:external', 'status:blocked', 'status:in-progress', 'needs-human-decision']);
@@ -677,7 +680,7 @@ const GITHUB_REPOSITORY = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/(?!\.{1,2}$)[A-Za-z0-9
 
 // env: the workflow's environment. EVENT_NAME must be one of the two events that start the run; anything else
 // throws before a single call, so resolveDryRun is never reached with a missing event name.
-export function readPlanningEnv(env) {
+export function readPlanningEnv(env, { project = true } = {}) {
   const eventName = env.EVENT_NAME;
   if (eventName !== 'schedule' && eventName !== 'workflow_dispatch') throw new PlanningError('EVENT_NAME must be schedule or workflow_dispatch', 'env');
   const need = (name) => {
@@ -691,8 +694,8 @@ export function readPlanningEnv(env) {
     dryRun: resolveDryRun({ eventName, inputDryRun: env.INPUT_DRY_RUN, varDryRun: env.VAR_DRY_RUN }),
     repository,
     owner: need('REPO_OWNER'),
-    projectNumber: need('PROJECT_NUMBER'),
-    token: need('GH_PROJECT_TOKEN'),
+    // `collect` has no Project token and never reads one.
+    ...(project ? { projectNumber: need('PROJECT_NUMBER'), token: need('GH_PROJECT_TOKEN') } : {}),
   };
 }
 
@@ -767,6 +770,7 @@ export function normaliseIssue(raw) {
     state: raw.state,
     stateReason: raw.state_reason ?? null,
     closedAt: raw.closed_at ?? null,
+    updatedAt: raw.updated_at ?? null,
     milestone: raw.milestone?.title ?? null,
     nodeId: raw.node_id,
     isPullRequest: Boolean(raw.pull_request),
@@ -902,7 +906,8 @@ export function runSync({ env, outDir }) {
     writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(config.dryRun ? { writes: result.lines } : {}) }, null, 2));
     writeFileSync(join(outDir, 'sync-items.json'), JSON.stringify({ lines: result.lines, added: result.addedNumbers }));
   }
-  return { state: 'complete', added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched };
+  // The per-item lines are returned only for a dry run, where they may be printed.
+  return { state: 'complete', added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [] };
 }
 
 // ---- the status update ----
@@ -1146,4 +1151,107 @@ export function downloadArtifact({ repository, runId, name, file, dir }) {
   } catch {
     return null;
   }
+}
+
+// ---- collect and the command line (step 6) ----
+
+// The `collect` command: reads live GitHub data with the Actions token only (no Project token) and writes
+// model.json, the facts the status step renders. The week is computed here, once. Every number that came from an
+// artifact is re-checked against the live model inside upstreamFindings and closedByWorkflows.
+// `api` replaces the native-blocker reader in tests.
+export async function collect({ env, outDir, now = new Date(), api }) {
+  const { repository, owner } = readPlanningEnv(env, { project: false });
+  mkdirSync(outDir, { recursive: true });
+  const window = weekWindow(now);
+  const issues = listOwnerIssues({ repository, owner, window });
+  const owned = issues.filter((issue) => !issue.isPullRequest && sameLogin(issue.author, owner));
+  // The Project is not read here; the sync checks each "Wave N" milestone against the Wave field itself.
+  const waveOptions = [...new Set(owned.map((issue) => issue.milestone).filter((title) => /^Wave [0-9]+$/.test(String(title ?? ''))))];
+
+  const blockers = {};
+  const subIssues = {};
+  for (const issue of owned.filter((entry) => entry.state === 'open')) {
+    blockers[issue.number] = await listBlockedBy({ repository, number: issue.number, api });
+    if (issue.labels.includes('type:epic')) subIssues[issue.number] = listSubIssues({ repository, number: issue.number });
+  }
+  const model = buildModel({ issues, blockers, subIssues, owner, waveOptions });
+
+  const closures = {};
+  const comments = {};
+  const unlabeled = [];
+  for (const issue of owned.filter((entry) => Date.parse(entry.updatedAt) >= window.weekStart.getTime())) {
+    for (const event of listEventsInWindow({ repository, number: issue.number, window })) {
+      if (event.event === 'closed' && issue.state === 'closed') closures[issue.number] = { actor: event.actor, at: event.at };
+      if (event.event === 'unlabeled') unlabeled.push({ issue: issue.number, label: event.label, actor: event.actor, at: event.at });
+    }
+    if (closures[issue.number]) comments[issue.number] = listClosingComments({ repository, number: issue.number });
+  }
+
+  const prs = listOwnerPrs({ repository, window });
+  const scratch = join(outDir, 'artifacts');
+  const [housekeepingRun, externalRun] = UPSTREAM_WORKFLOWS.map((workflowFile) => findUpstreamRun({ repository, workflowFile, window }));
+  const artifact = (run, name, file) => (run ? downloadArtifact({ repository, runId: run.id, name, file, dir: join(scratch, name) }) : null);
+  const housekeepingReport = artifact(housekeepingRun, 'issue-housekeeping-report', 'report.json');
+  const housekeepingActions = artifact(housekeepingRun, 'issue-housekeeping-actions', 'actions.json');
+  const upstream = artifact(externalRun, 'external-blockers-upstream', 'external-blockers-upstream.json');
+  const watch = artifact(externalRun, 'external-blockers-watch', 'external-blockers-watch.json');
+  const jobs = externalRun ? listRunJobs({ repository, runId: externalRun.id }) : [];
+
+  const resolved = resolvedBlockers({ model, events: unlabeled, window, resolved: [...(upstream?.resolved ?? []), ...(watch?.resolved ?? [])] });
+  const facts = {
+    done: doneThisWeek({ model, prs, window }),
+    closed: closedByWorkflows({
+      model,
+      window,
+      closures,
+      comments,
+      housekeepingActions: housekeepingActions?.actions ?? null,
+      resolved: resolved.map((item) => item.number),
+      mergedPrs: prs.filter((pr) => pr.state === 'MERGED'),
+    }),
+    resolved,
+    needs: needsOwner({ model, prs }),
+    findings: upstreamFindings({ model, livePrs: prs, housekeepingReport, upstream, watch }),
+    next: nextPerWave(model),
+    proposals: proposals(model),
+    chains: blockingChains(model),
+    epics: epicsWithoutProgress({ model, now }),
+    upstream: {
+      housekeeping: upstreamStatus(housekeepingRun, { dryRun: housekeepingReport?.dryRun === true }),
+      externalBlockers: upstreamStatus(externalRun, { dryRun: upstream?.dryRun === true }),
+      watch: externalRun ? watchState({ jobs, watchAvailable: watch != null }) : 'not available',
+    },
+  };
+  writeFileSync(join(outDir, 'model.json'), JSON.stringify(serializeCollected({ window, model, prs, facts })));
+  return { week: window.startDate, issues: model.issues.length };
+}
+
+function summarise(text) {
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+  console.log(text);
+}
+
+async function main(command, outDir) {
+  if (!outDir) throw new PlanningError('--out is required', 'env');
+  if (command === 'collect') {
+    const result = await collect({ env: process.env, outDir });
+    summarise(`## Weekly planning: collect\nweek of ${result.week}, ${result.issues} owner issues`);
+  } else if (command === 'sync') {
+    const result = runSync({ env: process.env, outDir });
+    // Per-item lines exist only for a dry run.
+    summarise(['## Weekly planning: Project sync', syncLine(result), ...result.lines.map((line) => `- ${line}`)].join('\n'));
+  } else if (command === 'status-update') {
+    summarise(`## Weekly planning: status update\n${runStatusUpdate({ env: process.env, outDir }).summary}`);
+  } else {
+    throw new PlanningError('usage: issue-planning.mjs collect|sync|status-update --out <dir>', 'env');
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const [command, flag, outDir] = process.argv.slice(2);
+  main(command, flag === '--out' ? outDir : undefined).catch((error) => {
+    // Only the fixed class and message of a PlanningError: never the text of any other error.
+    console.error(error instanceof PlanningError ? `planning failed (${error.errorClass}): ${error.message}` : 'planning failed: unexpected error');
+    process.exitCode = 1;
+  });
 }

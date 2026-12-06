@@ -1,0 +1,129 @@
+name: Issue planning
+
+# Plain Actions, no AI step (ADR-0018, amendment of 2026-12-06). Once a week it collects facts about the owner's
+# issues, fills empty Priority, Effort and Wave fields on the backlog Project, adds missing items, and posts one
+# status update to the Project. Logic and tests: scripts/issue-planning.mjs, scripts/tests/issue-planning.test.mjs.
+# The shape of this file is pinned by scripts/tests/issue-planning-workflow.test.mjs.
+#
+# - Kill switch: the repository variable ISSUE_MANAGEMENT_ENABLED must be "true" for a scheduled run. A manual run
+#   does not need it.
+# - Dry run: a manual run follows its dry_run input (default true). A scheduled run is live only when the repository
+#   variable WEEKLY_PLANNING_DRY_RUN is exactly "false". Only a dry run prints per-item values; a live run prints
+#   counts only.
+# - Job `collect` reads with the Actions token and never gets the Project token. Job `project` is the only job that
+#   references the GitHub Environment holding the Project token (deployments from main only), and the token is passed
+#   only in the env of the two steps that use it.
+# - The workflow never writes the Project Status field, labels, comments or issues.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report what would change and write nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-planning
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Collect the facts of the week
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.WEEKLY_PLANNING_DRY_RUN }}
+        run: node scripts/issue-planning.mjs collect --out "$RUNNER_TEMP/planning"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue-planning-collected
+          path: ${{ runner.temp }}/planning/model.json
+          retention-days: 1
+          if-no-files-found: error
+
+  project:
+    needs: collect
+    if: (github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true') && github.ref == 'refs/heads/main'
+    environment: project-planning
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: issue-planning-collected
+          path: ${{ runner.temp }}/planning
+      - name: Sync the Project
+        id: sync
+        # Only so that the status update still runs after a failed sync; the last step fails the job visibly.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROJECT_TOKEN: ${{ secrets.GH_AW_PROJECT_GITHUB_TOKEN }}
+          PROJECT_NUMBER: "2"
+          REPO_OWNER: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.WEEKLY_PLANNING_DRY_RUN }}
+        run: node scripts/issue-planning.mjs sync --out "$RUNNER_TEMP/planning"
+      - name: Post the status update
+        id: status
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROJECT_TOKEN: ${{ secrets.GH_AW_PROJECT_GITHUB_TOKEN }}
+          PROJECT_NUMBER: "2"
+          REPO_OWNER: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.WEEKLY_PLANNING_DRY_RUN }}
+        run: node scripts/issue-planning.mjs status-update --out "$RUNNER_TEMP/planning"
+      # Exactly these two files: the directory also holds sync-items.json, the private list of this run's writes.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: issue-planning-report
+          path: |
+            ${{ runner.temp }}/planning/report.md
+            ${{ runner.temp }}/planning/writes.json
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Fail visibly when a step failed
+        if: always() && (steps.sync.outcome == 'failure' || steps.status.outcome == 'failure')
+        run: |
+          echo "The Project sync or the status update failed; see the steps above."
+          exit 1

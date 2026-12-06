@@ -614,7 +614,7 @@ export function sectionCounts(body) {
 // What a run writes to its step summary and artifact (Q10, O-4). Only a run that is a dry run for certain
 // (`dryRun === true`) shows per-item values and the body. Every other run, scheduled or manual, live or frozen, shows
 // counts only. The caller takes `dryRun` from resolveDryRun, never from the event name.
-export function runReport({ dryRun, body, sync, outcome, writes }) {
+export function runReport({ dryRun, body, sync, outcome, writes, statusPlan: plan = null }) {
   const sections = sectionCounts(body);
   const counts = sync ?? { state: 'not available' };
   const head = [
@@ -623,7 +623,9 @@ export function runReport({ dryRun, body, sync, outcome, writes }) {
     `status update: ${outcome}`,
   ];
   if (dryRun === true) {
-    return { summary: [...head, '', body].join('\n'), report: [...head, '', body].join('\n'), writesJson: { dryRun: true, sections, sync: counts, outcome, writes } };
+    // What a live run would do with the status update, and the match behind it: per-item data, dry run only.
+    if (plan) head.push(`status update plan: ${plan.decision} (${plan.match})`);
+    return { summary: [...head, '', body].join('\n'), report: [...head, '', body].join('\n'), writesJson: { dryRun: true, sections, sync: counts, outcome, writes, ...(plan ? { statusPlan: plan } : {}) } };
   }
   const summary = head.join('\n');
   return { summary, report: summary, writesJson: { dryRun: false, sections, sync: counts, outcome } };
@@ -708,6 +710,9 @@ const PROJECT_QUERY =
   'fields(first:50){nodes{... on ProjectV2SingleSelectField{id name options{id name}}}} ' +
   'items(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{id isArchived content{... on Issue{number repository{nameWithOwner}}} ' +
   'fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}}}}}}}}';
+// Dry run only: the Project items an issue has, archived ones included, whatever `ProjectV2.items` leaves out.
+const ISSUE_PROJECT_ITEMS_QUERY =
+  'query($id:ID!){node(id:$id){... on Issue{projectItems(first:20,includeArchived:true){pageInfo{hasNextPage} nodes{isArchived project{id}}}}}}';
 const ITEM_VALUES_QUERY =
   'query($id:ID!){node(id:$id){... on ProjectV2Item{fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}}}}}}';
 const STATUS_UPDATES_QUERY =
@@ -791,11 +796,15 @@ export function planSync({ issues, project, owner, planner = planProjectFields }
   const waveOptions = fields.Wave?.options ?? {};
   const adds = [];
   const fills = [];
+  const archived = [];
   let unmatched = 0;
   const eligible = issues.filter((issue) => eligibleForProject(issue, owner)).sort((a, b) => a.number - b.number);
   for (const issue of eligible) {
     const item = project.items.get(issue.number);
-    if (item?.archived) continue;
+    if (item?.archived) {
+      archived.push(issue.number);
+      continue;
+    }
     if (!item) adds.push({ issue: issue.number, nodeId: issue.nodeId });
     const current = item?.values ?? {};
     const writes = planner({ current, labels: issue.labels, fields }).filter((write) => write.field !== 'Status');
@@ -806,7 +815,17 @@ export function planSync({ issues, project, owner, planner = planProjectFields }
     }
     for (const write of writes) fills.push({ issue: issue.number, ...write });
   }
-  return { adds, fills, unmatched };
+  return { adds, fills, archived, unmatched };
+}
+
+// Dry run only: does this issue already have an archived item in this Project? A live add of it might restore that
+// item. A partial read (more than one page of items) throws, so it never reads as "no".
+function hasArchivedItem({ token, project, nodeId }) {
+  const items = ghJson(['api', 'graphql', '-f', `query=${ISSUE_PROJECT_ITEMS_QUERY}`, '-f', `id=${nodeId}`], { token })?.data?.node?.projectItems;
+  if (!Array.isArray(items?.nodes) || typeof items.pageInfo?.hasNextPage !== 'boolean' || items.pageInfo.hasNextPage) {
+    throw new PlanningError('the project items of an issue could not be read', 'read-failed');
+  }
+  return items.nodes.some((item) => item?.isArchived === true && item.project?.id === project.id);
 }
 
 // One budget of MAX_PROJECT_WRITES attempts for adds and fills together, adds first, then fills in issue order. A
@@ -823,6 +842,7 @@ function applySync({ plan, project, token, dryRun, result }) {
     result.errorClass ??= error instanceof PlanningError ? error.errorClass : 'gh-failed';
   };
   result.unmatched = plan.unmatched;
+  if (dryRun) result.archivedCheck = { checked: 0, wouldAddMatches: [], leftAlone: [] };
 
   for (const add of plan.adds) {
     if (attempts >= MAX_PROJECT_WRITES) {
@@ -832,7 +852,20 @@ function applySync({ plan, project, token, dryRun, result }) {
     attempts += 1;
     if (dryRun) {
       result.added += 1;
-      result.lines.push(`#${add.issue} would add`);
+      const check = result.archivedCheck;
+      check.checked += 1;
+      let mark = '';
+      try {
+        if (hasArchivedItem({ token, project, nodeId: add.nodeId })) {
+          check.wouldAddMatches.push(add.issue);
+          mark = ', but an archived item of it exists in the Project (a live add may restore it)';
+        }
+      } catch (error) {
+        failure(error);
+        (check.failed ??= []).push(add.issue);
+        mark = ', but the archived check failed';
+      }
+      result.lines.push(`#${add.issue} would add${mark}`);
       continue;
     }
     try {
@@ -882,6 +915,12 @@ function applySync({ plan, project, token, dryRun, result }) {
       failure(error);
     }
   }
+  if (dryRun) {
+    for (const number of plan.archived) {
+      result.archivedCheck.leftAlone.push(number);
+      result.lines.push(`#${number} archived in the Project, left alone`);
+    }
+  }
   result.deferred = deferred.length;
   if (deferred.length > 0) result.lines.push(`deferred: ${[...new Set(deferred)].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
 }
@@ -905,11 +944,11 @@ export function runSync({ env, outDir }) {
   } finally {
     const { added, filled, deferred, failed, unmatched, errorClass } = result;
     const sync = { complete, state: complete ? 'complete' : 'incomplete', added, filled, deferred, failed, unmatched, errorClass };
-    writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(config.dryRun ? { writes: result.lines } : {}) }, null, 2));
+    writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(config.dryRun ? { writes: result.lines, archivedCheck: result.archivedCheck } : {}) }, null, 2));
     writeFileSync(join(outDir, 'sync-items.json'), JSON.stringify({ lines: result.lines, added: result.addedNumbers }));
   }
   // The per-item lines are returned only for a dry run, where they may be printed.
-  return { state: 'complete', added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [] };
+  return { state: 'complete', added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
 }
 
 // ---- the status update ----
@@ -931,6 +970,25 @@ export function findThisWeeksUpdate(updates, window) {
     const lines = String(update?.body ?? '').split(/\r?\n/);
     return lines[0] === MARKER && lines[1] === `Week of ${window.startDate}` && String(update.startDate ?? '').slice(0, 10) === window.startDate;
   });
+}
+
+const PLAN_NAMES = Object.freeze({ create: 'would-create', update: 'would-update', frozen: 'frozen' });
+
+// What a dry run reports for the status update: the decision a live run would take, and the match behind it. Only
+// the time, the startDate and counts are named; the body and the id of a stored update never are.
+export function statusPlan({ decision, existing, read, window, now }) {
+  const hours = Math.round(((new Date(now).getTime() - window.weekEnd.getTime()) / (3600 * 1000)) * 10) / 10;
+  const decisionName = PLAN_NAMES[decision] ?? decision;
+  let match;
+  if (decision === 'outside posting period') {
+    match = `now is outside the posting period, which runs from the end of the week to 7 days after it (${hours} hours after the week ended)`;
+  } else if (!existing) {
+    match = `no update among the ${read} read has the marker, "Week of ${window.startDate}" and startDate ${window.startDate}`;
+  } else {
+    const found = `matched the update created ${existing.createdAt} with startDate ${String(existing.startDate).slice(0, 10)} (marker, week line and startDate all equal)`;
+    match = decision === 'update' ? `${found}; ${hours} hours after the week ended, inside the first 24 hours` : `${found}; ${hours} hours after the week ended, past the first 24 hours`;
+  }
+  return { decision: decisionName, match };
 }
 
 // Newest first. Reading stops after the first page that reaches an update older than the week. A failed or partial
@@ -1029,6 +1087,7 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
   const sync = syncFromWrites(prior);
   let report = null;
   let outcome = 'failed';
+  let plan = null;
   try {
     const collected = loadCollected(join(outDir, 'model.json'), config.owner);
     const project = readBacklogProject({ token: config.token, owner: config.owner, number: config.projectNumber, repository: config.repository });
@@ -1041,11 +1100,14 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
     );
     const facts = { ...collected.facts, drift: statusDrift({ model: collected.model, prs: collected.prs, project: values }) };
     const body = renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window });
+    // A dry run does the same read and takes the same decision as a live run, and then stops: nothing is sent.
+    const read = readStatusUpdates({ token: config.token, projectId: project.id, window: collected.window });
+    const existing = findThisWeeksUpdate(read, collected.window);
+    const decision = postingDecision({ now, window: collected.window, existing });
     if (config.dryRun) {
       outcome = 'dry run, nothing written';
+      plan = statusPlan({ decision, existing, read: read.length, window: collected.window, now });
     } else {
-      const existing = findThisWeeksUpdate(readStatusUpdates({ token: config.token, projectId: project.id, window: collected.window }), collected.window);
-      const decision = postingDecision({ now, window: collected.window, existing });
       if (decision === 'update') {
         sendStatusUpdate({ token: config.token, query: UPDATE_STATUS_UPDATE, input: { statusUpdateId: existing.id, body } });
         outcome = 'updated';
@@ -1056,8 +1118,8 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
         outcome = decision === 'frozen' ? 'update frozen' : decision;
       }
     }
-    report = runReport({ dryRun: config.dryRun, body, sync, outcome, writes: lines });
-    return { outcome, summary: report.summary };
+    report = runReport({ dryRun: config.dryRun, body, sync, outcome, writes: lines, statusPlan: plan });
+    return { outcome, summary: report.summary, ...(plan ? { statusPlan: plan } : {}) };
   } finally {
     writeFileSync(join(outDir, 'report.md'), report?.report ?? `${syncLine(sync)}\nstatus update: ${outcome}`);
     const base = report?.writesJson ?? { dryRun: config.dryRun };
@@ -1241,7 +1303,15 @@ async function main(command, outDir) {
   } else if (command === 'sync') {
     const result = runSync({ env: process.env, outDir });
     // Per-item lines exist only for a dry run.
-    summarise(['## Weekly planning: Project sync', syncLine(result), ...result.lines.map((line) => `- ${line}`)].join('\n'));
+    const { archivedCheck } = result;
+    const listed = (numbers) => (numbers.length ? numbers.map((number) => `#${number}`).join(', ') : 'none');
+    // The owner compares these two lists before setting WEEKLY_PLANNING_DRY_RUN to false.
+    const archived = archivedCheck
+      ? [
+          `archived check: ${archivedCheck.checked} would-add checked, would add but archived in the Project: ${listed(archivedCheck.wouldAddMatches)}, archived and left alone: ${listed(archivedCheck.leftAlone)}${archivedCheck.failed?.length ? `, check failed for: ${listed(archivedCheck.failed)}` : ''}`,
+        ]
+      : [];
+    summarise(['## Weekly planning: Project sync', syncLine(result), ...archived, ...result.lines.map((line) => `- ${line}`)].join('\n'));
   } else if (command === 'status-update') {
     summarise(`## Weekly planning: status update\n${runStatusUpdate({ env: process.env, outDir }).summary}`);
   } else {

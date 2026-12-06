@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import {
   CLEAN_DETECTION,
   MARKER,
+  MAX_CANDIDATES,
+  MAX_PROJECT_WRITES,
   agentReadyCandidate,
   backlogProjectUrl,
   decideTriage,
@@ -546,9 +548,11 @@ function applyWith(env, detection = 'success') {
   const dir = tempDir();
   const file = join(dir, 'agent_output.json');
   writeFileSync(file, JSON.stringify({ items: [{ type: 'issue_triage_decide', issue: '5', type_label: 'type:bug' }] }));
+  const candidates = join(dir, 'candidates.json');
+  writeFileSync(candidates, JSON.stringify({ numbers: [5] }));
   run({ ...env, GH_AW_DETECTION_CONCLUSION: detection }, () => {
     setGhRunner(runner);
-    apply(file, join(dir, 'out'));
+    apply(file, join(dir, 'out'), candidates);
   });
   return calls;
 }
@@ -631,10 +635,219 @@ test('apply reads the label events with the owner: after the owner removed what 
   const file = join(dir, 'agent_output.json');
   const item = { type: 'issue_triage_decide', issue: '5', type_label: 'type:bug', priority_label: 'priority:could' };
   writeFileSync(file, JSON.stringify({ items: [item] }));
+  const candidates = join(dir, 'candidates.json');
+  writeFileSync(candidates, JSON.stringify({ numbers: [5] }));
   run({ ...live, GH_AW_DETECTION_CONCLUSION: 'success' }, () => {
     setGhRunner(runner);
-    apply(file, join(dir, 'out'));
+    apply(file, join(dir, 'out'), candidates);
   });
   const written = labelWrites(calls).flatMap((args) => args.filter((a) => a.startsWith('labels[]=')));
   assert.deepEqual(written, ['labels[]=type:bug']);
+});
+
+// ---- issue 307: a manual backfill ----
+
+const { collect } = await import('../issue-triage.mjs');
+
+const issueJson = (number, { state = 'open', labels = [], author = OWNER } = {}) =>
+  JSON.stringify({ number, title: `T${number}`, body: '', labels: labels.map((name) => ({ name })), user: { login: author }, state, node_id: `N${number}` });
+const listLine = (number, labels = []) =>
+  JSON.stringify({ number, title: `T${number}`, body: '', labels, author: OWNER, state: 'open', node_id: `N${number}`, isPullRequest: false });
+const decision = (issue, over = {}) => ({ type: 'issue_triage_decide', issue: String(issue), type_label: 'type:bug', ...over });
+
+// Runs `apply` the way a manual run with an empty `issue` input does: no ISSUE_NUMBER, so a recomputed window would
+// list the owner's issues. `issues` maps a number to its raw JSON; `listed` is what that listing would return.
+function applyManual({ numbers, items, issues = {}, listed = [], detection = 'success', candidatesFile = true }) {
+  const calls = [];
+  const catalogue = ['type:bug', 'priority:could'].map((name) => JSON.stringify({ name, description: '' })).join('\n');
+  const runner = (args) => {
+    calls.push(args);
+    const text = args.join(' ');
+    const single = /\/issues\/(\d+)$/.exec(String(args[1]));
+    if (args[0] === 'api' && single) return issues[single[1]] ?? issueJson(Number(single[1]));
+    if (text.includes('creator=')) return listed.map((entry) => listLine(entry)).join('\n');
+    if (text.includes('/labels?')) return catalogue;
+    return '';
+  };
+  const dir = tempDir();
+  const file = join(dir, 'agent_output.json');
+  writeFileSync(file, JSON.stringify({ items }));
+  const candidates = join(dir, 'candidates.json');
+  if (candidatesFile) writeFileSync(candidates, JSON.stringify({ numbers }));
+  const summary = join(dir, 'summary.md');
+  writeFileSync(summary, '');
+  let exitCode;
+  run({ ...live, ISSUE_NUMBER: '', GH_AW_DETECTION_CONCLUSION: detection, GITHUB_STEP_SUMMARY: summary }, () => {
+    setGhRunner(runner);
+    apply(file, join(dir, 'out'), candidates);
+    exitCode = process.exitCode;
+  });
+  return { calls, exitCode, summary: readFileSync(summary, 'utf8'), actions: JSON.parse(readFileSync(join(dir, 'out', 'actions.json'), 'utf8')) };
+}
+
+test('#307 (a): the safe-output job allows one call per candidate', () => {
+  const md = readFileSync(new URL('../../.github/workflows/issue-triage.md', import.meta.url), 'utf8');
+  const lock = readFileSync(new URL('../../.github/workflows/issue-triage.lock.yml', import.meta.url), 'utf8');
+  assert.equal(MAX_CANDIDATES, 15);
+  const job = md.slice(md.indexOf('    issue-triage-decide:'));
+  assert.match(job, new RegExp(`^      max: ${MAX_CANDIDATES}$`, 'm'));
+  assert.match(lock, new RegExp(`issue-triage-decide[^\\n]*max[^\\n]*${MAX_CANDIDATES}`));
+});
+
+test('#307 (b): collect writes the numbers of its candidates for apply', () => {
+  const dir = tempDir();
+  const runner = (args) => {
+    const text = args.join(' ');
+    if (text.includes('creator=')) return [3, 4].map((n) => listLine(n)).join('\n');
+    if (text.includes('/labels?')) return `${JSON.stringify({ name: 'type:bug', description: '' })}\n`;
+    return '';
+  };
+  run({ ...dry, ISSUE_NUMBER: '' }, () => {
+    setGhRunner(runner);
+    collect(dir);
+  });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'candidates.json'), 'utf8')), { numbers: [3, 4] });
+});
+
+test('#307 (b): apply works on the numbers of prepare and never recomputes the newest-issues window', () => {
+  // Issue 7 was a candidate; newer issues now fill the window that a recomputation would use.
+  const result = applyManual({ numbers: [7], items: [decision(7)], listed: [90, 91, 92] });
+  assert.equal(result.calls.some((args) => args.join(' ').includes('creator=')), false, 'no listing of the owner issues');
+  assert.equal(labelWrites(result.calls).length, 1);
+  assert.equal(result.actions.results[0].status, 'applied');
+});
+
+test('#307 (b): a request for an issue that was not in the list of prepare is refused', () => {
+  const result = applyManual({ numbers: [7], items: [decision(8)] });
+  assert.equal(labelWrites(result.calls).length, 0);
+  assert.equal(result.actions.results[0].status, 'rejected');
+});
+
+test('#307 (b): the gates are read again at apply time: a candidate that closed since is refused', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7)], issues: { 7: issueJson(7, { state: 'closed' }) } });
+  assert.equal(labelWrites(result.calls).length, 0);
+  assert.equal(result.actions.results[0].status, 'rejected');
+});
+
+test('#307 (b): without the candidate list of prepare apply writes nothing and fails visibly', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7)], candidatesFile: false });
+  assert.equal(labelWrites(result.calls).length, 0);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.summary, /failed/);
+});
+
+test('#307 (c): a rejection shows in the step summary and as a count in the report', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7), decision(8)] });
+  assert.equal(result.actions.counts.requested, 2);
+  assert.equal(result.actions.counts.rejected, 1);
+  assert.equal(result.actions.counts.applied, 1);
+  assert.match(result.summary, /1 of 2 request\(s\) rejected/);
+  assert.match(result.summary, /rejected #8/);
+  assert.equal(result.exitCode ?? 0, 0, 'one applied request is not a failure');
+});
+
+test('#307 (c): a run in which every request was rejected does not look like a clean success', () => {
+  const result = applyManual({ numbers: [7], items: [decision(8), decision(9)] });
+  assert.equal(result.actions.counts.rejected, 2);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.summary, /every request was rejected/i);
+});
+
+test('#307 (c): an unclean detection verdict also fails the job instead of passing as a quiet success', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7)], detection: 'warning' });
+  assert.equal(result.actions.counts.rejected, 1);
+  assert.equal(result.exitCode, 1);
+});
+
+test('#307 (c): a run without any request is not a failure', () => {
+  const result = applyManual({ numbers: [7], items: [] });
+  assert.equal(result.exitCode ?? 0, 0);
+  assert.equal(result.actions.counts.requested, 0);
+});
+
+// ---- the Project write cap (issue 307, d) ----
+
+// `count` owner issues that all miss their Project item; `failAdds` makes every add fail after the attempt.
+function capGh({ count, failAdds = false }) {
+  const base = fakeGh({ labels: ['priority:should'] });
+  const runner = (args) => {
+    if (args.join(' ').includes('creator=')) {
+      base.calls.push(args);
+      return Array.from({ length: count }, (_, i) => listLine(i + 100, ['priority:should'])).join('\n');
+    }
+    if (failAdds && queryOf(args).includes('addProjectV2ItemById')) {
+      base.calls.push(args);
+      throw new Error('add refused');
+    }
+    return base.runner(args);
+  };
+  return { calls: base.calls, runner };
+}
+
+// `spent`: undefined is the first pass; null a second pass whose first pass left no file; a number the attempts of the first.
+function syncCapped(env, gh, spent) {
+  const out = tempDir();
+  let spentPath;
+  if (spent !== undefined) {
+    spentPath = join(out, 'before.json');
+    if (spent !== null) writeFileSync(spentPath, JSON.stringify({ writes: { attempts: spent } }));
+  }
+  run({ ...env, ISSUE_NUMBER: '' }, () => {
+    setGhRunner(gh.runner);
+    syncProject(out, spentPath);
+  });
+  return JSON.parse(readFileSync(join(out, 'project.json'), 'utf8'));
+}
+
+test('#307 (d): one pass never writes more than the per-run cap, and the rest is reported as deferred', () => {
+  assert.equal(MAX_PROJECT_WRITES, 50);
+  const gh = capGh({ count: 60 });
+  const project = syncCapped(live, gh);
+  assert.equal(mutations(gh.calls).length, MAX_PROJECT_WRITES);
+  assert.equal(project.writes.attempts, MAX_PROJECT_WRITES);
+  assert.ok(project.writes.deferred > 0);
+});
+
+test('#307 (d): the second pass spends only what the first pass left', () => {
+  const gh = capGh({ count: 60 });
+  const project = syncCapped(live, gh, 48);
+  assert.equal(mutations(gh.calls).length, 2);
+  assert.equal(project.writes.attempts, 50, 'attempts include those of the first pass');
+});
+
+test('#307 (d): a second pass that cannot read the first pass writes nothing', () => {
+  const gh = capGh({ count: 5 });
+  const project = syncCapped(live, gh, null);
+  assert.equal(mutations(gh.calls).length, 0);
+  assert.match(JSON.stringify(project), /first pass/);
+});
+
+test('#307 (d): a failed attempt counts against the cap', () => {
+  const gh = capGh({ count: 60, failAdds: true });
+  const project = syncCapped(live, gh);
+  assert.equal(mutations(gh.calls).length, MAX_PROJECT_WRITES);
+  assert.equal(project.writes.attempts, MAX_PROJECT_WRITES);
+});
+
+test('#307 (d): a dry run counts the writes it would make, so it shows the cap', () => {
+  const gh = capGh({ count: 60 });
+  const project = syncCapped(dry, gh);
+  assert.equal(mutations(gh.calls).length, 0);
+  assert.equal(project.writes.attempts, MAX_PROJECT_WRITES);
+  assert.ok(project.writes.deferred > 0);
+});
+
+test('#307 (d): under the cap nothing is deferred', () => {
+  const gh = capGh({ count: 3 });
+  const project = syncCapped(live, gh);
+  assert.equal(project.writes.deferred, 0);
+  assert.equal(project.writes.attempts, 6);
+});
+
+test('#307: the safe-output job reads the candidate list of prepare and the Project result of the first pass', () => {
+  const md = readFileSync(new URL('../../.github/workflows/issue-triage.md', import.meta.url), 'utf8');
+  const decide = md.slice(md.indexOf('    issue-triage-decide:'));
+  assert.match(decide, /download-artifact/);
+  assert.match(decide, /apply --agent-output "\$GH_AW_AGENT_OUTPUT" --candidates /);
+  assert.match(decide, /project --out "\$RUNNER_TEMP\/triage" --spent-from /);
 });

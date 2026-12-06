@@ -1897,12 +1897,20 @@ test('#303 sync dry run: only adds inside the 49 budget are checked, a deferred 
 });
 
 test('#303 sync live run: no archived check, no archived lines, no archivedCheck in the files', () => {
-  const fake = makeRunner({ issues: [rawIssue(6)], items: [projectItem(5, {}, { isArchived: true })], archivedFor: { N_6: true } });
+  // #5 is a live issue and archived on the Project, so the left-alone path is reachable; #6 would be added.
+  const items = [projectItem(5, {}, { isArchived: true })];
+  const fake = makeRunner({ issues: [rawIssue(5), rawIssue(6)], items, archivedFor: { N_6: true } });
   inTmp((dir) => {
     const result = withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
     assert.equal(archivedChecks(fake).length, 0);
     assert.equal(result.archivedCheck, undefined);
-    assert.doesNotMatch(readFileSync(join(dir, 'writes.json'), 'utf8'), /archived/i);
+    assert.deepEqual(result.lines, []);
+    for (const name of ['writes.json', 'sync-items.json']) assert.doesNotMatch(readFileSync(join(dir, name), 'utf8'), /archived/i, name);
+    writeCollected(dir, build([issue(1)]));
+    const sent = makeRunner({ items });
+    const live = withRunner(sent, () => runStatusUpdate({ env: ENV, outDir: dir, now: T(6) }));
+    assert.doesNotMatch(statusInput(sent.mutations()[0]).body, /archived/i);
+    for (const text of [live.summary, readFileSync(join(dir, 'report.md'), 'utf8'), readFileSync(join(dir, 'writes.json'), 'utf8')]) assert.doesNotMatch(text, /archived/i);
   });
 });
 

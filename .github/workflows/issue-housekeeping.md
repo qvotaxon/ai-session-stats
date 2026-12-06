@@ -68,6 +68,9 @@ jobs:
     timeout-minutes: 20
 safe-outputs:
   report-failure-as-issue: false
+  report-failed-jobs: false
+  threat-detection:
+    report-as-issue: false
   report-incomplete: false
   report-missing-tool:
     create-issue: false

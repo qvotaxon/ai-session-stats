@@ -4,6 +4,15 @@ on:
   schedule:
     - cron: "17 12 * * 0"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would be resolved and write nothing. Set to false only after reading a dry run."
+        type: boolean
+        default: true
+# A dry run is marked in its title, so the next run's release window skips it (scripts/external-blockers.mjs, sinceDate).
+# The condition is the same as resolveDryRun: a manual run follows its input, a scheduled run is live only when
+# vars.EXTERNAL_BLOCKERS_DRY_RUN is exactly 'false'.
+run-name: "Weekly external-blocker watch${{ ((github.event_name == 'workflow_dispatch' && inputs.dry_run != false) || (github.event_name != 'workflow_dispatch' && vars.EXTERNAL_BLOCKERS_DRY_RUN != 'false')) && ' (dry run)' || '' }}"
 # ADR-0018 kill switch: scheduled runs need ISSUE_MANAGEMENT_ENABLED to be 'true'; manual runs always pass.
 if: github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'
 permissions:
@@ -51,6 +60,9 @@ jobs:
         id: upstream
         env:
           BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-upstream.json
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.EXTERNAL_BLOCKERS_DRY_RUN }}
         run: node scripts/external-blockers.mjs apply-upstream
       - name: Collect Watch-for lines and new releases for the agent
         id: collect
@@ -143,6 +155,9 @@ safe-outputs:
             BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-watch.json
             BLOCKERS_COLLECTED: ${{ runner.temp }}/collected/blockers.json
             BLOCKERS_UPSTREAM_RESULT: ${{ runner.temp }}/upstream/external-blockers-upstream.json
+            EVENT_NAME: ${{ github.event_name }}
+            INPUT_DRY_RUN: ${{ inputs.dry_run }}
+            VAR_DRY_RUN: ${{ vars.EXTERNAL_BLOCKERS_DRY_RUN }}
           run: node scripts/external-blockers.mjs apply-watch
         - name: Upload the result for the weekly planning run
           if: always()

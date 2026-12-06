@@ -360,9 +360,9 @@ const fields = {
   Readiness: { id: 'F5', options: { 'agent-ready': 'r1' } },
 };
 
-test('gate 4: the field plan fills Status, Priority and Effort when empty and nothing else', () => {
+test('gate 4: the field plan fills Priority and Effort when empty and nothing else (no Status, #294)', () => {
   const plan = planProjectFields({ current: {}, labels: ['priority:should', 'effort:M', 'agent-ready'], fields });
-  assert.deepEqual(plan.map((w) => [w.field, w.option]), [['Status', 'Todo'], ['Priority', 'should'], ['Effort', 'M']]);
+  assert.deepEqual(plan.map((w) => [w.field, w.option]), [['Priority', 'should'], ['Effort', 'M']]);
   assert.ok(plan.every((w) => w.fieldId && w.optionId));
 });
 
@@ -370,13 +370,13 @@ test('gate 4: a field that has a value is never overwritten, Wave and Readiness 
   const plan = planProjectFields({ current: { Status: 'Done', Priority: 'could', Wave: 'Wave 0', Readiness: 'needs-human-decision' }, labels: ['priority:must', 'effort:L'], fields });
   assert.deepEqual(plan.map((w) => w.field), ['Effort']);
   for (const w of planProjectFields({ current: {}, labels: ['priority:must', 'effort:L', 'agent-ready', 'type:task'], fields })) {
-    assert.ok(['Status', 'Priority', 'Effort'].includes(w.field));
+    assert.ok(['Priority', 'Effort'].includes(w.field));
   }
 });
 
 test('gate 4: an option the Project does not have is skipped, not invented', () => {
   const plan = planProjectFields({ current: {}, labels: ['priority:urgent', 'effort:XXL'], fields });
-  assert.deepEqual(plan.map((w) => w.field), ['Status']);
+  assert.deepEqual(plan, []);
 });
 
 test('gate 5: the backlog Project URL is built from the owner and the number and compared exactly', () => {
@@ -407,7 +407,7 @@ const queryOf = (args) => (args.find((a) => a.startsWith('query=')) ?? '').slice
 const rawIssue = (labels = []) =>
   JSON.stringify({ number: 5, title: 'T', body: '', labels: labels.map((name) => ({ name })), user: { login: OWNER }, state: 'open', node_id: 'N5' });
 
-function fakeGh({ url = PROJECT_URL, items = [] } = {}) {
+function fakeGh({ url = PROJECT_URL, items = [], labels = ['priority:should'] } = {}) {
   const calls = [];
   const runner = (args) => {
     calls.push(args);
@@ -417,6 +417,7 @@ function fakeGh({ url = PROJECT_URL, items = [] } = {}) {
       const fields = [
         { id: 'F-Status', name: 'Status', options: options(['Todo', 'Done']) },
         { id: 'F-Priority', name: 'Priority', options: options(['must', 'should', 'could']) },
+        { id: 'F-Effort', name: 'Effort', options: options(['XS', 'S', 'M', 'L']) },
       ];
       const page = { id: 'P1', url, fields: { nodes: fields }, items: { pageInfo: { hasNextPage: false }, nodes: items } };
       return JSON.stringify({ data: { user: { projectV2: page } } });
@@ -424,7 +425,7 @@ function fakeGh({ url = PROJECT_URL, items = [] } = {}) {
     if (query.includes('addProjectV2ItemById')) return JSON.stringify({ data: { addProjectV2ItemById: { item: { id: 'I1' } } } });
     if (query.includes('node(id')) return JSON.stringify({ data: { node: { fieldValues: { nodes: [] } } } });
     if (query.includes('updateProjectV2ItemFieldValue')) return '{}';
-    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue(['priority:should']);
+    if (args[0] === 'api' && String(args[1]).endsWith('/issues/5')) return rawIssue(labels);
     return '';
   };
   return { calls, runner };
@@ -450,14 +451,14 @@ const dry = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'true' };
 const tempDir = () => mkdtempSync(join(tmpdir(), 'triage-'));
 
 test('project sync live: adds the missing item, then fills only empty fields', () => {
-  const fake = fakeGh();
+  const fake = fakeGh({ labels: ['priority:should', 'effort:M'] });
   run(live, () => {
     setGhRunner(fake.runner);
     syncProject(tempDir());
   });
   const queries = mutations(fake.calls).map((args) => queryOf(args));
   assert.equal(queries.filter((q) => q.includes('addProjectV2ItemById')).length, 1);
-  assert.equal(queries.filter((q) => q.includes('updateProjectV2ItemFieldValue')).length, 2, 'Status and Priority');
+  assert.equal(queries.filter((q) => q.includes('updateProjectV2ItemFieldValue')).length, 2, 'Priority and Effort, never Status');
 });
 
 test('project sync is idempotent: an item with its fields set is not added or changed', () => {
@@ -480,14 +481,14 @@ test('project sync dry run adds nothing for a missing item', () => {
 });
 
 test('project sync dry run sets no field of an existing item but records the plan', () => {
-  const fake = fakeGh({ items: [existingItem] });
+  const fake = fakeGh({ labels: ['priority:should', 'effort:M'], items: [existingItem] });
   const out = tempDir();
   run(dry, () => {
     setGhRunner(fake.runner);
     syncProject(out);
   });
   assert.equal(mutations(fake.calls).length, 0);
-  assert.deepEqual(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].set, ['Status=Todo', 'Priority=should']);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].set, ['Priority=should', 'Effort=M']);
 });
 
 test('gate 5: a Project whose URL is not the backlog URL is never written, and the run fails', () => {
@@ -502,6 +503,36 @@ test('gate 5: a Project whose URL is not the backlog URL is never written, and t
   assert.equal(mutations(fake.calls).length, 0);
   assert.equal(exitCode, 1);
   assert.match(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].error, /not the backlog Project/);
+});
+
+// Issue #294: the Project's built-in automations own Status; no triage path writes it.
+const STATUS_FIXTURE_LABELS = [[], ['priority:should'], ['priority:must', 'effort:M'], ['agent-ready', 'type:task', 'priority:could', 'effort:L', 'status:blocked']];
+const statusValue = [{ name: 'Todo', field: { name: 'Status' } }];
+const writesStatus = (args) => args.includes('fieldId=F-Status') || args.some((a) => a.includes('F-Status'));
+
+test('#294: no fixture makes the field plan or the Project sync write Status, on any path', () => {
+  for (const labels of STATUS_FIXTURE_LABELS) {
+    for (const current of [{}, { Status: 'Todo' }, { Status: 'Done', Priority: 'must' }]) {
+      const plan = planProjectFields({ current, labels, fields });
+      assert.equal(plan.some((w) => w.field === 'Status'), false, `plan for ${labels} / ${JSON.stringify(current)}`);
+    }
+    for (const items of [[], [existingItem], [{ ...existingItem, fieldValues: { nodes: statusValue } }]]) {
+      for (const env of [live, dry]) {
+        const fake = fakeGh({ items, labels });
+        const out = tempDir();
+        run(env, () => {
+          setGhRunner(fake.runner);
+          syncProject(out);
+        });
+        assert.equal(fake.calls.some(writesStatus), false, `sync calls for ${labels}`);
+        const results = JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results;
+        for (const r of results) assert.equal((r.set ?? []).some((entry) => entry.startsWith('Status')), false, `recorded set for ${labels}`);
+      }
+    }
+  }
+  for (const env of [live, dry]) {
+    assert.equal(applyWith(env).some((args) => args.includes('graphql')), false, 'apply sends no Project mutation');
+  }
 });
 
 function applyWith(env, detection = 'success') {

@@ -2,7 +2,7 @@
 description: Weekly housekeeping of the owner's issues. Closes duplicates and finished issues through gated closures and reports everything else (ADR-0018, issue 243).
 on:
   schedule:
-    - cron: "0 4 * * 1"
+    - cron: "0 4 * * 0"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -68,6 +68,9 @@ jobs:
     timeout-minutes: 20
 safe-outputs:
   report-failure-as-issue: false
+  report-failed-jobs: false
+  threat-detection:
+    report-as-issue: false
   report-incomplete: false
   report-missing-tool:
     create-issue: false

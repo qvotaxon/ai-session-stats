@@ -1,7 +1,8 @@
 ---
 description: Weekly check of external blockers. Linked upstream items are checked without AI; Watch-for lines are matched against new Claude Code and Copilot CLI releases by a read-only agent. See ADR-0018.
 on:
-  schedule: weekly on monday
+  schedule:
+    - cron: "17 12 * * 0"
   workflow_dispatch:
 # ADR-0018 kill switch: scheduled runs need ISSUE_MANAGEMENT_ENABLED to be 'true'; manual runs always pass.
 if: github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'

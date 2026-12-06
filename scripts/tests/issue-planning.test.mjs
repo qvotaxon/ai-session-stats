@@ -13,11 +13,26 @@ import {
   NEXT_PER_WAVE,
   blockingChains,
   buildModel,
+  cap,
+  closedByWorkflows,
+  doneThisWeek,
+  epicsWithoutProgress,
   needsOwner,
   nextPerWave,
+  pickRun,
   proposals,
+  renderStatusUpdate,
+  resolvedBlockers,
+  runReport,
+  sectionCounts,
+  statusDrift,
+  upstreamFindings,
+  upstreamStatus,
+  watchState,
   waveOf,
+  weekWindow,
 } from '../issue-planning.mjs';
+import { MARKER } from '../issue-triage.mjs';
 
 const OWNER = 'octo-owner';
 const WAVES = ['Wave 0', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5'];
@@ -293,7 +308,7 @@ test('needsOwner lists draft owner pull requests whose first body line is Fixes 
 });
 
 test('needsOwner lists open issues whose body misses a section', () => {
-  const model = build([issue(1, [], { body: 'nothing' }), issue(2, [], { body: '### Context\nonly' }), issue(3), issue(4, [], { body: 'x', state: 'closed' })]);
+  const model = build([issue(1, [], { body: 'nothing' }), issue(2, [], { body: '### Context\nonly' }), issue(3), issue(4, [], { body: 'x', state: 'closed' }), issue(5, ['type:epic'], { body: 'x' })]);
   assert.deepEqual(needsOwner({ model, prs: [] }).bodiesToRewrite, [
     { number: 1, title: 'Issue 1', missing: ['Context', 'Acceptance criteria'] },
     { number: 2, title: 'Issue 2', missing: ['Acceptance criteria'] },
@@ -386,4 +401,542 @@ test('step 2 results are plain data and never a write; inputs are not changed', 
   const text = JSON.stringify(out);
   assert.deepEqual(JSON.parse(text), out);
   assert.doesNotMatch(text, /"(?:action|mutation|write|type)"\s*:/);
+});
+
+// ---- step 3: week facts, drift, upstream ----
+
+const win = weekWindow(new Date('2026-12-09T10:00:00Z')); // reported week: Monday 2026-11-30 to Monday 2026-12-07
+const at = (hoursFromWeekEnd) => new Date(win.weekEnd.getTime() + hoursFromWeekEnd * 3600000).toISOString();
+
+test('weekWindow: weekEnd is the latest Monday 00:00 UTC at or before now', () => {
+  assert.equal(win.weekEnd.toISOString(), '2026-12-07T00:00:00.000Z');
+  assert.equal(win.weekStart.toISOString(), '2026-11-30T00:00:00.000Z');
+  assert.equal(win.startDate, '2026-11-30');
+  assert.equal(weekWindow(new Date('2026-12-07T00:00:00.000Z')).weekEnd.toISOString(), '2026-12-07T00:00:00.000Z');
+  assert.equal(weekWindow(new Date('2026-12-08T00:00:00.000Z')).startDate, '2026-11-30', 'Tuesday is not a boundary');
+});
+
+test('weekWindow: Sunday 23:59 and Monday 00:01 UTC give different weeks; a week gives one key', () => {
+  assert.equal(weekWindow(new Date('2026-12-06T23:59:00Z')).startDate, '2026-11-23');
+  assert.equal(weekWindow(new Date('2026-12-07T00:01:00Z')).startDate, '2026-11-30');
+  assert.equal(weekWindow(new Date('2026-12-07T06:00:00Z')).startDate, weekWindow(new Date('2026-12-13T23:00:00Z')).startDate);
+});
+
+test('weekWindow does not depend on the machine time zone', () => {
+  const saved = process.env.TZ;
+  process.env.TZ = 'Pacific/Kiritimati';
+  try {
+    assert.equal(weekWindow(new Date('2026-12-06T23:59:00Z')).startDate, '2026-11-23');
+    assert.equal(weekWindow(new Date('2026-12-07T00:00:00Z')).startDate, '2026-11-30');
+  } finally {
+    if (saved === undefined) delete process.env.TZ;
+    else process.env.TZ = saved;
+  }
+});
+
+test('doneThisWeek lists issues closed as completed and merged owner pull requests inside the week', () => {
+  const model = build([
+    issue(1, [], { state: 'closed', stateReason: 'completed', closedAt: at(-30) }),
+    issue(2, [], { state: 'closed', stateReason: 'not_planned', closedAt: at(-30) }),
+    issue(3, [], { state: 'closed', stateReason: 'completed', closedAt: at(-24 * 8) }),
+    issue(4, [], { state: 'closed', stateReason: 'completed', closedAt: at(0) }),
+    issue(5, [], { state: 'closed', stateReason: 'completed', closedAt: at(-24 * 7) }),
+  ]);
+  const merged = (number, extra = {}) => ({ ...PR(number), mergedAt: at(-5), ...extra });
+  const prs = [
+    merged(10),
+    merged(11, { author: { login: 'app/dependabot' } }),
+    merged(12, { isCrossRepository: true }),
+    merged(13, { mergedAt: at(1) }),
+    merged(14, { mergedAt: null }),
+    merged(15, { author: { login: 'OCTO-OWNER' } }),
+  ];
+  const result = doneThisWeek({ model, prs, window: win });
+  assert.deepEqual(numbers(result.issues), [1, 5]);
+  assert.deepEqual(numbers(result.prs), [10, 15]);
+});
+
+const closedBy = (number, extra = {}) => issue(number, [], { state: 'closed', stateReason: 'completed', closedAt: at(-30), ...extra });
+const markerComment = (minutesBefore, extra = {}) => ({
+  author: 'github-actions',
+  at: new Date(Date.parse(at(-30)) - minutesBefore * 60000).toISOString(),
+  body: `${MARKER}\nreason`,
+  ...extra,
+});
+
+test('closedByWorkflows needs a non-owner closer and a marker comment within 10 minutes before the closure', () => {
+  const model = build([1, 2, 3, 4, 5, 6, 7, 8].map((n) => closedBy(n)));
+  const closer = { actor: 'github-actions', at: at(-30) };
+  const closures = {
+    1: closer,
+    2: closer, // Project auto-close: no marker comment
+    3: { actor: 'Octo-Owner', at: at(-30) },
+    4: closer,
+    5: closer,
+    6: closer,
+    7: closer,
+    8: { actor: 'github-actions', at: at(-24 * 9) },
+  };
+  const comments = {
+    1: [markerComment(5)],
+    3: [markerComment(5)],
+    4: [markerComment(11)],
+    5: [{ ...markerComment(5), at: at(-29) }],
+    6: [markerComment(5, { author: 'octo-owner' })],
+    7: [markerComment(5, { body: `text\n${MARKER}` })],
+    8: [{ ...markerComment(5), at: new Date(Date.parse(at(-24 * 9)) - 5 * 60000).toISOString() }],
+  };
+  const result = closedByWorkflows({ model, window: win, closures, comments, housekeepingActions: null, resolved: [], mergedPrs: [] });
+  assert.deepEqual(numbers(result.items), [1]);
+});
+
+test('closedByWorkflows renders the class from live data, and would-close is never a closure', () => {
+  const model = build(
+    [1, 2, 3, 4, 5, 6]
+      .map((n) => closedBy(n, n === 4 ? { stateReason: 'not_planned' } : {}))
+      .concat(issue(7), issue(8, [], { state: 'closed', stateReason: 'duplicate', closedAt: at(-30) })),
+  );
+  const closer = { actor: 'github-actions', at: at(-30) };
+  const closures = Object.fromEntries([1, 2, 3, 4, 5, 6, 8].map((n) => [n, closer]));
+  const comments = Object.fromEntries([1, 2, 3, 4, 5, 6, 8].map((n) => [n, [markerComment(1)]]));
+  const housekeepingActions = [
+    { action: 'closed', kind: 'duplicate', issue: 1 },
+    { action: 'closed', kind: 'completed', issue: 2 },
+    { action: 'closed', kind: 'completed', issue: 3 },
+    { action: 'would-close', kind: 'duplicate', issue: 5 },
+    { action: 'closed', kind: 'duplicate', issue: 7 },
+    { action: 'closed', kind: 'duplicate', issue: 99 },
+  ];
+  const mergedPrs = [{ ...PR(40, { body: 'Fixes #2\n' }), mergedAt: at(-31) }, PR(41, { body: 'Fixes #3', author: { login: 'someone-else' } })];
+  const result = closedByWorkflows({ model, window: win, closures, comments, housekeepingActions, resolved: [6], mergedPrs, duplicateOf: { 1: 9, 5: 8 } });
+  const classes = Object.fromEntries(result.items.map((item) => [item.number, item.class]));
+  assert.deepEqual(classes, {
+    1: 'duplicate of #9',
+    2: 'completed: merged PR #40',
+    3: 'completed',
+    4: 'not_planned',
+    5: 'completed',
+    6: 'external blocker resolved',
+    8: 'duplicate',
+  });
+  assert.deepEqual(result.reportedClosedButOpen, [7]);
+});
+
+test('closedByWorkflows never reads the free text of an artifact entry', () => {
+  const model = build([closedBy(1)]);
+  const housekeepingActions = [
+    { action: 'closed', kind: 'completed', issue: 1, reason: 'SECRET-reason', comment: 'SECRET-comment', args: { x: 'SECRET-args' }, agent_explanation: 'SECRET-expl' },
+  ];
+  const result = closedByWorkflows({
+    model,
+    window: win,
+    closures: { 1: { actor: 'github-actions', at: at(-30) } },
+    comments: { 1: [markerComment(1)] },
+    housekeepingActions,
+    resolved: [],
+    mergedPrs: [],
+    duplicateOf: {},
+  });
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/);
+});
+
+test('resolvedBlockers: unlabel by a non-owner or the external-blockers artifact, closed issues included, owner issues only', () => {
+  const model = build([issue(1), issue(2), issue(3), issue(4), issue(5), closedBy(6), issue(7)]);
+  const events = [
+    { issue: 1, label: 'blocked:external', actor: 'github-actions', at: at(-30) },
+    { issue: 2, label: 'blocked:external', actor: 'Octo-Owner', at: at(-30) },
+    { issue: 3, label: 'status:blocked', actor: 'github-actions', at: at(-30) },
+    { issue: 4, label: 'blocked:external', actor: 'github-actions', at: at(5) },
+    { issue: 6, label: 'blocked:external', actor: null, at: at(-30) },
+    { issue: 99, label: 'blocked:external', actor: 'github-actions', at: at(-30) },
+  ];
+  const resolved = [{ issue: 5, closed: false, evidence: ['SECRET'] }, { issue: 6 }, { issue: 98 }, { issue: null }];
+  const result = resolvedBlockers({ model, events, window: win, resolved });
+  assert.deepEqual(numbers(result), [1, 5, 6]);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET/);
+  assert.deepEqual(numbers(resolvedBlockers({ model, events: [], window: win, resolved: null })), []);
+});
+
+test('statusDrift: expected Done, In Progress or Todo, and a Wave that differs from the milestone', () => {
+  const model = build([
+    issue(1),
+    issue(2),
+    issue(3, ['status:in-progress']),
+    issue(4),
+    issue(5),
+    issue(6, [], { state: 'closed', stateReason: 'completed' }),
+    issue(7, [], { state: 'closed', stateReason: 'completed' }),
+    issue(8, [], { milestone: 'Wave 2' }),
+    issue(9, [], { milestone: 'Wave 2' }),
+    issue(10, [], { milestone: 'Wave 2' }),
+    issue(11, [], { milestone: 'Wave 2 (old)' }),
+    issue(12),
+  ]);
+  const prs = [
+    PR(21, { body: 'Refs #1\n', state: 'OPEN' }),
+    PR(22, { body: 'Refs #2\n', state: 'MERGED' }),
+    PR(23, { body: 'Refs #4\n', state: 'OPEN', author: { login: 'someone-else' } }),
+    PR(24, { body: 'Refs #5\n', state: 'OPEN', isCrossRepository: true }),
+  ];
+  const project = {
+    1: { Status: 'Todo' },
+    2: { Status: 'Todo' },
+    3: { Status: 'Todo' },
+    4: { Status: 'Todo' },
+    5: { Status: 'Todo' },
+    6: { Status: 'Done' },
+    7: { Status: 'Todo' },
+    8: { Status: 'Todo', Wave: 'Wave 1' },
+    9: { Status: 'Todo', Wave: 'Wave 2' },
+    10: { Status: 'Todo', Wave: null },
+    11: { Status: 'Todo', Wave: 'Wave 1' },
+    12: { Status: null },
+  };
+  const result = statusDrift({ model, prs, project });
+  assert.deepEqual(result.status, [
+    { issue: 1, expected: 'In Progress', actual: 'Todo' },
+    { issue: 3, expected: 'In Progress', actual: 'Todo' },
+    { issue: 7, expected: 'Done', actual: 'Todo' },
+    { issue: 12, expected: 'Todo', actual: null },
+  ]);
+  assert.deepEqual(result.wave, [{ issue: 8, milestone: 'Wave 2', actual: 'Wave 1' }]);
+});
+
+test('epicsWithoutProgress: no sub-issues, or none closed within EPIC_STALE_WEEKS', () => {
+  const week = 7 * 24 * 3600000;
+  const now = new Date('2026-12-07T06:00:00Z');
+  const ago = (weeks) => new Date(now.getTime() - weeks * week).toISOString();
+  const epic = (number, subs, labels = ['type:epic']) => [issue(number, labels), [number, subs]];
+  const parts = [
+    epic(1, []),
+    epic(2, [{ number: 20, state: 'closed', closedAt: ago(3) }]),
+    epic(3, [
+      { number: 30, state: 'closed', closedAt: ago(5) },
+      { number: 31, state: 'open', closedAt: null },
+    ]),
+    epic(4, [{ number: 40, state: 'open', closedAt: null }]),
+    epic(5, [], []),
+  ];
+  const model = build(
+    parts.map(([item]) => item),
+    {},
+    { subIssues: Object.fromEntries(parts.map(([, entry]) => entry)) },
+  );
+  assert.deepEqual(epicsWithoutProgress({ model, now }), [
+    { issue: 1, reason: 'no sub-issues' },
+    { issue: 3, reason: 'no sub-issue closed in 4 weeks' },
+    { issue: 4, reason: 'no sub-issue closed in 4 weeks' },
+  ]);
+});
+
+test('pickRun takes the newest run with weekStart <= created_at < weekEnd', () => {
+  const run = (id, hours) => ({ id, created_at: at(hours), conclusion: 'success' });
+  assert.equal(pickRun([run(1, -20)], win).id, 1);
+  assert.equal(pickRun([run(1, -20 - 24 * 7)], win), null, 'the previous Sunday is not this week');
+  assert.equal(pickRun([run(1, 0)], win), null, 'a run at exactly weekEnd is next week');
+  assert.equal(pickRun([run(1, 4)], win), null);
+  assert.equal(pickRun([run(1, -24 * 7)], win).id, 1, 'weekStart itself is inside');
+  assert.equal(pickRun([run(1, -40), run(2, -20), run(3, -30)], win).id, 2);
+  assert.equal(pickRun([], win), null);
+});
+
+test('upstreamStatus says "not run this week", never "none", and names the conclusion and dry runs', () => {
+  assert.deepEqual(upstreamStatus(null), { found: false, line: 'not run this week' });
+  assert.equal(upstreamStatus({ conclusion: 'success' }, { dryRun: true }).line, 'success, dry run');
+  assert.equal(upstreamStatus({ conclusion: 'failure' }, { dryRun: false }).line, 'failure');
+  assert.equal(upstreamStatus({ conclusion: null }).line, 'in progress');
+  assert.equal(upstreamStatus({ conclusion: 'SECRET\n### x' }).line, 'other');
+});
+
+test('watchState separates a skipped agent from a missing watch artifact', () => {
+  assert.equal(watchState({ jobs: [{ name: 'agent', conclusion: 'skipped' }], watchAvailable: false }), 'no watch matches to check this week');
+  assert.equal(watchState({ jobs: [{ name: 'agent', conclusion: 'success' }], watchAvailable: false }), 'not available');
+  assert.equal(watchState({ jobs: [{ name: 'agent', conclusion: 'success' }], watchAvailable: true }), 'available');
+  assert.equal(watchState({ jobs: null, watchAvailable: false }), 'not available');
+  assert.equal(watchState({ jobs: [{ name: 'other', conclusion: 'success' }], watchAvailable: false }), 'not available');
+});
+
+const findingsModel = () => build([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => issue(n)));
+const entryNumbers = (categories, name) => categories.find((c) => c.category === name)?.items.map((i) => i.number);
+
+test('upstreamFindings: housekeeping findings go under needs-owner and risks, with live titles', () => {
+  const livePrs = [PR(50, { title: 'Live PR title', state: 'OPEN' }), PR(52, { state: 'MERGED' })];
+  const result = upstreamFindings({
+    model: findingsModel(),
+    livePrs,
+    housekeepingReport: {
+      staleClaims: [{ number: 1, title: 'ARTIFACT TITLE', hours: 30 }],
+      claimTimeUnknown: [2],
+      contradictoryLabels: [{ number: 3, reasons: ['agent-ready together with needs-human-decision', 'SECRET\n### forged'] }],
+      inactiveIssues: [{ number: 4, title: 'x', weeks: 9 }],
+      staleDraftPrs: [
+        { number: 50, title: 'ARTIFACT PR' },
+        { number: 51, title: 'not live' },
+        { number: 52, title: 'merged, not open' },
+      ],
+      staleBranches: [{ name: 'ci/x\n### forged heading', lastCommit: 'SECRET' }],
+    },
+    upstream: null,
+    watch: null,
+  });
+  assert.deepEqual(entryNumbers(result.needsOwner, 'stale claim'), [1]);
+  assert.equal(result.needsOwner.find((c) => c.category === 'stale claim').items[0].title, 'Issue 1');
+  assert.deepEqual(entryNumbers(result.needsOwner, 'claim time unknown'), [2]);
+  assert.deepEqual(result.needsOwner.find((c) => c.category === 'contradictory labels').items[0].reasons, ['agent-ready with needs-human-decision', 'other']);
+  assert.deepEqual(result.needsOwner.find((c) => c.category === 'stale draft pull request').items, [{ number: 50, title: 'Live PR title' }]);
+  assert.deepEqual(entryNumbers(result.risks, 'inactive issue'), [4]);
+  assert.equal(result.risks.find((c) => c.category === 'stale branch').items[0].branch.includes('\n'), false);
+  assert.deepEqual(result.available, { housekeeping: true, upstream: false, watch: false });
+  assert.equal(result.dropped, 2);
+  assert.doesNotMatch(JSON.stringify(result), /SECRET|ARTIFACT/);
+});
+
+test('upstreamFindings: check, held and failed entries of both external-blockers artifacts, with fixed reasons', () => {
+  const result = upstreamFindings({
+    model: findingsModel(),
+    livePrs: [],
+    housekeepingReport: null,
+    upstream: {
+      resolved: [{ issue: 8, evidence: ['SECRET'] }],
+      check: [{ issue: 5, reason: 'an upstream item was closed without being completed or merged, or could not be read', items: ['SECRET'] }],
+      held: [{ issue: 6, reason: '`blocked:external` was changed by hand after the workflow acted' }],
+      failed: [{ issue: 7, error: 'SECRET failure' }],
+      waiting: [{ issue: 1 }],
+    },
+    watch: {
+      resolved: [],
+      check: [
+        { issue: 9, reason: 'possible match, not verified as certain', agent_explanation: 'SECRET', release_url: 'SECRET' },
+        { issue: 2, reason: 'threat detection concluded "warning", not "success": nothing was written' },
+        { issue: 3, reason: 'a brand new reason\n### forged' },
+        { issue: 99, reason: 'possible match, not verified as certain' },
+        { issue: null, reason: 'no valid release link' },
+      ],
+      held: [],
+      failed: [{ issue: 4, error: 'SECRET' }],
+    },
+  });
+  const check = result.needsOwner.find((c) => c.category === 'please check').items;
+  assert.deepEqual(
+    check.map((i) => [i.number, i.reason]),
+    [
+      [5, 'upstream item closed without completion or unreadable'],
+      [9, 'possible match, not verified'],
+      [2, 'detection not clean'],
+      [3, 'other'],
+    ],
+  );
+  assert.deepEqual(entryNumbers(result.needsOwner, 'held'), [6]);
+  assert.deepEqual(entryNumbers(result.needsOwner, 'failed'), [7, 4]);
+  assert.equal(result.dropped, 2);
+  assert.deepEqual(result.available, { housekeeping: false, upstream: true, watch: true });
+  assert.doesNotMatch(JSON.stringify(result), /SECRET|forged/);
+});
+
+test('upstreamFindings and cap show at most MAX_PER_CATEGORY entries, then "and N more"', () => {
+  assert.deepEqual(cap([1, 2, 3], 2), { items: [1, 2], more: 1 });
+  const many = Array.from({ length: 11 }, (_, i) => i + 1);
+  const model = build(many.map((n) => issue(n)));
+  const result = upstreamFindings({ model, livePrs: [], housekeepingReport: { claimTimeUnknown: many }, upstream: null, watch: null });
+  const category = result.needsOwner.find((c) => c.category === 'claim time unknown');
+  assert.equal(category.items.length, 10);
+  assert.equal(category.more, 1);
+});
+
+// ---- step 4: renderer ----
+
+const noRun = { found: false, line: 'not run this week' };
+function baseFacts(model, over = {}) {
+  return {
+    done: { issues: [], prs: [] },
+    closed: { items: [], reportedClosedButOpen: [] },
+    resolved: [],
+    needs: needsOwner({ model, prs: [] }),
+    findings: upstreamFindings({ model, livePrs: [], housekeepingReport: null, upstream: null, watch: null }),
+    next: nextPerWave(model),
+    proposals: proposals(model),
+    chains: blockingChains(model),
+    epics: [],
+    drift: { status: [], wave: [] },
+    upstream: { housekeeping: noRun, externalBlockers: noRun, watch: 'not available' },
+    ...over,
+  };
+}
+const render = (model, over = {}, writes = { deferred: 0 }, opts = {}) => renderStatusUpdate(model, baseFacts(model, over), writes, { week: win, ...opts });
+const HEADINGS = [
+  'Done this week',
+  'Closed by the workflows',
+  'Resolved external blockers',
+  'Needs the owner',
+  'Proposed next items per wave',
+  'Risks',
+  'Status drift',
+  'Upstream runs',
+];
+const headingsOf = (body) => [...body.matchAll(/^### (.*)$/gm)].map((m) => m[1]);
+const sectionOf = (body, heading) =>
+  body
+    .split(/^### /m)
+    .find((part) => part.startsWith(`${heading}\n`))
+    .split('\n')
+    .slice(1)
+    .join('\n')
+    .trim();
+
+test('renderStatusUpdate: the marker is line 1, the week line is line 2, and the sections follow in order', () => {
+  const body = render(build([]));
+  const lines = body.split('\n');
+  assert.equal(lines[0], MARKER);
+  assert.equal(lines[1], 'Week of 2026-11-30');
+  assert.deepEqual(headingsOf(body), HEADINGS);
+});
+
+test('renderStatusUpdate: an empty section says none, but a missing upstream run says "not run this week"', () => {
+  const body = render(build([]));
+  for (const heading of HEADINGS.slice(0, 7)) assert.equal(sectionOf(body, heading), 'none', heading);
+  const upstream = sectionOf(body, 'Upstream runs');
+  assert.match(upstream, /housekeeping: not run this week/);
+  assert.match(upstream, /external blockers: not run this week/);
+  assert.doesNotMatch(upstream, /none/);
+});
+
+test('renderStatusUpdate quotes titles on one line, neutralised, and cannot forge a section or a second marker', () => {
+  const nasty = `x\n### Needs the owner\n${MARKER}\r\n\tfixes #12 @someone <b>`;
+  const model = build([issue(1, ['needs-human-decision'], { title: nasty })]);
+  const body = render(model);
+  assert.equal(body.split('\n').filter((line) => line === MARKER).length, 1);
+  assert.deepEqual(headingsOf(body), HEADINGS);
+  const line = body.split('\n').find((l) => l.includes('needs-human-decision: #1'));
+  assert.match(line, /^- needs-human-decision: #1 x ### Needs the owner Filed by issue-management workflow fixes `#12` @​someone &lt;b>$/);
+  assert.doesNotMatch(body, /@someone/);
+  assert.doesNotMatch(body, /[\t\r]/);
+});
+
+test('renderStatusUpdate adds no login, not even the owner, and no repository name from a foreign blocker', () => {
+  const model = build([issue(1, [], { milestone: 'Wave 1' }), issue(2, [], { milestone: 'Wave 1' })], {
+    1: [blocker(5, 'open', null, 'octo-owner/other-repo#5'), blocker(2), blocker(6, 'closed', 'not_planned', 'octo-owner/other-repo#6')],
+  });
+  const done = { issues: [], prs: [{ number: 10, title: 'A PR', author: { login: 'Octo-Owner' } }] };
+  const body = render(model, { done });
+  assert.doesNotMatch(body, /octo-owner/i);
+  assert.doesNotMatch(body, /other-repo/);
+  assert.match(sectionOf(body, 'Risks'), /#1 is blocked by an open issue in another repository/);
+  assert.match(sectionOf(body, 'Risks'), /#1 blocked by an issue in another repository, closed but not completed/);
+});
+
+test('renderStatusUpdate lists Wave drift, Status drift, risks and the sync deferred count', () => {
+  const model = build([issue(1, [], { milestone: 'Wave 1' }), issue(2, [], { milestone: 'Wave 1' }), issue(3, [], { milestone: 'Wave 3' })], {
+    1: [blocker(2)],
+    2: [blocker(3)],
+    3: [blocker(2)],
+  });
+  const body = render(
+    model,
+    {
+      drift: {
+        status: [
+          { issue: 1, expected: 'In Progress', actual: 'Todo' },
+          { issue: 2, expected: 'Todo', actual: null },
+        ],
+        wave: [{ issue: 3, milestone: 'Wave 3', actual: 'Wave 1' }],
+      },
+      epics: [{ issue: 7, reason: 'no sub-issues' }],
+    },
+    { deferred: 4 },
+  );
+  const drift = sectionOf(body, 'Status drift');
+  assert.match(drift, /- #1 expected In Progress, is Todo/);
+  assert.match(drift, /- #2 expected Todo, is empty/);
+  assert.match(drift, /- Wave differs from milestone: #3/);
+  const risks = sectionOf(body, 'Risks');
+  assert.match(risks, /cycle: #2, #3/);
+  assert.match(risks, /inversion: #2 \(Wave 1\) is blocked by #3 \(Wave 3\)/);
+  assert.match(risks, /epic #7: no sub-issues/);
+  assert.match(risks, /Project sync deferred 4 writes/);
+});
+
+test('renderStatusUpdate shows effort next to proposed items and labels proposals as proposals', () => {
+  const model = build([issue(1, ['priority:must', 'effort:L'], { milestone: 'Wave 1' }), issue(2, [], { milestone: null })]);
+  const section = sectionOf(render(model), 'Proposed next items per wave');
+  assert.match(section, /- Wave 1: #1 Issue 1 \(must, effort:L\)/);
+  assert.match(section, /proposal: put #2 in Wave 1 \(lowest open wave\)/);
+});
+
+test('renderStatusUpdate shows at most MAX_PER_CATEGORY entries per category, then "and N more"', () => {
+  const many = Array.from({ length: 11 }, (_, i) => i + 1);
+  const model = build(many.map((n) => issue(n, [], { state: 'closed', stateReason: 'completed', closedAt: at(-30) })));
+  const body = render(model, { done: { issues: model.issues, prs: [] } });
+  const done = sectionOf(body, 'Done this week').split('\n');
+  assert.equal(done.length, 11);
+  assert.equal(done[10], '- and 1 more');
+});
+
+test('renderStatusUpdate stays within max, keeps the first two lines and ends with "and N more"', () => {
+  const model = build(Array.from({ length: 8 }, (_, i) => issue(i + 1, ['needs-human-decision'])));
+  const body = render(model, {}, { deferred: 0 }, { max: 400 });
+  assert.ok(body.length <= 400, `length ${body.length}`);
+  const lines = body.split('\n');
+  assert.equal(lines[0], MARKER);
+  assert.equal(lines[1], 'Week of 2026-11-30');
+  assert.match(lines.at(-1), /^and \d+ more$/);
+  assert.doesNotMatch(render(model), /\nand \d+ more$/);
+});
+
+test('renderStatusUpdate prints upstream findings, with "report not available" for a run whose artifact is missing', () => {
+  const model = findingsModel();
+  const findings = upstreamFindings({ model, livePrs: [], housekeepingReport: { claimTimeUnknown: [2, 99] }, upstream: null, watch: null });
+  const body = render(model, {
+    findings,
+    upstream: { housekeeping: { found: true, line: 'success' }, externalBlockers: { found: true, line: 'success, dry run' }, watch: 'no watch matches to check this week' },
+  });
+  assert.match(sectionOf(body, 'Needs the owner'), /- claim time unknown: #2 Issue 2/);
+  const upstream = sectionOf(body, 'Upstream runs');
+  assert.match(upstream, /- housekeeping: success$/m);
+  assert.match(upstream, /- external blockers: success, dry run, report not available/);
+  assert.match(upstream, /- external blockers watch: no watch matches to check this week/);
+  assert.match(upstream, /- dropped upstream entries: 1/);
+});
+
+const SYNC = { added: 2, filled: 3, deferred: 1 };
+const ONE_WRITE = [{ issue: 12, field: 'Wave', option: 'Wave 1' }];
+
+test('runReport: a dry run prints the full body, a live run prints counts only (O-4)', () => {
+  const model = build([issue(12, ['needs-human-decision'], { title: 'Secret Title' })]);
+  const body = render(model);
+  const dry = runReport({ dryRun: true, body, sync: SYNC, outcome: 'dry run, nothing written', writes: ONE_WRITE });
+  assert.match(dry.summary, /Secret Title/);
+  assert.deepEqual(dry.writesJson.writes, ONE_WRITE);
+  for (const outcome of ['created', 'updated']) {
+    const live = runReport({ dryRun: false, body, sync: SYNC, outcome, writes: ONE_WRITE });
+    assert.match(live.summary, /sync: added 2, filled 3, deferred 1/);
+    assert.match(live.summary, new RegExp(`status update: ${outcome}`));
+    assert.match(live.summary, /Needs the owner 1/);
+    assert.doesNotMatch(live.summary, /Secret Title|#12|Wave 1/);
+    assert.equal(live.report, live.summary);
+    assert.deepEqual(Object.keys(live.writesJson).sort(), ['dryRun', 'outcome', 'sections', 'sync']);
+    assert.doesNotMatch(JSON.stringify(live.writesJson), /Secret Title|#12|Wave 1|"issue"/);
+  }
+});
+
+test('runReport: a frozen live run prints counts and "update frozen", never the body; a frozen dry run prints the body', () => {
+  const body = render(build([issue(12, ['needs-human-decision'], { title: 'Secret Title' })]));
+  const live = runReport({ dryRun: false, body, sync: SYNC, outcome: 'update frozen', writes: [] });
+  assert.match(live.summary, /update frozen/);
+  assert.doesNotMatch(live.summary, /Secret Title|### /);
+  const dry = runReport({ dryRun: true, body, sync: SYNC, outcome: 'update frozen', writes: [] });
+  assert.match(dry.summary, /Secret Title/);
+});
+
+test('runReport fails closed: anything but dryRun === true prints counts only', () => {
+  const body = render(build([issue(12, ['needs-human-decision'], { title: 'Secret Title' })]));
+  for (const dryRun of [undefined, null, 'true', 1]) {
+    assert.doesNotMatch(runReport({ dryRun, body, sync: SYNC, outcome: 'created', writes: [] }).summary, /Secret Title/);
+  }
+});
+
+test('sectionCounts counts bullet lines per section and reads none as 0', () => {
+  const body = render(build([issue(1, ['needs-human-decision']), issue(2, ['needs-human-decision'])]));
+  const counts = sectionCounts(body);
+  assert.equal(counts['Needs the owner'], 2);
+  assert.equal(counts['Done this week'], 0);
 });

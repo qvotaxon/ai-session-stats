@@ -9,14 +9,15 @@
 //            against the gates below, and writes labels before comments. It closes nothing: duplicates belong to the
 //            weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
 //   project  After `apply` (own job, the only one that holds the Project token). Adds the owner's open issues to the
-//            backlog Project and fills Status, Priority and Effort where the field is empty. No agent output is an
-//            input: the values come from the issue's labels.
+//            backlog Project and fills Priority and Effort where the field is empty. It never writes Status: the
+//            Project's built-in automations own it (issue #294). No agent output is an input: the values come from
+//            the issue's labels.
 //
 // Gates (ADR-0018, "Enforcement"):
 //   1  every target is an open issue authored by the repository owner (epics get no label triage);
 //   2  (closures: not used by this workflow)
 //   3  no label change touches a label the owner changed by hand (gateFromEvents);
-//   4  Project writes set only Status, Priority and Effort, only where the field is empty (planProjectFields);
+//   4  Project writes set only Priority and Effort, only where the field is empty, never Status (planProjectFields);
 //   5  every Project write goes to the backlog Project, built from the owner and a fixed number and checked against
 //      the URL the API returns (backlogProjectUrl). The agent never names a Project: it has no Project output.
 // The detection verdict must be exactly "success" before `apply` writes anything.
@@ -42,7 +43,7 @@ export const CLEAN_DETECTION = 'success';
 const FAMILIES = ['type', 'area', 'priority', 'effort'];
 const SINGLE_VALUED = new Set(['type', 'priority', 'effort']);
 const NEVER_ASSIGN = new Set(['type:epic']);
-const PROJECT_FIELDS = new Set(['Status', 'Priority', 'Effort']);
+const PROJECT_FIELDS = new Set(['Priority', 'Effort']);
 const MAX_CANDIDATES = 15;
 const MAX_BODY_CHARS = 3000;
 const MAX_AREA_LABELS = 3;
@@ -232,7 +233,6 @@ export function planProjectFields({ current, labels, fields }) {
     return found.length === 1 ? found[0].slice(prefix.length) : null;
   };
   const wanted = [
-    ['Status', 'Todo'],
     ['Priority', only('priority:')],
     ['Effort', only('effort:')],
   ];
@@ -490,8 +490,7 @@ export function syncProject(outDir) {
         } else if (!item) {
           result.wouldAdd = true;
         }
-        const writes = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });
-        for (const write of writes) {
+        const writes = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });        for (const write of writes) {
           if (!dryRun) {
             ghJson(['api', 'graphql', '-f', `query=${SET_MUTATION}`, '-f', `projectId=${project.id}`, '-f', `itemId=${item.id}`, '-f', `fieldId=${write.fieldId}`, '-f', `optionId=${write.optionId}`], token);
           }

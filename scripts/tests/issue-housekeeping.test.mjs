@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 
 import {
   MARKER,
@@ -296,4 +297,16 @@ test('the events filter keeps its jq interpolation and the output lines are pars
   assert.deepEqual(parseEventLines('reopened 2026-12-05T10:00:00Z\r\n'), { reopened: true, claimedAt: null });
   // What jq printed before the fix, with no interpolation: it must not read as an event.
   assert.deepEqual(parseEventLines('(.event) (.created_at)'), { reopened: false, claimedAt: null });
+});
+
+test('workflow shape: the compiled housekeeping lock has no step that can open an issue without the marker', () => {
+  const root = new URL('../../.github/workflows/', import.meta.url);
+  const md = readFileSync(new URL('issue-housekeeping.md', root), 'utf8');
+  const lock = readFileSync(new URL('issue-housekeeping.lock.yml', root), 'utf8');
+  assert.match(md, /report-failed-jobs: false/);
+  assert.match(md, /report-as-issue: false/);
+  assert.equal(lock.includes('Report failed jobs'), false);
+  assert.equal(lock.includes('Log detection run'), false);
+  const conclusion = lock.slice(lock.indexOf('\n  conclusion:'), lock.indexOf('\n  detection:'));
+  assert.doesNotMatch(conclusion, /issues: write/);
 });

@@ -9,8 +9,12 @@
 // still blocks, a blocker closed for any reason but `completed` is reported, and a pull request without a clear
 // `isCrossRepository === false` is not the owner's.
 
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ghApi as dependenciesApi } from './issue-dependencies.mjs';
 import { prReferencesIssue } from './issue-housekeeping.mjs';
-import { MARKER, agentReadyCandidate, missingSections, sanitizeText } from './issue-triage.mjs';
+import { MARKER, agentReadyCandidate, backlogProjectUrl, eligibleForProject, missingSections, planProjectFields, resolveDryRun, sanitizeText } from './issue-triage.mjs';
 
 // Q7 thresholds. The status update and its tests read them from here.
 export const EPIC_STALE_WEEKS = 4;
@@ -523,7 +527,7 @@ function fit(lines, max) {
 }
 
 // facts: { done, closed, resolved, needs, findings, next, proposals, chains, epics, drift, upstream }, built from
-// the functions above. writes: { deferred } of the sync. Line 1 is the marker; every quoted string passes safe().
+// the functions above. writes: { sync, lines } of the sync (see syncLine; lines are its per-item lines). Line 1 is the marker; every quoted string passes safe().
 export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_CHARS }) {
   const lines = [MARKER, `Week of ${week.startDate}`, ''];
   const section = (heading, body) => lines.push(`### ${heading}`, ...(body.length ? body : ['none']), '');
@@ -563,7 +567,7 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...bullets(null, facts.chains.closedNotCompleted, (item) => `#${item.issue} blocked by ${refText(item.blocker)}, closed but not completed`),
     ...bullets(null, facts.epics, (item) => `epic #${item.issue}: ${item.reason}`),
     ...findings.risks.flatMap(findingLines),
-    ...(writes.deferred > 0 ? [`- Project sync deferred ${writes.deferred} writes (budget of ${MAX_PROJECT_WRITES} reached)`] : []),
+    ...(writes.sync?.deferred > 0 ? [`- Project sync deferred ${writes.sync.deferred} writes (budget of ${MAX_PROJECT_WRITES} reached)`] : []),
   ]);
   section('Status drift', [
     ...bullets(null, facts.drift.status, (item) => `#${item.issue} expected ${safe(item.expected)}, is ${item.actual ? safe(item.actual) : 'empty'}`),
@@ -576,7 +580,18 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     `- external blockers watch: ${upstream.watch}`,
     ...(findings.dropped > 0 ? [`- dropped upstream entries: ${findings.dropped}`] : []),
   ]);
-  return fit(lines, max);
+  // The rollback record comes last and is reserved first, so the cap only ever cuts the sections above it.
+  const tail = ['### Project writes', `- ${syncLine(writes.sync)}`, ...writes.lines.map((line) => `- ${safe(line)}`), ''].join('\n');
+  const head = fit(lines, max - tail.length - 2).replace(/\n*$/, '\n');
+  return `${head}\n${tail}`;
+}
+
+// sync: null (no result), or { state: 'complete' | 'incomplete' | 'not available', added, filled, deferred, failed,
+// unmatched }. A missing or incomplete sync never reads as zero counts.
+export function syncLine(sync) {
+  if (!sync || sync.state === 'not available') return 'sync: not available';
+  const counts = `added ${sync.added}, filled ${sync.filled}, deferred ${sync.deferred}, failed ${sync.failed}${sync.unmatched > 0 ? `, unmatched ${sync.unmatched}` : ''}`;
+  return sync.state === 'incomplete' ? `sync: incomplete, ${counts}` : `sync: ${counts}`;
 }
 
 // Bullet lines per section of a rendered body; "none" counts as 0.
@@ -598,10 +613,10 @@ export function sectionCounts(body) {
 // counts only. The caller takes `dryRun` from resolveDryRun, never from the event name.
 export function runReport({ dryRun, body, sync, outcome, writes }) {
   const sections = sectionCounts(body);
-  const counts = { added: Number(sync.added) || 0, filled: Number(sync.filled) || 0, deferred: Number(sync.deferred) || 0 };
+  const counts = sync ?? { state: 'not available' };
   const head = [
     `sections: ${Object.entries(sections).map(([heading, count]) => `${heading} ${count}`).join(', ')}`,
-    `sync: added ${counts.added}, filled ${counts.filled}, deferred ${counts.deferred}`,
+    syncLine(counts),
     `status update: ${outcome}`,
   ];
   if (dryRun === true) {
@@ -609,4 +624,526 @@ export function runReport({ dryRun, body, sync, outcome, writes }) {
   }
   const summary = head.join('\n');
   return { summary, report: summary, writesJson: { dryRun: false, sections, sync: counts, outcome } };
+}
+
+// ---- GitHub access (step 5 and 5b) ----
+//
+// Every call goes through one injectable runner. A failed call becomes a PlanningError with a fixed message and a
+// fixed class: the text of the underlying error (it can hold a body, a title or an argument) is never kept or logged.
+
+export class PlanningError extends Error {
+  constructor(message, errorClass = 'error') {
+    super(message);
+    this.name = 'PlanningError';
+    this.errorClass = errorClass;
+  }
+}
+// Failures of one call. A sync counts them and goes on; every other PlanningError stops the run.
+const COUNTED_FAILURES = new Set(['gh-failed', 'api-errors', 'unreadable', 'read-failed']);
+
+export const UPSTREAM_WORKFLOWS = Object.freeze(['issue-housekeeping.lock.yml', 'issue-external-blockers.lock.yml']);
+// The only files a run uploads. `sync-items.json` and `model.json` are not among them.
+export const UPLOAD_PATHS = Object.freeze(['report.md', 'writes.json']);
+
+function defaultRunner(args, { input, token } = {}) {
+  const env = token ? { ...process.env, GH_TOKEN: token } : process.env;
+  return execFileSync('gh', args, { encoding: 'utf8', input, maxBuffer: 1 << 26, stdio: ['pipe', 'pipe', 'pipe'], env });
+}
+let runner = defaultRunner;
+// Tests replace the `gh` runner to see which calls a command makes; nothing else uses this.
+export function setPlanningRunner(replacement) {
+  runner = replacement ?? defaultRunner;
+}
+
+function ghJson(args, options = {}) {
+  let text;
+  try {
+    text = runner(args, options);
+  } catch (error) {
+    throw error instanceof PlanningError ? error : new PlanningError('a gh call failed', 'gh-failed');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new PlanningError('gh returned output that is not JSON', 'unreadable');
+  }
+  if (parsed?.errors) throw new PlanningError('the API returned errors', 'api-errors');
+  return parsed;
+}
+
+// The owner does not start with a dot and the name is not `.` or `..`, so the value cannot climb out of `repos/`.
+const GITHUB_REPOSITORY = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
+
+// env: the workflow's environment. EVENT_NAME must be one of the two events that start the run; anything else
+// throws before a single call, so resolveDryRun is never reached with a missing event name.
+export function readPlanningEnv(env) {
+  const eventName = env.EVENT_NAME;
+  if (eventName !== 'schedule' && eventName !== 'workflow_dispatch') throw new PlanningError('EVENT_NAME must be schedule or workflow_dispatch', 'env');
+  const need = (name) => {
+    if (!env[name]) throw new PlanningError(`${name} is required`, 'env');
+    return env[name];
+  };
+  const repository = need('GITHUB_REPOSITORY');
+  if (!GITHUB_REPOSITORY.test(repository)) throw new PlanningError('GITHUB_REPOSITORY is not owner/name', 'env');
+  return {
+    eventName,
+    dryRun: resolveDryRun({ eventName, inputDryRun: env.INPUT_DRY_RUN, varDryRun: env.VAR_DRY_RUN }),
+    repository,
+    owner: need('REPO_OWNER'),
+    projectNumber: need('PROJECT_NUMBER'),
+    token: need('GH_PROJECT_TOKEN'),
+  };
+}
+
+// ---- the backlog Project ----
+
+const PROJECT_QUERY =
+  'query($login:String!,$number:Int!,$cursor:String){user(login:$login){projectV2(number:$number){id url ' +
+  'fields(first:50){nodes{... on ProjectV2SingleSelectField{id name options{id name}}}} ' +
+  'items(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{id isArchived content{... on Issue{number repository{nameWithOwner}}} ' +
+  'fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}}}}}}}}';
+const ITEM_VALUES_QUERY =
+  'query($id:ID!){node(id:$id){... on ProjectV2Item{fieldValues(first:20){nodes{... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}}}}}}';
+const STATUS_UPDATES_QUERY =
+  'query($id:ID!,$cursor:String){node(id:$id){... on ProjectV2{statusUpdates(first:20,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{id body startDate createdAt}}}}}';
+const ADD_ITEM = 'mutation($projectId:ID!,$contentId:ID!){addProjectV2ItemById(input:{projectId:$projectId,contentId:$contentId}){item{id}}}';
+const SET_FIELD =
+  'mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!,$optionId:String!){updateProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId,value:{singleSelectOptionId:$optionId}}){projectV2Item{id}}}';
+const CREATE_STATUS_UPDATE = 'mutation($input:CreateProjectV2StatusUpdateInput!){createProjectV2StatusUpdate(input:$input){statusUpdate{id}}}';
+const UPDATE_STATUS_UPDATE = 'mutation($input:UpdateProjectV2StatusUpdateInput!){updateProjectV2StatusUpdate(input:$input){statusUpdate{id}}}';
+// The allowlist: no other mutation string exists in this file. Status is never written to an item, and a status
+// update carries no `status` value.
+export const MUTATIONS = Object.freeze([ADD_ITEM, SET_FIELD, CREATE_STATUS_UPDATE, UPDATE_STATUS_UPDATE]);
+
+const valuesOf = (nodes) => Object.fromEntries((nodes ?? []).filter((node) => node?.field?.name).map((node) => [node.field.name, node.name]));
+
+// Gate 5 runs on the first page, before anything else is read or written. Returns { id, url, fields, items }:
+// fields is name -> { id, options: name -> id }; items is issue number -> { id, archived, values } for this repository.
+export function readBacklogProject({ token, owner, number, repository }) {
+  let expectedUrl;
+  try {
+    expectedUrl = backlogProjectUrl(owner, number);
+  } catch {
+    throw new PlanningError('the owner or the Project number is not valid', 'env');
+  }
+  let cursor = '';
+  let project = null;
+  const items = new Map();
+  for (;;) {
+    const args = ['api', 'graphql', '-f', `query=${PROJECT_QUERY}`, '-f', `login=${owner}`, '-F', `number=${Number(number)}`];
+    if (cursor) args.push('-f', `cursor=${cursor}`);
+    const page = ghJson(args, { token })?.data?.user?.projectV2;
+    if (!page?.items?.nodes || !page.fields?.nodes) throw new PlanningError('the Project could not be read', 'read-failed');
+    if (project === null) {
+      if (page.url !== expectedUrl) throw new PlanningError('the Project is not the backlog Project', 'wrong-project');
+      project = { id: page.id, url: page.url, fieldNodes: page.fields.nodes };
+    }
+    for (const node of page.items.nodes) {
+      const content = node.content;
+      if (content?.number && String(content.repository?.nameWithOwner ?? '').toLowerCase() === repository.toLowerCase()) {
+        items.set(content.number, { id: node.id, archived: node.isArchived === true, values: valuesOf(node.fieldValues?.nodes) });
+      }
+    }
+    if (!page.items.pageInfo?.hasNextPage) break;
+    cursor = page.items.pageInfo.endCursor;
+  }
+  const fields = Object.fromEntries(
+    project.fieldNodes
+      .filter((field) => field?.name && field.options)
+      .map((field) => [field.name, { id: field.id, options: Object.fromEntries(field.options.map((option) => [option.name, option.id])) }]),
+  );
+  return { id: project.id, url: project.url, fields, items };
+}
+
+// Maps a raw REST issue to the shape triage's helpers read (`author`, `labels` as names, `isPullRequest`).
+export function normaliseIssue(raw) {
+  return {
+    number: raw.number,
+    title: raw.title ?? '',
+    body: raw.body ?? '',
+    labels: (raw.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name)),
+    author: raw.user?.login ?? null,
+    state: raw.state,
+    stateReason: raw.state_reason ?? null,
+    closedAt: raw.closed_at ?? null,
+    milestone: raw.milestone?.title ?? null,
+    nodeId: raw.node_id,
+    isPullRequest: Boolean(raw.pull_request),
+  };
+}
+
+const MILESTONE_WAVE = /^Wave [0-9]+$/;
+
+// Plans the writes of the sync from live issues and the Project. Gate 1 (eligibleForProject) decides which issues
+// count; an archived item is left alone. Status is never planned: it is not passed to the planner, and a Status write
+// the planner returns anyway is dropped. Wave is filled from an exact milestone, only when empty.
+//   adds: issues without an item; fills: Priority, Effort and Wave of an empty field; unmatched: milestones named
+//   "Wave N" that are not an option of the Project's Wave field.
+export function planSync({ issues, project, owner, planner = planProjectFields }) {
+  const fields = Object.fromEntries(Object.entries(project.fields).filter(([name]) => name !== 'Status'));
+  const waveOptions = fields.Wave?.options ?? {};
+  const adds = [];
+  const fills = [];
+  let unmatched = 0;
+  const eligible = issues.filter((issue) => eligibleForProject(issue, owner)).sort((a, b) => a.number - b.number);
+  for (const issue of eligible) {
+    const item = project.items.get(issue.number);
+    if (item?.archived) continue;
+    if (!item) adds.push({ issue: issue.number, nodeId: issue.nodeId });
+    const current = item?.values ?? {};
+    const writes = planner({ current, labels: issue.labels, fields }).filter((write) => write.field !== 'Status');
+    if (MILESTONE_WAVE.test(String(issue.milestone ?? '')) && !current.Wave) {
+      const wave = waveOf(issue.milestone, Object.keys(waveOptions));
+      if (wave) writes.push({ field: 'Wave', option: wave, fieldId: fields.Wave.id, optionId: waveOptions[wave] });
+      else unmatched += 1;
+    }
+    for (const write of writes) fills.push({ issue: issue.number, ...write });
+  }
+  return { adds, fills, unmatched };
+}
+
+// One budget of MAX_PROJECT_WRITES attempts for adds and fills together, adds first, then fills in issue order. A
+// failed attempt counts. A fill is read live first, and skipped when the field has a value by now. In a dry run
+// nothing is sent and the same plan gives the same counts. `result` is filled in place, so a run that stops half way
+// still has its counts.
+function applySync({ plan, project, token, dryRun, result }) {
+  let attempts = 0;
+  const deferred = [];
+  const itemIds = new Map([...project.items].map(([number, item]) => [number, item.id]));
+  const failure = (error) => {
+    if (error instanceof PlanningError && !COUNTED_FAILURES.has(error.errorClass)) throw error;
+    result.failed += 1;
+    result.errorClass ??= error instanceof PlanningError ? error.errorClass : 'gh-failed';
+  };
+  result.unmatched = plan.unmatched;
+
+  for (const add of plan.adds) {
+    if (attempts >= MAX_PROJECT_WRITES) {
+      deferred.push(add.issue);
+      continue;
+    }
+    attempts += 1;
+    if (dryRun) {
+      result.added += 1;
+      result.lines.push(`#${add.issue} would add`);
+      continue;
+    }
+    try {
+      const id = ghJson(['api', 'graphql', '-f', `query=${ADD_ITEM}`, '-f', `projectId=${project.id}`, '-f', `contentId=${add.nodeId}`], { token })?.data?.addProjectV2ItemById?.item?.id;
+      if (!id) throw new PlanningError('the item could not be added', 'api-errors');
+      itemIds.set(add.issue, id);
+      result.added += 1;
+      result.addedNumbers.push(add.issue);
+      result.lines.push(`#${add.issue} added`);
+    } catch (error) {
+      failure(error);
+    }
+  }
+
+  for (const fill of plan.fills) {
+    if (attempts >= MAX_PROJECT_WRITES) {
+      deferred.push(fill.issue);
+      continue;
+    }
+    if (dryRun) {
+      attempts += 1;
+      result.filled += 1;
+      result.lines.push(`#${fill.issue} would fill ${fill.field}=${fill.option}`);
+      continue;
+    }
+    const itemId = itemIds.get(fill.issue);
+    // No item: its add failed, and that failure is already counted.
+    if (!itemId) continue;
+    try {
+      const live = ghJson(['api', 'graphql', '-f', `query=${ITEM_VALUES_QUERY}`, '-f', `id=${itemId}`], { token })?.data?.node?.fieldValues?.nodes;
+      if (!live) throw new PlanningError('the item could not be read', 'read-failed');
+      if (valuesOf(live)[fill.field]) continue;
+    } catch (error) {
+      attempts += 1;
+      failure(error);
+      continue;
+    }
+    attempts += 1;
+    try {
+      ghJson(
+        ['api', 'graphql', '-f', `query=${SET_FIELD}`, '-f', `projectId=${project.id}`, '-f', `itemId=${itemId}`, '-f', `fieldId=${fill.fieldId}`, '-f', `optionId=${fill.optionId}`],
+        { token },
+      );
+      result.filled += 1;
+      result.lines.push(`#${fill.issue} ${fill.field}=${fill.option}`);
+    } catch (error) {
+      failure(error);
+    }
+  }
+  result.deferred = deferred.length;
+  if (deferred.length > 0) result.lines.push(`deferred: ${[...new Set(deferred)].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
+}
+
+// The `sync` command. Re-lists the issues live and reads the Project live: nothing comes from model.json. Results
+// are written in `finally`, with `complete: false` unless the run got to its end. The per-item lines go to
+// sync-items.json, which is never uploaded; writes.json carries counts only (and the lines in a dry run).
+export function runSync({ env, outDir }) {
+  const config = readPlanningEnv(env);
+  mkdirSync(outDir, { recursive: true });
+  const result = { added: 0, filled: 0, deferred: 0, failed: 0, unmatched: 0, errorClass: null, lines: [], addedNumbers: [] };
+  let complete = false;
+  try {
+    const project = readBacklogProject({ token: config.token, owner: config.owner, number: config.projectNumber, repository: config.repository });
+    const issues = listOwnerIssues({ repository: config.repository, owner: config.owner });
+    applySync({ plan: planSync({ issues, project, owner: config.owner }), project, token: config.token, dryRun: config.dryRun, result });
+    complete = true;
+  } catch (error) {
+    result.errorClass ??= error instanceof PlanningError ? error.errorClass : 'error';
+    throw error;
+  } finally {
+    const { added, filled, deferred, failed, unmatched, errorClass } = result;
+    const sync = { complete, state: complete ? 'complete' : 'incomplete', added, filled, deferred, failed, unmatched, errorClass };
+    writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(config.dryRun ? { writes: result.lines } : {}) }, null, 2));
+    writeFileSync(join(outDir, 'sync-items.json'), JSON.stringify({ lines: result.lines, added: result.addedNumbers }));
+  }
+  return { state: 'complete', added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched };
+}
+
+// ---- the status update ----
+
+// window: the collected week { weekStart, weekEnd, startDate }. Posting period: [weekEnd, weekEnd + 7 days). A
+// matching update is changed only during the first 24 hours of it; later it is frozen. A deleted update is created
+// again inside the period.
+export function postingDecision({ now, window, existing }) {
+  const since = new Date(now).getTime() - window.weekEnd.getTime();
+  if (since < 0 || since >= 7 * DAY) return 'outside posting period';
+  if (!existing) return 'create';
+  return since < DAY ? 'update' : 'frozen';
+}
+
+// An update is this week's only when it carries the marker on line 1, `Week of <startDate>` on line 2 and the same
+// startDate. A stored body may use CRLF.
+export function findThisWeeksUpdate(updates, window) {
+  return updates.find((update) => {
+    const lines = String(update?.body ?? '').split(/\r?\n/);
+    return lines[0] === MARKER && lines[1] === `Week of ${window.startDate}` && String(update.startDate ?? '').slice(0, 10) === window.startDate;
+  });
+}
+
+// Newest first. Reading stops after the first page that reaches an update older than the week. A failed or partial
+// read throws, so nothing is created or updated on a guess.
+function readStatusUpdates({ token, projectId, window }) {
+  const updates = [];
+  let cursor = '';
+  for (;;) {
+    const args = ['api', 'graphql', '-f', `query=${STATUS_UPDATES_QUERY}`, '-f', `id=${projectId}`];
+    if (cursor) args.push('-f', `cursor=${cursor}`);
+    const page = ghJson(args, { token })?.data?.node?.statusUpdates;
+    if (!Array.isArray(page?.nodes) || typeof page.pageInfo?.hasNextPage !== 'boolean') throw new PlanningError('the status updates could not be read', 'read-failed');
+    updates.push(...page.nodes);
+    const reachedOlder = page.nodes.some((node) => Date.parse(node.createdAt) < window.weekStart.getTime());
+    if (!page.pageInfo.hasNextPage || reachedOlder) return updates;
+    if (!page.pageInfo.endCursor) throw new PlanningError('a status updates page has no cursor', 'read-failed');
+    cursor = page.pageInfo.endCursor;
+  }
+}
+
+// The body goes in on stdin as JSON, never in argv. One attempt, no value for `status`, no retry.
+function sendStatusUpdate({ token, query, input }) {
+  try {
+    ghJson(['api', 'graphql', '--input', '-'], { token, input: JSON.stringify({ query, variables: { input } }) });
+  } catch {
+    throw new PlanningError('the status update could not be written', 'gh-failed');
+  }
+}
+
+const COLLECTED_VERSION = 1;
+
+// What `collect` leaves in model.json. The status step reads it back with loadCollected.
+export function serializeCollected({ window, model, prs, facts }) {
+  return {
+    version: COLLECTED_VERSION,
+    owner: model.owner,
+    window: { weekStart: window.weekStart.toISOString(), weekEnd: window.weekEnd.toISOString(), startDate: window.startDate },
+    nodes: model.issues,
+    prs,
+    facts,
+  };
+}
+
+function loadCollected(path, owner) {
+  let data;
+  try {
+    data = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new PlanningError('model.json could not be read', 'input');
+  }
+  const weekStart = new Date(data?.window?.weekStart);
+  const weekEnd = new Date(data?.window?.weekEnd);
+  const valid =
+    data?.version === COLLECTED_VERSION &&
+    sameLogin(data.owner, owner) &&
+    Array.isArray(data.nodes) &&
+    Array.isArray(data.prs) &&
+    typeof data.facts === 'object' &&
+    data.facts !== null &&
+    typeof data.window.startDate === 'string' &&
+    !Number.isNaN(weekStart.getTime()) &&
+    !Number.isNaN(weekEnd.getTime());
+  if (!valid) throw new PlanningError('model.json is not valid for this run', 'input');
+  const nodes = data.nodes;
+  return {
+    model: { owner: data.owner, issues: nodes, open: nodes.filter((node) => node.state === 'open'), byNumber: new Map(nodes.map((node) => [node.number, node])) },
+    prs: data.prs,
+    facts: data.facts,
+    window: { weekStart, weekEnd, startDate: data.window.startDate },
+  };
+}
+
+const readJsonOrNull = (path) => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+// The sync's counts as writes.json holds them, or { state: 'not available' } for a missing or unreadable result.
+function syncFromWrites(prior) {
+  const sync = prior?.sync;
+  const counts = ['added', 'filled', 'deferred', 'failed', 'unmatched'];
+  if (!sync || !counts.every((key) => Number.isInteger(sync[key]))) return { state: 'not available' };
+  return { state: sync.complete === true ? 'complete' : 'incomplete', ...Object.fromEntries(counts.map((key) => [key, sync[key]])) };
+}
+
+// The `status-update` command: gate 5, drift from the live Project, the body, and at most one create or update.
+// A dry run writes nothing to GitHub. A failed run still leaves report.md and writes.json, with the sync's own
+// result untouched.
+export function runStatusUpdate({ env, outDir, now = new Date() }) {
+  const config = readPlanningEnv(env);
+  mkdirSync(outDir, { recursive: true });
+  const prior = readJsonOrNull(join(outDir, 'writes.json')) ?? {};
+  const sync = syncFromWrites(prior);
+  let report = null;
+  let outcome = 'failed';
+  try {
+    const collected = loadCollected(join(outDir, 'model.json'), config.owner);
+    const project = readBacklogProject({ token: config.token, owner: config.owner, number: config.projectNumber, repository: config.repository });
+    const synced = readJsonOrNull(join(outDir, 'sync-items.json')) ?? {};
+    const lines = Array.isArray(synced.lines) ? synced.lines.filter((line) => typeof line === 'string') : [];
+    // An item the sync added in this run still has its built-in Status to come: not drift.
+    const addedNow = new Set(Array.isArray(synced.added) ? synced.added : []);
+    const values = Object.fromEntries(
+      [...project.items].filter(([number, item]) => !item.archived && !addedNow.has(number)).map(([number, item]) => [number, { Status: item.values.Status, Wave: item.values.Wave }]),
+    );
+    const facts = { ...collected.facts, drift: statusDrift({ model: collected.model, prs: collected.prs, project: values }) };
+    const body = renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window });
+    if (config.dryRun) {
+      outcome = 'dry run, nothing written';
+    } else {
+      const existing = findThisWeeksUpdate(readStatusUpdates({ token: config.token, projectId: project.id, window: collected.window }), collected.window);
+      const decision = postingDecision({ now, window: collected.window, existing });
+      if (decision === 'update') {
+        sendStatusUpdate({ token: config.token, query: UPDATE_STATUS_UPDATE, input: { statusUpdateId: existing.id, body } });
+        outcome = 'updated';
+      } else if (decision === 'create') {
+        sendStatusUpdate({ token: config.token, query: CREATE_STATUS_UPDATE, input: { projectId: project.id, body, startDate: collected.window.startDate } });
+        outcome = 'created';
+      } else {
+        outcome = decision === 'frozen' ? 'update frozen' : decision;
+      }
+    }
+    report = runReport({ dryRun: config.dryRun, body, sync, outcome, writes: lines });
+    return { outcome, summary: report.summary };
+  } finally {
+    writeFileSync(join(outDir, 'report.md'), report?.report ?? `${syncLine(sync)}\nstatus update: ${outcome}`);
+    const base = report?.writesJson ?? { dryRun: config.dryRun };
+    writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ ...prior, ...base, sync: sync.state === 'not available' ? sync : prior.sync, status: outcome }, null, 2));
+  }
+}
+
+// ---- collect: the REST access layer (step 5b) ----
+
+const zulu = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+const restPages = (path) => ghJson(['api', '--paginate', '--slurp', path]).flat();
+const restOne = (path) => ghJson(['api', path]);
+
+// Open issues of the owner, and with a window also the issues closed inside it. Pull requests stay in, flagged.
+export function listOwnerIssues({ repository, owner, window }) {
+  const creator = encodeURIComponent(owner);
+  const open = restPages(`repos/${repository}/issues?state=open&creator=${creator}&per_page=100`).map(normaliseIssue);
+  if (!window) return open;
+  const closed = restPages(`repos/${repository}/issues?state=closed&creator=${creator}&since=${zulu(window.weekStart)}&per_page=100`)
+    .map(normaliseIssue)
+    .filter((issue) => inWindow(issue.closedAt, window));
+  return [...open, ...closed];
+}
+
+// Native blockers, as `toBlocker` of the dependencies helper returns them. `api` is injectable for tests.
+export async function listBlockedBy({ repository, number, api = dependenciesApi(repository) }) {
+  return api.blockedBy(number);
+}
+
+export function listSubIssues({ repository, number }) {
+  return restPages(`repos/${repository}/issues/${number}/sub_issues?per_page=100`).map((sub) => ({ number: sub.number, state: sub.state, closedAt: sub.closed_at ?? null }));
+}
+
+// `closed` and `unlabeled` events inside the window.
+export function listEventsInWindow({ repository, number, window }) {
+  return restPages(`repos/${repository}/issues/${number}/events?per_page=100`)
+    .filter((event) => (event.event === 'closed' || event.event === 'unlabeled') && inWindow(event.created_at, window))
+    .map((event) => ({ event: event.event, label: event.label?.name, actor: event.actor?.login, at: event.created_at }));
+}
+
+// Only the author, the time and the first line: a comment body is free text and stays out of the model.
+export function listClosingComments({ repository, number }) {
+  return restPages(`repos/${repository}/issues/${number}/comments?per_page=100`).map((comment) => ({ author: comment.user?.login, at: comment.created_at, body: firstLine(comment.body) }));
+}
+
+// The `gh pr list --json` shape. A pull request is cross-repository unless its head and base are plainly the same
+// repository.
+function normalisePull(raw) {
+  const head = raw.head?.repo?.full_name;
+  const base = raw.base?.repo?.full_name;
+  return {
+    number: raw.number,
+    title: raw.title ?? '',
+    state: raw.merged_at ? 'MERGED' : raw.state === 'closed' ? 'CLOSED' : 'OPEN',
+    author: { login: raw.user?.login },
+    isDraft: raw.draft === true,
+    isCrossRepository: !(head && base && head.toLowerCase() === base.toLowerCase()),
+    body: raw.body ?? '',
+    headRefName: raw.head?.ref,
+    mergedAt: raw.merged_at ?? null,
+  };
+}
+
+// Open pull requests, and closed ones newest-updated first until a page reaches one older than the week.
+export function listOwnerPrs({ repository, window }) {
+  const prs = restPages(`repos/${repository}/pulls?state=open&per_page=100`).map(normalisePull);
+  for (let page = 1; ; page += 1) {
+    const raw = restOne(`repos/${repository}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`);
+    prs.push(...raw.map(normalisePull));
+    if (raw.length === 0 || raw.some((pull) => Date.parse(pull.updated_at) < window.weekStart.getTime())) return prs;
+  }
+}
+
+// The newest run of one upstream workflow created inside the week, or null.
+export function findUpstreamRun({ repository, workflowFile, window }) {
+  if (!UPSTREAM_WORKFLOWS.includes(workflowFile)) throw new PlanningError('not an upstream workflow', 'input');
+  const created = `${zulu(window.weekStart)}..${zulu(window.weekEnd)}`;
+  const response = restOne(`repos/${repository}/actions/workflows/${workflowFile}/runs?created=${created}&per_page=100`);
+  return pickRun(response.workflow_runs ?? [], window);
+}
+
+export function listRunJobs({ repository, runId }) {
+  if (!/^\d+$/.test(String(runId))) throw new PlanningError('the run id is not a number', 'input');
+  return (restOne(`repos/${repository}/actions/runs/${runId}/jobs?per_page=100`).jobs ?? []).map((job) => ({ name: job.name, conclusion: job.conclusion }));
+}
+
+// A missing artifact, a failed download and an unreadable file all read as null ("not available"), never as an
+// empty report.
+export function downloadArtifact({ repository, runId, name, file, dir }) {
+  try {
+    runner(['run', 'download', String(runId), '-R', repository, '-n', name, '-D', dir], {});
+    return JSON.parse(readFileSync(join(dir, file), 'utf8'));
+  } catch {
+    return null;
+  }
 }

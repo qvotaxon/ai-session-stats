@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,21 +10,44 @@ import {
   MAX_BODY_CHARS,
   MAX_PER_CATEGORY,
   MAX_PROJECT_WRITES,
+  MUTATIONS,
   NEXT_PER_WAVE,
+  PlanningError,
+  UPLOAD_PATHS,
+  UPSTREAM_WORKFLOWS,
   blockingChains,
   buildModel,
   cap,
   closedByWorkflows,
   doneThisWeek,
+  downloadArtifact,
   epicsWithoutProgress,
+  findThisWeeksUpdate,
+  findUpstreamRun,
+  listBlockedBy,
+  listClosingComments,
+  listEventsInWindow,
+  listOwnerIssues,
+  listOwnerPrs,
+  listRunJobs,
+  listSubIssues,
   needsOwner,
   nextPerWave,
+  normaliseIssue,
   pickRun,
+  planSync,
+  postingDecision,
   proposals,
+  readBacklogProject,
+  readPlanningEnv,
   renderStatusUpdate,
   resolvedBlockers,
   runReport,
+  runStatusUpdate,
+  runSync,
   sectionCounts,
+  serializeCollected,
+  setPlanningRunner,
   statusDrift,
   upstreamFindings,
   upstreamStatus,
@@ -32,7 +55,7 @@ import {
   waveOf,
   weekWindow,
 } from '../issue-planning.mjs';
-import { MARKER } from '../issue-triage.mjs';
+import { MARKER, eligibleForProject } from '../issue-triage.mjs';
 
 const OWNER = 'octo-owner';
 const WAVES = ['Wave 0', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5'];
@@ -762,7 +785,9 @@ function baseFacts(model, over = {}) {
     ...over,
   };
 }
-const render = (model, over = {}, writes = { deferred: 0 }, opts = {}) => renderStatusUpdate(model, baseFacts(model, over), writes, { week: win, ...opts });
+const COMPLETE = { state: 'complete', added: 0, filled: 0, deferred: 0, failed: 0, unmatched: 0 };
+const NO_WRITES = { sync: null, lines: [] };
+const render = (model, over = {}, writes = NO_WRITES, opts = {}) => renderStatusUpdate(model, baseFacts(model, over), writes, { week: win, ...opts });
 const HEADINGS = [
   'Done this week',
   'Closed by the workflows',
@@ -772,6 +797,7 @@ const HEADINGS = [
   'Risks',
   'Status drift',
   'Upstream runs',
+  'Project writes',
 ];
 const headingsOf = (body) => [...body.matchAll(/^### (.*)$/gm)].map((m) => m[1]);
 const sectionOf = (body, heading) =>
@@ -842,7 +868,7 @@ test('renderStatusUpdate lists Wave drift, Status drift, risks and the sync defe
       },
       epics: [{ issue: 7, reason: 'no sub-issues' }],
     },
-    { deferred: 4 },
+    { sync: { ...COMPLETE, deferred: 4 }, lines: [] },
   );
   const drift = sectionOf(body, 'Status drift');
   assert.match(drift, /- #1 expected In Progress, is Todo/);
@@ -871,15 +897,26 @@ test('renderStatusUpdate shows at most MAX_PER_CATEGORY entries per category, th
   assert.equal(done[10], '- and 1 more');
 });
 
-test('renderStatusUpdate stays within max, keeps the first two lines and ends with "and N more"', () => {
+test('renderStatusUpdate stays within max, keeps the first two lines and the Project writes record, and says "and N more"', () => {
   const model = build(Array.from({ length: 8 }, (_, i) => issue(i + 1, ['needs-human-decision'])));
-  const body = render(model, {}, { deferred: 0 }, { max: 400 });
-  assert.ok(body.length <= 400, `length ${body.length}`);
+  const writes = { sync: { ...COMPLETE, filled: 1 }, lines: ['#4 Priority=should'] };
+  const body = render(model, {}, writes, { max: 450 });
+  assert.ok(body.length <= 450, `length ${body.length}`);
   const lines = body.split('\n');
   assert.equal(lines[0], MARKER);
   assert.equal(lines[1], 'Week of 2026-11-30');
-  assert.match(lines.at(-1), /^and \d+ more$/);
-  assert.doesNotMatch(render(model), /\nand \d+ more$/);
+  assert.ok(lines.some((line) => /^and \d+ more$/.test(line)));
+  assert.match(sectionOf(body, 'Project writes'), /- sync: added 0, filled 1, deferred 0, failed 0\n- #4 Priority=should$/);
+  assert.doesNotMatch(render(model, {}, writes), /^and \d+ more$/m);
+});
+
+test('renderStatusUpdate: Project writes shows the sync state, never zero counts for a missing or incomplete sync', () => {
+  const model = build([]);
+  assert.match(sectionOf(render(model), 'Project writes'), /^- sync: not available$/);
+  const incomplete = render(model, {}, { sync: { ...COMPLETE, state: 'incomplete', filled: 1, failed: 1 }, lines: [] });
+  assert.match(sectionOf(incomplete, 'Project writes'), /^- sync: incomplete, added 0, filled 1, deferred 0, failed 1$/);
+  const unmatched = render(model, {}, { sync: { ...COMPLETE, unmatched: 2 }, lines: ['deferred: #7, #8'] });
+  assert.match(sectionOf(unmatched, 'Project writes'), /unmatched 2\n- deferred: #7, #8$/);
 });
 
 test('renderStatusUpdate prints upstream findings, with "report not available" for a run whose artifact is missing', () => {
@@ -897,7 +934,7 @@ test('renderStatusUpdate prints upstream findings, with "report not available" f
   assert.match(upstream, /- dropped upstream entries: 1/);
 });
 
-const SYNC = { added: 2, filled: 3, deferred: 1 };
+const SYNC = { state: 'complete', added: 2, filled: 3, deferred: 1, failed: 0, unmatched: 0 };
 const ONE_WRITE = [{ issue: 12, field: 'Wave', option: 'Wave 1' }];
 
 test('runReport: a dry run prints the full body, a live run prints counts only (O-4)', () => {
@@ -908,7 +945,7 @@ test('runReport: a dry run prints the full body, a live run prints counts only (
   assert.deepEqual(dry.writesJson.writes, ONE_WRITE);
   for (const outcome of ['created', 'updated']) {
     const live = runReport({ dryRun: false, body, sync: SYNC, outcome, writes: ONE_WRITE });
-    assert.match(live.summary, /sync: added 2, filled 3, deferred 1/);
+    assert.match(live.summary, /sync: added 2, filled 3, deferred 1, failed 0/);
     assert.match(live.summary, new RegExp(`status update: ${outcome}`));
     assert.match(live.summary, /Needs the owner 1/);
     assert.doesNotMatch(live.summary, /Secret Title|#12|Wave 1/);
@@ -939,4 +976,715 @@ test('sectionCounts counts bullet lines per section and reads none as 0', () => 
   const counts = sectionCounts(body);
   assert.equal(counts['Needs the owner'], 2);
   assert.equal(counts['Done this week'], 0);
+});
+
+// ---- step 5: Project sync and status update (fake gh runner) ----
+
+const PROJECT_URL = 'https://github.com/users/octo-owner/projects/2';
+const FIELD_DEFS = {
+  Status: { id: 'F_S', options: { Todo: 'O_st', 'In Progress': 'O_si', Done: 'O_sd' } },
+  Priority: { id: 'F_P', options: { must: 'O_pm', should: 'O_ps', could: 'O_pc' } },
+  Effort: { id: 'F_E', options: { S: 'O_es', M: 'O_em', L: 'O_el' } },
+  Wave: { id: 'F_W', options: Object.fromEntries(WAVES.map((wave, index) => [wave, `O_w${index}`])) },
+};
+const fieldNodes = (defs = FIELD_DEFS) =>
+  Object.entries(defs).map(([name, def]) => ({ id: def.id, name, options: Object.entries(def.options).map(([option, id]) => ({ id, name: option })) }));
+const projectItem = (number, values = {}, extra = {}) => ({
+  id: `I_${number}`,
+  isArchived: false,
+  content: { number, repository: { nameWithOwner: 'octo/repo' } },
+  fieldValues: { nodes: Object.entries(values).map(([field, name]) => ({ name, field: { name: field } })) },
+  ...extra,
+});
+const rawIssue = (number, extra = {}) => ({
+  number,
+  title: `Issue ${number}`,
+  body: GOOD_BODY,
+  state: 'open',
+  state_reason: null,
+  closed_at: null,
+  user: { login: 'Octo-Owner' },
+  labels: [],
+  milestone: null,
+  node_id: `N_${number}`,
+  ...extra,
+});
+const rawLabels = (...names) => names.map((name) => ({ name }));
+const argValue = (args, key) => args.find((arg) => arg.startsWith(`${key}=`))?.slice(key.length + 1);
+const queryOf = (call) => (argValue(call.args, 'query') ?? (call.input ? JSON.parse(call.input).query : ''));
+const isMutation = (call) => queryOf(call).startsWith('mutation');
+
+// A fake `gh`: records argv, stdin and token of every call, and answers by what the call asks for.
+function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemValues = {}, failSet = () => false, abortAt = 0, statusPages = [[]], statusFail = null, statusError = null } = {}) {
+  const calls = [];
+  let sets = 0;
+  const runner = (args, options = {}) => {
+    calls.push({ args: [...args], input: options.input ?? null, token: options.token ?? null });
+    if (args.includes('--paginate')) return JSON.stringify([issues]);
+    const query = queryOf(calls.at(-1));
+    if (query.startsWith('mutation')) {
+      if (query.includes('addProjectV2ItemById')) return JSON.stringify({ data: { addProjectV2ItemById: { item: { id: `I_new_${argValue(args, 'contentId')}` } } } });
+      if (query.includes('updateProjectV2ItemFieldValue')) {
+        sets += 1;
+        if (abortAt && sets === abortAt) throw new PlanningError('abort');
+        if (failSet(argValue(args, 'itemId'), argValue(args, 'fieldId'), sets)) throw new Error('Command failed: gh api graphql SECRET-ARGV #12 Priority=should');
+        return JSON.stringify({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: argValue(args, 'itemId') } } } });
+      }
+      if (statusError) throw new Error(statusError);
+      return JSON.stringify({ data: { statusUpdate: { statusUpdate: { id: 'SU_1' } } } });
+    }
+    if (query.includes('statusUpdates')) {
+      if (statusFail === 'throw') throw new Error('Command failed: gh api graphql SECRET-READ');
+      if (statusFail === 'errors') return JSON.stringify({ errors: [{ message: 'boom' }], data: null });
+      const cursor = argValue(args, 'cursor');
+      const index = cursor ? Number(cursor.slice(1)) : 0;
+      const hasNextPage = statusFail === 'nocursor' ? true : index + 1 < statusPages.length;
+      const endCursor = statusFail === 'nocursor' ? null : `c${index + 1}`;
+      return JSON.stringify({ data: { node: { statusUpdates: { pageInfo: { hasNextPage, endCursor }, nodes: statusPages[index] ?? [] } } } });
+    }
+    if (query.includes('projectV2(number')) {
+      return JSON.stringify({
+        data: { user: { projectV2: { id: 'PVT1', url: projectUrl, fields: { nodes: [...fieldNodes(), {}] }, items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: items } } } },
+      });
+    }
+    if (query.includes('node(id:$id)')) {
+      const id = argValue(args, 'id');
+      const values = itemValues[id] ?? Object.fromEntries((items.find((entry) => entry.id === id)?.fieldValues.nodes ?? []).map((node) => [node.field.name, node.name]));
+      return JSON.stringify({ data: { node: { fieldValues: { nodes: Object.entries(values).map(([field, name]) => ({ name, field: { name: field } })) } } } });
+    }
+    throw new Error(`unexpected call ${args.join(' ')}`);
+  };
+  return { runner, calls, mutations: () => calls.filter(isMutation) };
+}
+
+function withRunner(fake, run) {
+  setPlanningRunner(fake.runner);
+  try {
+    return run();
+  } finally {
+    setPlanningRunner(null);
+  }
+}
+function inTmp(run) {
+  const dir = mkdtempSync(join(tmpdir(), 'planning-'));
+  try {
+    return run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const ENV = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'false', VAR_DRY_RUN: '', GITHUB_REPOSITORY: 'octo/repo', REPO_OWNER: 'octo-owner', PROJECT_NUMBER: '2', GH_PROJECT_TOKEN: 'tok' };
+const DRY_ENV = { ...ENV, INPUT_DRY_RUN: 'true' };
+const readJson = (dir, name) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+const mutationQueries = (calls) => calls.filter(isMutation).map(queryOf);
+const MAX_SET = (fake) => fake.mutations().filter((call) => queryOf(call).includes('updateProjectV2ItemFieldValue'));
+// Every -F argument must be a whole number; no string value may be sent with -F.
+function assertSafeArgs(calls) {
+  for (const call of calls) {
+    call.args.forEach((arg, index) => {
+      if (arg === '-F') assert.match(call.args[index + 1], /^[A-Za-z_]+=\d+$/, 'only whole numbers go in with -F');
+    });
+  }
+}
+
+test('step 5 shape contracts: a raw REST issue passes planning\'s normaliser into eligibleForProject, a raw Project into planProjectFields', () => {
+  const normal = normaliseIssue(rawIssue(5, { labels: rawLabels('priority:should') }));
+  assert.equal(eligibleForProject(normal, OWNER), true);
+  assert.equal(normaliseIssue(rawIssue(6, { pull_request: {} })).isPullRequest, true);
+  const fake = makeRunner({ items: [projectItem(5)] });
+  withRunner(fake, () => {
+    const project = readBacklogProject({ token: 't', owner: OWNER, number: '2', repository: 'octo/repo' });
+    assert.deepEqual(project.items.get(5), { id: 'I_5', archived: false, values: {} });
+    const plan = planSync({ issues: [normal], project, owner: OWNER });
+    assert.deepEqual(plan.fills.map((fill) => [fill.issue, fill.field, fill.option, fill.optionId]), [[5, 'Priority', 'should', 'O_ps']]);
+  });
+  assertSafeArgs(fake.calls);
+});
+
+test('planSync never passes Status to the planner and drops a Status write the planner returns', () => {
+  const normal = normaliseIssue(rawIssue(5, { labels: rawLabels('priority:should') }));
+  const fake = makeRunner({ items: [projectItem(5)] });
+  withRunner(fake, () => {
+    const project = readBacklogProject({ token: 't', owner: OWNER, number: '2', repository: 'octo/repo' });
+    const seen = [];
+    const planner = ({ fields }) => {
+      seen.push(Object.keys(fields));
+      return [
+        { field: 'Status', option: 'Todo', fieldId: 'F_S', optionId: 'O_st' },
+        { field: 'Priority', option: 'should', fieldId: 'F_P', optionId: 'O_ps' },
+      ];
+    };
+    const plan = planSync({ issues: [normal], project, owner: OWNER, planner });
+    assert.deepEqual(plan.fills.map((fill) => fill.field), ['Priority']);
+    assert.ok(seen.length > 0 && seen.every((keys) => !keys.includes('Status')));
+  });
+});
+
+test('runSync writes only Priority, Effort and Wave, from exact labels and milestone, never Status', () => {
+  const fake = makeRunner({
+    issues: [rawIssue(5, { labels: rawLabels('priority:should', 'effort:M'), milestone: { title: 'Wave 2' } }), rawIssue(6, { labels: rawLabels('priority:must'), milestone: { title: 'Wave 2 (old)' } })],
+    items: [projectItem(5), projectItem(6)],
+  });
+  inTmp((dir) => withRunner(fake, () => runSync({ env: ENV, outDir: dir })));
+  const sets = MAX_SET(fake).map((call) => [argValue(call.args, 'itemId'), argValue(call.args, 'fieldId'), argValue(call.args, 'optionId')]);
+  assert.deepEqual(sets, [
+    ['I_5', 'F_P', 'O_ps'],
+    ['I_5', 'F_E', 'O_em'],
+    ['I_5', 'F_W', 'O_w2'],
+    ['I_6', 'F_P', 'O_pm'],
+  ]);
+  assertSafeArgs(fake.calls);
+});
+
+test('runSync in a dry run makes no mutation and reports what it would do', () => {
+  const fake = makeRunner({ issues: [rawIssue(5, { labels: rawLabels('priority:should') }), rawIssue(6)], items: [projectItem(5)] });
+  inTmp((dir) => {
+    withRunner(fake, () => runSync({ env: DRY_ENV, outDir: dir }));
+    assert.equal(fake.mutations().length, 0);
+    const writes = readJson(dir, 'writes.json');
+    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 1, filled: 1, deferred: 0, failed: 0, unmatched: 0, errorClass: null });
+    assert.deepEqual(writes.writes, ['#6 would add', '#5 would fill Priority=should']);
+  });
+});
+
+test('runSync does not write a field the live re-read shows as set, and re-reads an added item before filling', () => {
+  const fake = makeRunner({
+    issues: [rawIssue(5, { labels: rawLabels('priority:should', 'effort:M'), milestone: { title: 'Wave 1' } }), rawIssue(6, { labels: rawLabels('priority:should') })],
+    items: [projectItem(5)],
+    itemValues: { I_5: { Priority: 'could', Wave: 'Wave 2' }, I_new_N_6: { Status: 'Todo', Priority: 'must' } },
+  });
+  inTmp((dir) => withRunner(fake, () => runSync({ env: ENV, outDir: dir })));
+  assert.deepEqual(mutationQueries(fake.calls).map((query) => query.slice(0, 40)), [
+    MUTATIONS[0].slice(0, 40),
+    MUTATIONS[1].slice(0, 40),
+  ]);
+  const set = MAX_SET(fake);
+  assert.deepEqual(set.map((call) => argValue(call.args, 'fieldId')), ['F_E']);
+});
+
+test('runSync leaves PRs, closed and non-owner issues alone and fills no item of such an issue', () => {
+  const fake = makeRunner({
+    issues: [
+      rawIssue(1, { pull_request: {} }),
+      rawIssue(2, { state: 'closed' }),
+      rawIssue(3, { user: { login: 'someone-else' } }),
+      rawIssue(4),
+      rawIssue(12, { user: { login: 'someone-else' }, labels: rawLabels('priority:should') }),
+      rawIssue(13, { state: 'closed', labels: rawLabels('priority:should') }),
+    ],
+    items: [projectItem(12), projectItem(13)],
+  });
+  inTmp((dir) => withRunner(fake, () => runSync({ env: ENV, outDir: dir })));
+  const mutations = fake.mutations();
+  assert.equal(mutations.length, 1);
+  assert.equal(argValue(mutations[0].args, 'contentId'), 'N_4');
+});
+
+test('runSync skips archived items and matches the repository case-insensitively', () => {
+  const fake = makeRunner({
+    issues: [rawIssue(5, { labels: rawLabels('priority:should') }), rawIssue(8, { labels: rawLabels('priority:should') })],
+    items: [projectItem(5, {}, { isArchived: true }), projectItem(8, {}, { content: { number: 8, repository: { nameWithOwner: 'OCTO/Repo' } } })],
+  });
+  inTmp((dir) => withRunner(fake, () => runSync({ env: ENV, outDir: dir })));
+  assert.deepEqual(fake.mutations().map((call) => argValue(call.args, 'itemId') ?? argValue(call.args, 'contentId')), ['I_8']);
+});
+
+test('runSync reads no issue, item or value from model.json', () => {
+  const issues = [rawIssue(5, { labels: rawLabels('priority:should') }), rawIssue(6)];
+  const run = (prepare) =>
+    inTmp((dir) => {
+      prepare(dir);
+      const fake = makeRunner({ issues, items: [projectItem(5)] });
+      withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
+      return mutationQueries(fake.calls).concat(fake.mutations().map((call) => call.args.join(' ')));
+    });
+  const absent = run(() => {});
+  const tampered = run((dir) => writeFileSync(join(dir, 'model.json'), JSON.stringify({ issues: [{ number: 99, nodeId: 'N_99', labels: ['priority:must'] }], items: { 99: 'I_99' } })));
+  assert.deepEqual(tampered, absent);
+});
+
+test('the write budget counts attempts: adds first, the highest issue numbers are deferred, a dry run reports the same', () => {
+  const fresh = Array.from({ length: 10 }, (_, i) => rawIssue(i + 1));
+  const known = Array.from({ length: 50 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
+  const items = known.map((raw) => projectItem(raw.number));
+  const live = makeRunner({ issues: [...fresh, ...known], items });
+  inTmp((dir) => {
+    withRunner(live, () => runSync({ env: ENV, outDir: dir }));
+    assert.equal(live.mutations().length, MAX_PROJECT_WRITES);
+    assert.ok(live.mutations().slice(0, 10).every((call) => queryOf(call).includes('addProjectV2ItemById')));
+    const writes = readJson(dir, 'writes.json');
+    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 10, filled: 40, deferred: 10, failed: 0, unmatched: 0, errorClass: null });
+    assert.deepEqual(readJson(dir, 'sync-items.json').lines.at(-1), `deferred: ${Array.from({ length: 10 }, (_, i) => `#${141 + i}`).join(', ')}`);
+  });
+  const dry = makeRunner({ issues: [...fresh, ...known], items });
+  inTmp((dir) => {
+    withRunner(dry, () => runSync({ env: DRY_ENV, outDir: dir }));
+    assert.equal(dry.mutations().length, 0);
+    const { sync } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.added, sync.filled, sync.deferred], [10, 40, 10]);
+  });
+});
+
+test('failed mutations count against the budget: at most 50 attempts, failed equals attempted', () => {
+  const known = Array.from({ length: 60 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
+  const fake = makeRunner({ issues: known, items: known.map((raw) => projectItem(raw.number)), failSet: () => true });
+  inTmp((dir) => {
+    withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
+    assert.equal(fake.mutations().length, MAX_PROJECT_WRITES);
+    const { sync } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.filled, sync.failed, sync.deferred, sync.complete, sync.errorClass], [0, 50, 10, true, 'gh-failed']);
+  });
+});
+
+test('a partial sync leaves its counts with complete: false, and the status step keeps and renders them', () => {
+  const issues = [rawIssue(5, { labels: rawLabels('priority:should') }), rawIssue(6, { labels: rawLabels('priority:should') }), rawIssue(7, { labels: rawLabels('priority:should') })];
+  const items = issues.map((raw) => projectItem(raw.number));
+  const fake = makeRunner({ issues, items, failSet: (_item, _field, count) => count === 1, abortAt: 3 });
+  inTmp((dir) => {
+    assert.throws(() => withRunner(fake, () => runSync({ env: ENV, outDir: dir })), PlanningError);
+    const { sync } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.complete, sync.state, sync.filled, sync.failed], [false, 'incomplete', 1, 1]);
+    assert.ok(existsSync(join(dir, 'sync-items.json')));
+    writeCollected(dir, build([issue(1, ['needs-human-decision'])]));
+    const status = withRunner(makeRunner({ items }), () => runStatusUpdate({ env: DRY_ENV, outDir: dir, now: new Date(win.weekEnd.getTime() + 6 * 3600000) }));
+    assert.match(status.summary, /sync: incomplete, added 0, filled 1, deferred 0, failed 1/);
+    assert.deepEqual(readJson(dir, 'writes.json').sync, sync);
+  });
+});
+
+test('a missing sync result renders as not available, never as zero counts', () => {
+  inTmp((dir) => {
+    writeCollected(dir, build([issue(1, ['needs-human-decision'])]));
+    const status = withRunner(makeRunner(), () => runStatusUpdate({ env: DRY_ENV, outDir: dir, now: new Date(win.weekEnd.getTime() + 6 * 3600000) }));
+    assert.match(status.summary, /sync: not available/);
+    assert.doesNotMatch(status.summary, /added 0/);
+    assert.equal(readJson(dir, 'writes.json').sync.state, 'not available');
+  });
+});
+
+test('a Project that is not the backlog stops both commands before any write', () => {
+  const wrong = { projectUrl: 'https://github.com/users/octo-owner/projects/3', issues: [rawIssue(5)] };
+  inTmp((dir) => {
+    const sync = makeRunner(wrong);
+    assert.throws(() => withRunner(sync, () => runSync({ env: ENV, outDir: dir })), PlanningError);
+    assert.equal(sync.mutations().length, 0);
+    writeCollected(dir, build([issue(1)]));
+    const status = makeRunner(wrong);
+    assert.throws(() => withRunner(status, () => runStatusUpdate({ env: ENV, outDir: dir, now: new Date(win.weekEnd.getTime() + 3600000) })), PlanningError);
+    assert.equal(status.mutations().length, 0);
+    assert.equal(status.calls.filter((call) => queryOf(call).includes('statusUpdates')).length, 0);
+  });
+});
+
+test('both commands throw before any call when EVENT_NAME is missing or not schedule or workflow_dispatch', () => {
+  for (const eventName of [undefined, '', 'push', 'issues']) {
+    const env = { ...ENV, EVENT_NAME: eventName, VAR_DRY_RUN: 'false' };
+    const fake = makeRunner({ issues: [rawIssue(5)] });
+    inTmp((dir) => {
+      assert.throws(() => withRunner(fake, () => runSync({ env, outDir: dir })), PlanningError);
+      assert.throws(() => withRunner(fake, () => runStatusUpdate({ env, outDir: dir, now: new Date() })), PlanningError);
+    });
+    assert.equal(fake.calls.length, 0);
+  }
+  assert.throws(() => readPlanningEnv({ ...ENV, GH_PROJECT_TOKEN: '' }), PlanningError);
+});
+
+test('readPlanningEnv: manual runs follow the input, scheduled runs are dry unless the variable is exactly false', () => {
+  assert.equal(readPlanningEnv({ ...ENV, INPUT_DRY_RUN: 'false' }).dryRun, false);
+  assert.equal(readPlanningEnv({ ...ENV, INPUT_DRY_RUN: 'true', VAR_DRY_RUN: 'false' }).dryRun, true);
+  assert.equal(readPlanningEnv({ ...ENV, EVENT_NAME: 'schedule', VAR_DRY_RUN: '' }).dryRun, true);
+  assert.equal(readPlanningEnv({ ...ENV, EVENT_NAME: 'schedule', VAR_DRY_RUN: 'false' }).dryRun, false);
+});
+
+// ---- step 5: status update ----
+
+const writeCollected = (dir, model, { prs = [], window = win, facts = {} } = {}) =>
+  writeFileSync(join(dir, 'model.json'), JSON.stringify(serializeCollected({ window, model, prs, facts: { ...baseFacts(model), ...facts } })));
+const T = (hours) => new Date(win.weekEnd.getTime() + hours * 3600000);
+const existing = (extra = {}) => ({ id: 'SU_9', body: [MARKER, 'Week of 2026-11-30', '', 'old'].join('\n'), startDate: '2026-11-30', createdAt: at(1), ...extra });
+function status({ pages = [[]], now = T(6), env = ENV, fakeOver = {}, items = [], prepare = () => {}, model = build([issue(1, ['needs-human-decision'])]) } = {}) {
+  const fake = makeRunner({ statusPages: pages, items, ...fakeOver });
+  return inTmp((dir) => {
+    writeCollected(dir, model);
+    prepare(dir);
+    let result;
+    let error = null;
+    try {
+      result = withRunner(fake, () => runStatusUpdate({ env, outDir: dir, now }));
+    } catch (thrown) {
+      error = thrown;
+    }
+    const files = ['report.md', 'writes.json'].map((name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : ''));
+    return { fake, result, error, files, statusMutations: fake.mutations() };
+  });
+}
+const statusInput = (call) => JSON.parse(call.input).variables.input;
+
+test('postingDecision and findThisWeeksUpdate: posting period, 24-hour freeze, three-way match', () => {
+  const found = existing();
+  assert.equal(postingDecision({ now: T(23.99), window: win, existing: found }), 'update');
+  assert.equal(postingDecision({ now: T(24), window: win, existing: found }), 'frozen');
+  assert.equal(postingDecision({ now: T(36), window: win, existing: found }), 'frozen');
+  assert.equal(postingDecision({ now: T(24 * 7 - 1), window: win, existing: found }), 'frozen');
+  assert.equal(postingDecision({ now: T(72), window: win, existing: null }), 'create');
+  assert.equal(postingDecision({ now: T(0), window: win, existing: null }), 'create');
+  assert.equal(postingDecision({ now: T(24 * 7), window: win, existing: null }), 'outside posting period');
+  assert.equal(postingDecision({ now: T(-1), window: win, existing: found }), 'outside posting period');
+  assert.equal(findThisWeeksUpdate([found], win), found);
+  assert.equal(findThisWeeksUpdate([existing({ body: `${MARKER}\r\nWeek of 2026-11-30\r\nold` })], win).id, 'SU_9');
+  assert.equal(findThisWeeksUpdate([existing({ body: [MARKER, 'Week of 2026-11-23', 'old'].join('\n') })], win), undefined, 'line 2 differs');
+  assert.equal(findThisWeeksUpdate([existing({ startDate: '2026-11-23' })], win), undefined, 'startDate differs');
+  assert.equal(findThisWeeksUpdate([existing({ body: ['Someone wrote this', 'Week of 2026-11-30'].join('\n') })], win), undefined, 'no marker');
+});
+
+test('status update: one create, with the project id, no status value and the body on stdin only', () => {
+  const run = status({ now: T(6) });
+  assert.equal(run.statusMutations.length, 1);
+  const [call] = run.statusMutations;
+  assert.deepEqual(call.args, ['api', 'graphql', '--input', '-']);
+  const input = statusInput(call);
+  assert.deepEqual(Object.keys(input).sort(), ['body', 'projectId', 'startDate']);
+  assert.equal(input.projectId, 'PVT1');
+  assert.equal(input.startDate, '2026-11-30');
+  assert.equal(input.body.split('\n')[1], 'Week of 2026-11-30');
+  assert.doesNotMatch(JSON.stringify(call.input), /"status"\s*:/);
+  assert.equal(run.result.outcome, 'created');
+  for (const entry of run.fake.calls) assert.ok(!entry.args.some((arg) => arg.includes('Week of')), 'the body is never in argv');
+  assertSafeArgs(run.fake.calls);
+  const sent = run.fake.calls.filter((entry) => queryOf(entry).includes('statusUpdates'));
+  assert.match(queryOf(sent[0]), /orderBy:\{field:CREATED_AT,direction:DESC\}/);
+});
+
+test('status update: the same week updates, within 24 hours of weekEnd only', () => {
+  const update = status({ pages: [[existing()]], now: T(23.9) });
+  assert.equal(update.statusMutations.length, 1);
+  assert.deepEqual(Object.keys(statusInput(update.statusMutations[0])).sort(), ['body', 'statusUpdateId']);
+  assert.equal(statusInput(update.statusMutations[0]).statusUpdateId, 'SU_9');
+  assert.equal(update.result.outcome, 'updated');
+  for (const hours of [24, 36, 24 * 7 - 1]) {
+    const frozen = status({ pages: [[existing()]], now: T(hours) });
+    assert.equal(frozen.statusMutations.length, 0, `${hours}h`);
+    assert.equal(frozen.result.outcome, 'update frozen');
+  }
+  const late = status({ pages: [[]], now: T(24 * 3) });
+  assert.equal(late.statusMutations.length, 1);
+  assert.equal(late.result.outcome, 'created');
+});
+
+test('status update: outside the posting period nothing is posted, and line 2 comes from the collected week', () => {
+  for (const now of [T(24 * 7), T(24 * 14), T(-1)]) {
+    const run = status({ now });
+    assert.equal(run.statusMutations.length, 0);
+    assert.equal(run.result.outcome, 'outside posting period');
+  }
+  const run = status({ now: T(24 * 3) }); // the clock's week would start a week later than the collected one
+  assert.equal(statusInput(run.statusMutations[0]).body.split('\n')[1], 'Week of 2026-11-30');
+});
+
+test('status update: a marker update of another week, another startDate, or without the marker is never updated', () => {
+  const cases = [
+    existing({ body: [MARKER, 'Week of 2026-11-23', 'old'].join('\n') }),
+    existing({ startDate: '2026-11-23' }),
+    existing({ body: ['Written by the owner', 'Week of 2026-11-30'].join('\n') }),
+  ];
+  for (const found of cases) {
+    const run = status({ pages: [[found]], now: T(6) });
+    assert.equal(run.statusMutations.length, 1);
+    assert.ok(queryOf(run.statusMutations[0]).includes('createProjectV2StatusUpdate'));
+  }
+  const crlf = status({ pages: [[existing({ body: `${MARKER}\r\nWeek of 2026-11-30\r\nold` })]], now: T(6) });
+  assert.ok(queryOf(crlf.statusMutations[0]).includes('updateProjectV2StatusUpdate'));
+});
+
+test('status update: this week\'s update on page 2 is found, and paging stops at the first page older than the week', () => {
+  const other = { id: 'SU_8', body: 'x', startDate: '2026-11-16', createdAt: at(2) };
+  const run = status({ pages: [[other], [existing({ createdAt: new Date(win.weekStart.getTime() - 3600000).toISOString() })], [existing({ id: 'SU_X' })]], now: T(6) });
+  assert.equal(statusInput(run.statusMutations[0]).statusUpdateId, 'SU_9');
+  assert.equal(run.fake.calls.filter((call) => queryOf(call).includes('statusUpdates')).length, 2);
+});
+
+test('status update: a failed or partial statusUpdates read fails the step and posts nothing', () => {
+  for (const statusFail of ['throw', 'errors', 'nocursor']) {
+    const run = status({ fakeOver: { statusFail }, now: T(6) });
+    assert.ok(run.error instanceof PlanningError, statusFail);
+    assert.doesNotMatch(run.error.message, /SECRET/, statusFail);
+    assert.equal(run.statusMutations.length, 0, statusFail);
+  }
+});
+
+test('status update: an API error is not retried, and leaks nothing into the files', () => {
+  const run = status({ fakeOver: { statusError: 'status required SECRET-BODY #1 Issue 1' }, now: T(6) });
+  assert.ok(run.error instanceof PlanningError);
+  assert.equal(run.statusMutations.length, 1, 'no second attempt, with or without a value');
+  assert.doesNotMatch(run.error.message, /SECRET|#1|Issue 1/);
+  for (const text of run.files) assert.doesNotMatch(text, /SECRET|Issue 1/);
+  assert.equal(JSON.parse(run.files[1]).status, 'failed');
+});
+
+test('status update: a dry run posts nothing and writes the full body to the report', () => {
+  const run = status({ env: DRY_ENV, now: T(6) });
+  assert.equal(run.statusMutations.length, 0);
+  assert.equal(run.result.outcome, 'dry run, nothing written');
+  assert.match(run.files[0], /needs-human-decision: #1 Issue 1/);
+});
+
+test('live runs, scheduled or manual, print counts only; scheduled runs with the variable unset are dry runs', () => {
+  const manualLive = status({ env: ENV, now: T(6) });
+  const scheduledLive = status({ env: { ...ENV, EVENT_NAME: 'schedule', VAR_DRY_RUN: 'false' }, now: T(6) });
+  const frozen = status({ env: ENV, pages: [[existing()]], now: T(30) });
+  for (const run of [manualLive, scheduledLive, frozen]) {
+    for (const text of [run.result.summary, ...run.files]) assert.doesNotMatch(text, /Issue 1|#1 /);
+  }
+  assert.match(frozen.result.summary, /update frozen/);
+  const scheduledDry = status({ env: { ...ENV, EVENT_NAME: 'schedule', VAR_DRY_RUN: '' }, now: T(6) });
+  assert.match(scheduledDry.files[0], /needs-human-decision: #1 Issue 1/);
+});
+
+test('a live run puts its per-item fills only in the private status body', () => {
+  const issues = [rawIssue(12, { labels: rawLabels('priority:should') })];
+  const fake = makeRunner({ issues, items: [projectItem(12)] });
+  inTmp((dir) => {
+    withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
+    writeCollected(dir, build([issue(1)]));
+    const sent = makeRunner({ items: [projectItem(12, { Priority: 'should' })] });
+    const result = withRunner(sent, () => runStatusUpdate({ env: ENV, outDir: dir, now: T(6) }));
+    const body = statusInput(sent.mutations()[0]).body;
+    assert.match(body, /### Project writes\n- sync: added 0, filled 1, deferred 0, failed 0\n- #12 Priority=should/);
+    for (const name of ['report.md', 'writes.json']) assert.doesNotMatch(readFileSync(join(dir, name), 'utf8'), /Priority=should|#12/);
+    assert.doesNotMatch(result.summary, /Priority=should|#12/);
+    assert.deepEqual(UPLOAD_PATHS, ['report.md', 'writes.json']);
+  });
+});
+
+test('an item added in this run is not listed as Status drift', () => {
+  const model = build([issue(5), issue(6)]);
+  const run = status({
+    env: DRY_ENV,
+    model,
+    items: [projectItem(5), projectItem(6)],
+    prepare: (dir) => writeFileSync(join(dir, 'sync-items.json'), JSON.stringify({ lines: ['#5 added'], added: [5] })),
+  });
+  assert.match(run.files[0], /- #6 expected Todo, is empty/);
+  assert.doesNotMatch(run.files[0], /#5 expected/);
+});
+
+test('the mutation allowlist: exactly four mutation strings exist, and every mutation sent is one of them', () => {
+  assert.equal(MUTATIONS.length, 4);
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'issue-planning.mjs'), 'utf8');
+  assert.equal((source.match(/mutation\(\$/g) ?? []).length, 4);
+  const run = status({ now: T(6) });
+  const fake = makeRunner({ issues: [rawIssue(1), rawIssue(5, { labels: rawLabels('priority:should') })], items: [projectItem(5)] });
+  inTmp((dir) => withRunner(fake, () => runSync({ env: ENV, outDir: dir })));
+  for (const query of [...mutationQueries(run.fake.calls), ...mutationQueries(fake.calls)]) assert.ok(MUTATIONS.includes(query));
+});
+
+test('a leaked error text never reaches the sync results of a live run', () => {
+  const known = [rawIssue(12, { labels: rawLabels('priority:should') })];
+  const fake = makeRunner({ issues: known, items: [projectItem(12)], failSet: () => true });
+  inTmp((dir) => {
+    withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
+    assert.doesNotMatch(readFileSync(join(dir, 'writes.json'), 'utf8'), /SECRET|#12|Priority/);
+  });
+});
+
+// ---- step 5b: collect access layer ----
+
+function restRunner(routes) {
+  const calls = [];
+  const runner = (args, options = {}) => {
+    calls.push({ args: [...args], input: options.input ?? null });
+    const path = args.at(-1);
+    const route = Object.entries(routes).find(([needle]) => path.includes(needle));
+    if (!route) throw new Error(`unexpected ${args.join(' ')}`);
+    const value = typeof route[1] === 'function' ? route[1](args) : route[1];
+    return JSON.stringify(value);
+  };
+  return { runner, calls };
+}
+const asRest = (fake, run) => withRunner({ runner: fake.runner }, run);
+
+test('listOwnerIssues reads open issues, and closed ones only when closed inside the window; PRs stay flagged', () => {
+  const fake = restRunner({
+    'state=open': [[rawIssue(1), rawIssue(2, { pull_request: {} })], [rawIssue(3)]],
+    'state=closed': [[rawIssue(4, { state: 'closed', closed_at: at(-30), state_reason: 'completed' }), rawIssue(5, { state: 'closed', closed_at: at(-24 * 9) })]],
+  });
+  const issues = asRest(fake, () => listOwnerIssues({ repository: 'octo/repo', owner: OWNER, window: win }));
+  assert.deepEqual(issues.map((entry) => [entry.number, entry.isPullRequest]), [[1, false], [2, true], [3, false], [4, false]]);
+  assert.equal(issues.find((entry) => entry.number === 4).stateReason, 'completed');
+  const paths = fake.calls.map((call) => call.args.at(-1));
+  assert.ok(paths.every((path) => path.includes('creator=octo-owner')));
+  assert.ok(paths.some((path) => path.includes('state=closed') && path.includes('since=2026-11-30T00:00:00Z')));
+  assert.equal(asRest(restRunner({ 'state=open': [[rawIssue(1)]] }), () => listOwnerIssues({ repository: 'octo/repo', owner: OWNER })).length, 1);
+});
+
+test('listEventsInWindow reads every page and keeps only closed and unlabeled events inside the window', () => {
+  const event = (name, hours, extra = {}) => ({ event: name, created_at: at(hours), actor: { login: 'github-actions' }, ...extra });
+  const fake = restRunner({
+    '/events': [
+      [event('closed', -30), event('labeled', -30, { label: { name: 'x' } })],
+      [event('unlabeled', -20, { label: { name: 'blocked:external' } }), event('closed', -24 * 9), event('unlabeled', 3, { label: { name: 'y' } })],
+    ],
+  });
+  const events = asRest(fake, () => listEventsInWindow({ repository: 'octo/repo', number: 7, window: win }));
+  assert.deepEqual(events, [
+    { event: 'closed', label: undefined, actor: 'github-actions', at: at(-30) },
+    { event: 'unlabeled', label: 'blocked:external', actor: 'github-actions', at: at(-20) },
+  ]);
+});
+
+test('listClosingComments keeps author, time and the first line only', () => {
+  const fake = restRunner({ '/comments': [[{ user: { login: 'a' }, created_at: at(-1), body: `${MARKER}\nSECRET rest` }]] });
+  const comments = asRest(fake, () => listClosingComments({ repository: 'octo/repo', number: 7 }));
+  assert.deepEqual(comments, [{ author: 'a', at: at(-1), body: MARKER }]);
+});
+
+test('listOwnerPrs maps raw pulls to the gh pr list shape, fails closed on cross-repository, and stops at old closed pulls', () => {
+  const pull = (number, extra = {}) => ({
+    number,
+    title: `PR ${number}`,
+    state: 'open',
+    draft: true,
+    merged_at: null,
+    updated_at: at(-1),
+    user: { login: 'Octo-Owner' },
+    body: 'Fixes #1',
+    head: { ref: `ci/${number}-x`, repo: { full_name: 'octo/repo' } },
+    base: { repo: { full_name: 'octo/repo' } },
+    ...extra,
+  });
+  const fake = restRunner({
+    'state=open': [[pull(1), pull(2, { head: { ref: 'x', repo: null } })]],
+    'state=closed': (args) => (args.at(-1).includes('page=1') ? [pull(3, { state: 'closed', merged_at: at(-5) }), pull(4, { state: 'closed', updated_at: at(-24 * 9) })] : [pull(5, { state: 'closed' })]),
+  });
+  const prs = asRest(fake, () => listOwnerPrs({ repository: 'octo/repo', window: win }));
+  assert.deepEqual(prs.map((entry) => [entry.number, entry.state, entry.isCrossRepository]), [[1, 'OPEN', false], [2, 'OPEN', true], [3, 'MERGED', false], [4, 'CLOSED', false]]);
+  assert.deepEqual(prs[0], { number: 1, title: 'PR 1', state: 'OPEN', author: { login: 'Octo-Owner' }, isDraft: true, isCrossRepository: false, body: 'Fixes #1', headRefName: 'ci/1-x', mergedAt: null });
+  assert.equal(fake.calls.filter((call) => call.args.at(-1).includes('state=closed')).length, 1, 'paging stops at the first page that reaches an old pull');
+});
+
+test('findUpstreamRun uses the lock file names, the documented created range, and the week window', () => {
+  assert.deepEqual(UPSTREAM_WORKFLOWS, ['issue-housekeeping.lock.yml', 'issue-external-blockers.lock.yml']);
+  const run = (id, hours) => ({ id, created_at: at(hours), conclusion: 'success' });
+  const fake = restRunner({ '/runs': { workflow_runs: [run(1, -40), run(2, 0), run(3, 4), run(4, -24 * 8), run(5, -20)] } });
+  const found = asRest(fake, () => findUpstreamRun({ repository: 'octo/repo', workflowFile: UPSTREAM_WORKFLOWS[0], window: win }));
+  assert.equal(found.id, 5);
+  const path = fake.calls[0].args.at(-1);
+  assert.match(path, /^repos\/octo\/repo\/actions\/workflows\/issue-housekeeping\.lock\.yml\/runs\?/);
+  assert.match(path, /created=2026-11-30T00:00:00Z\.\.2026-12-07T00:00:00Z/);
+  assert.equal(asRest(restRunner({ '/runs': { workflow_runs: [] } }), () => findUpstreamRun({ repository: 'octo/repo', workflowFile: UPSTREAM_WORKFLOWS[1], window: win })), null);
+});
+
+test('listRunJobs, listSubIssues and listBlockedBy read the documented shapes', async () => {
+  const jobs = asRest(restRunner({ '/jobs': { jobs: [{ name: 'agent', conclusion: 'skipped', id: 1 }, { name: 'x', conclusion: null }] } }), () => listRunJobs({ repository: 'octo/repo', runId: 42 }));
+  assert.deepEqual(jobs, [{ name: 'agent', conclusion: 'skipped' }, { name: 'x', conclusion: null }]);
+  const answering = restRunner({ '/jobs': { jobs: [] } });
+  assert.throws(() => asRest(answering, () => listRunJobs({ repository: 'octo/repo', runId: '42; rm' })), PlanningError);
+  assert.equal(answering.calls.length, 0, 'an invalid run id makes no call');
+  const subs = asRest(restRunner({ '/sub_issues': [[{ number: 9, state: 'closed', closed_at: at(-3), title: 'x' }]] }), () => listSubIssues({ repository: 'octo/repo', number: 8 }));
+  assert.deepEqual(subs, [{ number: 9, state: 'closed', closedAt: at(-3) }]);
+  const api = { blockedBy: async (number) => [blocker(number + 1)] };
+  assert.deepEqual(await listBlockedBy({ repository: 'octo/repo', number: 3, api }), [blocker(4)]);
+});
+
+test('downloadArtifact reads the named file, and an error or a missing file is null, never an empty list', () => {
+  inTmp((dir) => {
+    const ok = (args) => {
+      assert.deepEqual(args.slice(0, 2), ['run', 'download']);
+      assert.deepEqual(args.slice(2), ['42', '-R', 'octo/repo', '-n', 'issue-housekeeping-report', '-D', join(dir, 'a')]);
+      mkdirSyncFor(join(dir, 'a'));
+      writeFileSync(join(dir, 'a', 'report.json'), JSON.stringify({ staleClaims: [] }));
+      return '';
+    };
+    const parsed = withRunner({ runner: ok }, () => downloadArtifact({ repository: 'octo/repo', runId: 42, name: 'issue-housekeeping-report', file: 'report.json', dir: join(dir, 'a') }));
+    assert.deepEqual(parsed, { staleClaims: [] });
+    const failing = () => {
+      throw new Error('Command failed SECRET');
+    };
+    assert.equal(withRunner({ runner: failing }, () => downloadArtifact({ repository: 'octo/repo', runId: 42, name: 'n', file: 'f.json', dir: join(dir, 'b') })), null);
+    assert.equal(withRunner({ runner: () => '' }, () => downloadArtifact({ repository: 'octo/repo', runId: 42, name: 'n', file: 'missing.json', dir: join(dir, 'c') })), null);
+  });
+});
+
+function mkdirSyncFor(path) {
+  mkdirSync(path, { recursive: true });
+}
+
+test('unmatched counts a milestone named Wave N that is not an option of the Project, and fills nothing for it', () => {
+  const fake = makeRunner({
+    issues: [rawIssue(5, { milestone: { title: 'Wave 9' } }), rawIssue(6, { milestone: { title: 'Wave 1' } }), rawIssue(7, { milestone: { title: 'Wave 9' } })],
+    items: [projectItem(5), projectItem(6), projectItem(7, { Wave: 'Wave 2' })],
+  });
+  inTmp((dir) => {
+    withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
+    assert.equal(readJson(dir, 'writes.json').sync.unmatched, 1, 'an item whose Wave is set is not unmatched');
+    assert.deepEqual(MAX_SET(fake).map((call) => argValue(call.args, 'itemId')), ['I_6']);
+  });
+});
+
+test('a Project read without data stops the sync, and an add without an item id counts as failed and fills nothing', () => {
+  for (const response of [{ data: { user: null } }, { data: { user: { projectV2: { id: 'PVT1', url: PROJECT_URL, fields: { nodes: [] } } } } }]) {
+    inTmp((dir) => {
+      const empty = { runner: () => JSON.stringify(response), calls: [] };
+      assert.throws(() => withRunner(empty, () => runSync({ env: ENV, outDir: dir })), PlanningError);
+      assert.equal(readJson(dir, 'writes.json').sync.complete, false);
+    });
+  }
+  const base = makeRunner({ issues: [rawIssue(5, { labels: rawLabels('priority:should') })] });
+  const noId = { runner: (args, options) => (queryOf({ args, input: options?.input }).includes('addProjectV2ItemById') ? JSON.stringify({ data: {} }) : base.runner(args, options)) };
+  inTmp((dir) => {
+    withRunner(noId, () => runSync({ env: ENV, outDir: dir }));
+    const { sync } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.added, sync.failed, sync.filled, sync.complete], [0, 1, 0, true]);
+    assert.equal(MAX_SET(base).length, 0);
+  });
+});
+
+test('a failed live re-read counts as an attempt and as failed, and the deferral line lists each issue once, ascending', () => {
+  const known = Array.from({ length: 60 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
+  const base = makeRunner({ issues: known, items: known.map((raw) => projectItem(raw.number)) });
+  const unreadable = { runner: (args, options) => (queryOf({ args, input: options?.input }).includes('node(id:$id)') ? (() => { throw new Error('boom'); })() : base.runner(args, options)) };
+  inTmp((dir) => {
+    withRunner(unreadable, () => runSync({ env: ENV, outDir: dir }));
+    const { sync } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.failed, sync.deferred, sync.filled, sync.errorClass], [50, 10, 0, 'gh-failed']);
+  });
+  const many = Array.from({ length: 52 }, (_, i) => rawIssue(i + 1, { labels: rawLabels('priority:should', 'effort:M') }));
+  inTmp((dir) => {
+    withRunner(makeRunner({ issues: many }), () => runSync({ env: DRY_ENV, outDir: dir }));
+    const { sync, writes } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.added, sync.filled, sync.deferred], [50, 0, 106]);
+    assert.equal(writes.at(-1), `deferred: ${Array.from({ length: 52 }, (_, i) => `#${i + 1}`).join(', ')}`);
+  });
+});
+
+test('a dry run of an old model.json keeps the collected week on line 2, whatever the clock says', () => {
+  const run = status({ env: DRY_ENV, now: T(24 * 8) });
+  assert.match(run.files[0], /\nFiled by issue-management workflow\nWeek of 2026-11-30\n/);
+});
+
+test('findUpstreamRun refuses a workflow file that is not one of the two upstream workflows', () => {
+  assert.throws(() => asRest(restRunner({ '/runs': { workflow_runs: [] } }), () => findUpstreamRun({ repository: 'octo/repo', workflowFile: 'other.yml', window: win })), PlanningError);
+});
+
+test('readPlanningEnv rejects a repository that is not owner/name', () => {
+  for (const GITHUB_REPOSITORY of ['octo', 'octo/repo/extra', 'octo/re po', '../x', 'octo/..', 'octo/.']) assert.throws(() => readPlanningEnv({ ...ENV, GITHUB_REPOSITORY }), PlanningError);
+  assert.equal(readPlanningEnv({ ...ENV, GITHUB_REPOSITORY: 'octo-owner/.github' }).repository, 'octo-owner/.github');
+});
+
+test('the status step refuses a model.json that is missing, from another owner, or of another version', () => {
+  const model = build([issue(1)]);
+  const cases = [
+    () => {},
+    (dir) => writeFileSync(join(dir, 'model.json'), JSON.stringify({ ...serializeCollected({ window: win, model, prs: [], facts: {} }), owner: 'someone-else' })),
+    (dir) => writeFileSync(join(dir, 'model.json'), JSON.stringify({ ...serializeCollected({ window: win, model, prs: [], facts: {} }), version: 2 })),
+    (dir) => writeFileSync(join(dir, 'model.json'), JSON.stringify({ ...serializeCollected({ window: win, model, prs: [], facts: {} }), window: { weekStart: 'x', weekEnd: 'y', startDate: 'z' } })),
+  ];
+  for (const prepare of cases) {
+    inTmp((dir) => {
+      prepare(dir);
+      const fake = makeRunner();
+      assert.throws(() => withRunner(fake, () => runStatusUpdate({ env: ENV, outDir: dir, now: T(6) })), PlanningError);
+      assert.equal(fake.mutations().length, 0);
+    });
+  }
 });

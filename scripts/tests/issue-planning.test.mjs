@@ -1016,7 +1016,7 @@ const queryOf = (call) => (argValue(call.args, 'query') ?? (call.input ? JSON.pa
 const isMutation = (call) => queryOf(call).startsWith('mutation');
 
 // A fake `gh`: records argv, stdin and token of every call, and answers by what the call asks for.
-function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemValues = {}, failSet = () => false, abortAt = 0, statusPages = [[]], statusFail = null, statusError = null } = {}) {
+function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemValues = {}, failSet = () => false, abortAt = 0, statusPages = [[]], statusFail = null, statusError = null, archivedFor = {} } = {}) {
   const calls = [];
   let sets = 0;
   const runner = (args, options = {}) => {
@@ -1047,6 +1047,14 @@ function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemVal
       return JSON.stringify({
         data: { user: { projectV2: { id: 'PVT1', url: projectUrl, fields: { nodes: [...fieldNodes(), {}] }, items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: items } } } },
       });
+    }
+    if (query.includes('projectItems')) {
+      const entry = archivedFor[argValue(args, 'id')];
+      if (entry === 'fail') throw new Error('Command failed: gh api graphql SECRET-ARCHIVED');
+      if (entry === 'more') return JSON.stringify({ data: { node: { projectItems: { pageInfo: { hasNextPage: true }, nodes: [] } } } });
+      if (entry === 'not-archived') return JSON.stringify({ data: { node: { projectItems: { pageInfo: { hasNextPage: false }, nodes: [{ isArchived: false, project: { id: 'PVT1' } }] } } } });
+      const nodes = entry === undefined ? [] : [{ isArchived: true, project: { id: entry === true ? 'PVT1' : entry } }];
+      return JSON.stringify({ data: { node: { projectItems: { pageInfo: { hasNextPage: false }, nodes } } } });
     }
     if (query.includes('node(id:$id)')) {
       const id = argValue(args, 'id');
@@ -1754,4 +1762,163 @@ test('the status step refuses a model.json that is missing, from another owner, 
       assert.equal(fake.mutations().length, 0);
     });
   }
+});
+
+// ---- #303: the dry run reads the status updates and checks archived items ----
+
+const statusReads = (fake) => fake.calls.filter((call) => queryOf(call).includes('statusUpdates'));
+const statusPlanOf = (run) => JSON.parse(run.files[1]).statusPlan;
+
+test('#303 status dry run: reads the statusUpdates like a live run and reports would-create, writing nothing', () => {
+  const dry = status({ env: DRY_ENV, now: T(6) });
+  const live = status({ env: ENV, now: T(6) });
+  assert.equal(dry.statusMutations.length, 0);
+  assert.equal(dry.fake.mutations().length, 0);
+  assert.deepEqual(statusReads(dry.fake).map(queryOf), statusReads(live.fake).map(queryOf));
+  assert.match(queryOf(statusReads(dry.fake)[0]), /orderBy:\{field:CREATED_AT,direction:DESC\}/);
+  assert.equal(dry.result.outcome, 'dry run, nothing written');
+  assert.equal(dry.result.statusPlan.decision, 'would-create');
+  assert.match(dry.result.statusPlan.match, /no update among the 0 read has the marker, "Week of 2026-11-30" and startDate 2026-11-30/);
+  assert.match(dry.files[0], /\nstatus update plan: would-create \(no update among the 0 read/);
+  assert.deepEqual(statusPlanOf(dry), dry.result.statusPlan);
+});
+
+test('#303 status dry run: would-update inside 24 hours and frozen after, with the match that decided it', () => {
+  const found = existing();
+  const update = status({ env: DRY_ENV, pages: [[found]], now: T(23.9) });
+  assert.equal(update.result.statusPlan.decision, 'would-update');
+  assert.ok(update.result.statusPlan.match.includes(`created ${found.createdAt}`), update.result.statusPlan.match);
+  assert.match(update.result.statusPlan.match, /startDate 2026-11-30/);
+  assert.match(update.result.statusPlan.match, /23\.9 hours after the week ended, inside the first 24 hours/);
+  const frozen = status({ env: DRY_ENV, pages: [[found]], now: T(30) });
+  assert.equal(frozen.result.statusPlan.decision, 'frozen');
+  assert.match(frozen.result.statusPlan.match, /30 hours after the week ended, past the first 24 hours/);
+  for (const run of [update, frozen]) {
+    assert.equal(run.fake.mutations().length, 0);
+    assert.match(run.files[0], /\nstatus update plan: (would-update|frozen) \(/);
+  }
+});
+
+test('#303 status dry run: an update of another week or without the marker does not match, and the plan says so', () => {
+  const run = status({ env: DRY_ENV, pages: [[existing({ startDate: '2026-11-23' })]], now: T(6) });
+  assert.equal(run.result.statusPlan.decision, 'would-create');
+  assert.match(run.result.statusPlan.match, /no update among the 1 read/);
+});
+
+test('#303 status dry run: outside the posting period it says so and writes nothing', () => {
+  const run = status({ env: DRY_ENV, now: T(24 * 8) });
+  assert.equal(run.result.statusPlan.decision, 'outside posting period');
+  assert.match(run.result.statusPlan.match, /outside the posting period/);
+  assert.equal(run.fake.mutations().length, 0);
+});
+
+test('#303 status dry run: a failed or partial read fails the step and posts nothing', () => {
+  for (const statusFail of ['throw', 'errors', 'nocursor']) {
+    const run = status({ env: DRY_ENV, fakeOver: { statusFail }, now: T(6) });
+    assert.ok(run.error instanceof PlanningError, statusFail);
+    assert.doesNotMatch(run.error.message, /SECRET/);
+    assert.equal(run.fake.mutations().length, 0);
+    assert.equal(JSON.parse(run.files[1]).status, 'failed');
+  }
+});
+
+test('#303 status: a live run reports counts only and never the plan', () => {
+  for (const run of [status({ env: ENV, now: T(6) }), status({ env: ENV, pages: [[existing()]], now: T(30) })]) {
+    assert.equal(run.result.statusPlan, undefined);
+    for (const text of [run.result.summary, ...run.files]) assert.doesNotMatch(text, /status update plan|would-create|would-update|created 20/);
+  }
+});
+
+test('#303 runReport: only a dry run for certain carries the plan', () => {
+  const body = `${MARKER}\nWeek of 2026-11-30\n\n### Risks\n- none`;
+  const statusPlan = { decision: 'frozen', match: 'matched the update created X' };
+  assert.match(runReport({ dryRun: true, body, sync: null, outcome: 'o', writes: [], statusPlan }).summary, /status update plan: frozen \(matched the update created X\)/);
+  for (const dryRun of [false, undefined, 'true', null]) {
+    const { summary, report, writesJson } = runReport({ dryRun, body, sync: null, outcome: 'o', writes: [], statusPlan });
+    assert.doesNotMatch(`${summary}${report}${JSON.stringify(writesJson)}`, /frozen|matched/);
+  }
+});
+
+const dryArchived = ({ issues, items = [], archivedFor = {} }) => {
+  const fake = makeRunner({ issues, items, archivedFor });
+  return inTmp((dir) => {
+    const result = withRunner(fake, () => runSync({ env: DRY_ENV, outDir: dir }));
+    return { fake, result, writes: readJson(dir, 'writes.json') };
+  });
+};
+const archivedChecks = (fake) => fake.calls.filter((call) => queryOf(call).includes('projectItems'));
+
+test('#303 sync dry run: a would-add that has an archived item in the Project is marked, the others are not', () => {
+  const run = dryArchived({ issues: [rawIssue(6), rawIssue(7), rawIssue(8), rawIssue(9)], archivedFor: { N_6: true, N_8: 'PVT9', N_9: 'not-archived' } });
+  assert.deepEqual(run.result.lines, ['#6 would add, but an archived item of it exists in the Project (a live add may restore it)', '#7 would add', '#8 would add', '#9 would add']);
+  assert.deepEqual(run.result.archivedCheck, { checked: 4, wouldAddMatches: [6], leftAlone: [] });
+  assert.deepEqual(run.writes.archivedCheck, run.result.archivedCheck);
+  assert.equal(run.writes.sync.added, 4);
+  assert.equal(run.fake.mutations().length, 0);
+  const checks = archivedChecks(run.fake);
+  assert.deepEqual(checks.map((call) => argValue(call.args, 'id')), ['N_6', 'N_7', 'N_8', 'N_9']);
+  assert.ok(checks.every((call) => call.token === 'tok' && queryOf(call).startsWith('query') && queryOf(call).includes('includeArchived:true')));
+});
+
+test('#303 sync dry run: an archived item the Project read returns is listed as left alone', () => {
+  const run = dryArchived({
+    issues: [rawIssue(5, { labels: rawLabels('priority:should') }), rawIssue(6)],
+    items: [projectItem(5, {}, { isArchived: true })],
+  });
+  assert.deepEqual(run.result.lines, ['#6 would add', '#5 archived in the Project, left alone']);
+  assert.deepEqual(run.result.archivedCheck, { checked: 1, wouldAddMatches: [], leftAlone: [5] });
+  assert.equal(run.fake.mutations().length, 0);
+});
+
+test('#303 sync dry run: a clean check says zero matches, and nothing to add means nothing to check', () => {
+  const clean = dryArchived({ issues: [rawIssue(6)] });
+  assert.deepEqual(clean.result.archivedCheck, { checked: 1, wouldAddMatches: [], leftAlone: [] });
+  const none = dryArchived({ issues: [rawIssue(5)], items: [projectItem(5)] });
+  assert.deepEqual(none.result.archivedCheck, { checked: 0, wouldAddMatches: [], leftAlone: [] });
+  assert.equal(archivedChecks(none.fake).length, 0);
+});
+
+test('#303 sync dry run: a failed or partial archived check is counted as failed and marked, never read as clean', () => {
+  for (const entry of ['fail', 'more']) {
+    const run = dryArchived({ issues: [rawIssue(6), rawIssue(7)], archivedFor: { N_6: entry } });
+    assert.deepEqual(run.result.lines, ['#6 would add, but the archived check failed', '#7 would add']);
+    assert.equal(run.writes.sync.failed, 1, entry);
+    assert.equal(run.writes.sync.errorClass, entry === 'fail' ? 'gh-failed' : 'read-failed');
+    assert.deepEqual(run.result.archivedCheck, { checked: 2, wouldAddMatches: [], leftAlone: [], failed: [6] });
+    assert.doesNotMatch(JSON.stringify(run), /SECRET/);
+  }
+});
+
+test('#303 sync dry run: only adds inside the 49 budget are checked, a deferred add is not', () => {
+  const run = dryArchived({ issues: Array.from({ length: 52 }, (_, i) => rawIssue(i + 1)) });
+  assert.equal(archivedChecks(run.fake).length, MAX_PROJECT_WRITES);
+  assert.equal(run.result.archivedCheck.checked, MAX_PROJECT_WRITES);
+  assert.equal(run.writes.sync.deferred, 3);
+});
+
+test('#303 sync live run: no archived check, no archived lines, no archivedCheck in the files', () => {
+  const fake = makeRunner({ issues: [rawIssue(6)], items: [projectItem(5, {}, { isArchived: true })], archivedFor: { N_6: true } });
+  inTmp((dir) => {
+    const result = withRunner(fake, () => runSync({ env: ENV, outDir: dir }));
+    assert.equal(archivedChecks(fake).length, 0);
+    assert.equal(result.archivedCheck, undefined);
+    assert.doesNotMatch(readFileSync(join(dir, 'writes.json'), 'utf8'), /archived/i);
+  });
+});
+
+test('#303 dry run end to end makes no Project mutation: sync with archived checks, then the status step', () => {
+  const fake = makeRunner({
+    issues: [rawIssue(6), rawIssue(7, { labels: rawLabels('priority:should') })],
+    items: [projectItem(7)],
+    archivedFor: { N_6: true },
+    statusPages: [[existing()]],
+  });
+  inTmp((dir) => {
+    writeCollected(dir, build([issue(1)]));
+    withRunner(fake, () => runSync({ env: DRY_ENV, outDir: dir }));
+    withRunner(fake, () => runStatusUpdate({ env: DRY_ENV, outDir: dir, now: T(6) }));
+    assert.equal(fake.mutations().length, 0);
+    assert.ok(fake.calls.every((call) => !call.args.includes('--input') && call.input === null), 'no body is ever sent in a dry run');
+    assert.deepEqual(readJson(dir, 'writes.json').archivedCheck.wouldAddMatches, [6], 'the status step keeps the sync result');
+  });
 });

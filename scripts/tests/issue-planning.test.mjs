@@ -50,6 +50,7 @@ import {
   serializeCollected,
   setPlanningRunner,
   statusDrift,
+  syncLine,
   upstreamFindings,
   upstreamStatus,
   watchState,
@@ -172,7 +173,7 @@ test('a blocker closed as completed is ignored: no chain, no inversion, no risk'
     [issue(1, [], { milestone: 'Wave 1' }), issue(2, [], { milestone: 'Wave 3', state: 'closed', stateReason: 'completed' })],
     { 1: [blocker(2, 'closed', 'completed')] },
   );
-  assert.deepEqual(blockingChains(model), { chains: [], cycles: [], inversions: [], foreignBlockers: [], closedNotCompleted: [] });
+  assert.deepEqual(blockingChains(model), { chains: [], cycles: [], inversions: [], foreignBlockers: [], closedNotCompleted: [], blockedWithoutBlocker: [] });
 });
 
 test('a blocker closed without completed gives a risk line and no chain', () => {
@@ -1262,7 +1263,7 @@ test('a partial sync leaves its counts with complete: false, and the status step
     assert.ok(existsSync(join(dir, 'sync-items.json')));
     writeCollected(dir, build([issue(1, ['needs-human-decision'])]));
     const status = withRunner(makeRunner({ items }), () => runStatusUpdate({ env: DRY_ENV, outDir: dir, now: new Date(win.weekEnd.getTime() + 6 * 3600000) }));
-    assert.match(status.summary, /sync: incomplete, added 0, filled 1, deferred 0, failed 1/);
+    assert.match(status.summary, /sync: incomplete, would add 0, would fill 1, deferred 0, failed 1/);
     assert.deepEqual(readJson(dir, 'writes.json').sync, sync);
   });
 });
@@ -1581,7 +1582,7 @@ test('listOwnerPrs maps raw pulls to the gh pr list shape, fails closed on cross
 
 test('findUpstreamRun uses the lock file names, the documented created range, and the week window', () => {
   assert.deepEqual(UPSTREAM_WORKFLOWS, ['issue-housekeeping.lock.yml', 'issue-external-blockers.lock.yml']);
-  const run = (id, hours) => ({ id, created_at: at(hours), conclusion: 'success' });
+  const run = (id, hours) => ({ id, created_at: at(hours), conclusion: 'success', head_branch: 'main', event: 'schedule' });
   const fake = restRunner({ '/runs': { workflow_runs: [run(1, -40), run(2, 0), run(3, 4), run(4, -24 * 8), run(5, -20)] } });
   const found = asRest(fake, () => findUpstreamRun({ repository: 'octo/repo', workflowFile: UPSTREAM_WORKFLOWS[0], window: win }));
   assert.equal(found.id, 5);
@@ -1685,7 +1686,7 @@ test('collect needs no Project token, writes model.json from live reads, and the
     'pulls?state=open': [[]],
     'pulls?state=closed': [],
     '/jobs': { jobs: [{ name: 'agent', conclusion: 'skipped' }] },
-    '/runs': { workflow_runs: [{ id: 77, created_at: at(-20), conclusion: 'success' }] },
+    '/runs': { workflow_runs: [{ id: 77, created_at: at(-20), conclusion: 'success', head_branch: 'main', event: 'schedule' }] },
     'issue-housekeeping-report': (args) => {
       mkdirSyncFor(args.at(-1));
       writeFileSync(join(args.at(-1), 'report.json'), JSON.stringify({ dryRun: true, claimTimeUnknown: [1] }));
@@ -1735,6 +1736,154 @@ test('runSync hands per-item lines to the caller for a dry run only', () => {
 test('a dry run of an old model.json keeps the collected week on line 2, whatever the clock says', () => {
   const run = status({ env: DRY_ENV, now: T(24 * 8) });
   assert.match(run.files[0], /\nFiled by issue-management workflow\nWeek of 2026-11-30\n/);
+});
+
+// ---- #305: planning report accuracy ----
+
+test('#305 proposals leave out epics, in-progress work, open-PR work, not proposable labels and sub-issues of an unscheduled epic', () => {
+  const model = build(
+    [
+      issue(1, [], { milestone: 'Wave 2' }),
+      issue(2, ['type:epic']),
+      issue(3, ['status:in-progress']),
+      issue(4),
+      issue(5),
+      issue(6, ['type:epic']),
+      issue(7),
+      issue(8, ['type:epic'], { milestone: 'Wave 3' }),
+      issue(9),
+      issue(10, ['status:blocked']),
+      issue(11),
+      issue(12),
+    ],
+    {},
+    { subIssues: { 6: [{ number: 5, state: 'open' }], 8: [{ number: 7, state: 'open' }], 11: [{ number: 12, state: 'open' }] } },
+  );
+  const prs = [{ number: 40, state: 'OPEN', isCrossRepository: false, author: { login: OWNER }, body: 'Refs #4', headRefName: 'ci/4-x' }];
+  assert.deepEqual(proposals(model, prs).waves.map((entry) => entry.issue), [7, 9]);
+  assert.deepEqual(proposals(model, []).waves.map((entry) => entry.issue), [4, 7, 9], 'without pull requests only the labels and the epic rules apply');
+});
+
+test('#305 an issue with sub-issues is an epic, and so is the exact label type:epic; no other label is', () => {
+  assert.equal(normaliseIssue({ number: 1, sub_issues_summary: { total: 3 } }).subIssuesTotal, 3);
+  assert.equal(normaliseIssue({ number: 1 }).subIssuesTotal, 0);
+  const model = build([issue(1, [], { title: 'Epic', body: '' }), issue(2, ['type:epic'], { body: '' }), issue(3, ['epic', 'type:Epic'], { body: '' })], {}, { subIssues: { 1: [{ number: 9, state: 'open' }] } });
+  assert.deepEqual(model.issues.map((node) => node.isEpic), [true, true, false]);
+  assert.deepEqual(numbers(needsOwner({ model, prs: [] }).bodiesToRewrite), [3], 'epics stay out of the body list');
+});
+
+test('#305 status:blocked without any native blocker is reported under risks', () => {
+  const model = build([issue(1, ['status:blocked']), issue(2, ['status:blocked']), issue(3, ['status:blocked']), issue(4, ['status:blocked'], { state: 'closed' })], { 2: [blocker(3)] });
+  assert.deepEqual(blockingChains(model).blockedWithoutBlocker, [{ number: 1, title: 'Issue 1' }, { number: 3, title: 'Issue 3' }]);
+  assert.match(sectionOf(render(model), 'Risks'), /- status:blocked without a native blocker: #1 Issue 1\n- status:blocked without a native blocker: #3 Issue 3/);
+});
+
+test('#305 pull requests are listed by number', () => {
+  const model = build([]);
+  const pr = (number, extra = {}) => ({ number, title: `PR ${number}`, state: 'MERGED', isCrossRepository: false, author: { login: OWNER }, mergedAt: at(-3), isDraft: true, body: 'Fixes #1', ...extra });
+  assert.deepEqual(numbers(doneThisWeek({ model, prs: [pr(9), pr(2), pr(5)], window: win }).prs), [2, 5, 9]);
+  assert.deepEqual(numbers(needsOwner({ model, prs: [pr(9), pr(2)] }).pullRequestsWaiting), [2, 9]);
+});
+
+test('#305 a dry run says would add and would fill, a live run says added and filled', () => {
+  const sync = { state: 'complete', added: 36, filled: 13, deferred: 0, failed: 0, unmatched: 0 };
+  assert.equal(syncLine(sync), 'sync: added 36, filled 13, deferred 0, failed 0');
+  assert.equal(syncLine(sync, { dryRun: true }), 'sync: would add 36, would fill 13, deferred 0, failed 0');
+  assert.equal(syncLine(sync, { dryRun: 'true' }), 'sync: added 36, filled 13, deferred 0, failed 0');
+  assert.match(sectionOf(render(build([]), {}, { sync, lines: [] }, { dryRun: true }), 'Project writes'), /^- sync: would add 36, would fill 13/);
+  assert.match(sectionOf(render(build([]), {}, { sync, lines: [] }), 'Project writes'), /^- sync: added 36, filled 13/);
+  assert.match(runReport({ dryRun: true, body: render(build([])), sync, outcome: 'dry run, nothing written', writes: [] }).summary, /^sync: would add 36, would fill 13/m);
+  assert.match(runReport({ dryRun: false, body: render(build([])), sync, outcome: 'created', writes: [] }).summary, /^sync: added 36, filled 13/m);
+});
+
+test('#305 sectionCounts counts items: "and N more" stands for N, and the sync line is no item', () => {
+  const model = build(Array.from({ length: 12 }, (_, i) => issue(i + 1, ['needs-human-decision'])));
+  const done = { issues: Array.from({ length: 36 }, (_, i) => ({ number: i + 1, title: 't' })), prs: Array.from({ length: 40 }, (_, i) => ({ number: i + 100, title: 'p' })) };
+  const counts = sectionCounts(render(model, { done }, { sync: COMPLETE, lines: ['#1 Priority=should'] }));
+  assert.equal(counts['Done this week'], 76);
+  assert.equal(counts['Needs the owner'], 12);
+  assert.equal(counts['Project writes'], 1);
+  const tricky = render(build([issue(1, ['needs-human-decision'], { title: 'x: and 3 more' })]));
+  assert.equal(sectionCounts(tricky)['Needs the owner'], 1);
+});
+
+const upstreamRun = { id: 77, created_at: at(-20), conclusion: 'success', head_branch: 'main', event: 'schedule' };
+// Runs `collect` against fake REST routes and returns model.json plus the status body rendered from it.
+async function collectWith(routes) {
+  const fake = restRunner({
+    'issues?state=open': [[rawIssue(1, { updated_at: at(-24 * 10) })]],
+    'issues?state=closed': [[]],
+    'pulls?state=open': [[]],
+    'pulls?state=closed': [],
+    'issue-housekeeping.lock.yml/runs': { workflow_runs: [] },
+    ...routes,
+  });
+  const env = { EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'octo/repo', REPO_OWNER: 'octo-owner' };
+  const dir = mkdtempSync(join(tmpdir(), 'planning-'));
+  try {
+    setPlanningRunner(fake.runner);
+    try {
+      await collect({ env, outDir: dir, now: T(6), api: { blockedBy: async () => [] } });
+    } finally {
+      setPlanningRunner(null);
+    }
+    const data = readJson(dir, 'model.json');
+    return { data, body: renderStatusUpdate(build([]), { ...data.facts, drift: { status: [], wave: [] } }, NO_WRITES, { week: win }) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('#305 a failed jobs call degrades the watch line to not available and does not abort collect', async () => {
+  const { data } = await collectWith({
+    'issue-external-blockers.lock.yml/runs': { workflow_runs: [upstreamRun] },
+    '/jobs': () => {
+      throw new Error('boom');
+    },
+  });
+  assert.equal(data.facts.upstream.externalBlockers.line, 'success');
+  assert.equal(data.facts.upstream.watch, 'not available');
+});
+
+test('#305 a sub-issue count makes a labelless issue an epic in model.json', async () => {
+  const { data } = await collectWith({
+    'issues?state=open': [[rawIssue(1, { updated_at: at(-24 * 10), sub_issues_summary: { total: 1 } })]],
+    '/issues/1/sub_issues': [[{ number: 9, state: 'open', closed_at: null }]],
+    'issue-external-blockers.lock.yml/runs': { workflow_runs: [] },
+  });
+  assert.equal(data.nodes[0].isEpic, true);
+});
+
+test('#305 findUpstreamRun takes only runs of main started by schedule or workflow_dispatch', () => {
+  const run = (id, hours, extra = {}) => ({ id, created_at: at(hours), head_branch: 'main', event: 'schedule', ...extra });
+  const fake = restRunner({
+    '/runs': {
+      workflow_runs: [run(1, -30), run(2, -10, { head_branch: 'feature' }), run(3, -9, { event: 'push' }), run(4, -8, { event: 'workflow_dispatch' }), run(5, -7, { head_branch: undefined }), run(6, -6, { event: 'pull_request' })],
+    },
+  });
+  const found = asRest(fake, () => findUpstreamRun({ repository: 'octo/repo', workflowFile: UPSTREAM_WORKFLOWS[0], window: win }));
+  assert.equal(found.id, 4);
+  const onlyOthers = restRunner({ '/runs': { workflow_runs: [run(2, -10, { head_branch: 'feature' })] } });
+  assert.equal(asRest(onlyOthers, () => findUpstreamRun({ repository: 'octo/repo', workflowFile: UPSTREAM_WORKFLOWS[0], window: win })), null);
+});
+
+test('#305 collect: an empty upstream artifact, skipped jobs and no watch artifact give a clean report', async () => {
+  const skipped = ['agent', 'detection', 'safe_outputs', 'watch_match', 'conclusion'].map((name) => ({ name, conclusion: 'skipped' }));
+  const { data, body } = await collectWith({
+    'issue-external-blockers.lock.yml/runs': { workflow_runs: [upstreamRun] },
+    '/jobs': { jobs: skipped },
+    'external-blockers-upstream': (args) => {
+      mkdirSyncFor(args.at(-1));
+      writeFileSync(join(args.at(-1), 'external-blockers-upstream.json'), '{}');
+      return '';
+    },
+  });
+  assert.equal(data.facts.upstream.externalBlockers.line, 'success');
+  assert.equal(data.facts.upstream.watch, 'no watch matches to check this week');
+  assert.equal(data.facts.findings.available.upstream, true);
+  assert.equal(data.facts.findings.available.watch, false);
+  assert.deepEqual([data.facts.findings.needsOwner, data.facts.findings.risks], [[], []]);
+  assert.doesNotMatch(body, /report not available/);
 });
 
 test('findUpstreamRun refuses a workflow file that is not one of the two upstream workflows', () => {

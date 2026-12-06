@@ -512,6 +512,8 @@ const findingLines = (entry) => [
   ...(entry.more ? [`- ${entry.category}: and ${entry.more} more`] : []),
 ];
 
+const WRITES_HEADING = '### Project writes';
+
 // Cuts the body to `max` characters at a line break and ends it with "and N more". Lines 1 and 2 always stay.
 function fit(lines, max) {
   if (lines.join('\n').length <= max) return lines.join('\n');
@@ -531,7 +533,9 @@ function fit(lines, max) {
 
 // facts: { done, closed, resolved, needs, findings, next, proposals, chains, epics, drift, upstream }, built from
 // the functions above. writes: { sync, lines } of the sync (see syncLine; lines are its per-item lines). Line 1 is the marker; every quoted string passes safe().
-export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_CHARS }) {
+// previous: the runs of the stored update this body replaces (parseProjectWrites), merged into Project writes. The
+// body stays within max by cutting the sections above Project writes; when Project writes alone does not fit, it throws.
+export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_CHARS, previous = [], hideEarlier = false }) {
   const lines = [MARKER, `Week of ${week.startDate}`, ''];
   const section = (heading, body) => lines.push(`### ${heading}`, ...(body.length ? body : ['none']), '');
   const titleOf = (number) => model.byNumber.get(number)?.title ?? '';
@@ -584,9 +588,54 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...(findings.dropped > 0 ? [`- dropped upstream entries: ${findings.dropped}`] : []),
   ]);
   // The rollback record comes last and is reserved first, so the cap only ever cuts the sections above it.
-  const tail = ['### Project writes', `- ${syncLine(writes.sync)}`, ...writes.lines.map((line) => `- ${safe(line)}`), ''].join('\n');
-  const head = fit(lines, max - tail.length - 2).replace(/\n*$/, '\n');
+  const tail = [WRITES_HEADING, ...projectWritesLines(writes, previous, hideEarlier), ''].join('\n');
+  const room = max - tail.length - 2;
+  if (room < lines[0].length + lines[1].length + 16) throw new PlanningError('the Project writes list does not fit in the status update', 'too-large');
+  const head = fit(lines, room).replace(/\n*$/, '\n');
   return `${head}\n${tail}`;
+}
+
+// The Project writes list of a stored body, as runs of bullet text without the "- ". A first run's list has no run
+// heading and reads as run 1; a merged list has `#### Run N` headings, numbered 1, 2, ... in order. A body without
+// the section has no list to keep. Anything else in or after the section throws: a list that cannot be read is
+// never replaced by a new one, so the step stops with the stored body untouched.
+export function parseProjectWrites(body) {
+  const fail = () => new PlanningError('the Project writes list of the stored status update could not be parsed', 'parse-failed');
+  const lines = String(body ?? '').split(/\r?\n/);
+  const start = lines.indexOf(WRITES_HEADING);
+  if (start < 0) return [];
+  if (lines.indexOf(WRITES_HEADING, start + 1) >= 0) throw fail();
+  const runs = [];
+  let labelled = null;
+  for (const line of lines.slice(start + 1)) {
+    if (line === '') continue;
+    const heading = /^#### Run (\d+)$/.exec(line);
+    if (heading) {
+      if (labelled === false || Number(heading[1]) !== runs.length + 1) throw fail();
+      labelled = true;
+      runs.push([]);
+    } else if (line.startsWith('- ')) {
+      if (labelled === null) {
+        labelled = false;
+        runs.push([]);
+      }
+      runs.at(-1).push(line.slice(2));
+    } else throw fail();
+  }
+  if (runs.some((run) => run.length === 0)) throw fail();
+  return runs;
+}
+
+// The lines under `### Project writes`: this run's list, merged into the runs before it. The first run keeps the
+// unlabelled form; with earlier runs every run gets a `#### Run N` heading. A line an earlier run already holds is
+// not listed again. hideEarlier keeps only the sync line of an earlier run (dry-run display).
+function projectWritesLines(writes, previous, hideEarlier) {
+  const current = [syncLine(writes.sync), ...writes.lines.map(safe)];
+  if (previous.length === 0) return current.map((line) => `- ${line}`);
+  const seen = new Set(previous.flat());
+  const fresh = [current[0], ...current.slice(1).filter((line) => !seen.has(line))];
+  const shown = previous.map((run) => (hideEarlier ? [run[0], ...(run.length > 1 ? [`${run.length - 1} item lines kept in the status update`] : [])] : run));
+  return [...shown, fresh].flatMap((run, index) => [`#### Run ${index + 1}`, ...run.map((line) => `- ${line}`)]);
 }
 
 // sync: null (no result), or { state: 'complete' | 'incomplete' | 'not available', added, filled, deferred, failed,
@@ -1099,11 +1148,16 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
       [...project.items].filter(([number, item]) => !item.archived && !addedNow.has(number)).map(([number, item]) => [number, { Status: item.values.Status, Wave: item.values.Wave }]),
     );
     const facts = { ...collected.facts, drift: statusDrift({ model: collected.model, prs: collected.prs, project: values }) };
-    const body = renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window });
     // A dry run does the same read and takes the same decision as a live run, and then stops: nothing is sent.
     const read = readStatusUpdates({ token: config.token, projectId: project.id, window: collected.window });
     const existing = findThisWeeksUpdate(read, collected.window);
     const decision = postingDecision({ now, window: collected.window, existing });
+    // An update replaces the stored body, so its Project writes list (the rollback record) is merged into the new one.
+    // A list that cannot be read stops the step here, before anything is sent.
+    const previous = decision === 'update' ? parseProjectWrites(existing.body) : [];
+    const body = renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window, previous });
+    // What a dry run shows (step summary, artifact) leaves out the item lines of earlier runs: those came from a live run.
+    const shown = previous.length > 0 && config.dryRun ? renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window, previous, hideEarlier: true }) : body;
     if (config.dryRun) {
       outcome = 'dry run, nothing written';
       plan = statusPlan({ decision, existing, read: read.length, window: collected.window, now });
@@ -1118,7 +1172,7 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
         outcome = decision === 'frozen' ? 'update frozen' : decision;
       }
     }
-    report = runReport({ dryRun: config.dryRun, body, sync, outcome, writes: lines, statusPlan: plan });
+    report = runReport({ dryRun: config.dryRun, body: shown, sync, outcome, writes: lines, statusPlan: plan });
     return { outcome, summary: report.summary, ...(plan ? { statusPlan: plan } : {}) };
   } finally {
     writeFileSync(join(outDir, 'report.md'), report?.report ?? `${syncLine(sync)}\nstatus update: ${outcome}`);

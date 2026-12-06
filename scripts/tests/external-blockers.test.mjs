@@ -727,7 +727,7 @@ test('sinceDate skips dry runs, so a dry run never moves the release window', ()
 
 // The workflow source: both custom steps get the three dry-run inputs, and the run title marks a dry run with the
 // suffix sinceDate looks for.
-const WORKFLOW = readFileSync(new URL('../../.github/workflows/issue-external-blockers.md', import.meta.url), 'utf8');
+const WORKFLOW = readFileSync(new URL('../../.github/workflows/issue-external-blockers.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const stepBefore = (text, runLine) => {
   const end = text.indexOf(runLine);
   assert.ok(end > 0, `${runLine} is in the workflow`);

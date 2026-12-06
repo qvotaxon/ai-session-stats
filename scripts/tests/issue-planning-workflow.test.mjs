@@ -11,7 +11,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
 const WORKFLOW = read('.github', 'workflows', 'issue-planning.yml');
 // Comments are documentation, not configuration.
-const lines = WORKFLOW.split('\n').filter((line) => line.trim() !== '' && !/^\s*#/.test(line));
+// The CI runner checks files out with CRLF on Windows.
+const lines = WORKFLOW.split(/\r?\n/).filter((line) => line.trim() !== '' && !/^\s*#/.test(line));
 const TOKEN = 'GH_AW_PROJECT_GITHUB_TOKEN';
 
 function topBlock(name) {

@@ -214,3 +214,29 @@ Follow-ups:
 - Owner prerequisites, beyond those in #238 (the `blocked:external` label and the classic `project` PAT with an expiry date): the Copilot billing check named in the TODO under Budget and kill switch, the fine-grained Copilot PAT, and the `ISSUE_MANAGEMENT_ENABLED` variable left unset until the forecast is done. Owner: the repository owner. Trigger: before the first workflow is merged.
 - Rotate both PATs. Owner: the repository owner. Trigger: each PAT's expiry date, or a failed run with an authentication error.
 - Decide the engine again, in a new ADR that supersedes this one, when: the Copilot plan ends, gh-aw starts accepting a Claude subscription token, or gh-aw stops separating the agent from writes. Owner: the repository owner. Trigger: any of those three.
+
+## Amendment 2026-12-06: The weekly planning workflow runs without an agent (#291)
+
+Issue #291 asks for this amendment, which records decisions for the weekly planning workflow of #246. It changes none of the text above.
+
+Decisions, each with its reason:
+
+1. **The weekly planning run is a plain GitHub Actions workflow with no AI agent.** It only collects facts, renders a fixed message and fills Project fields. A deterministic script can be tested, has no prompt-injection surface and uses no Copilot credit. The Solution above names gh-aw as the framework; this workflow is the exception, and the other workflows keep the framework. The owner may later switch it to an agent workflow if the quality of the fixed message falls short.
+2. **The Project token is held only in deterministic jobs.** Two uses exist: the existing use by the triage workflow, and the planning workflow's job that is separate from its read-only collect job. The collect job never holds the token. The token stays out of every agent job, as the token table above says.
+3. **The bounded-damage sentence is extended to Project writes.** Whatever else goes wrong, a mistaken planning run can change at most the listed Project fields, within a cap of 50 writes per run. A script has no judgment to be persuaded, so the cap bounds a bug or a wrong input, not a manipulated model.
+4. **The planning workflow writes only three things.** It adds missing items to the Project, fills Priority, Effort and Wave when they are empty (never Readiness), and posts one weekly status update with its status field unset. No workflow writes the Project Status field. The Project's built-in automations set it: item added sets Todo, item closed sets Done, pull request linked sets In Progress, pull request merged sets Done, item reopened sets Todo. One writer of Status avoids two writers disagreeing. The change that removes the Status write from triage is issue #294.
+5. **Residual risk: the token is not restricted to a deployment environment limited to `main`.** A workflow file on another branch could in principle use the secret. That is acceptable while only the owner can push to the repository. Trigger to revisit: when anyone else gets write access to the repository.
+6. **Project-derived values in public output.** The repository is public, and Wave and Status drift come from the Project. A dry run shows per-item values in the step summary and in the artifact. The artifact is kept 3 days; the step summary follows the repository's log retention. A live run, scheduled or manual, shows counts only.
+7. **Order of going live: triage first, planning later.** The planning workflow has its own dry-run variable, `WEEKLY_PLANNING_DRY_RUN`. A scheduled run is live only if the variable is exactly `false`; unset, empty or any other value gives a dry run.
+
+Consequences of the amendment:
+
+- Positive: the planning run is testable and cannot be steered by text anyone writes. It costs no Copilot credit. The reach of its token is the three writes in decision 4, capped at 50 per run.
+- Negative: the planning message is fixed text, so it cannot summarise or judge. Any workflow file pushed to any branch by someone with write access can use the token (decision 5). A dry run publishes per-item Project values for the artifact's 3 days and the log's retention, to anyone who can read the repository's runs.
+- Follow-up: remove the Status write from the triage workflow. Owner: the agent that picks up issue #294. Trigger: before triage goes live.
+- Follow-up: merge this amendment before or together with the workflow step of #246. Owner: the repository owner. Trigger: the review of the #246 pull request.
+- Follow-up: set `WEEKLY_PLANNING_DRY_RUN` to `false` only after triage is live and a dry run was read. Owner: the repository owner. Trigger: the first accepted dry run of the planning workflow.
+- Follow-up: revisit the unrestricted token, for example with a deployment environment limited to `main`. Owner: the repository owner. Trigger: anyone else gets write access to the repository.
+- Follow-up: rotate the Project token as the token table above says. Owner: the repository owner. Trigger: the token's expiry date, or a failed run with an authentication error.
+- > TODO: confirm how a manual run chooses between a dry and a live run, and that a manual run follows decision 6. Owner: the agent that writes the planning workflow. Trigger: the #246 pull request.
+- > TODO: confirm that the script enforces the 50-write cap and what counts as one write. Owner: the agent that writes the planning workflow, with the repository owner. Trigger: the #246 pull request.

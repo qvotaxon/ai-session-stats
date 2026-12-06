@@ -645,7 +645,9 @@ export class PlanningError extends Error {
 const COUNTED_FAILURES = new Set(['gh-failed', 'api-errors', 'unreadable', 'read-failed']);
 
 export const UPSTREAM_WORKFLOWS = Object.freeze(['issue-housekeeping.lock.yml', 'issue-external-blockers.lock.yml']);
-// The only files a run uploads. `sync-items.json` and `model.json` are not among them.
+// The only files the `project` job uploads, as the artifact `issue-planning-report`. `sync-items.json` is not among
+// them. `collect` uploads model.json separately, as the 1-day artifact `issue-planning-collected`; it holds public
+// issue and pull request text and no Project values.
 export const UPLOAD_PATHS = Object.freeze(['report.md', 'writes.json']);
 
 function defaultRunner(args, { input, token } = {}) {

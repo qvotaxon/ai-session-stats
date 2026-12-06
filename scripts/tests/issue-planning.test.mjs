@@ -1478,7 +1478,9 @@ test('an item added in this run is not listed as Status drift', () => {
 test('the mutation allowlist: exactly four mutation strings exist, and every mutation sent is one of them', () => {
   assert.equal(MUTATIONS.length, 4);
   const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'issue-planning.mjs'), 'utf8');
-  assert.equal((source.match(/mutation\(\$/g) ?? []).length, 4);
+  // Any string literal that starts a GraphQL mutation counts, with or without variables: `mutation(`, `mutation {`,
+  // `mutation{`, `mutation Name`.
+  assert.equal((source.match(/['"`]\s*mutation[\s({]/g) ?? []).length, 4);
   const run = status({ now: T(6) });
   const fake = makeRunner({ issues: [rawIssue(1), rawIssue(5, { labels: rawLabels('priority:should') })], items: [projectItem(5)] });
   inTmp((dir) => withRunner(fake, () => runSync({ env: ENV, outDir: dir })));

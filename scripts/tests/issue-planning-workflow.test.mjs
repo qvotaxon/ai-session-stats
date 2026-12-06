@@ -141,8 +141,13 @@ test('the artifact upload names exactly report.md and writes.json, with always()
   const upload = stepsOf(jobBlock('project')).find((step) => step[0].includes('actions/upload-artifact@'));
   assert.ok(upload.includes('        if: always()'));
   const at = upload.indexOf('          path: |');
-  assert.deepEqual(upload.slice(at + 1, at + 3), ['            ${{ runner.temp }}/planning/report.md', '            ${{ runner.temp }}/planning/writes.json']);
-  assert.ok(upload.includes('          retention-days: 3'));
+  // The whole block: every line of the `path:` value, up to the next key, and nothing else.
+  const rest = upload.slice(at + 1);
+  const end = rest.findIndex((line) => !line.startsWith('            '));
+  const paths = rest.slice(0, end === -1 ? undefined : end);
+  assert.deepEqual(paths, ['            ${{ runner.temp }}/planning/report.md', '            ${{ runner.temp }}/planning/writes.json']);
+  assert.equal(rest[paths.length], '          retention-days: 3', 'the line after the last path is the retention');
+  assert.equal(upload.filter((line) => line.includes('path:')).length, 1);
   assert.equal(upload.some((line) => line.includes('sync-items.json') || line.includes('model.json')), false);
   const collected = stepsOf(jobBlock('collect')).find((step) => step[0].includes('actions/upload-artifact@'));
   assert.ok(collected.includes('          path: ${{ runner.temp }}/planning/model.json'));

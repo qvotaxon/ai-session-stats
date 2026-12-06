@@ -9,10 +9,6 @@ on:
         description: "List what would be resolved and write nothing. Set to false only after reading a dry run."
         type: boolean
         default: true
-# A dry run is marked in its title, so the next run's release window skips it (scripts/external-blockers.mjs, sinceDate).
-# The condition is the same as resolveDryRun: a manual run follows its input, a scheduled run is live only when
-# vars.EXTERNAL_BLOCKERS_DRY_RUN is exactly 'false'.
-run-name: "Weekly external-blocker watch${{ ((github.event_name == 'workflow_dispatch' && inputs.dry_run != false) || (github.event_name != 'workflow_dispatch' && vars.EXTERNAL_BLOCKERS_DRY_RUN != 'false')) && ' (dry run)' || '' }}"
 # ADR-0018 kill switch: scheduled runs need ISSUE_MANAGEMENT_ENABLED to be 'true'; manual runs always pass.
 if: github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'
 permissions:
@@ -83,6 +79,16 @@ jobs:
           path: ${{ runner.temp }}/external-blockers-upstream.json
           retention-days: 30
           if-no-files-found: ignore
+      # Only the script decides dry or live (resolveDryRun); expressions here compare strings case-insensitively and could
+      # disagree with it. A run with this marker never counts as the last successful run (sinceDate). 90 days is the maximum
+      # retention; an expired artifact is still listed.
+      - name: Mark a dry run, so the next run's release window skips it
+        if: steps.upstream.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: external-blockers-dry-run
+          path: ${{ runner.temp }}/external-blockers-upstream.json
+          retention-days: 90
       - name: Fail visibly when a write failed
         if: steps.upstream.outputs.failed == 'true'
         run: |

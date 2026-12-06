@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
-  DRY_RUN_TITLE_SUFFIX,
+  DRY_RUN_ARTIFACT,
   resolveDryRun,
   classifyUpstream,
   closuresLeft,
@@ -259,7 +259,7 @@ test('isMatchable is true only with a Watch-for issue and a new release', () => 
 });
 
 test('sinceDate uses the last successful run, else a 14 day look-back', () => {
-  const ok = fakeApi({ [`repos/${REPO}/actions/workflows/w.yml/runs`]: { workflow_runs: [{ created_at: '2026-12-01T00:00:00Z' }] } });
+  const ok = fakeApi({ [`repos/${REPO}/actions/workflows/w.yml/runs`]: { workflow_runs: [{ id: 7, created_at: '2026-12-01T00:00:00Z' }] }, [`repos/${REPO}/actions/runs/7/artifacts`]: { artifacts: [] } });
   assert.equal(sinceDate(ok, REPO, 'w.yml'), '2026-12-01T00:00:00Z');
   const none = fakeApi({ [`repos/${REPO}/actions/workflows/w.yml/runs`]: { workflow_runs: [] } });
   assert.equal(sinceDate(none, REPO, 'w.yml', new Date('2026-12-15T00:00:00Z')), '2026-12-01T00:00:00.000Z');
@@ -368,7 +368,7 @@ test('main apply-upstream writes the result file even when an issue failed, and 
     [`repos/${REPO}/issues/10/labels/blocked%3Aexternal`]: boom,
   };
   const r = runMain('apply-upstream', routes);
-  assert.equal(r.output, 'failed=true\n');
+  assert.equal(r.output, 'failed=true\ndry_run=false\n');
   assert.equal(r.out.failed.length, 1);
 });
 
@@ -625,8 +625,10 @@ test('applyUpstream is dry by default and in dry mode makes no write, but record
     const r = applyUpstreamDry({ api, repo: REPO, owner: OWNER, ...options });
     assert.deepEqual(api.writes(), [], JSON.stringify(options));
     assert.equal(r.dryRun, true);
-    assert.deepEqual(r.resolved.map((x) => x.issue), [10]);
-    assert.deepEqual(r.resolved[0].would, ['remove blocked:external', 'remove status:blocked', 'comment']);
+    assert.deepEqual(r.resolved, [], 'a dry run resolves nothing: planning reads resolved');
+    assert.deepEqual(r.wouldResolve.map((x) => x.issue), [10]);
+    assert.deepEqual(r.wouldResolve[0].would, ['remove blocked:external', 'remove status:blocked', 'comment']);
+    assert.equal('closed' in r.wouldResolve[0], false);
   }
 });
 
@@ -635,8 +637,9 @@ test('applyUpstream dry run reports the close of a marked issue and uses the clo
   const api = fakeApi({ ...upRoutes(body), [LIST]: [issue(10, body, { labels: ['blocked:external'] }), issue(11, body, { labels: ['blocked:external'] })] });
   const r = applyUpstreamDry({ api, repo: REPO, owner: OWNER, dryRun: true });
   assert.deepEqual(api.writes(), []);
-  assert.deepEqual(r.resolved[0].would, ['remove blocked:external', 'comment', 'close']);
-  assert.equal(r.resolved[0].closed, true);
+  assert.deepEqual(r.resolved, []);
+  assert.deepEqual(r.wouldResolve[0].would, ['remove blocked:external', 'comment', 'close']);
+  assert.equal('closed' in r.wouldResolve[0], false);
   assert.equal(r.closuresUsed, 1);
   assert.deepEqual(r.waiting, [{ issue: 11, reason: 'closure limit reached' }]);
 });
@@ -647,12 +650,14 @@ test('applyUpstream live still writes, and its result says it was not a dry run'
   assert.equal(r.dryRun, false);
   assert.equal(api.writes().length, 3);
   assert.equal(r.resolved[0].would, undefined);
+  assert.equal(r.wouldResolve, undefined);
 });
 
 test('a dry run still leaves a held label and a foreign blocker alone, and names no write for them', () => {
   const held = fakeApi({ ...upRoutes(), [`repos/${REPO}/issues/10/events`]: [ev('labeled', 'blocked:external', BOT), ev('unlabeled', 'blocked:external', BOT), ev('labeled', 'blocked:external', OWNER)] });
   const r = applyUpstreamDry({ api: held, repo: REPO, owner: OWNER, dryRun: true });
   assert.equal(r.resolved.length, 0);
+  assert.equal(r.wouldResolve.length, 0);
   assert.equal(r.held.length, 1);
 });
 
@@ -662,9 +667,10 @@ test('applyWatch in dry mode makes no write, and is dry by default', () => {
     const r = applyWatchDry({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()], ...options });
     assert.deepEqual(api.writes(), [], JSON.stringify(options));
     assert.equal(r.dryRun, true);
-    assert.deepEqual(r.resolved.map((x) => x.issue), [5]);
-    assert.deepEqual(r.resolved[0].would, ['remove blocked:external', 'comment', 'close']);
-    assert.equal(r.resolved[0].closed, true);
+    assert.deepEqual(r.resolved, []);
+    assert.deepEqual(r.wouldResolve.map((x) => x.issue), [5]);
+    assert.deepEqual(r.wouldResolve[0].would, ['remove blocked:external', 'comment', 'close']);
+    assert.equal('closed' in r.wouldResolve[0], false);
   }
 });
 
@@ -683,7 +689,8 @@ test('main apply-upstream: a manual run with dry_run true, or an unset environme
     const r = runMain('apply-upstream', upRoutes(), { ...extra, GITHUB_STEP_SUMMARY: summary });
     assert.deepEqual(r.calls.filter((c) => c.method !== 'GET'), [], JSON.stringify(extra));
     assert.equal(r.out.dryRun, true);
-    assert.equal(r.out.resolved[0].would.length, 3);
+    assert.deepEqual(r.out.resolved, []);
+    assert.equal(r.out.wouldResolve[0].would.length, 3);
     const text = readFileSync(summary, 'utf8');
     assert.match(text, /dry run/i);
     assert.match(text, /#10: would remove blocked:external, remove status:blocked, comment/);
@@ -706,23 +713,46 @@ test('main apply-watch: dry run writes nothing and follows the same gate', () =>
   assert.equal(dry.code, 0);
   assert.deepEqual(dry.calls.filter((c) => c.method !== 'GET'), []);
   assert.equal(dry.out.dryRun, true);
-  assert.deepEqual(dry.out.resolved[0].would, ['remove blocked:external', 'comment']);
+  assert.deepEqual(dry.out.resolved, []);
+  assert.deepEqual(dry.out.wouldResolve[0].would, ['remove blocked:external', 'comment']);
   const live = runMain('apply-watch', routes, base);
   assert.equal(live.out.dryRun, false);
   assert.equal(live.calls.filter((c) => c.method !== 'GET').length, 2);
 });
 
-test('sinceDate skips dry runs, so a dry run never moves the release window', () => {
+test('a dry run still counts its would-close in closuresUsed, so apply-watch in the same dry run shares the one-closure budget', () => {
+  const body = 'https://github.com/vendor/tool/issues/12\nClose when unblocked: yes';
+  const up = runMain('apply-upstream', { ...upRoutes(body), [LIST]: [issue(10, body, { labels: ['blocked:external'] })] }, { INPUT_DRY_RUN: 'true' });
+  assert.equal(up.out.closuresUsed, 1);
+  assert.deepEqual(up.out.resolved, []);
+  const upFile = join(mkdtempSync(join(tmpdir(), 'eb-')), 'up.json');
+  writeFileSync(upFile, JSON.stringify(up.out));
+  assert.equal(closuresLeft(upFile), 0);
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem() }] }));
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info\nClose when unblocked: yes'), ...relRoutes(NOTE) };
+  const watch = runMain('apply-watch', routes, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), BLOCKERS_UPSTREAM_RESULT: upFile, GH_AW_DETECTION_CONCLUSION: 'success', INPUT_DRY_RUN: 'true' });
+  assert.deepEqual(watch.out.wouldResolve, []);
+  assert.deepEqual(watch.out.check.map((c) => c.reason), ['closure limit reached']);
+});
+
+test('sinceDate skips runs that left the dry-run marker artifact, so a dry run never moves the release window', () => {
   const route = `repos/${REPO}/actions/workflows/w.yml/runs`;
-  const title = 'Weekly external-blocker watch';
+  const marked = { artifacts: [{ name: DRY_RUN_ARTIFACT }] };
+  const clean = { artifacts: [] };
   const runs = [
-    { created_at: '2026-12-13T00:00:00Z', display_title: `${title}${DRY_RUN_TITLE_SUFFIX}` },
-    { created_at: '2026-12-10T00:00:00Z', display_title: `${title}${DRY_RUN_TITLE_SUFFIX}` },
-    { created_at: '2026-12-06T00:00:00Z', display_title: title },
+    { id: 3, created_at: '2026-12-13T00:00:00Z' },
+    { id: 2, created_at: '2026-12-10T00:00:00Z' },
+    { id: 1, created_at: '2026-12-06T00:00:00Z' },
   ];
-  assert.equal(sinceDate(fakeApi({ [route]: { workflow_runs: runs } }), REPO, 'w.yml'), '2026-12-06T00:00:00Z');
-  const onlyDry = runs.slice(0, 2);
-  assert.equal(sinceDate(fakeApi({ [route]: { workflow_runs: onlyDry } }), REPO, 'w.yml', new Date('2026-12-15T00:00:00Z')), '2026-12-01T00:00:00.000Z');
+  const artifactRoute = (id) => `repos/${REPO}/actions/runs/${id}/artifacts`;
+  const since = (artifacts, list = runs) => sinceDate(fakeApi({ [route]: { workflow_runs: list }, ...Object.fromEntries(artifacts.map((a, i) => [artifactRoute(list[i].id), a])) }), REPO, 'w.yml', new Date('2026-12-15T00:00:00Z'));
+  assert.equal(since([marked, marked, clean]), '2026-12-06T00:00:00Z');
+  assert.equal(since([clean, marked, marked]), '2026-12-13T00:00:00Z', 'a live newest run is the window start');
+  assert.equal(since([marked, marked], runs.slice(0, 2)), '2026-12-01T00:00:00.000Z');
+  const unreadable = fakeApi({ [route]: { workflow_runs: runs }, [artifactRoute(3)]: boom, [artifactRoute(2)]: clean, [artifactRoute(1)]: clean });
+  assert.equal(sinceDate(unreadable, REPO, 'w.yml'), '2026-12-10T00:00:00Z', 'a run that cannot be classified is skipped, never taken as live');
 });
 
 // The workflow source: both custom steps get the three dry-run inputs, and the run title marks a dry run with the
@@ -743,10 +773,29 @@ test('the workflow passes EVENT_NAME, INPUT_DRY_RUN and VAR_DRY_RUN to the apply
   }
 });
 
-test('the workflow has a dry_run input that defaults to true, and a run title that marks dry runs', () => {
+test('the workflow has a dry_run input that defaults to true', () => {
   assert.match(WORKFLOW, /workflow_dispatch:\n {4}inputs:\n {6}dry_run:\n(?: {8}.+\n)*? {8}type: boolean\n(?: {8}.+\n)*? {8}default: true\n/);
-  const title = /^run-name: "(.*)"$/m.exec(WORKFLOW)?.[1] ?? '';
-  assert.ok(title.includes(DRY_RUN_TITLE_SUFFIX), 'run-name carries the dry-run suffix');
-  assert.ok(title.includes('vars.EXTERNAL_BLOCKERS_DRY_RUN'), 'run-name reads the same variable');
-  assert.ok(title.includes('inputs.dry_run'), 'run-name reads the same input');
+});
+
+test('the workflow marks a dry run with an artifact, only when the script says dry, and no expression of its own decides', () => {
+  const step = stepBefore(WORKFLOW, `name: ${DRY_RUN_ARTIFACT}`);
+  assert.match(step, /if: steps\.upstream\.outputs\.dry_run == 'true'\n/);
+  assert.doesNotMatch(WORKFLOW, /run-name:/, 'the run title does not carry the decision');
+  assert.doesNotMatch(WORKFLOW, /EXTERNAL_BLOCKERS_DRY_RUN [!=]=/, 'only the script compares the variable');
+});
+
+test('main apply-upstream sets the dry_run output the marker step reads: true when dry, false when live', () => {
+  const cases = [
+    [{ INPUT_DRY_RUN: 'true' }, 'true'],
+    [{ INPUT_DRY_RUN: 'false' }, 'false'],
+    [{ INPUT_DRY_RUN: 'False' }, 'true'],
+    [{ EVENT_NAME: 'schedule', VAR_DRY_RUN: 'false' }, 'false'],
+    [{ EVENT_NAME: 'schedule', VAR_DRY_RUN: 'False' }, 'true'],
+    [{ EVENT_NAME: 'schedule', VAR_DRY_RUN: 'FALSE' }, 'true'],
+    [{ EVENT_NAME: 'schedule', VAR_DRY_RUN: undefined }, 'true'],
+  ];
+  for (const [extra, dry] of cases) {
+    const r = runMain('apply-upstream', { [LIST]: [] }, extra);
+    assert.match(r.output, new RegExp(`(^|\\n)dry_run=${dry}\\n`), JSON.stringify(extra));
+  }
 });

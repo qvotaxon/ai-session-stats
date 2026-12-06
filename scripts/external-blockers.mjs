@@ -258,14 +258,16 @@ export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, 
     write(`repos/${repo}/issues/${issue.number}`, { method: 'PATCH', fields: { state: 'closed', state_reason: 'completed' } });
     budget.closures -= 1;
   }
-  return dryRun ? { done: true, closed: tracker, would } : { done: true, closed: tracker };
+  return dryRun ? { done: true, would } : { done: true, closed: tracker };
 }
 
 const message = (err) => String(err?.message ?? err).split('\n')[0].slice(0, 300);
 
 export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURES_PER_RUN, dryRun = true }) {
   const budget = { closures };
-  const result = { dryRun, resolved: [], check: [], waiting: [], held: [], failed: [] };
+  // A dry run resolves nothing: its would-entries go under `wouldResolve`, so nothing that reads `resolved` (the weekly
+  // planning report) mistakes them for a blocker that was resolved.
+  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], waiting: [], held: [], failed: [] };
   for (const issue of listOwnerBlockers(api, repo, owner)) {
     try {
       const { upstream, watch } = parseBlockers(issue.body, repo);
@@ -283,7 +285,8 @@ export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURE
       }
       const evidence = ['Every upstream item this issue waits for is resolved (closed as completed, or merged):', ...states.map((s) => `- ${link(s)}`)];
       const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, dryRun);
-      if (r.done) result.resolved.push({ issue: issue.number, closed: r.closed, evidence: states.map(link), ...(r.would && { would: r.would }) });
+      if (r.done && dryRun) result.wouldResolve.push({ issue: issue.number, evidence: states.map(link), would: r.would });
+      else if (r.done) result.resolved.push({ issue: issue.number, closed: r.closed, evidence: states.map(link) });
       else if (r.held) result.held.push({ issue: issue.number, reason: r.reason });
       else result.waiting.push({ issue: issue.number, reason: r.reason });
     } catch (err) {
@@ -366,7 +369,7 @@ export function collectedWindow(collectedPath) {
 // checked. Anything that fails a check is a "please check" entry.
 export function applyWatch({ api, repo, owner, runUrl, items, window = [], closures = MAX_CLOSURES_PER_RUN, dryRun = true }) {
   const budget = { closures };
-  const result = { dryRun, resolved: [], check: [], held: [], failed: [] };
+  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], held: [], failed: [] };
   const handled = new Set();
   for (const item of items) {
     const number = Number(item.issue_number);
@@ -406,7 +409,8 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
       }
       const evidence = [`Watched capability: ${sanitizeQuote(watch[0])}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...splitLines(quote).map((l) => `> ${sanitizeQuote(l)}`)];
       const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, dryRun);
-      if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url, ...(r.would && { would: r.would }) });
+      if (r.done && dryRun) result.wouldResolve.push({ issue: number, release_url: item.release_url, would: r.would });
+      else if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url });
       else if (r.held) result.held.push({ issue: number, reason: r.reason });
       else result.check.push(checkEntry(r.reason));
     } catch (err) {
@@ -416,17 +420,32 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
   return result;
 }
 
-// The workflow's `run-name` ends with this when the run is dry (the workflow file builds it from the same input and
-// variable as resolveDryRun). A dry run changed nothing, so the next run must still look at the releases it covered.
-export const DRY_RUN_TITLE_SUFFIX = ' (dry run)';
+// A dry run changed nothing, so the next run must still look at the releases it covered. The apply-upstream job uploads an
+// artifact with this name only when this script itself decided the run is dry (output `dry_run`), so resolveDryRun is the
+// only place that decides. GitHub expressions compare strings case-insensitively and would disagree with it on "False".
+// The artifact stays listed after it expires, so an old dry run is still recognised.
+export const DRY_RUN_ARTIFACT = 'external-blockers-dry-run';
 const RUNS_LOOKED_AT = 30;
 
-// Date of the last successful run of this workflow that was not a dry run, else a fixed look-back.
+function isDryRun(api, repo, run) {
+  const found = api(`repos/${repo}/actions/runs/${run.id}/artifacts?name=${encodeURIComponent(DRY_RUN_ARTIFACT)}&per_page=1`);
+  return (found?.artifacts ?? []).length > 0;
+}
+
+// Date of the last successful run of this workflow that was not a dry run, else a fixed look-back. A run that cannot be
+// classified is skipped like a dry run: the window then only grows.
 export function sinceDate(api, repo, workflowFile, now = new Date()) {
   try {
     const runs = api(`repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?status=success&per_page=${RUNS_LOOKED_AT}`);
-    const last = (runs?.workflow_runs ?? []).find((r) => !String(r.display_title ?? '').endsWith(DRY_RUN_TITLE_SUFFIX))?.created_at;
-    if (last) return last;
+    for (const run of runs?.workflow_runs ?? []) {
+      let dry = true;
+      try {
+        dry = isDryRun(api, repo, run);
+      } catch {
+        // unreadable: treated as dry
+      }
+      if (!dry && run.created_at) return run.created_at;
+    }
   } catch {
     // fall through to the look-back
   }
@@ -458,8 +477,9 @@ function setOutput(env, name, value) {
 function writeSummary(env, heading, dryRun, result) {
   if (!env.GITHUB_STEP_SUMMARY) return;
   const lines = [`## ${heading}${dryRun ? ' (dry run: nothing was written)' : ''}`];
-  for (const r of result.resolved) lines.push(`- #${r.issue}: ${r.would ? `would ${r.would.join(', ')}` : `resolved${r.closed ? ' and closed' : ''}`}`);
-  if (result.resolved.length === 0) lines.push('- nothing to resolve');
+  for (const r of result.wouldResolve ?? []) lines.push(`- #${r.issue}: would ${r.would.join(', ')}`);
+  for (const r of result.resolved) lines.push(`- #${r.issue}: resolved${r.closed ? ' and closed' : ''}`);
+  if (result.resolved.length + (result.wouldResolve?.length ?? 0) === 0) lines.push('- nothing to resolve');
   appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
 }
 
@@ -483,6 +503,7 @@ export function main(mode, env = process.env, api = ghApi) {
     writeJson(out, result);
     writeSummary(env, 'External blockers: linked upstream items', dryRun, result);
     setOutput(env, 'failed', result.failed.length > 0 ? 'true' : 'false');
+    setOutput(env, 'dry_run', String(dryRun));
     return 0;
   }
   if (mode === 'apply-watch') {

@@ -96,3 +96,5 @@ jobs:
         run: node --test scripts/tests/startup-page.test.mjs
       - name: Issue dependency tests
         run: node --test scripts/tests/issue-dependencies.test.mjs
+      - name: Issue planning tests
+        run: node --test scripts/tests/issue-planning.test.mjs scripts/tests/issue-planning-workflow.test.mjs

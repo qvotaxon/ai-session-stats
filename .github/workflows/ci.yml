@@ -90,6 +90,8 @@ jobs:
         run: node --test scripts/tests/issue-housekeeping.test.mjs
       - name: Issue triage tests
         run: node --test scripts/tests/issue-triage.test.mjs
+      - name: Workflow token job tests
+        run: node --test scripts/tests/workflow-token-jobs.test.mjs
       - name: Startup page tests
         run: node --test scripts/tests/startup-page.test.mjs
       - name: Issue dependency tests

@@ -78,6 +78,7 @@ jobs:
   # the labels were written. The sync is idempotent: it adds an item once and fills only empty fields.
   project:
     needs: [prepare]
+    environment: project-planning
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -110,6 +111,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 safe-outputs:
+  environment: project-planning
   report-failure-as-issue: false
   report-failed-jobs: false
   threat-detection:

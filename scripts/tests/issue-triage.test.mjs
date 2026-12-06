@@ -451,14 +451,14 @@ const dry = { EVENT_NAME: 'workflow_dispatch', INPUT_DRY_RUN: 'true' };
 const tempDir = () => mkdtempSync(join(tmpdir(), 'triage-'));
 
 test('project sync live: adds the missing item, then fills only empty fields', () => {
-  const fake = fakeGh();
+  const fake = fakeGh({ labels: ['priority:should', 'effort:M'] });
   run(live, () => {
     setGhRunner(fake.runner);
     syncProject(tempDir());
   });
   const queries = mutations(fake.calls).map((args) => queryOf(args));
   assert.equal(queries.filter((q) => q.includes('addProjectV2ItemById')).length, 1);
-  assert.equal(queries.filter((q) => q.includes('updateProjectV2ItemFieldValue')).length, 1, 'Priority only, never Status');
+  assert.equal(queries.filter((q) => q.includes('updateProjectV2ItemFieldValue')).length, 2, 'Priority and Effort, never Status');
 });
 
 test('project sync is idempotent: an item with its fields set is not added or changed', () => {
@@ -481,14 +481,14 @@ test('project sync dry run adds nothing for a missing item', () => {
 });
 
 test('project sync dry run sets no field of an existing item but records the plan', () => {
-  const fake = fakeGh({ items: [existingItem] });
+  const fake = fakeGh({ labels: ['priority:should', 'effort:M'], items: [existingItem] });
   const out = tempDir();
   run(dry, () => {
     setGhRunner(fake.runner);
     syncProject(out);
   });
   assert.equal(mutations(fake.calls).length, 0);
-  assert.deepEqual(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].set, ['Priority=should']);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'project.json'), 'utf8')).results[0].set, ['Priority=should', 'Effort=M']);
 });
 
 test('gate 5: a Project whose URL is not the backlog URL is never written, and the run fails', () => {

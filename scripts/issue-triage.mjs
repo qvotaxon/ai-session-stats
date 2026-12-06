@@ -490,7 +490,8 @@ export function syncProject(outDir) {
         } else if (!item) {
           result.wouldAdd = true;
         }
-        const writes = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });        for (const write of writes) {
+        const writes = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });
+        for (const write of writes) {
           if (!dryRun) {
             ghJson(['api', 'graphql', '-f', `query=${SET_MUTATION}`, '-f', `projectId=${project.id}`, '-f', `itemId=${item.id}`, '-f', `fieldId=${write.fieldId}`, '-f', `optionId=${write.optionId}`], token);
           }

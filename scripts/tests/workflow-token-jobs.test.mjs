@@ -17,14 +17,26 @@ const ENVIRONMENT_ONLY = ['conclusion', 'pre_activation', 'safe_outputs'];
 // Jobs that run or judge the agent and must never see the token or the environment.
 const NEVER = ['activation', 'agent', 'detection'];
 
+// Any `environment:` key at job level counts as a reference. Its value is the plain scalar (a trailing comment is
+// dropped) or the `name:` line of the mapping form. Any other shape, such as an expression, gets UNKNOWN, which
+// matches no allowed environment, so the checks below fail closed.
+const UNKNOWN = '<unrecognised environment>';
+const plainName = (raw) => {
+  const value = raw.replace(/\s+#.*$/, '').trim();
+  return /^[A-Za-z0-9_-]+$/.test(value) ? value : UNKNOWN;
+};
+
 function parseJobs(text) {
   const jobs = new Map();
   let current = null;
   let inJobs = false;
+  let inEnvironmentMapping = false;
   for (const line of text.split(/\r?\n/)) {
-    if (/^\S/.test(line)) {
+    // A key at column 0 starts a new top-level section; a comment or blank line does not end `jobs:`.
+    if (/^[^\s#]/.test(line)) {
       inJobs = line.trimEnd() === 'jobs:';
       current = null;
+      inEnvironmentMapping = false;
       continue;
     }
     if (!inJobs) continue;
@@ -32,11 +44,21 @@ function parseJobs(text) {
     if (header) {
       current = { name: header[1], environment: null, tokenLines: 0 };
       jobs.set(current.name, current);
+      inEnvironmentMapping = false;
       continue;
     }
     if (!current) continue;
-    const env = /^ {4}environment:\s*(\S+)\s*$/.exec(line);
-    if (env) current.environment = env[1];
+    const env = /^ {4}environment:(.*)$/.exec(line);
+    if (env) {
+      const rest = env[1].replace(/\s+#.*$/, '').trim();
+      current.environment = rest === '' ? UNKNOWN : plainName(rest);
+      inEnvironmentMapping = rest === '';
+    } else if (/^ {4}\S/.test(line)) {
+      inEnvironmentMapping = false;
+    } else if (inEnvironmentMapping) {
+      const name = /^ {6}name:(.*)$/.exec(line);
+      if (name) current.environment = plainName(name[1]);
+    }
     if (line.includes(TOKEN)) current.tokenLines += 1;
   }
   return jobs;
@@ -63,6 +85,23 @@ test('the parser finds the jobs, their environment and their token reads', () =>
   assert.equal(jobs.get('project').tokenLines, 1);
   assert.equal(jobs.get('agent').tokenLines, 0);
   assert.equal(jobs.get('agent').environment, null);
+});
+
+test('the parser reads every spelling of an environment and fails closed on the rest', () => {
+  const job = (...lines) => parseJobs(['jobs:', '  a:', ...lines, '  b:', '    runs-on: x'].join('\n')).get('a').environment;
+  assert.equal(job('    environment: project-planning'), ENVIRONMENT);
+  assert.equal(job('    environment: project-planning # note'), ENVIRONMENT);
+  assert.equal(job('    environment:', '      name: project-planning'), ENVIRONMENT);
+  assert.equal(job('    environment:', '      name: project-planning # note', '      url: https://x'), ENVIRONMENT);
+  assert.equal(job('    environment: ${{ vars.E }}'), UNKNOWN);
+  assert.equal(job('    environment:', '      name: ${{ vars.E }}'), UNKNOWN);
+  assert.equal(job('    environment:', '      url: https://x'), UNKNOWN);
+  assert.equal(job('    runs-on: x'), null);
+});
+
+test('a comment at column 0 does not end the jobs scan', () => {
+  const jobs = parseJobs(['jobs:', '  a:', '    runs-on: x', '# note', '  b:', '    environment: e'].join('\n'));
+  assert.deepEqual([...jobs.keys()], ['a', 'b']);
 });
 
 test('only the jobs that write to the Project read the token', () => {

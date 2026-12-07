@@ -269,9 +269,9 @@ Consequences of the amendment:
 - Negative: the external-blockers dry-run marker is a 90-day artifact by default, and `Issue unblock` has no dry run for its issue-event runs, which always write (decision 5).
 - Follow-up: keep this amendment, `CONTRIBUTING.md` and `AGENTS.md` in step when a workflow changes its jobs, its environment or its retention. Owner: the agent that changes the workflow. Trigger: that change.
 
-## Amendment 2026-12-07: dry-run variable for the issue-event runs of the unblock workflow (#325)
+## Amendment 2026-12-07: Dry-run variable for the issue-event runs of the unblock workflow (#325)
 
-Issue #325 asks for this amendment, on the owner's decision of 2026-12-07 (option B). It changes none of the text above, the earlier amendments included. It replaces one sentence of decision 5 of the amendment of 2026-12-07 for the `Issue unblock` workflow only: the sentence that says its issue-event runs always write.
+Issue #325 asks for this amendment, on the owner's decision of 2026-12-07 (option B). It changes none of the text above, the earlier amendments included. It replaces one sentence of decision 5 of the amendment of 2026-12-07 (#308) for the `Issue unblock` workflow only: the sentence that says its issue-event runs always write.
 
 Decision, with its reason: the issue-event runs of `Issue unblock` (an issue closed or reopened) are dry unless the repository variable `ISSUE_UNBLOCK_DRY_RUN` is exactly `false`. Unset, empty or any other value (`true`, `FALSE`, `False`, `0`) gives a dry run. The reason is that go-live can then rehearse the event runs, which write labels and comments, before they write. The rule is the one of decision 5 for the other workflows.
 

@@ -435,8 +435,9 @@ function isDryRun(api, repo, run) {
 }
 
 // Date of the newest of the last 30 successful runs of this workflow that is not a dry run. A run that cannot be classified
-// counts as a dry run. When none of the listed runs is live, the date of the oldest listed run, so the window covers
-// everything the dry runs covered. The fixed 14 day look-back applies only when no run is listed or the list cannot be read.
+// counts as a dry run. When none of the listed runs is live, the date of the oldest listed run: the window then covers
+// everything since that run. Releases published before it are missed only after 30 or more successful runs in a row
+// without a live one. The fixed 14 day look-back applies only when no run is listed or the list cannot be read.
 export function sinceDate(api, repo, workflowFile, now = new Date()) {
   try {
     const runs = (api(`repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?status=success&per_page=${RUNS_LOOKED_AT}`)?.workflow_runs ?? []).filter((r) => r.created_at);

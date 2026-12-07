@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
   DRY_RUN_ARTIFACT,
+  ghApi,
   resolveDryRun,
   classifyUpstream,
   closuresLeft,
@@ -813,5 +814,26 @@ test('main apply-upstream sets the dry_run output the marker step reads: true wh
   for (const [extra, dry] of cases) {
     const r = runMain('apply-upstream', { [LIST]: [] }, extra);
     assert.match(r.output, new RegExp(`(^|\\n)dry_run=${dry}\\n`), JSON.stringify(extra));
+  }
+});
+
+// The real ghApi path, against a stub gh on PATH. A Windows CreateProcess lookup finds only gh.exe, so a script stub
+// cannot stand in for gh there; CI runs on Linux.
+test('ghApi reads a response above the 1 MiB default buffer and passes --jq on', { skip: process.platform === 'win32' && 'a script stub is not found as gh on Windows' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gh-stub-'));
+  const argvFile = join(dir, 'argv.json');
+  const stub = join(dir, 'gh');
+  const size = 1.5 * 1024 * 1024;
+  writeFileSync(stub, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(JSON.stringify([{ body: 'x'.repeat(${size}) }]));\n`);
+  chmodSync(stub, 0o755);
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${dir}${delimiter}${oldPath}`;
+  try {
+    const result = ghApi('repos/o/r/releases?per_page=30', { jq: '[.[]]' });
+    assert.equal(result[0].body.length, size);
+    const argv = JSON.parse(readFileSync(argvFile, 'utf8'));
+    assert.deepEqual(argv.slice(argv.indexOf('--jq'), argv.indexOf('--jq') + 2), ['--jq', '[.[]]']);
+  } finally {
+    process.env.PATH = oldPath;
   }
 });

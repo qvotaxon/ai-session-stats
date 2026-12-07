@@ -96,6 +96,8 @@ The `Issue unblock` workflow works from native "blocked by" relations, when an i
 
 Limits of this workflow: it changes only `status:blocked` and `needs-human-decision`; every comment it writes starts with `Filed by issue-management workflow`; it never closes an issue and never touches `agent-ready`. It never adds a label the owner's account (including local agents) removed, and never removes a label the owner's account added after the workflow had written that label; a label the owner set at filing, before any workflow wrote it, stays managed. A closure made with `GITHUB_TOKEN` starts no workflow, so the steps above still apply for those and for any issue the workflow skipped. Set each dependency as a native relation as well as in "Depends on".
 
+The workflow also has a dry run. A manual run follows its `dry_run` input, which defaults to `true`; it is dry only when the input is `true`. An issue-event run (an issue closed or reopened) needs `ISSUE_MANAGEMENT_ENABLED` to be `true` and is live only when the repository variable `ISSUE_UNBLOCK_DRY_RUN` is exactly `false`; unset, empty or any other value gives a dry run. A dry run makes every check of a live run and adds no label, posts no comment and changes nothing else; the log and the job step summary list what it would do (`would remove-label status:blocked`) and say that it was a dry run and why.
+
 ## Security
 
 Report vulnerabilities privately, never in an issue or pull request. See [SECURITY.md](SECURITY.md), which also has rules for AI agents.

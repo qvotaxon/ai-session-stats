@@ -50,3 +50,11 @@ Options considered:
 - Follow-up, trigger and owner: the code review's line-ending check (`git ls-files --eol` shows no `i/crlf` or `i/mixed`) stays in force for every pull request until the first post-merge installer preview is green and every pull request that was open at merge time has merged `origin/main`. Owner: the repository owner decides when it ends.
 - Follow-up, trigger: if the post-merge `installer` job fails on the `.iss` file, the owner opens a pull request with the `*.iss text eol=crlf` rollback above.
 - This decision is reversed by reverting the `.gitattributes` commit. The renormalised LF blobs can stay, since they are valid under any rule; a superseding ADR records the reversal.
+
+## Amendment 2026-12-07: ISCC accepted the LF installer script on the first release after the rule (#323)
+
+Issue #323 asks for this amendment, which answers the open question in the Discussion above (whether ISCC accepts an LF `scripts/installer/SessionInsights.iss`). It changes none of the text above, including the `> TODO: confirm` line and the Follow-up bullets that name the installer check.
+
+The first stable release after the rule landed, v1.8.3, was published on 2026-12-07 from release PR #299. Tag v1.8.3 points to commit 9268588, whose root `.gitattributes` contains `* text=auto eol=lf`. Release workflow run 47801806028 succeeded in all jobs (build, installer, attest-archive, attest-installer, publish). In the `installer` job ISCC compiled `scripts/installer/SessionInsights.iss` and logged `Successful compile`, and `gh release verify v1.8.3` reported the release as verified. The `installer` job is the only place the installer compiler runs. So ISCC accepted an LF installer script on that run, the `*.iss text eol=crlf` rollback was not needed, and it stays the documented fallback only if a later run fails.
+
+Limits of this check: the job log does not name the line ending of the `.iss` file as checked out on the runner, so that it was LF is inferred from the root attribute, which applies to it. The release's immutability flag was not read; the `publish` job verifies it itself. Whether the owner ends the code review's line-ending check named in the Consequences stays the owner's decision.

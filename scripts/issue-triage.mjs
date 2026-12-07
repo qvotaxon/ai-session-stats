@@ -5,13 +5,14 @@
 //   collect  Before the agent (job `prepare`, read-only). Lists the owner's open issues, finds the ones that miss a
 //            `type:`, `area:`, `priority:` or `effort:` label in a family the owner has not changed by hand, and builds
 //            the prompt data. The agent runs only when there is such an issue. Writes the report for the weekly run.
-//   apply    After the agent (custom safe-output job). Re-collects from scratch, re-checks every request of the agent
-//            against the gates below, and writes labels before comments. It closes nothing: duplicates belong to the
+//   apply    After the agent (custom safe-output job). Reads again the issues that `collect` listed (candidates.json),
+//            re-checks every request of the agent against the gates below, and writes labels before comments. It counts
+//            the rejected requests and fails when all of them were rejected. It closes nothing: duplicates belong to the
 //            weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
 //   project  After `apply` (own job, the only one that holds the Project token). Adds the owner's open issues to the
 //            backlog Project and fills Priority and Effort where the field is empty. It never writes Status: the
 //            Project's built-in automations own it (issue #294). No agent output is an input: the values come from
-//            the issue's labels.
+//            the issue's labels. Both passes of a run share MAX_PROJECT_WRITES (the second reads the first's project.json).
 //
 // Gates (ADR-0018, "Enforcement"):
 //   1  every target is an open issue authored by the repository owner (epics get no label triage);
@@ -44,7 +45,12 @@ const FAMILIES = ['type', 'area', 'priority', 'effort'];
 const SINGLE_VALUED = new Set(['type', 'priority', 'effort']);
 const NEVER_ASSIGN = new Set(['type:epic']);
 const PROJECT_FIELDS = new Set(['Priority', 'Effort']);
-const MAX_CANDIDATES = 15;
+// The agent may call the custom safe-output job once per candidate: `max` of that job in the workflow equals this.
+export const MAX_CANDIDATES = 15;
+// One budget per run for Project writes (adds and field fills, a failed attempt counts), shared by the two sync passes
+// of a run: the `project` job spends first, the custom safe-output job spends what is left. The same number as the
+// sync cap of the planning workflow (MAX_PROJECT_WRITES in scripts/issue-planning.mjs).
+export const MAX_PROJECT_WRITES = 49;
 const MAX_BODY_CHARS = 3000;
 const MAX_AREA_LABELS = 3;
 const MAX_PROMPT_CHARS = 200_000;
@@ -316,8 +322,11 @@ function readEnvironment() {
   return { repository, owner, issueNumber, dryRun, runUrl };
 }
 
-function gatherCandidates({ repository, owner, issueNumber }) {
-  const issues = listIssues({ repository, owner, issueNumber });
+function gatherCandidates(environment) {
+  return candidatesFrom(environment, listIssues(environment), MAX_CANDIDATES);
+}
+
+function candidatesFrom({ repository, owner }, issues, limit) {
   const gates = {};
   for (const issue of issues) {
     if (!eligibleForTriage(issue, owner)) continue;
@@ -326,7 +335,21 @@ function gatherCandidates({ repository, owner, issueNumber }) {
     if (incomplete) gates[issue.number] = fetchGate(repository, issue.number, owner);
   }
   const catalogue = fetchCatalogue(repository);
-  return { issues, catalogue, allowed: allowedLabels(catalogue), ...selectCandidates({ issues, gates, owner, limit: MAX_CANDIDATES }) };
+  return { issues, catalogue, allowed: allowedLabels(catalogue), ...selectCandidates({ issues, gates, owner, limit }) };
+}
+
+// `apply` works on the issues that `prepare` handed to the agent, not on a window it computes again: issues filed while
+// the agent ran would push candidates out of a newest-first window. Each issue is read again, so gates 1 and 3 hold
+// at the time of writing; one that closed, was labelled or was changed by hand since is no longer a candidate.
+function readCandidateNumbers(path) {
+  const numbers = JSON.parse(readFileSync(path, 'utf8')).numbers;
+  if (!Array.isArray(numbers) || numbers.some((n) => !Number.isInteger(n) || n < 1)) throw new Error('the candidate list of prepare is malformed');
+  return numbers;
+}
+
+function refreshCandidates(environment, numbers) {
+  const issues = numbers.map((number) => normalise(ghJson(['api', `repos/${environment.repository}/issues/${number}`])));
+  return candidatesFrom(environment, issues, numbers.length);
 }
 
 function setOutput(name, value) {
@@ -338,7 +361,7 @@ function summarise(text) {
   console.log(text);
 }
 
-function collect(outDir) {
+export function collect(outDir) {
   const environment = readEnvironment();
   const { issues, catalogue, allowed, candidates, remaining } = gatherCandidates(environment);
   const prompt = {
@@ -361,6 +384,8 @@ function collect(outDir) {
   };
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 2));
+  // What the agent is shown, by number: `apply` reads these issues again instead of computing its own window.
+  writeFileSync(join(outDir, 'candidates.json'), JSON.stringify({ numbers: fits ? candidates.map((c) => c.number) : [] }));
   summarise(
     `## Issue triage: candidates${environment.dryRun ? ' (dry run)' : ''}\n` +
       `${candidates.length ? candidates.map((c) => `- #${c.number} misses ${c.missing.join(', ')}`).join('\n') : '- none, the agent does not run'}\n` +
@@ -395,16 +420,18 @@ function execute(action, repository) {
   return record;
 }
 
-export function apply(agentOutputPath, outDir) {
+export function apply(agentOutputPath, outDir, candidatesPath) {
   const environment = readEnvironment();
   const { repository, dryRun, runUrl } = environment;
   mkdirSync(outDir, { recursive: true });
   const results = [];
   let failed = false;
+  let requested = 0;
   try {
     const parsed = JSON.parse(readFileSync(agentOutputPath, 'utf8'));
     const items = (parsed.items ?? []).filter((item) => item.type === TRIAGE_TYPE);
-    const { candidates, allowed } = gatherCandidates(environment);
+    requested = items.length;
+    const { candidates, allowed } = refreshCandidates(environment, readCandidateNumbers(candidatesPath));
     const planned = decideTriage({ items, candidates, allowed, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
     for (const action of planned) {
       if (action.status !== 'apply') {
@@ -418,11 +445,21 @@ export function apply(agentOutputPath, outDir) {
   } catch (error) {
     failed = true;
     results.push({ status: 'failed', error: firstLine(error) });
-  } finally {
-    writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, results }, null, 2));
   }
-  const lines = results.map((r) => `- ${r.status}${r.issue ? ` #${r.issue}` : ''}${r.adds?.length ? ` add ${r.adds.join(', ')}` : ''}${r.removes?.length ? ` remove ${r.removes.join(', ')}` : ''}${r.reason || r.error ? `: ${r.reason ?? r.error}` : ''}`);
-  summarise(`## Issue triage: actions${dryRun ? ' (dry run)' : ''}\n${lines.length ? lines.join('\n') : '- none requested'}\n`);
+  const countOf = (status) => results.filter((r) => r.status === status).length;
+  const counts = { requested, applied: countOf('applied'), dryRun: countOf('dry-run'), rejected: countOf('rejected'), failed: countOf('failed') };
+  // A run in which the agent asked and everything was refused is not a clean success.
+  const allRejected = requested > 0 && counts.rejected === requested;
+  if (allRejected) failed = true;
+  writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, counts, results }, null, 2));
+  const lines = results.map((r) => `- ${r.status}${r.issue ? ` #${r.issue}` : ''}${r.adds?.length ? ` add ${r.adds.join(', ')}` : ''}${r.removes?.length ? ` remove ${r.removes.join(', ')}` : ''}${r.reason || r.error ? `: ${r.reason ?? r.error}` : ''}${r.rejected?.length ? ` (refused: ${r.rejected.join('; ')})` : ''}`);
+  const verdict = [
+    counts.rejected > 0 ? `**${counts.rejected} of ${counts.requested} request(s) rejected.**${allRejected ? ' Every request was rejected.' : ''}` : '',
+    counts.failed > 0 ? `**${counts.failed} step(s) failed.**` : '',
+  ].filter(Boolean);
+  summarise(`## Issue triage: actions${dryRun ? ' (dry run)' : ''}\n${verdict.length ? `${verdict.join(' ')}\n\n` : ''}${lines.length ? lines.join('\n') : '- none requested'}\n`);
+  if (allRejected) console.log('::error::every triage request was rejected, see the step summary');
+  else if (counts.rejected > 0) console.log(`::warning::${counts.rejected} of ${counts.requested} triage request(s) rejected, see the step summary`);
   if (failed) process.exitCode = 1;
 }
 
@@ -463,14 +500,42 @@ function readProject(token, owner, number, repository) {
   return { id: project.id, url: project.url, fields, items };
 }
 
-export function syncProject(outDir) {
+// The attempts the first pass of this run made. A first pass that left no readable result may have written anything, so
+// the second pass then writes nothing.
+function readSpent(path) {
+  const attempts = JSON.parse(readFileSync(path, 'utf8')).writes?.attempts;
+  if (!Number.isInteger(attempts) || attempts < 0) throw new Error('no attempt count');
+  return attempts;
+}
+
+// `spentPath` is the project.json of the first pass of the same run; the first pass passes none.
+export function syncProject(outDir, spentPath) {
   const { repository, owner, issueNumber, dryRun } = readEnvironment();
   const token = requireEnv('GH_PROJECT_TOKEN');
   const number = requireEnv('PROJECT_NUMBER');
   const expectedUrl = backlogProjectUrl(owner, number);
   mkdirSync(outDir, { recursive: true });
   const results = [];
+  const writes = { max: MAX_PROJECT_WRITES, attempts: 0, deferred: 0 };
   let failed = false;
+  if (spentPath) {
+    try {
+      writes.attempts = readSpent(spentPath);
+    } catch {
+      writes.attempts = MAX_PROJECT_WRITES;
+      writes.note = 'the result of the first pass could not be read, so this pass writes nothing';
+      failed = true;
+    }
+  }
+  // A write is spent before it is tried, so a failed attempt counts; a dry run spends too and shows the cap.
+  const spend = () => {
+    if (writes.attempts >= writes.max) {
+      writes.deferred += 1;
+      return false;
+    }
+    writes.attempts += 1;
+    return true;
+  };
   try {
     const project = readProject(token, owner, Number(number), repository);
     // Gate 5: a Project that is not the backlog is never written.
@@ -480,6 +545,11 @@ export function syncProject(outDir) {
       const result = { issue: issue.number, added: false, set: [] };
       try {
         let item = project.items.get(issue.number);
+        if (!item && !spend()) {
+          result.deferred = true;
+          results.push(result);
+          continue;
+        }
         if (!item && !dryRun) {
           const added = ghJson(['api', 'graphql', '-f', `query=${ADD_MUTATION}`, '-f', `projectId=${project.id}`, '-f', `contentId=${issue.nodeId}`], token);
           const id = added.data.addProjectV2ItemById.item.id;
@@ -490,8 +560,12 @@ export function syncProject(outDir) {
         } else if (!item) {
           result.wouldAdd = true;
         }
-        const writes = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });
-        for (const write of writes) {
+        const planned = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });
+        for (const write of planned) {
+          if (!spend()) {
+            result.deferred = true;
+            continue;
+          }
           if (!dryRun) {
             ghJson(['api', 'graphql', '-f', `query=${SET_MUTATION}`, '-f', `projectId=${project.id}`, '-f', `itemId=${item.id}`, '-f', `fieldId=${write.fieldId}`, '-f', `optionId=${write.optionId}`], token);
           }
@@ -508,21 +582,22 @@ export function syncProject(outDir) {
     failed = true;
     results.push({ error: firstLine(error) });
   } finally {
-    writeFileSync(join(outDir, 'project.json'), JSON.stringify({ dryRun, results }, null, 2));
+    writeFileSync(join(outDir, 'project.json'), JSON.stringify({ dryRun, writes, results }, null, 2));
   }
-  const lines = results.map((r) => `- ${r.issue ? `#${r.issue}` : 'run'}${r.added ? ' added' : ''}${r.wouldAdd ? ' would add' : ''}${r.set?.length ? ` ${dryRun ? 'would set' : 'set'} ${r.set.join(', ')}` : ''}${r.error ? ` failed: ${r.error}` : ''}`);
-  summarise(`## Issue triage: Project${dryRun ? ' (dry run)' : ''}\n${lines.length ? lines.join('\n') : '- nothing to sync'}\n`);
+  const lines = results.map((r) => `- ${r.issue ? `#${r.issue}` : 'run'}${r.added ? ' added' : ''}${r.wouldAdd ? ' would add' : ''}${r.set?.length ? ` ${dryRun ? 'would set' : 'set'} ${r.set.join(', ')}` : ''}${r.deferred ? ' deferred: the write budget of this run is spent' : ''}${r.error ? ` failed: ${r.error}` : ''}`);
+  const budget = `${writes.attempts} of ${writes.max} Project writes used in this run (both passes)${writes.deferred ? `, ${writes.deferred} deferred to the next run` : ''}${writes.note ? `; ${writes.note}` : ''}.`;
+  summarise(`## Issue triage: Project${dryRun ? ' (dry run)' : ''}\n${budget}\n\n${lines.length ? lines.join('\n') : '- nothing to sync'}\n`);
   if (failed) process.exitCode = 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [command, ...rest] = process.argv.slice(2);
-  const option = (name) => rest[rest.indexOf(name) + 1];
+  const option = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
   if (command === 'collect') collect(option('--out'));
-  else if (command === 'apply') apply(option('--agent-output'), option('--out'));
-  else if (command === 'project') syncProject(option('--out'));
+  else if (command === 'apply') apply(option('--agent-output'), option('--out'), option('--candidates'));
+  else if (command === 'project') syncProject(option('--out'), option('--spent-from'));
   else {
-    console.error('usage: issue-triage.mjs collect --out <dir> | apply --agent-output <file> --out <dir> | project --out <dir>');
+    console.error('usage: issue-triage.mjs collect --out <dir> | apply --agent-output <file> --candidates <file> --out <dir> | project --out <dir> [--spent-from <file>]');
     process.exit(2);
   }
 }

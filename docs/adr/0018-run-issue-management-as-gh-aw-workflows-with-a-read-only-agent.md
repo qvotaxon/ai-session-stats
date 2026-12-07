@@ -268,3 +268,25 @@ Consequences of the amendment:
 - Negative: the 14-day triage artifacts keep per-item Priority and Effort values longer than the planning artifact keeps its values, and the gh-aw `agent` and `agent-output-fallback` artifacts of triage hold the same values for the repository's default retention, up to 90 days, unless the variable is set (decision 4). Housekeeping's gh-aw artifacts are retained the same way. The owner has not yet decided on that longer retention (TODO under decision 4). Setting `GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS` replaces every compiled retention in these locks, the named artifacts and the external-blockers dry-run marker included.
 - Negative: the external-blockers dry-run marker is a 90-day artifact by default, and `Issue unblock` has no dry run for its issue-event runs, which always write (decision 5).
 - Follow-up: keep this amendment, `CONTRIBUTING.md` and `AGENTS.md` in step when a workflow changes its jobs, its environment or its retention. Owner: the agent that changes the workflow. Trigger: that change.
+
+## Amendment 2026-12-07: dry-run variable for the issue-event runs of the unblock workflow (#325)
+
+Issue #325 asks for this amendment, on the owner's decision of 2026-12-07 (option B). It changes none of the text above, the earlier amendments included. It replaces one sentence of decision 5 of the amendment of 2026-12-07 for the `Issue unblock` workflow only: the sentence that says its issue-event runs always write.
+
+Decision, with its reason: the issue-event runs of `Issue unblock` (an issue closed or reopened) are dry unless the repository variable `ISSUE_UNBLOCK_DRY_RUN` is exactly `false`. Unset, empty or any other value (`true`, `FALSE`, `False`, `0`) gives a dry run. The reason is that go-live can then rehearse the event runs, which write labels and comments, before they write. The rule is the one of decision 5 for the other workflows.
+
+What stays as it was:
+
+- A manual run follows its `dry_run` input, which defaults to `true`. The workflow compares it exactly as before: the run is dry only when the input is `true`. The variable does not apply to a manual run.
+- The kill switch is unchanged: an event run needs `ISSUE_MANAGEMENT_ENABLED` to be `true` and an issue of the owner; a manual run needs neither.
+- Everything else in decision 5 is unchanged.
+
+How it works, read from `.github/workflows/issue-unblock.yml` and `scripts/unblock-issues.mjs`: the workflow passes the event name, the input and the variable to the script step, and the script decides in one function, `resolveDryRun`. A dry run makes every check of a live run and adds no label, posts no comment and makes no other write. It reports what it would do to the log and to the job step summary, and says that it was a dry run and why. A live event run behaves as before.
+
+Consequences of the amendment:
+
+- Positive: every workflow of decision 5 now has a dry run for each way it can start, so go-live can rehearse the unblock event runs.
+- Negative: until the owner sets `ISSUE_UNBLOCK_DRY_RUN` to `false`, issue-event runs of `Issue unblock` change nothing, and the `status:blocked` label is then removed by hand or by a manual run with `dry_run` set to `false`. This replaces the negative consequence of the amendment above that said the event runs always write.
+- Follow-up: rehearse with a dry event run, then set the variable to `false` and watch two throwaway issues. Owner: the repository owner. Trigger: go-live.
+
+> TODO: confirm what the first live event run does. It is not known from evidence yet, because no event run has been live under this rule; confirm it from the first dry event run and the two throwaway issues.

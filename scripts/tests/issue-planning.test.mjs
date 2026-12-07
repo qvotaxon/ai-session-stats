@@ -1317,7 +1317,7 @@ test('readPlanningEnv: manual runs follow the input, scheduled runs are dry unle
 const writeCollected = (dir, model, { prs = [], window = win, facts = {} } = {}) =>
   writeFileSync(join(dir, 'model.json'), JSON.stringify(serializeCollected({ window, model, prs, facts: { ...baseFacts(model), ...facts } })));
 const T = (hours) => new Date(win.weekEnd.getTime() + hours * 3600000);
-const existing = (extra = {}) => ({ id: 'SU_9', body: [MARKER, 'Week of 2026-11-30', '', 'old'].join('\n'), startDate: '2026-11-30', createdAt: at(1), ...extra });
+const existing = (extra = {}) => ({ id: 'SU_9', body: [MARKER, 'Week of 2026-11-30', '', 'old', '', '### Project writes', '- sync: added 0, filled 0, deferred 0, failed 0', ''].join('\n'), startDate: '2026-11-30', createdAt: at(1), ...extra });
 function status({ pages = [[]], now = T(6), env = ENV, fakeOver = {}, items = [], prepare = () => {}, model = build([issue(1, ['needs-human-decision'])]) } = {}) {
   const fake = makeRunner({ statusPages: pages, items, ...fakeOver });
   return inTmp((dir) => {
@@ -1408,7 +1408,7 @@ test('status update: a marker update of another week, another startDate, or with
     assert.equal(run.statusMutations.length, 1);
     assert.ok(queryOf(run.statusMutations[0]).includes('createProjectV2StatusUpdate'));
   }
-  const crlf = status({ pages: [[existing({ body: `${MARKER}\r\nWeek of 2026-11-30\r\nold` })]], now: T(6) });
+  const crlf = status({ pages: [[existing({ body: `${MARKER}\r\nWeek of 2026-11-30\r\nold\r\n### Project writes\r\n- sync: added 0, filled 0, deferred 0, failed 0` })]], now: T(6) });
   assert.ok(queryOf(crlf.statusMutations[0]).includes('updateProjectV2StatusUpdate'));
 });
 
@@ -1949,7 +1949,38 @@ test('parseProjectWrites reads the unlabelled list of a first run as run 1, and 
   const labelled = oldBody(['#### Run 1', '- sync: a', '- #1 x', '#### Run 2', '- sync: b']);
   assert.deepEqual(parseProjectWrites(labelled), [['sync: a', '#1 x'], ['sync: b']]);
   assert.deepEqual(parseProjectWrites(oldBody().replace(/\n/g, '\r\n')), [LEGACY_WRITES.map((line) => line.slice(2))]);
-  assert.deepEqual(parseProjectWrites([MARKER, 'Week of 2026-11-30', 'old'].join('\n')), [], 'no section: nothing to keep');
+});
+
+test('parseProjectWrites throws for a body without the exact Project writes heading, rather than reading it as an empty list', () => {
+  const body = (heading) => [MARKER, 'Week of 2026-11-30', '', heading, ...LEGACY_WRITES, ''].join('\n');
+  const variants = ['### Project writes ', '### Project Writes', '###  Project writes', '## Project writes', '#### Project writes', '### Project writes:'];
+  for (const heading of variants) assert.throws(() => parseProjectWrites(body(heading)), parseFailed, heading);
+  assert.throws(() => parseProjectWrites([MARKER, 'Week of 2026-11-30', 'old'].join('\n')), parseFailed, 'no section at all');
+  assert.throws(() => parseProjectWrites(''), parseFailed, 'empty body');
+  assert.doesNotThrow(() => parseProjectWrites(body('### Project writes')));
+});
+
+test('parseProjectWrites requires every run to start with its sync line', () => {
+  const bad = [
+    oldBody(['- #4 Priority=should', '- sync: a']),
+    oldBody(['#### Run 1', '- sync: a', '#### Run 2', '- #7 Wave=Wave 1', '- sync: b']),
+    oldBody(['#### Run 1', '- #7 Wave=Wave 1']),
+  ];
+  for (const body of bad) assert.throws(() => parseProjectWrites(body), parseFailed, body);
+});
+
+test('status update: a matched update without the exact Project writes heading fails the step and sends nothing', () => {
+  const body = [MARKER, 'Week of 2026-11-30', '', '### Project Writes', ...LEGACY_WRITES, ''].join('\n');
+  const run = status({ pages: [[existing({ body })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.ok(parseFailed(run.error), String(run.error));
+  assert.equal(run.statusMutations.length, 0);
+});
+
+test('status update: a dry run never prints an item line of an earlier run, also from a hand-edited body', () => {
+  const edited = oldBody(['- #4 Priority=should', '- sync: added 1, filled 2, deferred 0, failed 0', '- #5 Effort=S']);
+  const run = status({ pages: [[existing({ body: edited })]], now: T(6), env: DRY_ENV, prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.ok(parseFailed(run.error), String(run.error));
+  assert.doesNotMatch(`${run.result?.summary ?? ''}\n${run.files.join('\n')}`, /#4 Priority|#5 Effort/);
 });
 
 test('parseProjectWrites throws instead of dropping a list it cannot read', () => {

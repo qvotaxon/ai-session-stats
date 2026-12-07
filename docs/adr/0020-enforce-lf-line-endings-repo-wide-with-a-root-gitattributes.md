@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-07). Becomes Accepted when the #319 pull request merges. Supersedes [ADR-0012](0012-scope-lf-line-endings-to-the-frontend.md).
+Proposed (2026-12-07). Becomes Accepted when the #319 pull request merges.
 
 ## Prologue (Summary)
 
@@ -25,7 +25,7 @@ Forces and findings:
 Options considered:
 
 - **Keep the frontend-only scope (ADR-0012).** Rejected: it is the cause of #310. Nothing outside `apps/frontend` stops a Windows checkout from committing CRLF.
-- **Option B: scoped `.gitattributes` files per folder (`scripts/`, `.github/` and others).** Rejected: the same Windows jobs read those folders, so it needs the same verification, and it leaves gaps (`apps/backend`, `docs/`, root files) and several files to keep in step.
+- **Scoped `.gitattributes` files per folder (`scripts/`, `.github/` and others).** Rejected: the same Windows jobs read those folders, so it needs the same verification, and it leaves gaps (`apps/backend`, `docs/`, root files) and several files to keep in step.
 - **`* text eol=lf` without `auto`.** Rejected: it forces text handling on any file git would otherwise detect as binary. `auto` with a renormalisation gives the same result more safely.
 - **`core.autocrlf false` steps in the Windows jobs.** Rejected: it edits workflows governed by ADR-0013 and leaves contributor machines unprotected, so #310 could recur.
 - **README or `core.autocrlf` guidance only.** Rejected: ADR-0012 already rejected it, because it relies on memory.

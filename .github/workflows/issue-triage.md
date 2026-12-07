@@ -67,6 +67,13 @@ jobs:
           path: ${{ runner.temp }}/triage/report.json
           retention-days: 14
           if-no-files-found: error
+      - name: Keep the candidate list for the custom safe-output job
+        uses: actions/upload-artifact@v7
+        with:
+          name: issue-triage-candidates
+          path: ${{ runner.temp }}/triage/candidates.json
+          retention-days: 14
+          if-no-files-found: error
   agent:
     needs: [prepare]
     if: needs.prepare.outputs.has_candidates == 'true'
@@ -124,6 +131,8 @@ safe-outputs:
     create-issue: false
   jobs:
     issue-triage-decide:
+      # One call per candidate: the prepare job lists at most 15 (MAX_CANDIDATES in scripts/issue-triage.mjs).
+      max: 15
       description: "Say which labels one issue should carry. A script re-checks the request and may refuse it. Call it once per issue in the list."
       runs-on: ubuntu-24.04
       output: "Triage request recorded; the workflow checks it before anything is written."
@@ -162,6 +171,14 @@ safe-outputs:
             persist-credentials: false
             sparse-checkout: scripts/issue-triage.mjs
             sparse-checkout-cone-mode: false
+        # The candidates of the prepare job, so apply does not compute a window of its own. A failed download does not
+        # stop the next step: apply then reports the missing list and fails visibly.
+        - name: Fetch the candidate list of the prepare job
+          continue-on-error: true
+          uses: actions/download-artifact@v8
+          with:
+            name: issue-triage-candidates
+            path: ${{ runner.temp }}/candidates
         - name: Re-check the requests and write the labels
           env:
             GH_TOKEN: ${{ github.token }}
@@ -170,7 +187,7 @@ safe-outputs:
             ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue }}
             INPUT_DRY_RUN: ${{ inputs.dry_run }}
             VAR_DRY_RUN: ${{ vars.ISSUE_TRIAGE_DRY_RUN }}
-          run: node scripts/issue-triage.mjs apply --agent-output "$GH_AW_AGENT_OUTPUT" --out "$RUNNER_TEMP/triage"
+          run: node scripts/issue-triage.mjs apply --agent-output "$GH_AW_AGENT_OUTPUT" --candidates "$RUNNER_TEMP/candidates/candidates.json" --out "$RUNNER_TEMP/triage"
         - name: Keep the actions for the weekly planning run
           if: always()
           uses: actions/upload-artifact@v7
@@ -179,6 +196,14 @@ safe-outputs:
             path: ${{ runner.temp }}/triage/actions.json
             retention-days: 14
             if-no-files-found: ignore
+        # The Project writes of both passes share one budget per run: this pass reads what the first pass spent.
+        - name: Fetch the result of the first Project pass
+          if: always()
+          continue-on-error: true
+          uses: actions/download-artifact@v8
+          with:
+            name: issue-triage-project-before-agent
+            path: ${{ runner.temp }}/before
         - name: Add the owner's issues to the backlog Project and fill empty fields
           if: always()
           env:
@@ -190,7 +215,7 @@ safe-outputs:
             ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue }}
             INPUT_DRY_RUN: ${{ inputs.dry_run }}
             VAR_DRY_RUN: ${{ vars.ISSUE_TRIAGE_DRY_RUN }}
-          run: node scripts/issue-triage.mjs project --out "$RUNNER_TEMP/triage"
+          run: node scripts/issue-triage.mjs project --out "$RUNNER_TEMP/triage" --spent-from "$RUNNER_TEMP/before/project.json"
         - name: Keep the Project result for the weekly planning run
           if: always()
           uses: actions/upload-artifact@v7

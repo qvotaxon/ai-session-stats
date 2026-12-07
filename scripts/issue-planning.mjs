@@ -54,6 +54,7 @@ export function buildModel({ issues, blockers = {}, subIssues = {}, owner, waveO
     .map((item) => {
       const labels = [...(item.labels ?? [])];
       const all = (blockers[item.number] ?? []).map((blocker) => ({ ...blocker, foreign: isForeign(blocker) }));
+      const children = subIssues[item.number] ?? [];
       return {
         number: item.number,
         title: item.title,
@@ -64,8 +65,9 @@ export function buildModel({ issues, blockers = {}, subIssues = {}, owner, waveO
         milestone: item.milestone ?? null,
         wave: waveOf(item.milestone, waveOptions),
         body: item.body ?? '',
-        isEpic: labels.includes('type:epic'),
-        subIssues: subIssues[item.number] ?? [],
+        // An epic has the exact label `type:epic` (no other label counts) or at least one sub-issue.
+        isEpic: labels.includes('type:epic') || children.length > 0,
+        subIssues: children,
         blockers: all,
         // Anything not clearly closed still blocks.
         openBlockers: all.filter((blocker) => blocker.state !== 'closed'),
@@ -149,6 +151,10 @@ export function blockingChains(model) {
   const closedNotCompleted = model.open.flatMap((node) =>
     node.closedNotCompleted.map((blocker) => ({ issue: node.number, blocker: blocker.ref, stateReason: blocker.stateReason })),
   );
+  // The label says blocked, but no native blocker is recorded: the owner either adds the blocker or drops the label.
+  const blockedWithoutBlocker = model.open
+    .filter((node) => node.labels.includes('status:blocked') && node.blockers.length === 0)
+    .map((node) => ({ number: node.number, title: node.title }));
 
   return {
     chains,
@@ -156,6 +162,7 @@ export function blockingChains(model) {
     inversions,
     foreignBlockers,
     closedNotCompleted,
+    blockedWithoutBlocker,
   };
 }
 
@@ -197,7 +204,10 @@ export function needsOwner({ model, prs }) {
   return {
     needsHumanDecision: model.open.filter((node) => node.labels.includes('needs-human-decision')).map(reference),
     agentReadyCandidates: agentReadyCandidates(model).map(reference),
-    pullRequestsWaiting: prs.filter((pr) => isWaitingPr(pr, model.owner)).map((pr) => ({ number: pr.number, title: pr.title })),
+    pullRequestsWaiting: prs
+      .filter((pr) => isWaitingPr(pr, model.owner))
+      .map((pr) => ({ number: pr.number, title: pr.title }))
+      .sort((a, b) => a.number - b.number),
     // Epics are left out: an epic body is a list of its sub-issues, not a task (owner decision pending, default).
     bodiesToRewrite: model.open
       .filter((node) => !node.isEpic)
@@ -233,12 +243,17 @@ export function nextPerWave(model, { limit = NEXT_PER_WAVE } = {}) {
 //  - waves: an open issue without a wave gets the highest wave among its open blockers, else the lowest open wave;
 //  - priorityRaises: a blocker with a lower priority than an issue it blocks gets that issue's priority;
 //  - agentReady: the agent-ready candidates.
-export function proposals(model) {
+// A wave is not proposed for an epic (label `type:epic` or sub-issues), an issue with a not-proposable label, an issue
+// that is in progress (open owner pull request that references it, or `status:in-progress`), or a sub-issue whose
+// parent epic has no wave yet: the epic is scheduled first. prs: `gh pr list --json` objects.
+export function proposals(model, prs = []) {
   const openWaves = model.open.map((node) => node.wave).filter((wave) => wave !== null);
   const lowestOpen = openWaves.length ? openWaves.reduce((a, b) => (waveRank(b) < waveRank(a) ? b : a)) : null;
+  const parentOf = new Map(model.issues.flatMap((node) => node.subIssues.map((sub) => [sub.number, node.number])));
   const waves = [];
   for (const node of model.open) {
-    if (node.wave !== null) continue;
+    if (node.wave !== null || node.isEpic || hasNotProposableLabel(node) || expectedStatus(node, prs, model.owner) === 'In Progress') continue;
+    if (parentOf.has(node.number) && model.byNumber.get(parentOf.get(node.number))?.wave === null) continue;
     const blockerWaves = node.openBlockers
       .map((blocker) => (blocker.foreign ? null : model.byNumber.get(blocker.number)?.wave ?? null))
       .filter((wave) => wave !== null);
@@ -295,7 +310,10 @@ const firstLine = (text) => String(text ?? '').split(/\r?\n/)[0];
 export function doneThisWeek({ model, prs, window }) {
   return {
     issues: model.issues.filter((node) => node.state === 'closed' && node.stateReason === 'completed' && inWindow(node.closedAt, window)).map(reference),
-    prs: prs.filter((pr) => isOwnerPr(pr, model.owner) && inWindow(pr.mergedAt, window)).map((pr) => ({ number: pr.number, title: pr.title })),
+    prs: prs
+      .filter((pr) => isOwnerPr(pr, model.owner) && inWindow(pr.mergedAt, window))
+      .map((pr) => ({ number: pr.number, title: pr.title }))
+      .sort((a, b) => a.number - b.number),
   };
 }
 
@@ -531,7 +549,7 @@ function fit(lines, max) {
 
 // facts: { done, closed, resolved, needs, findings, next, proposals, chains, epics, drift, upstream }, built from
 // the functions above. writes: { sync, lines } of the sync (see syncLine; lines are its per-item lines). Line 1 is the marker; every quoted string passes safe().
-export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_CHARS }) {
+export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_CHARS, dryRun = false }) {
   const lines = [MARKER, `Week of ${week.startDate}`, ''];
   const section = (heading, body) => lines.push(`### ${heading}`, ...(body.length ? body : ['none']), '');
   const titleOf = (number) => model.byNumber.get(number)?.title ?? '';
@@ -568,6 +586,7 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...bullets('inversion', facts.chains.inversions, (item) => `#${item.issue} (${item.wave}) is blocked by #${item.blocker} (${item.blockerWave ?? 'no wave'})`),
     ...bullets(null, facts.chains.foreignBlockers, (item) => `#${item.issue} is blocked by an open issue in another repository`),
     ...bullets(null, facts.chains.closedNotCompleted, (item) => `#${item.issue} blocked by ${refText(item.blocker)}, closed but not completed`),
+    ...bullets('blocked label without a native blocker', facts.chains.blockedWithoutBlocker ?? [], ref),
     ...bullets(null, facts.epics, (item) => `epic #${item.issue}: ${item.reason}`),
     ...findings.risks.flatMap(findingLines),
     ...(writes.sync?.deferred > 0 ? [`- Project sync deferred ${writes.sync.deferred} writes (budget of ${MAX_PROJECT_WRITES} reached)`] : []),
@@ -584,20 +603,25 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...(findings.dropped > 0 ? [`- dropped upstream entries: ${findings.dropped}`] : []),
   ]);
   // The rollback record comes last and is reserved first, so the cap only ever cuts the sections above it.
-  const tail = ['### Project writes', `- ${syncLine(writes.sync)}`, ...writes.lines.map((line) => `- ${safe(line)}`), ''].join('\n');
+  const tail = ['### Project writes', `- ${syncLine(writes.sync, { dryRun })}`, ...writes.lines.map((line) => `- ${safe(line)}`), ''].join('\n');
   const head = fit(lines, max - tail.length - 2).replace(/\n*$/, '\n');
   return `${head}\n${tail}`;
 }
 
 // sync: null (no result), or { state: 'complete' | 'incomplete' | 'not available', added, filled, deferred, failed,
 // unmatched }. A missing or incomplete sync never reads as zero counts.
-export function syncLine(sync) {
+// A dry run (`dryRun === true`) adds and fills nothing, so it says "would add" and "would fill".
+export function syncLine(sync, { dryRun = false } = {}) {
   if (!sync || sync.state === 'not available') return 'sync: not available';
-  const counts = `added ${sync.added}, filled ${sync.filled}, deferred ${sync.deferred}, failed ${sync.failed}${sync.unmatched > 0 ? `, unmatched ${sync.unmatched}` : ''}`;
+  const [added, filled] = dryRun === true ? ['would add', 'would fill'] : ['added', 'filled'];
+  const counts = `${added} ${sync.added}, ${filled} ${sync.filled}, deferred ${sync.deferred}, failed ${sync.failed}${sync.unmatched > 0 ? `, unmatched ${sync.unmatched}` : ''}`;
   return sync.state === 'incomplete' ? `sync: incomplete, ${counts}` : `sync: ${counts}`;
 }
 
-// Bullet lines per section of a rendered body; "none" counts as 0.
+// Items per section of a rendered body; "none" counts as 0. A bullet is one item, "and N more" is N items, and the
+// `sync:` line of the Project writes is a summary, not an item. A bullet label never starts with `#` or holds a colon (a
+// new label must keep to this), so a title that ends in "and N more" is not mistaken for the cap line.
+const MORE_LINE = /^- (?:[^#:][^:]*: )?and ([0-9]+) more$/;
 export function sectionCounts(body) {
   const counts = {};
   let current = null;
@@ -606,7 +630,10 @@ export function sectionCounts(body) {
     if (heading) {
       current = heading[1];
       counts[current] = 0;
-    } else if (current && line.startsWith('- ')) counts[current] += 1;
+    } else if (current && line.startsWith('- ') && !line.startsWith('- sync: ')) {
+      const more = MORE_LINE.exec(line);
+      counts[current] += more ? Number(more[1]) : 1;
+    }
   }
   return counts;
 }
@@ -619,7 +646,7 @@ export function runReport({ dryRun, body, sync, outcome, writes, statusPlan: pla
   const counts = sync ?? { state: 'not available' };
   const head = [
     `sections: ${Object.entries(sections).map(([heading, count]) => `${heading} ${count}`).join(', ')}`,
-    syncLine(counts),
+    syncLine(counts, { dryRun }),
     `status update: ${outcome}`,
   ];
   if (dryRun === true) {
@@ -647,6 +674,8 @@ export class PlanningError extends Error {
 const COUNTED_FAILURES = new Set(['gh-failed', 'api-errors', 'unreadable', 'read-failed']);
 
 export const UPSTREAM_WORKFLOWS = Object.freeze(['issue-housekeeping.lock.yml', 'issue-external-blockers.lock.yml']);
+const UPSTREAM_BRANCH = 'main';
+const UPSTREAM_EVENTS = Object.freeze(['schedule', 'workflow_dispatch']);
 // The only files the `project` job uploads, as the artifact `issue-planning-report`. `sync-items.json` is not among
 // them. `collect` uploads model.json separately, as the 1-day artifact `issue-planning-collected`; it holds public
 // issue and pull request text and no Project values.
@@ -778,6 +807,7 @@ export function normaliseIssue(raw) {
     stateReason: raw.state_reason ?? null,
     closedAt: raw.closed_at ?? null,
     updatedAt: raw.updated_at ?? null,
+    subIssuesTotal: Number.isInteger(raw.sub_issues_summary?.total) ? raw.sub_issues_summary.total : 0,
     milestone: raw.milestone?.title ?? null,
     nodeId: raw.node_id,
     isPullRequest: Boolean(raw.pull_request),
@@ -948,7 +978,7 @@ export function runSync({ env, outDir }) {
     writeFileSync(join(outDir, 'sync-items.json'), JSON.stringify({ lines: result.lines, added: result.addedNumbers }));
   }
   // The per-item lines are returned only for a dry run, where they may be printed.
-  return { state: 'complete', added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
+  return { state: 'complete', dryRun: config.dryRun, added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
 }
 
 // ---- the status update ----
@@ -1099,7 +1129,7 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
       [...project.items].filter(([number, item]) => !item.archived && !addedNow.has(number)).map(([number, item]) => [number, { Status: item.values.Status, Wave: item.values.Wave }]),
     );
     const facts = { ...collected.facts, drift: statusDrift({ model: collected.model, prs: collected.prs, project: values }) };
-    const body = renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window });
+    const body = renderStatusUpdate(collected.model, facts, { sync, lines }, { week: collected.window, dryRun: config.dryRun });
     // A dry run does the same read and takes the same decision as a live run, and then stops: nothing is sent.
     const read = readStatusUpdates({ token: config.token, projectId: project.id, window: collected.window });
     const existing = findThisWeeksUpdate(read, collected.window);
@@ -1121,7 +1151,7 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
     report = runReport({ dryRun: config.dryRun, body, sync, outcome, writes: lines, statusPlan: plan });
     return { outcome, summary: report.summary, ...(plan ? { statusPlan: plan } : {}) };
   } finally {
-    writeFileSync(join(outDir, 'report.md'), report?.report ?? `${syncLine(sync)}\nstatus update: ${outcome}`);
+    writeFileSync(join(outDir, 'report.md'), report?.report ?? `${syncLine(sync, { dryRun: config.dryRun })}\nstatus update: ${outcome}`);
     const base = report?.writesJson ?? { dryRun: config.dryRun };
     writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ ...prior, ...base, sync: sync.state === 'not available' ? sync : prior.sync, status: outcome }, null, 2));
   }
@@ -1198,7 +1228,10 @@ export function findUpstreamRun({ repository, workflowFile, window }) {
   if (!UPSTREAM_WORKFLOWS.includes(workflowFile)) throw new PlanningError('not an upstream workflow', 'input');
   const created = `${zulu(window.weekStart)}..${zulu(window.weekEnd)}`;
   const response = restOne(`repos/${repository}/actions/workflows/${workflowFile}/runs?created=${created}&per_page=100`);
-  return pickRun(response.workflow_runs ?? [], window);
+  // Only a run of `main` that a schedule or a manual dispatch started is the week's run: a run of another branch or
+  // another event inside the week is not. A run without these fields is left out.
+  const runs = (response.workflow_runs ?? []).filter((run) => run.head_branch === UPSTREAM_BRANCH && UPSTREAM_EVENTS.includes(run.event));
+  return pickRun(runs, window);
 }
 
 export function listRunJobs({ repository, runId }) {
@@ -1236,7 +1269,7 @@ export async function collect({ env, outDir, now = new Date(), api }) {
   const subIssues = {};
   for (const issue of owned.filter((entry) => entry.state === 'open')) {
     blockers[issue.number] = await listBlockedBy({ repository, number: issue.number, api });
-    if (issue.labels.includes('type:epic')) subIssues[issue.number] = listSubIssues({ repository, number: issue.number });
+    if (issue.labels.includes('type:epic') || issue.subIssuesTotal > 0) subIssues[issue.number] = listSubIssues({ repository, number: issue.number });
   }
   const model = buildModel({ issues, blockers, subIssues, owner, waveOptions });
 
@@ -1259,7 +1292,15 @@ export async function collect({ env, outDir, now = new Date(), api }) {
   const housekeepingActions = artifact(housekeepingRun, 'issue-housekeeping-actions', 'actions.json');
   const upstream = artifact(externalRun, 'external-blockers-upstream', 'external-blockers-upstream.json');
   const watch = artifact(externalRun, 'external-blockers-watch', 'external-blockers-watch.json');
-  const jobs = externalRun ? listRunJobs({ repository, runId: externalRun.id }) : [];
+  // A failed jobs call reads like a missing artifact: the watch line says "not available", the run goes on.
+  let jobs = null;
+  if (externalRun) {
+    try {
+      jobs = listRunJobs({ repository, runId: externalRun.id });
+    } catch {
+      jobs = null;
+    }
+  }
 
   const resolved = resolvedBlockers({ model, events: unlabeled, window, resolved: [...(upstream?.resolved ?? []), ...(watch?.resolved ?? [])] });
   const facts = {
@@ -1277,7 +1318,7 @@ export async function collect({ env, outDir, now = new Date(), api }) {
     needs: needsOwner({ model, prs }),
     findings: upstreamFindings({ model, livePrs: prs, housekeepingReport, upstream, watch }),
     next: nextPerWave(model),
-    proposals: proposals(model),
+    proposals: proposals(model, prs),
     chains: blockingChains(model),
     epics: epicsWithoutProgress({ model, now }),
     upstream: {
@@ -1311,7 +1352,7 @@ async function main(command, outDir) {
           `archived check: ${archivedCheck.checked} would-add checked, would add but archived in the Project: ${listed(archivedCheck.wouldAddMatches)}, archived and left alone: ${listed(archivedCheck.leftAlone)}${archivedCheck.failed?.length ? `, check failed for: ${listed(archivedCheck.failed)}` : ''}`,
         ]
       : [];
-    summarise(['## Weekly planning: Project sync', syncLine(result), ...archived, ...result.lines.map((line) => `- ${line}`)].join('\n'));
+    summarise(['## Weekly planning: Project sync', syncLine(result, { dryRun: result.dryRun }), ...archived, ...result.lines.map((line) => `- ${line}`)].join('\n'));
   } else if (command === 'status-update') {
     summarise(`## Weekly planning: status update\n${runStatusUpdate({ env: process.env, outDir }).summary}`);
   } else {

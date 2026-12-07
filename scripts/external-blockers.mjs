@@ -427,25 +427,29 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
 export const DRY_RUN_ARTIFACT = 'external-blockers-dry-run';
 const RUNS_LOOKED_AT = 30;
 
+// The name filter narrows the list on the server, but the name is checked here too, so a listing that ignores the filter
+// (or returns other artifacts of the run) never makes a live run look dry.
 function isDryRun(api, repo, run) {
-  const found = api(`repos/${repo}/actions/runs/${run.id}/artifacts?name=${encodeURIComponent(DRY_RUN_ARTIFACT)}&per_page=1`);
-  return (found?.artifacts ?? []).length > 0;
+  const found = api(`repos/${repo}/actions/runs/${run.id}/artifacts?name=${encodeURIComponent(DRY_RUN_ARTIFACT)}&per_page=100`);
+  return (found?.artifacts ?? []).some((a) => a.name === DRY_RUN_ARTIFACT);
 }
 
-// Date of the last successful run of this workflow that was not a dry run, else a fixed look-back. A run that cannot be
-// classified is skipped like a dry run: the window then only grows.
+// Date of the newest of the last 30 successful runs of this workflow that is not a dry run. A run that cannot be classified
+// counts as a dry run. When none of the listed runs is live, the date of the oldest listed run, so the window covers
+// everything the dry runs covered. The fixed 14 day look-back applies only when no run is listed or the list cannot be read.
 export function sinceDate(api, repo, workflowFile, now = new Date()) {
   try {
-    const runs = api(`repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?status=success&per_page=${RUNS_LOOKED_AT}`);
-    for (const run of runs?.workflow_runs ?? []) {
+    const runs = (api(`repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?status=success&per_page=${RUNS_LOOKED_AT}`)?.workflow_runs ?? []).filter((r) => r.created_at);
+    for (const run of runs) {
       let dry = true;
       try {
         dry = isDryRun(api, repo, run);
       } catch {
         // unreadable: treated as dry
       }
-      if (!dry && run.created_at) return run.created_at;
+      if (!dry) return run.created_at;
     }
+    if (runs.length > 0) return runs.at(-1).created_at;
   } catch {
     // fall through to the look-back
   }

@@ -750,13 +750,29 @@ test('sinceDate skips runs that left the dry-run marker artifact, so a dry run n
   const since = (artifacts, list = runs) => sinceDate(fakeApi({ [route]: { workflow_runs: list }, ...Object.fromEntries(artifacts.map((a, i) => [artifactRoute(list[i].id), a])) }), REPO, 'w.yml', new Date('2026-12-15T00:00:00Z'));
   assert.equal(since([marked, marked, clean]), '2026-12-06T00:00:00Z');
   assert.equal(since([clean, marked, marked]), '2026-12-13T00:00:00Z', 'a live newest run is the window start');
-  assert.equal(since([marked, marked], runs.slice(0, 2)), '2026-12-01T00:00:00.000Z');
+  assert.equal(since([marked, clean, marked]), '2026-12-10T00:00:00Z', 'mixed: the newest live run, not the oldest');
+  assert.equal(since([marked, marked, marked]), '2026-12-06T00:00:00Z', 'all listed runs are dry: the window starts at the oldest listed run');
+  assert.equal(since([marked, marked], runs.slice(0, 2)), '2026-12-10T00:00:00Z', 'the oldest listed run, not the look-back');
   const unreadable = fakeApi({ [route]: { workflow_runs: runs }, [artifactRoute(3)]: boom, [artifactRoute(2)]: clean, [artifactRoute(1)]: clean });
   assert.equal(sinceDate(unreadable, REPO, 'w.yml'), '2026-12-10T00:00:00Z', 'a run that cannot be classified is skipped, never taken as live');
+  const allUnreadable = fakeApi({ [route]: { workflow_runs: runs }, [artifactRoute(3)]: boom, [artifactRoute(2)]: boom, [artifactRoute(1)]: boom });
+  assert.equal(sinceDate(allUnreadable, REPO, 'w.yml'), '2026-12-06T00:00:00Z', 'no run could be classified as live: the oldest listed run');
+  assert.equal(sinceDate(fakeApi({ [route]: { workflow_runs: [] } }), REPO, 'w.yml', new Date('2026-12-15T00:00:00Z')), '2026-12-01T00:00:00.000Z', 'no runs at all: the 14 day look-back');
+  assert.equal(sinceDate(fakeApi({ [route]: boom }), REPO, 'w.yml', new Date('2026-12-15T00:00:00Z')), '2026-12-01T00:00:00.000Z', 'the run list cannot be read: the 14 day look-back');
 });
 
-// The workflow source: both custom steps get the three dry-run inputs, and the run title marks a dry run with the
-// suffix sinceDate looks for.
+test('sinceDate reads the artifact name: a run with only the upstream result artifact is live, never dry', () => {
+  const route = `repos/${REPO}/actions/workflows/w.yml/runs`;
+  const api = fakeApi({
+    [route]: { workflow_runs: [{ id: 3, created_at: '2026-12-13T00:00:00Z' }, { id: 2, created_at: '2026-12-10T00:00:00Z' }] },
+    [`repos/${REPO}/actions/runs/3/artifacts`]: { artifacts: [{ name: 'external-blockers-upstream' }, { name: 'external-blockers-collected' }] },
+    [`repos/${REPO}/actions/runs/2/artifacts`]: { artifacts: [{ name: DRY_RUN_ARTIFACT }] },
+  });
+  assert.equal(sinceDate(api, REPO, 'w.yml'), '2026-12-13T00:00:00Z');
+});
+
+// The workflow source: both custom steps get the three dry-run inputs, and the marker step runs only on the script's
+// dry_run output.
 const WORKFLOW = readFileSync(new URL('../../.github/workflows/issue-external-blockers.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const stepBefore = (text, runLine) => {
   const end = text.indexOf(runLine);

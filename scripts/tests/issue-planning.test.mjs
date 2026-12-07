@@ -35,6 +35,7 @@ import {
   needsOwner,
   nextPerWave,
   normaliseIssue,
+  parseProjectWrites,
   pickRun,
   planSync,
   postingDecision,
@@ -1317,7 +1318,7 @@ test('readPlanningEnv: manual runs follow the input, scheduled runs are dry unle
 const writeCollected = (dir, model, { prs = [], window = win, facts = {} } = {}) =>
   writeFileSync(join(dir, 'model.json'), JSON.stringify(serializeCollected({ window, model, prs, facts: { ...baseFacts(model), ...facts } })));
 const T = (hours) => new Date(win.weekEnd.getTime() + hours * 3600000);
-const existing = (extra = {}) => ({ id: 'SU_9', body: [MARKER, 'Week of 2026-11-30', '', 'old'].join('\n'), startDate: '2026-11-30', createdAt: at(1), ...extra });
+const existing = (extra = {}) => ({ id: 'SU_9', body: [MARKER, 'Week of 2026-11-30', '', 'old', '', '### Project writes', '- sync: added 0, filled 0, deferred 0, failed 0', ''].join('\n'), startDate: '2026-11-30', createdAt: at(1), ...extra });
 function status({ pages = [[]], now = T(6), env = ENV, fakeOver = {}, items = [], prepare = () => {}, model = build([issue(1, ['needs-human-decision'])]) } = {}) {
   const fake = makeRunner({ statusPages: pages, items, ...fakeOver });
   return inTmp((dir) => {
@@ -1408,7 +1409,7 @@ test('status update: a marker update of another week, another startDate, or with
     assert.equal(run.statusMutations.length, 1);
     assert.ok(queryOf(run.statusMutations[0]).includes('createProjectV2StatusUpdate'));
   }
-  const crlf = status({ pages: [[existing({ body: `${MARKER}\r\nWeek of 2026-11-30\r\nold` })]], now: T(6) });
+  const crlf = status({ pages: [[existing({ body: `${MARKER}\r\nWeek of 2026-11-30\r\nold\r\n### Project writes\r\n- sync: added 0, filled 0, deferred 0, failed 0` })]], now: T(6) });
   assert.ok(queryOf(crlf.statusMutations[0]).includes('updateProjectV2StatusUpdate'));
 });
 
@@ -2083,4 +2084,188 @@ test('#303 dry run end to end makes no Project mutation: sync with archived chec
     assert.ok(fake.calls.every((call) => !call.args.includes('--input') && call.input === null), 'no body is ever sent in a dry run');
     assert.deepEqual(readJson(dir, 'writes.json').archivedCheck.wouldAddMatches, [6], 'the status step keeps the sync result');
   });
+});
+
+// ---- #306: a second run keeps the Project writes list of the first ----
+
+const LEGACY_WRITES = ['- sync: added 1, filled 2, deferred 0, failed 0', '- #4 Priority=should', '- #5 Effort=S'];
+const oldBody = (writes = LEGACY_WRITES) => [MARKER, 'Week of 2026-11-30', '', '### Risks', 'none', '', '### Project writes', ...writes, ''].join('\n');
+const writesOf = (body) => sectionOf(body, 'Project writes').split('\n');
+const withSync = (dir, lines, sync = { added: 0, filled: 1, deferred: 0, failed: 0, unmatched: 0, complete: true }) => {
+  writeFileSync(join(dir, 'writes.json'), JSON.stringify({ sync }));
+  writeFileSync(join(dir, 'sync-items.json'), JSON.stringify({ lines, added: [] }));
+};
+const SECOND = { sync: COMPLETE, lines: ['#6 Wave=Wave 1'] };
+const parseFailed = (error) => error instanceof PlanningError && error.errorClass === 'parse-failed';
+
+test('parseProjectWrites reads the unlabelled list of a first run as run 1, and labelled runs in order', () => {
+  assert.deepEqual(parseProjectWrites(oldBody()), [LEGACY_WRITES.map((line) => line.slice(2))]);
+  const labelled = oldBody(['#### Run 1', '- sync: a', '- #1 x', '#### Run 2', '- sync: b']);
+  assert.deepEqual(parseProjectWrites(labelled), [['sync: a', '#1 x'], ['sync: b']]);
+  assert.deepEqual(parseProjectWrites(oldBody().replace(/\n/g, '\r\n')), [LEGACY_WRITES.map((line) => line.slice(2))]);
+});
+
+test('parseProjectWrites throws for a body without the exact Project writes heading, rather than reading it as an empty list', () => {
+  const body = (heading) => [MARKER, 'Week of 2026-11-30', '', heading, ...LEGACY_WRITES, ''].join('\n');
+  const variants = ['### Project writes ', '### Project Writes', '###  Project writes', '## Project writes', '#### Project writes', '### Project writes:'];
+  for (const heading of variants) assert.throws(() => parseProjectWrites(body(heading)), parseFailed, heading);
+  assert.throws(() => parseProjectWrites([MARKER, 'Week of 2026-11-30', 'old'].join('\n')), parseFailed, 'no section at all');
+  assert.throws(() => parseProjectWrites(''), parseFailed, 'empty body');
+  assert.doesNotThrow(() => parseProjectWrites(body('### Project writes')));
+});
+
+test('parseProjectWrites requires every run to start with its sync line', () => {
+  const bad = [
+    oldBody(['- #4 Priority=should', '- sync: a']),
+    oldBody(['#### Run 1', '- sync: a', '#### Run 2', '- #7 Wave=Wave 1', '- sync: b']),
+    oldBody(['#### Run 1', '- #7 Wave=Wave 1']),
+  ];
+  for (const body of bad) assert.throws(() => parseProjectWrites(body), parseFailed, body);
+});
+
+test('parseProjectWrites throws for an unlabelled run followed by labelled runs, rather than guessing how they belong together', () => {
+  assert.throws(() => parseProjectWrites(oldBody(['- sync: a', '- #4 x', '#### Run 2', '- sync: b'])), parseFailed);
+  assert.throws(() => parseProjectWrites(oldBody(['- sync: a', '#### Run 1', '- sync: b'])), parseFailed);
+});
+
+test('status update: a matched update without the exact Project writes heading fails the step and sends nothing', () => {
+  const body = [MARKER, 'Week of 2026-11-30', '', '### Project Writes', ...LEGACY_WRITES, ''].join('\n');
+  const run = status({ pages: [[existing({ body })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.ok(parseFailed(run.error), String(run.error));
+  assert.equal(run.statusMutations.length, 0);
+});
+
+test('status update: a dry run never prints an item line of an earlier run, also from a hand-edited body', () => {
+  const edited = oldBody(['- #4 Priority=should', '- sync: added 1, filled 2, deferred 0, failed 0', '- #5 Effort=S']);
+  const run = status({ pages: [[existing({ body: edited })]], now: T(6), env: DRY_ENV, prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.ok(parseFailed(run.error), String(run.error));
+  assert.doesNotMatch(`${run.result?.summary ?? ''}\n${run.files.join('\n')}`, /#4 Priority|#5 Effort/);
+});
+
+test('parseProjectWrites throws instead of dropping a list it cannot read', () => {
+  const bad = [
+    oldBody([...LEGACY_WRITES, 'stray text']),
+    oldBody(['#### Run 1', '- sync: a', '#### Run 3', '- sync: b']),
+    oldBody(['#### Run 2', '- sync: a']),
+    oldBody(['#### Run 1', '- sync: a', '#### Run 1', '- sync: b']),
+    `${oldBody()}\n### Another\n- x`,
+    `${oldBody()}\n### Project writes\n- sync: again`,
+    oldBody(['- sync: a', '#### Run 1', '- b']),
+    oldBody(['#### Run 1']),
+  ];
+  for (const body of bad) assert.throws(() => parseProjectWrites(body), parseFailed, body);
+});
+
+test('renderStatusUpdate merges the old list with the new run: labelled in order, nothing dropped, headings unchanged', () => {
+  const model = build([]);
+  const body = render(model, {}, SECOND, { previous: parseProjectWrites(oldBody()) });
+  assert.deepEqual(headingsOf(body), HEADINGS);
+  assert.deepEqual(writesOf(body), ['#### Run 1', ...LEGACY_WRITES, '#### Run 2', '- sync: added 0, filled 0, deferred 0, failed 0', '- #6 Wave=Wave 1']);
+  assert.equal(body.split('\n')[0], MARKER);
+  assert.equal(body.split('\n')[1], 'Week of 2026-11-30');
+  const third = render(model, {}, { sync: COMPLETE, lines: [] }, { previous: parseProjectWrites(body) });
+  assert.deepEqual(
+    writesOf(third).filter((line) => line.startsWith('####')),
+    ['#### Run 1', '#### Run 2', '#### Run 3'],
+  );
+  assert.equal(writesOf(third).filter((line) => line === '- #6 Wave=Wave 1').length, 1);
+  assert.equal(sectionCounts(third)['Project writes'], 3, 'items only: the sync lines and run headings are not items');
+});
+
+test('#306 with #305: a dry run says would add and would fill in the new run of the merged Project writes section', () => {
+  const sync = { ...COMPLETE, added: 2, filled: 3 };
+  const previous = parseProjectWrites(oldBody());
+  const body = render(build([]), {}, { sync, lines: ['#6 would add'] }, { previous, dryRun: true });
+  const lines = writesOf(body);
+  assert.ok(lines.includes('- sync: would add 2, would fill 3, deferred 0, failed 0'), lines.join('\n'));
+  assert.ok(lines.includes('- sync: added 1, filled 2, deferred 0, failed 0'), 'the stored run keeps its own wording');
+  const hidden = render(build([]), {}, { sync, lines: ['#6 would add'] }, { previous, dryRun: true, hideEarlier: true });
+  assert.ok(writesOf(hidden).includes('- sync: would add 2, would fill 3, deferred 0, failed 0'));
+  const live = render(build([]), {}, { sync, lines: [] }, { previous });
+  assert.ok(writesOf(live).includes('- sync: added 2, filled 3, deferred 0, failed 0'));
+});
+
+test('#306 with #305: item counts of a merged multi-run body, with the blocked label still counted', () => {
+  const model = build([issue(1, ['status:blocked']), issue(3, ['status:blocked'])]);
+  const previous = parseProjectWrites(oldBody(['#### Run 1', '- sync: a', '- #4 Priority=should', '- #5 Effort=S', '#### Run 2', '- sync: b', '- #7 Wave=Wave 1']));
+  const body = render(model, {}, { sync: COMPLETE, lines: ['#8 Effort=M'] }, { previous });
+  const counts = sectionCounts(body);
+  assert.equal(counts['Project writes'], 4);
+  assert.equal(counts.Risks, 2, 'the blocked label without a native blocker keeps counting as one item per issue');
+  const hidden = render(model, {}, { sync: COMPLETE, lines: ['#8 Effort=M'] }, { previous, hideEarlier: true });
+  assert.equal(sectionCounts(hidden)['Project writes'], 4, 'a hidden earlier run still counts its items, through its "and N more" line');
+  assert.match(writesOf(hidden).join('\n'), /- earlier run: and 2 more\n/);
+});
+
+test('renderStatusUpdate lists an item line once: a new run repeating an old line does not add it again', () => {
+  const body = render(build([]), {}, { sync: COMPLETE, lines: ['#4 Priority=should', '#9 Effort=M'] }, { previous: parseProjectWrites(oldBody()) });
+  const lines = writesOf(body);
+  assert.equal(lines.filter((line) => line === '- #4 Priority=should').length, 1);
+  assert.equal(lines.filter((line) => line === '- #9 Effort=M').length, 1);
+  assert.ok(lines.indexOf('- #9 Effort=M') > lines.indexOf('#### Run 2'));
+});
+
+test('renderStatusUpdate with an old list cuts the sections above first and never the Project writes list', () => {
+  const model = build(Array.from({ length: 8 }, (_, i) => issue(i + 1, ['needs-human-decision'])));
+  const previous = parseProjectWrites(oldBody());
+  const full = render(model, {}, SECOND, { previous });
+  const body = render(model, {}, SECOND, { previous, max: 600 });
+  assert.ok(body.length <= 600, `length ${body.length}`);
+  assert.ok(body.split('\n').some((line) => /^and \d+ more$/.test(line)));
+  assert.deepEqual(writesOf(body), writesOf(full));
+  assert.equal(body.split('\n')[1], 'Week of 2026-11-30');
+});
+
+test('renderStatusUpdate throws when the Project writes list alone does not fit, rather than cutting it', () => {
+  const previous = parseProjectWrites(oldBody());
+  assert.throws(
+    () => render(build([]), {}, SECOND, { previous, max: 150 }),
+    (error) => error instanceof PlanningError && error.errorClass === 'too-large',
+  );
+});
+
+test('renderStatusUpdate can hide the old runs\' item lines and keeps their counts', () => {
+  const body = render(build([]), {}, SECOND, { previous: parseProjectWrites(oldBody()), hideEarlier: true });
+  assert.doesNotMatch(body, /#4 Priority=should|#5 Effort=S/);
+  assert.match(body, /- sync: added 1, filled 2, deferred 0, failed 0/);
+  assert.match(body, /#6 Wave=Wave 1/);
+});
+
+test('status update: a second live run inside 24 hours keeps the first run\'s list and still matches as this week\'s update', () => {
+  const run = status({ pages: [[existing({ body: oldBody() })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.equal(run.result.outcome, 'updated');
+  const sent = statusInput(run.statusMutations[0]).body;
+  assert.deepEqual(writesOf(sent), ['#### Run 1', ...LEGACY_WRITES, '#### Run 2', '- sync: added 0, filled 1, deferred 0, failed 0', '- #6 Wave=Wave 1']);
+  assert.equal(findThisWeeksUpdate([{ id: 'SU_9', body: sent, startDate: '2026-11-30' }], win)?.id, 'SU_9');
+  assert.ok(sent.length <= MAX_BODY_CHARS);
+});
+
+test('status update: an old body that cannot be parsed fails the step, sends nothing and leaves the old update as it is', () => {
+  const run = status({ pages: [[existing({ body: oldBody([...LEGACY_WRITES, 'stray text']) })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.ok(parseFailed(run.error), String(run.error));
+  assert.equal(run.statusMutations.length, 0);
+  assert.match(run.files[0], /status update: failed/);
+  assert.doesNotMatch(run.files.join('\n'), /#4 Priority|stray text/);
+});
+
+test('status update: a live run prints counts only, and neither the old nor the new item lines reach the report or writes.json', () => {
+  const run = status({ pages: [[existing({ body: oldBody() })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.equal(run.result.outcome, 'updated');
+  assert.doesNotMatch(`${run.result.summary}\n${run.files.join('\n')}`, /#4 Priority|#5 Effort|#6 Wave/);
+});
+
+test('status update: a dry run shows the new run and the old counts, but not the old item lines, and sends nothing', () => {
+  const run = status({ pages: [[existing({ body: oldBody() })]], now: T(6), env: DRY_ENV, prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.equal(run.statusMutations.length, 0);
+  assert.match(run.files[0], /#6 Wave=Wave 1/);
+  assert.match(run.files[0], /sync: added 1, filled 2/);
+  assert.doesNotMatch(run.files.join('\n'), /#4 Priority|#5 Effort/);
+});
+
+test('status update: a first run, and a frozen update, are unchanged by the merge', () => {
+  const first = status({ pages: [[]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
+  assert.deepEqual(writesOf(statusInput(first.statusMutations[0]).body), ['- sync: added 0, filled 1, deferred 0, failed 0', '- #6 Wave=Wave 1']);
+  const frozen = status({ pages: [[existing({ body: oldBody([...LEGACY_WRITES, 'stray']) })]], now: T(30) });
+  assert.equal(frozen.error, null);
+  assert.equal(frozen.result.outcome, 'update frozen');
 });

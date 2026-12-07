@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MARKER, parseDependsOn, planMigration, planUnblock, runMigration, unblock } from '../issue-dependencies.mjs';
+import { dryRunReason, resolveDryRun } from '../unblock-issues.mjs';
 
 const REPO = 'octo/repo';
 const OWNER = 'octo';
@@ -122,6 +123,49 @@ test('unblock on an event evaluates the issues the changed issue blocks, and a d
   const live = fakeApi(issues, edges);
   await unblock({ api: live, repository: REPO, owner: OWNER, issueNumber: 1, dryRun: false, log: () => {} });
   assert.deepEqual(live.writes, [[10, { type: 'remove-label', label: 'status:blocked' }]]);
+});
+
+test('resolveDryRun: an event run is live only when the variable is exactly "false"', () => {
+  const r = (varDryRun, inputDryRun = '') => resolveDryRun({ eventName: 'issues', inputDryRun, varDryRun });
+  for (const v of [undefined, '', 'true', 'FALSE', 'False', '0', ' false', 'no']) assert.equal(r(v), true, `variable ${JSON.stringify(v)}`);
+  assert.equal(r('false'), false);
+  assert.equal(r('false', 'true'), false, 'the input does not apply to an event run');
+  assert.equal(resolveDryRun({ eventName: undefined, varDryRun: 'false' }), false, 'an unknown event reads the variable');
+  assert.equal(resolveDryRun({ eventName: undefined, varDryRun: undefined }), true);
+});
+
+test('resolveDryRun: a manual run is dry only when the input is "true", whatever the variable says', () => {
+  const r = (inputDryRun, varDryRun) => resolveDryRun({ eventName: 'workflow_dispatch', inputDryRun, varDryRun });
+  assert.equal(r('true', 'false'), true);
+  assert.equal(r('true', undefined), true);
+  assert.equal(r('false', undefined), false);
+  assert.equal(r('false', 'true'), false);
+  for (const v of [undefined, '', 'TRUE', '1']) assert.equal(r(v, 'false'), false, `input ${JSON.stringify(v)}`);
+});
+
+test('a dry run from an event with the variable unset performs no write and says why; "false" writes', async () => {
+  const issues = { 10: issue(['agent-ready', 'status:blocked']) };
+  const edges = { 10: [blocker(1, 'closed', 'completed')] };
+  const run = async (varDryRun) => {
+    const api = fakeApi(issues, edges);
+    const lines = [];
+    const dryRun = resolveDryRun({ eventName: 'issues', inputDryRun: '', varDryRun });
+    await unblock({ api, repository: REPO, owner: OWNER, issueNumber: 1, dryRun, log: (l) => lines.push(l) });
+    return { api, lines };
+  };
+  for (const v of [undefined, '', 'true', 'FALSE']) {
+    const { api, lines } = await run(v);
+    assert.deepEqual(api.writes, [], `variable ${JSON.stringify(v)}`);
+    assert.deepEqual(lines, ['#10: would remove-label status:blocked']);
+  }
+  const live = await run('false');
+  assert.deepEqual(live.api.writes, [[10, { type: 'remove-label', label: 'status:blocked' }]]);
+  assert.deepEqual(live.lines, ['#10: remove-label status:blocked']);
+});
+
+test('dryRunReason names the manual input or the repository variable', () => {
+  assert.match(dryRunReason('workflow_dispatch'), /manual run.*dry_run/);
+  assert.match(dryRunReason('issues'), /event run.*ISSUE_UNBLOCK_DRY_RUN.*"false"/);
 });
 
 test('a manual run lists only issues authored by the owner', async () => {

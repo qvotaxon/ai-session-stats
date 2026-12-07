@@ -10,6 +10,8 @@ name: Issue unblock
 #   every target issue again, and also on manual runs.
 # - Any comment it writes starts with "Filed by issue-management workflow".
 # A manual run evaluates every open agent-ready issue; set dry_run to only report.
+# Dry or live is decided in scripts/unblock-issues.mjs (resolveDryRun): a manual run is dry only when dry_run is true;
+# an event run is dry unless the repository variable ISSUE_UNBLOCK_DRY_RUN is exactly "false". A dry run writes nothing.
 
 on:
   issues:
@@ -55,5 +57,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           EVENT_ACTION: ${{ github.event.action }}
-          DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.ISSUE_UNBLOCK_DRY_RUN }}
         run: node scripts/unblock-issues.mjs

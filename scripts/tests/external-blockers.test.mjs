@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -817,17 +817,36 @@ test('main apply-upstream sets the dry_run output the marker step reads: true wh
   }
 });
 
-// The real ghApi path, against a stub gh on PATH. A Windows CreateProcess lookup finds only gh.exe, so a script stub
-// cannot stand in for gh there; CI runs on Linux.
-test('ghApi reads a response above the 1 MiB default buffer and passes --jq on', { skip: process.platform === 'win32' && 'a script stub is not found as gh on Windows' }, () => {
+// The real ghApi path, against a stub gh on PATH. A copy of the node binary is placed there as gh (gh.exe on Windows,
+// where only an executable is found as gh and a script stub is not), and NODE_OPTIONS preloads a stub that answers
+// before node would load the `api` argument as a script. The CI scripts job runs on Windows, so this must work there.
+test('ghApi reads a response above the 1 MiB default buffer and passes --jq on', () => {
   const dir = mkdtempSync(join(tmpdir(), 'gh-stub-'));
   const argvFile = join(dir, 'argv.json');
-  const stub = join(dir, 'gh');
+  const stubFile = join(dir, 'stub.cjs');
+  const gh = join(dir, process.platform === 'win32' ? 'gh.exe' : 'gh');
   const size = 1.5 * 1024 * 1024;
-  writeFileSync(stub, `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(JSON.stringify([{ body: 'x'.repeat(${size}) }]));\n`);
-  chmodSync(stub, 0o755);
+  writeFileSync(stubFile, `const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));
+const out = Buffer.from(JSON.stringify([{ body: 'x'.repeat(${size}) }]));
+for (let at = 0; at < out.length; ) {
+  try {
+    at += fs.writeSync(1, out, at);
+  } catch (e) {
+    if (e.code !== 'EAGAIN') throw e;
+  }
+}
+process.exit(0);
+`);
+  try {
+    linkSync(process.execPath, gh);
+  } catch {
+    copyFileSync(process.execPath, gh);
+  }
   const oldPath = process.env.PATH;
+  const oldOptions = process.env.NODE_OPTIONS;
   process.env.PATH = `${dir}${delimiter}${oldPath}`;
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(stubFile)}`;
   try {
     const result = ghApi('repos/o/r/releases?per_page=30', { jq: '[.[]]' });
     assert.equal(result[0].body.length, size);
@@ -835,5 +854,8 @@ test('ghApi reads a response above the 1 MiB default buffer and passes --jq on',
     assert.deepEqual(argv.slice(argv.indexOf('--jq'), argv.indexOf('--jq') + 2), ['--jq', '[.[]]']);
   } finally {
     process.env.PATH = oldPath;
+    if (oldOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = oldOptions;
+    rmSync(dir, { recursive: true, force: true });
   }
 });

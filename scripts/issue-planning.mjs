@@ -616,8 +616,8 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
 
 // The Project writes list of a stored body, as runs of bullet text without the "- ". A first run's list has no run
 // heading and reads as run 1; a merged list has `#### Run N` headings, numbered 1, 2, ... in order. A body without
-// the exact heading throws, as does anything else in or after the section, and a run that does not start with its
-// `sync:` line: a list that cannot be read is never replaced by a new one, so the step stops with the stored body
+// the exact heading throws, as does anything else in or after the section, an unlabelled run followed by labelled
+// runs, and a run that does not start with its `sync:` line: a list that cannot be read is never replaced by a new one, so the step stops with the stored body
 // untouched. The caller passes only an update that matched this week's, which always has the section.
 export function parseProjectWrites(body) {
   const fail = () => new PlanningError('the Project writes list of the stored status update could not be parsed', 'parse-failed');
@@ -630,7 +630,7 @@ export function parseProjectWrites(body) {
     if (line === '') continue;
     const heading = /^#### Run (\d+)$/.exec(line);
     if (heading) {
-      if (Number(heading[1]) !== runs.length + 1) throw fail();
+      if (labelled === false || Number(heading[1]) !== runs.length + 1) throw fail();
       labelled = true;
       runs.push([]);
     } else if (line.startsWith('- ')) {

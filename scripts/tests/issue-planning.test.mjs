@@ -2123,6 +2123,11 @@ test('parseProjectWrites requires every run to start with its sync line', () => 
   for (const body of bad) assert.throws(() => parseProjectWrites(body), parseFailed, body);
 });
 
+test('parseProjectWrites throws for an unlabelled run followed by labelled runs, rather than guessing how they belong together', () => {
+  assert.throws(() => parseProjectWrites(oldBody(['- sync: a', '- #4 x', '#### Run 2', '- sync: b'])), parseFailed);
+  assert.throws(() => parseProjectWrites(oldBody(['- sync: a', '#### Run 1', '- sync: b'])), parseFailed);
+});
+
 test('status update: a matched update without the exact Project writes heading fails the step and sends nothing', () => {
   const body = [MARKER, 'Week of 2026-11-30', '', '### Project Writes', ...LEGACY_WRITES, ''].join('\n');
   const run = status({ pages: [[existing({ body })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });

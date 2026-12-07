@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 12 * * 0"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would be resolved and write nothing. Set to false only after reading a dry run."
+        type: boolean
+        default: true
 # ADR-0018 kill switch: scheduled runs need ISSUE_MANAGEMENT_ENABLED to be 'true'; manual runs always pass.
 if: github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'
 permissions:
@@ -51,6 +56,9 @@ jobs:
         id: upstream
         env:
           BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-upstream.json
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.EXTERNAL_BLOCKERS_DRY_RUN }}
         run: node scripts/external-blockers.mjs apply-upstream
       - name: Collect Watch-for lines and new releases for the agent
         id: collect
@@ -71,6 +79,16 @@ jobs:
           path: ${{ runner.temp }}/external-blockers-upstream.json
           retention-days: 30
           if-no-files-found: ignore
+      # Only the script decides dry or live (resolveDryRun); expressions here compare strings case-insensitively and could
+      # disagree with it. A run with this marker never counts as the last successful run (sinceDate). 90 days is the maximum
+      # retention; an expired artifact is still listed.
+      - name: Mark a dry run, so the next run's release window skips it
+        if: steps.upstream.outputs.dry_run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: external-blockers-dry-run
+          path: ${{ runner.temp }}/external-blockers-upstream.json
+          retention-days: 90
       - name: Fail visibly when a write failed
         if: steps.upstream.outputs.failed == 'true'
         run: |
@@ -143,6 +161,9 @@ safe-outputs:
             BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-watch.json
             BLOCKERS_COLLECTED: ${{ runner.temp }}/collected/blockers.json
             BLOCKERS_UPSTREAM_RESULT: ${{ runner.temp }}/upstream/external-blockers-upstream.json
+            EVENT_NAME: ${{ github.event_name }}
+            INPUT_DRY_RUN: ${{ inputs.dry_run }}
+            VAR_DRY_RUN: ${{ vars.EXTERNAL_BLOCKERS_DRY_RUN }}
           run: node scripts/external-blockers.mjs apply-watch
         - name: Upload the result for the weekly planning run
           if: always()

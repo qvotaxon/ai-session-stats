@@ -9,6 +9,10 @@
 //   apply-watch     Runs as a custom safe-output job after the agent. Re-checks every match the agent reports and only then
 //                   acts on it. The agent never writes.
 //
+// Dry run (resolveDryRun): both apply modes run every check but make none of the four writes (remove blocked:external,
+// remove status:blocked, comment, close); the result JSON and the step summary list what each would do. A manual run
+// follows its `dry_run` input (default true); a scheduled run is live only if EXTERNAL_BLOCKERS_DRY_RUN is exactly "false".
+//
 // Gates (ADR-0018): the target issue is open, authored by the repository owner and labelled blocked:external; a label the
 // owner changed by hand after a workflow acted is left alone (no label change, no comment, no closure); at most ONE issue is
 // closed per run across apply-upstream and apply-watch, and only an issue marked "Close when unblocked: yes", always as completed, after the evidence
@@ -218,10 +222,19 @@ export function otherBlockers(api, repo, issue) {
   }
 }
 
+// Manual runs choose through the `dry_run` input (default true); scheduled runs are dry until the repository variable
+// EXTERNAL_BLOCKERS_DRY_RUN is the exact string "false". Anything else is dry. Same rule as issue-housekeeping.mjs.
+export function resolveDryRun({ eventName, inputDryRun, varDryRun }) {
+  if (eventName === 'workflow_dispatch') return inputDryRun !== 'false';
+  return varDryRun !== 'false';
+}
+
 // Label first, then comment, then close: a failure part-way never repeats the comment on the next run, because the
 // issue no longer carries blocked:external. `budget.closures` is the number of closures left in this run.
-// Returns { done: false, ... } without writing when the issue must be left alone.
-export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget) {
+// Returns { done: false, ... } without writing when the issue must be left alone. When `dryRun` is true, every check and
+// the closure budget behave as in a live run, but none of the four writes happens: the writes it would make come back in
+// `would`. This is the one gate for apply-upstream and apply-watch.
+export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, dryRun = true) {
   const held = readHeld(api, repo, issue, owner);
   if (held.has(LABEL_EXTERNAL)) return { done: false, held: true, reason: `${LABEL_EXTERNAL} was changed by hand after the workflow acted` };
   if (openForeignBlocker(nativeBlockers(api, repo, issue), repo)) {
@@ -229,23 +242,32 @@ export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget) 
   }
   const tracker = closeWhenUnblocked(issue.body);
   if (tracker && budget.closures < 1) return { done: false, reason: 'closure limit reached' };
-  api(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_EXTERNAL)}`, { method: 'DELETE' });
+  const would = [`remove ${LABEL_EXTERNAL}`];
+  const write = (path, options) => {
+    if (!dryRun) api(path, options);
+  };
+  write(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_EXTERNAL)}`, { method: 'DELETE' });
   if (hasLabel(issue, LABEL_BLOCKED) && !held.has(LABEL_BLOCKED) && !otherBlockers(api, repo, issue)) {
-    api(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_BLOCKED)}`, { method: 'DELETE' });
+    would.push(`remove ${LABEL_BLOCKED}`);
+    write(`repos/${repo}/issues/${issue.number}/labels/${encodeURIComponent(LABEL_BLOCKED)}`, { method: 'DELETE' });
   }
-  api(`repos/${repo}/issues/${issue.number}/comments`, { method: 'POST', fields: { body: commentBody(evidence, runUrl) } });
+  would.push('comment');
+  write(`repos/${repo}/issues/${issue.number}/comments`, { method: 'POST', fields: { body: commentBody(evidence, runUrl) } });
   if (tracker) {
-    api(`repos/${repo}/issues/${issue.number}`, { method: 'PATCH', fields: { state: 'closed', state_reason: 'completed' } });
+    would.push('close');
+    write(`repos/${repo}/issues/${issue.number}`, { method: 'PATCH', fields: { state: 'closed', state_reason: 'completed' } });
     budget.closures -= 1;
   }
-  return { done: true, closed: tracker };
+  return dryRun ? { done: true, would } : { done: true, closed: tracker };
 }
 
 const message = (err) => String(err?.message ?? err).split('\n')[0].slice(0, 300);
 
-export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURES_PER_RUN }) {
+export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURES_PER_RUN, dryRun = true }) {
   const budget = { closures };
-  const result = { resolved: [], check: [], waiting: [], held: [], failed: [] };
+  // A dry run resolves nothing: its would-entries go under `wouldResolve`, so nothing that reads `resolved` (the weekly
+  // planning report) mistakes them for a blocker that was resolved.
+  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], waiting: [], held: [], failed: [] };
   for (const issue of listOwnerBlockers(api, repo, owner)) {
     try {
       const { upstream, watch } = parseBlockers(issue.body, repo);
@@ -262,8 +284,9 @@ export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURE
         continue;
       }
       const evidence = ['Every upstream item this issue waits for is resolved (closed as completed, or merged):', ...states.map((s) => `- ${link(s)}`)];
-      const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget);
-      if (r.done) result.resolved.push({ issue: issue.number, closed: r.closed, evidence: states.map(link) });
+      const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, dryRun);
+      if (r.done && dryRun) result.wouldResolve.push({ issue: issue.number, evidence: states.map(link), would: r.would });
+      else if (r.done) result.resolved.push({ issue: issue.number, closed: r.closed, evidence: states.map(link) });
       else if (r.held) result.held.push({ issue: issue.number, reason: r.reason });
       else result.waiting.push({ issue: issue.number, reason: r.reason });
     } catch (err) {
@@ -344,9 +367,9 @@ export function collectedWindow(collectedPath) {
 // lines of that release's notes and not trivially short; the agent says `certain`; the issue has exactly one Watch-for
 // line and no unresolved upstream item. Whether the quote really shows the capability is the agent's judgment and is not
 // checked. Anything that fails a check is a "please check" entry.
-export function applyWatch({ api, repo, owner, runUrl, items, window = [], closures = MAX_CLOSURES_PER_RUN }) {
+export function applyWatch({ api, repo, owner, runUrl, items, window = [], closures = MAX_CLOSURES_PER_RUN, dryRun = true }) {
   const budget = { closures };
-  const result = { resolved: [], check: [], held: [], failed: [] };
+  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], held: [], failed: [] };
   const handled = new Set();
   for (const item of items) {
     const number = Number(item.issue_number);
@@ -385,8 +408,9 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
         continue;
       }
       const evidence = [`Watched capability: ${sanitizeQuote(watch[0])}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...splitLines(quote).map((l) => `> ${sanitizeQuote(l)}`)];
-      const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget);
-      if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url });
+      const r = resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, dryRun);
+      if (r.done && dryRun) result.wouldResolve.push({ issue: number, release_url: item.release_url, would: r.would });
+      else if (r.done) result.resolved.push({ issue: number, closed: r.closed, release_url: item.release_url });
       else if (r.held) result.held.push({ issue: number, reason: r.reason });
       else result.check.push(checkEntry(r.reason));
     } catch (err) {
@@ -396,12 +420,37 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
   return result;
 }
 
-// Date of the last successful run of this workflow, else a fixed look-back.
+// A dry run changed nothing, so the next run must still look at the releases it covered. The apply-upstream job uploads an
+// artifact with this name only when this script itself decided the run is dry (output `dry_run`), so resolveDryRun is the
+// only place that decides. GitHub expressions compare strings case-insensitively and would disagree with it on "False".
+// The artifact stays listed after it expires, so an old dry run is still recognised.
+export const DRY_RUN_ARTIFACT = 'external-blockers-dry-run';
+const RUNS_LOOKED_AT = 30;
+
+// The name filter narrows the list on the server, but the name is checked here too, so a listing that ignores the filter
+// (or returns other artifacts of the run) never makes a live run look dry.
+function isDryRun(api, repo, run) {
+  const found = api(`repos/${repo}/actions/runs/${run.id}/artifacts?name=${encodeURIComponent(DRY_RUN_ARTIFACT)}&per_page=100`);
+  return (found?.artifacts ?? []).some((a) => a.name === DRY_RUN_ARTIFACT);
+}
+
+// Date of the newest of the last 30 successful runs of this workflow that is not a dry run. A run that cannot be classified
+// counts as a dry run. When none of the listed runs is live, the date of the oldest listed run: the window then covers
+// everything since that run. Releases published before it are missed only after 30 or more successful runs in a row
+// without a live one. The fixed 14 day look-back applies only when no run is listed or the list cannot be read.
 export function sinceDate(api, repo, workflowFile, now = new Date()) {
   try {
-    const runs = api(`repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?status=success&per_page=1`);
-    const last = runs?.workflow_runs?.[0]?.created_at;
-    if (last) return last;
+    const runs = (api(`repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?status=success&per_page=${RUNS_LOOKED_AT}`)?.workflow_runs ?? []).filter((r) => r.created_at);
+    for (const run of runs) {
+      let dry = true;
+      try {
+        dry = isDryRun(api, repo, run);
+      } catch {
+        // unreadable: treated as dry
+      }
+      if (!dry) return run.created_at;
+    }
+    if (runs.length > 0) return runs.at(-1).created_at;
   } catch {
     // fall through to the look-back
   }
@@ -429,6 +478,16 @@ function setOutput(env, name, value) {
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${name}=${value}\n`);
 }
 
+// Step summary: what the run did, or in a dry run what it would do. Numbers and the words "would ..." only.
+function writeSummary(env, heading, dryRun, result) {
+  if (!env.GITHUB_STEP_SUMMARY) return;
+  const lines = [`## ${heading}${dryRun ? ' (dry run: nothing was written)' : ''}`];
+  for (const r of result.wouldResolve ?? []) lines.push(`- #${r.issue}: would ${r.would.join(', ')}`);
+  for (const r of result.resolved) lines.push(`- #${r.issue}: resolved${r.closed ? ' and closed' : ''}`);
+  if (result.resolved.length + (result.wouldResolve?.length ?? 0) === 0) lines.push('- nothing to resolve');
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+}
+
 // Returns the process exit code. `env` and `api` are injectable so a test drives every mode without the network.
 export function main(mode, env = process.env, api = ghApi) {
   const repo = env.GITHUB_REPOSITORY;
@@ -443,10 +502,13 @@ export function main(mode, env = process.env, api = ghApi) {
     setOutput(env, 'matchable', isMatchable(data) ? 'true' : 'false');
     return 0;
   }
+  const dryRun = resolveDryRun({ eventName: env.EVENT_NAME, inputDryRun: env.INPUT_DRY_RUN, varDryRun: env.VAR_DRY_RUN });
   if (mode === 'apply-upstream') {
-    const result = applyUpstream({ api, repo, owner, runUrl });
+    const result = applyUpstream({ api, repo, owner, runUrl, dryRun });
     writeJson(out, result);
+    writeSummary(env, 'External blockers: linked upstream items', dryRun, result);
     setOutput(env, 'failed', result.failed.length > 0 ? 'true' : 'false');
+    setOutput(env, 'dry_run', String(dryRun));
     return 0;
   }
   if (mode === 'apply-watch') {
@@ -456,12 +518,13 @@ export function main(mode, env = process.env, api = ghApi) {
     // verdict `success` is clean; anything else (warning, failure, skipped, empty, unset) writes nothing.
     const verdict = String(env.GH_AW_DETECTION_CONCLUSION ?? '').trim();
     if (verdict !== 'success') {
-      const refused = { resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `threat detection concluded "${verdict}", not "success": nothing was written` })), held: [], failed: [] };
+      const refused = { dryRun, resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `threat detection concluded "${verdict}", not "success": nothing was written` })), held: [], failed: [] };
       writeJson(out, refused);
       return 1;
     }
-    const result = applyWatch({ api, repo, owner, runUrl, items, window: collectedWindow(env.BLOCKERS_COLLECTED), closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT) });
+    const result = applyWatch({ api, repo, owner, runUrl, items, window: collectedWindow(env.BLOCKERS_COLLECTED), closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT), dryRun });
     writeJson(out, result);
+    writeSummary(env, 'External blockers: Watch-for matches', dryRun, result);
     return result.failed.length > 0 ? 1 : 0;
   }
   throw new Error(`unknown mode: ${mode}`);

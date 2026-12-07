@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
   DRY_RUN_ARTIFACT,
+  ghApi,
   resolveDryRun,
   classifyUpstream,
   closuresLeft,
@@ -813,5 +814,48 @@ test('main apply-upstream sets the dry_run output the marker step reads: true wh
   for (const [extra, dry] of cases) {
     const r = runMain('apply-upstream', { [LIST]: [] }, extra);
     assert.match(r.output, new RegExp(`(^|\\n)dry_run=${dry}\\n`), JSON.stringify(extra));
+  }
+});
+
+// The real ghApi path, against a stub gh on PATH. A copy of the node binary is placed there as gh (gh.exe on Windows,
+// where only an executable is found as gh and a script stub is not), and NODE_OPTIONS preloads a stub that answers
+// before node would load the `api` argument as a script. The CI scripts job runs on Windows, so this must work there.
+test('ghApi reads a response above the 1 MiB default buffer and passes --jq on', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gh-stub-'));
+  const argvFile = join(dir, 'argv.json');
+  const stubFile = join(dir, 'stub.cjs');
+  const gh = join(dir, process.platform === 'win32' ? 'gh.exe' : 'gh');
+  const size = 1.5 * 1024 * 1024;
+  writeFileSync(stubFile, `const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));
+const out = Buffer.from(JSON.stringify([{ body: 'x'.repeat(${size}) }]));
+for (let at = 0; at < out.length; ) {
+  try {
+    at += fs.writeSync(1, out, at);
+  } catch (e) {
+    if (e.code !== 'EAGAIN') throw e;
+  }
+}
+process.exit(0);
+`);
+  try {
+    linkSync(process.execPath, gh);
+  } catch {
+    copyFileSync(process.execPath, gh);
+  }
+  const oldPath = process.env.PATH;
+  const oldOptions = process.env.NODE_OPTIONS;
+  process.env.PATH = `${dir}${delimiter}${oldPath}`;
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(stubFile)}`;
+  try {
+    const result = ghApi('repos/o/r/releases?per_page=30', { jq: '[.[]]' });
+    assert.equal(result[0].body.length, size);
+    const argv = JSON.parse(readFileSync(argvFile, 'utf8'));
+    assert.deepEqual(argv.slice(argv.indexOf('--jq'), argv.indexOf('--jq') + 2), ['--jq', '[.[]]']);
+  } finally {
+    process.env.PATH = oldPath;
+    if (oldOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = oldOptions;
+    rmSync(dir, { recursive: true, force: true });
   }
 });

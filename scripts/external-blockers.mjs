@@ -32,6 +32,8 @@ export const LABEL_BLOCKED = 'status:blocked';
 export const RELEASE_REPOS = Object.freeze(['anthropics/claude-code', 'github/copilot-cli']);
 export const MAX_CLOSURES_PER_RUN = 1;
 const MAX_RELEASE_BODY = 4000;
+// The fields collectReleases reads, with the body cut at the same length it applies again below.
+const RELEASE_FIELDS_JQ = `[.[] | {tag_name, html_url, published_at, draft, body: ((.body // "") | .[0:${MAX_RELEASE_BODY}])}]`;
 const DEFAULT_LOOKBACK_DAYS = 14;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -172,10 +174,12 @@ export function commentBody(evidence, runUrl) {
 
 // --- GitHub access (the only code that touches the network) ---
 
-export function ghApi(path, { method = 'GET', fields = {} } = {}) {
+// `jq` trims the response inside gh, before it reaches the buffer. maxBuffer is 64 MiB, as in the other scripts.
+export function ghApi(path, { method = 'GET', fields = {}, jq } = {}) {
   const args = ['api', '--method', method, path];
+  if (jq) args.push('--jq', jq);
   for (const [k, v] of Object.entries(fields)) args.push('-f', `${k}=${v}`);
-  const out = execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
   return out.trim() ? JSON.parse(out) : null;
 }
 
@@ -301,7 +305,7 @@ export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURE
 export function collectReleases(api, since) {
   const releases = [];
   for (const repo of RELEASE_REPOS) {
-    for (const r of api(`repos/${repo}/releases?per_page=30`) ?? []) {
+    for (const r of api(`repos/${repo}/releases?per_page=30`, { jq: RELEASE_FIELDS_JQ }) ?? []) {
       if (r.draft || !r.published_at || r.published_at <= since) continue;
       releases.push({ repo, tag: r.tag_name, url: r.html_url, published_at: r.published_at, body: String(r.body ?? '').slice(0, MAX_RELEASE_BODY) });
     }

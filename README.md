@@ -119,7 +119,7 @@ from it.
 - `frontend` (Ubuntu): install, lint, format check (Prettier), test and build of `apps/frontend`.
 - `scripts` (Windows): the three PowerShell tests in `scripts/tests` and the Node startup-page test.
 
-The format check compares against LF line endings. `apps/frontend/.gitattributes` (`* text=auto eol=lf`) makes git write LF working copies under `apps/frontend`, also on Windows with `core.autocrlf=true` (see [ADR-0012](docs/adr/0012-scope-lf-line-endings-to-the-frontend.md)). A fresh clone or worktree gets them directly. An existing checkout keeps its CRLF files until refreshed: with a clean working tree, run `git rm -r -q apps/frontend` and then `git checkout HEAD -- apps/frontend`, or re-clone. Line endings elsewhere in the repository are unchanged.
+The format check compares against LF line endings. The root `.gitattributes` (`* text=auto eol=lf`) makes git store and write LF for every text file in the repository, also on Windows with `core.autocrlf=true` (see [ADR-0020](docs/adr/0020-enforce-lf-line-endings-repo-wide-with-a-root-gitattributes.md)). A fresh clone or worktree gets LF files directly. An existing checkout keeps its CRLF files until refreshed: with a clean working tree, run `git rm -r -q --cached .` and then `git reset --hard`, or re-clone. A branch that edited `apps/backend/tests/Application.Tests/SessionInsightsOptionsTests.cs` merges `origin/main` with `git merge -X renormalize origin/main`.
 
 The release workflows still run their own `release-validation`.
 

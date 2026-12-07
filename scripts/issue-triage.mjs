@@ -48,9 +48,9 @@ const PROJECT_FIELDS = new Set(['Priority', 'Effort']);
 // The agent may call the custom safe-output job once per candidate: `max` of that job in the workflow equals this.
 export const MAX_CANDIDATES = 15;
 // One budget per run for Project writes (adds and field fills, a failed attempt counts), shared by the two sync passes
-// of a run: the `project` job spends first, the custom safe-output job spends what is left. The planning workflow
-// keeps one of its 50 for the status update; triage has no such write.
-export const MAX_PROJECT_WRITES = 50;
+// of a run: the `project` job spends first, the custom safe-output job spends what is left. The same number as the
+// sync cap of the planning workflow (MAX_PROJECT_WRITES in scripts/issue-planning.mjs).
+export const MAX_PROJECT_WRITES = 49;
 const MAX_BODY_CHARS = 3000;
 const MAX_AREA_LABELS = 3;
 const MAX_PROMPT_CHARS = 200_000;

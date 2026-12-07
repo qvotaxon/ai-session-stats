@@ -790,7 +790,7 @@ function syncCapped(env, gh, spent) {
   let spentPath;
   if (spent !== undefined) {
     spentPath = join(out, 'before.json');
-    if (spent !== null) writeFileSync(spentPath, JSON.stringify({ writes: { attempts: spent } }));
+    if (spent !== null) writeFileSync(spentPath, JSON.stringify(typeof spent === 'object' ? spent : { writes: { attempts: spent } }));
   }
   run({ ...env, ISSUE_NUMBER: '' }, () => {
     setGhRunner(gh.runner);
@@ -800,7 +800,7 @@ function syncCapped(env, gh, spent) {
 }
 
 test('#307 (d): one pass never writes more than the per-run cap, and the rest is reported as deferred', () => {
-  assert.equal(MAX_PROJECT_WRITES, 50);
+  assert.equal(MAX_PROJECT_WRITES, 49, 'the same cap as the planning sync');
   const gh = capGh({ count: 60 });
   const project = syncCapped(live, gh);
   assert.equal(mutations(gh.calls).length, MAX_PROJECT_WRITES);
@@ -810,9 +810,27 @@ test('#307 (d): one pass never writes more than the per-run cap, and the rest is
 
 test('#307 (d): the second pass spends only what the first pass left', () => {
   const gh = capGh({ count: 60 });
-  const project = syncCapped(live, gh, 48);
+  const project = syncCapped(live, gh, 47);
   assert.equal(mutations(gh.calls).length, 2);
-  assert.equal(project.writes.attempts, 50, 'attempts include those of the first pass');
+  assert.equal(project.writes.attempts, 49, 'attempts include those of the first pass');
+});
+
+test('#307 (d): a first-pass result without a whole attempt count leaves the second pass no budget', () => {
+  for (const spent of [{ writes: {} }, { writes: { attempts: 'x' } }, { writes: { attempts: 1.5 } }, { writes: { attempts: -1 } }, {}]) {
+    const gh = capGh({ count: 5 });
+    const project = syncCapped(live, gh, spent);
+    assert.equal(mutations(gh.calls).length, 0, JSON.stringify(spent));
+    assert.match(JSON.stringify(project), /first pass/);
+  }
+});
+
+test('#307 (b): a malformed candidate list writes nothing and fails visibly', () => {
+  for (const numbers of [[7, '8'], [7, 0], [7, 1.5], 'seven']) {
+    const result = applyManual({ numbers, items: [decision(7)] });
+    assert.equal(labelWrites(result.calls).length, 0, JSON.stringify(numbers));
+    assert.equal(result.exitCode, 1);
+    assert.match(result.summary, /malformed/);
+  }
 });
 
 test('#307 (d): a second pass that cannot read the first pass writes nothing', () => {

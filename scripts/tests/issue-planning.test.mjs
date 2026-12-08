@@ -24,6 +24,7 @@ import {
   downloadArtifact,
   epicsWithoutProgress,
   findThisWeeksUpdate,
+  findExternalBlockersRun,
   findUpstreamRun,
   listBlockedBy,
   listClosingComments,
@@ -1822,6 +1823,7 @@ async function collectWith(routes) {
     'pulls?state=open': [[]],
     'pulls?state=closed': [],
     'issue-housekeeping.lock.yml/runs': { workflow_runs: [] },
+    '/runs/77/artifacts': { artifacts: [] },
     ...routes,
   });
   const env = { EVENT_NAME: 'workflow_dispatch', GITHUB_REPOSITORY: 'octo/repo', REPO_OWNER: 'octo-owner' };
@@ -1871,6 +1873,128 @@ test('#305 findUpstreamRun takes only runs of main started by schedule or workfl
   assert.equal(found.id, 4);
   const onlyOthers = restRunner({ '/runs': { workflow_runs: [run(2, -10, { head_branch: 'feature' })] } });
   assert.equal(asRest(onlyOthers, () => findUpstreamRun({ repository: 'octo/repo', workflowFile: UPSTREAM_WORKFLOWS[0], window: win })), null);
+});
+
+// #316: a dry run of external-blockers is recognised by its marker artifact and never read as the week's result.
+const DRY_MARKER = 'external-blockers-dry-run';
+const blockersRun = (id, hours) => ({ id, created_at: at(hours), conclusion: 'success', head_branch: 'main', event: 'schedule' });
+// Run ids in `dry` carry the marker; ids in `unreadable` make the artifact listing fail.
+function blockersRoutes(runs, { dry = [], unreadable = [] } = {}) {
+  const listing = (id) => () => {
+    if (unreadable.includes(id)) throw new Error('boom');
+    return { artifacts: dry.includes(id) ? [{ name: DRY_MARKER }, { name: 'other' }] : [{ name: 'other' }] };
+  };
+  // One key per run, so a test can replace the answer for one run id.
+  return { 'issue-external-blockers.lock.yml/runs': { workflow_runs: runs }, ...Object.fromEntries(runs.map((run) => [`/runs/${run.id}/artifacts`, listing(run.id)])) };
+}
+const findBlockers = (routes) => {
+  const fake = restRunner(routes);
+  return { fake, found: asRest(fake, () => findExternalBlockersRun({ repository: 'octo/repo', window: win })) };
+};
+
+test('#316 a live run followed by a newer dry run: the live run is picked', () => {
+  const { fake, found } = findBlockers(blockersRoutes([blockersRun(1, -30), blockersRun(2, -10)], { dry: [2] }));
+  assert.equal(found.run.id, 1);
+  assert.deepEqual([found.dryRuns, found.unreadable], [1, 0]);
+  const listing = fake.calls.map((call) => call.args.at(-1)).find((path) => path.includes('/runs/2/artifacts'));
+  assert.match(listing, new RegExp(`name=${DRY_MARKER}`), 'the marker name is the one the dry-run mode uploads');
+});
+
+test('#316 dry runs only: no run is picked and the counts say why', () => {
+  const { found } = findBlockers(blockersRoutes([blockersRun(1, -30), blockersRun(2, -10)], { dry: [1, 2] }));
+  assert.deepEqual(found, { run: null, dryRuns: 2, unreadable: 0 });
+});
+
+test('#316 two live runs and a newer dry run: the newer live run is picked, not the first or the oldest', () => {
+  const { found } = findBlockers(blockersRoutes([blockersRun(1, -60), blockersRun(2, -30), blockersRun(3, -10)], { dry: [3] }));
+  assert.equal(found.run.id, 2);
+  const reversed = findBlockers(blockersRoutes([blockersRun(3, -10), blockersRun(2, -30), blockersRun(1, -60)], { dry: [3] }));
+  assert.equal(reversed.found.run.id, 2, 'the API order does not decide');
+});
+
+test('#316 a live run only: the live run is picked', () => {
+  const { found } = findBlockers(blockersRoutes([blockersRun(1, -30)]));
+  assert.deepEqual([found.run.id, found.dryRuns, found.unreadable], [1, 0, 0]);
+});
+
+test('#316 an artifact listing that cannot be read is neither live nor dry: the run is not picked and is counted', () => {
+  const { found } = findBlockers(blockersRoutes([blockersRun(1, -30), blockersRun(2, -10)], { unreadable: [2] }));
+  assert.deepEqual([found.run.id, found.unreadable], [1, 1]);
+  assert.deepEqual(findBlockers(blockersRoutes([blockersRun(2, -10)], { unreadable: [2] })).found, { run: null, dryRuns: 0, unreadable: 1 });
+});
+
+test('#316 no run in the week is still null with zero counts, and a listing that ignores the name filter is not a marker', () => {
+  assert.deepEqual(findBlockers(blockersRoutes([])).found, { run: null, dryRuns: 0, unreadable: 0 });
+  const other = { ...blockersRoutes([blockersRun(1, -30)]), '/runs/1/artifacts': { artifacts: [{ name: 'external-blockers-upstream' }] } };
+  assert.equal(findBlockers(other).found.run.id, 1);
+});
+
+test('#316 upstreamStatus says "only dry runs this week" and never "not run this week" when only dry runs exist', () => {
+  assert.equal(upstreamStatus(null, { dryRuns: 2 }).line, 'only dry runs this week');
+  assert.equal(upstreamStatus(null, { dryRuns: 1, unreadable: 1 }).line, 'only dry or unreadable runs this week');
+  assert.equal(upstreamStatus(null, { unreadable: 1 }).line, 'only unreadable runs this week');
+  assert.equal(upstreamStatus(null, { dryRuns: 0, unreadable: 0 }).line, 'not run this week');
+  assert.equal(upstreamStatus(null, { dryRuns: 2 }).found, false, 'no run was read, so no "report not available" suffix');
+  assert.equal(upstreamStatus({ conclusion: 'success' }, { dryRuns: 2 }).line, 'success');
+});
+
+test('#316 upstreamStatus reports unreadable runs also when a run is picked, and only then', () => {
+  assert.equal(upstreamStatus({ conclusion: 'success' }, { unreadable: 1 }).line, 'success, 1 run not read (artifact list unreadable)');
+  assert.equal(upstreamStatus({ conclusion: 'success' }, { unreadable: 2, dryRun: true }).line, 'success, dry run, 2 runs not read (artifact list unreadable)');
+  assert.equal(upstreamStatus({ conclusion: 'success' }, { unreadable: 0 }).line, 'success');
+});
+
+test('#316 collect: an older live run is read and the newer run whose artifact list failed is reported as not read', async () => {
+  const live = { ...upstreamRun, id: 78, created_at: at(-30) };
+  const newer = { ...upstreamRun, id: 79, created_at: at(-10) };
+  const { data, body } = await collectWith({
+    ...blockersRoutes([live, newer], { unreadable: [79] }),
+    '/runs/78/jobs': { jobs: [{ name: 'agent', conclusion: 'skipped' }] },
+  });
+  assert.equal(data.facts.upstream.externalBlockers.line, 'success, 1 run not read (artifact list unreadable)');
+  assert.match(sectionOf(body, 'Upstream runs'), /external blockers: success, 1 run not read/);
+});
+
+test('#316 the resolved section says nothing was read whenever no live run was read, also when the events found blockers', () => {
+  const model = build([issue(1)]);
+  const onlyDry = { found: false, line: 'only dry runs this week' };
+  const body = render(model, { resolved: [{ number: 1, title: 'x' }], upstream: { housekeeping: noRun, externalBlockers: onlyDry, watch: 'not available' } });
+  const section = sectionOf(body, 'Resolved external blockers');
+  assert.match(section, /^- #1/m);
+  assert.match(section, /^no run read: only dry runs this week/m);
+  assert.equal(sectionCounts(body)['Resolved external blockers'], 1, 'the note is no item');
+  const live = render(model, { resolved: [{ number: 1, title: 'x' }], upstream: { housekeeping: noRun, externalBlockers: { found: true, line: 'success' }, watch: 'not available' } });
+  assert.doesNotMatch(sectionOf(live, 'Resolved external blockers'), /no run read/);
+});
+
+test('#316 collect: a dry run only is reported as such in the upstream line and the resolved section, and nothing is downloaded', async () => {
+  const { data, body } = await collectWith({
+    ...blockersRoutes([{ ...upstreamRun }], { dry: [77] }),
+    'external-blockers-upstream': () => {
+      throw new Error('a dry run must not be downloaded');
+    },
+  });
+  assert.equal(data.facts.upstream.externalBlockers.line, 'only dry runs this week');
+  assert.equal(data.facts.upstream.watch, 'not available');
+  assert.match(sectionOf(body, 'Upstream runs'), /external blockers: only dry runs this week$/m);
+  assert.match(sectionOf(body, 'Resolved external blockers'), /only dry runs/);
+  assert.equal(sectionCounts(body)['Resolved external blockers'], 0);
+});
+
+test('#316 collect: a live run older than a dry run is the one whose result is read', async () => {
+  const live = { ...upstreamRun, id: 78, created_at: at(-30) };
+  const dry = { ...upstreamRun, id: 79, created_at: at(-10) };
+  const { data } = await collectWith({
+    ...blockersRoutes([live, dry], { dry: [79] }),
+    '/runs/78/jobs': { jobs: [{ name: 'agent', conclusion: 'skipped' }] },
+    'external-blockers-upstream': (args) => {
+      assert.equal(args[args.indexOf('run') + 2], '78', 'the live run is downloaded, not the dry one');
+      mkdirSyncFor(args.at(-1));
+      writeFileSync(join(args.at(-1), 'external-blockers-upstream.json'), '{}');
+      return '';
+    },
+  });
+  assert.equal(data.facts.upstream.externalBlockers.line, 'success');
 });
 
 test('#305 collect: an empty upstream artifact, skipped jobs and no watch artifact give a clean report', async () => {

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   MARKER,
+  PR_BODY_LIMIT,
   acceptanceCriteria,
   analyse,
   contradictions,
@@ -196,7 +197,7 @@ test('an open pull request, a foreign pull request, an epic or no criteria is no
 
 test('a completed closure needs a candidate and one evidence line per unticked criterion', () => {
   const analysis = analyse(doneData());
-  const ask = (extra) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: 'two: met by test', ...extra }, analysis, OWNER, null, 'https://example.test/run/1');
+  const ask = (extra) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: '#60: two is met by a test', ...extra }, analysis, OWNER, null, 'https://example.test/run/1');
   const ok = ask({});
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.args, ['--reason', 'completed']);
@@ -207,6 +208,62 @@ test('a completed closure needs a candidate and one evidence line per unticked c
   assert.equal(ask({ evidence: '  ' }).ok, false);
   assert.equal(ask({ issue: '21' }).ok, false);
   assert.equal(ask({ issue: 'twenty' }).ok, false);
+});
+
+test('a completed closure is refused when a criterion line cites no merged pull request (evidence layer)', () => {
+  const analysis = analyse(doneData());
+  const ask = (criteria) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria }, analysis, OWNER, null);
+  // (a) no reference at all
+  const none = ask('two is met by a test');
+  assert.equal(none.ok, false);
+  assert.match(none.reason, /no reference/);
+  // (b) a reference that is not among the merged pull requests the script collected itself
+  const unknown = ask('#999: two is met by a test');
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.reason, /#999/);
+  assert.equal(ask('#2: two').ok, false);
+  // (c) a reference to a collected merged pull request
+  const known = ask('#60: scripts/tests/x.test.mjs covers two');
+  assert.equal(known.ok, true);
+  assert.match(known.comment, /#60: scripts\/tests\/x\.test\.mjs covers two/);
+});
+
+test('every criterion line needs its own valid reference, and an issue with nothing unticked needs none', () => {
+  const data = doneData();
+  data.issues[0].body = '**Acceptance criteria**\n- [ ] one\n- [ ] two\n';
+  const analysis = analyse(data);
+  const ask = (criteria) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria }, analysis, OWNER, null);
+  assert.equal(ask('#60: one\n#60: two').ok, true);
+  assert.equal(ask('#60: one\ntwo is fine').ok, false);
+  const ticked = doneData();
+  ticked.issues[0].body = '**Acceptance criteria**\n- [x] one\n';
+  assert.equal(validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: '' }, analyse(ticked), OWNER, null).ok, true);
+});
+
+test('a pull request body is cut only above the generous limit, and every cut says how much was omitted', () => {
+  const short = analyse(doneData()).candidates.done[0].mergedPrs[0];
+  assert.equal(short.body, 'Refs #20\n\nbody');
+  assert.equal(short.bodyTruncated, false);
+  const text = `Refs #20\n${'x'.repeat(PR_BODY_LIMIT + 500)}`;
+  const long = doneData();
+  long.prs[0].body = text;
+  const cut = analyse(long).candidates.done[0].mergedPrs[0];
+  assert.ok(cut.body.endsWith(`[truncated, ${text.length - PR_BODY_LIMIT} characters omitted]`));
+  assert.equal(cut.bodyTruncated, true);
+  assert.ok(PR_BODY_LIMIT >= 10000);
+  const exact = doneData();
+  exact.prs[0].body = `Refs #20\n${'y'.repeat(PR_BODY_LIMIT - 9)}`;
+  assert.equal(analyse(exact).candidates.done[0].mergedPrs[0].bodyTruncated, false);
+});
+
+test('the agent prompt requires per-criterion references from the diff and forbids concluding from a truncated body', () => {
+  const prompt = readFileSync(new URL('../../.github/workflows/issue-housekeeping.md', import.meta.url), 'utf8');
+  assert.match(prompt, /one line in `criteria` per unticked\s+criterion/i);
+  assert.match(prompt, /merged pull request number/i);
+  assert.match(prompt, /diff/i);
+  assert.match(prompt, /\[truncated, N characters omitted\]/);
+  assert.match(prompt, /uncertain/i);
+  assert.match(prompt, /toolsets: \[issues, pull_requests\]/);
 });
 
 test('a duplicate closure needs an older original that is an issue by the owner', () => {
@@ -263,7 +320,7 @@ const planFor = (extra = {}) => {
   const items = [
     { issue: '31', class: 'duplicate', canonical: '30', evidence: 'same' },
     { issue: '32', class: 'duplicate', canonical: '30', evidence: 'same' },
-    { issue: '40', class: 'completed', evidence: 'merged', criteria: 'two: met' },
+    { issue: '40', class: 'completed', evidence: 'merged', criteria: '#60: two is met' },
   ];
   const canonicals = { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } };
   return decideClosures({ items, analysis, owner: OWNER, canonicals, dryRun: false, detection: 'success', ...extra });

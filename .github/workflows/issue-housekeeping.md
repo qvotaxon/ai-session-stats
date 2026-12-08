@@ -25,7 +25,7 @@ max-ai-credits: 100
 max-daily-ai-credits: 300
 tools:
   github:
-    toolsets: [issues]
+    toolsets: [issues, pull_requests]
     min-integrity: approved
 jobs:
   prepare:
@@ -104,7 +104,7 @@ safe-outputs:
           required: true
           type: string
         criteria:
-          description: "For completed: one line per unticked acceptance criterion, in order, saying how the merged pull request meets it. Empty when none is unticked."
+          description: "For completed: one line per unticked acceptance criterion, in order. Each line starts with the merged pull request number that meets it, as #<number>, then the file and test or other artifact in its diff that meets it. A line without a merged pull request number is refused. Empty when none is unticked."
           required: false
           type: string
           max-length: 4000
@@ -162,10 +162,20 @@ Ask for at most one closure per class, and only when you are sure. When in doubt
 wrong issue costs the owner more than leaving an issue open for a week.
 
 1. `class: completed`. Only for an issue in `done`. Ask for it only when every criterion in `unticked` is
-   demonstrably met by the content of the merged pull requests in `mergedPrs`, and write one line in `criteria`
-   per unticked criterion, in order, that says how. If a criterion needs something that the pull requests do not
-   show (a run, an owner action, a follow-up issue), the issue is not done. Use the issues toolset to read the
-   issue and its comments when you need more.
+   demonstrably met by the merged pull requests in `mergedPrs`, and write one line in `criteria` per unticked
+   criterion, in order. Each line starts with the merged pull request number (`#<number>`, one from `mergedPrs`)
+   and names the file and the test or other artifact in that pull request's diff that meets the criterion. Take
+   the evidence from the diff, which you read with the pull request tools, never from the pull request body or
+   title alone. A criterion for which you cannot cite such evidence is not met: do not ask to close the issue.
+   If a criterion needs something that the pull requests do not show (a run, an owner action, a follow-up
+   issue), the issue is not done. Use the issues toolset to read the issue and its comments when you need more.
+   A script refuses a line without a merged pull request number from `mergedPrs`, and it cannot tell whether
+   the pull request meets the criterion, so the judgement is yours.
+
+   A pull request body that was cut ends with `[truncated, N characters omitted]` and has `bodyTruncated: true`.
+   Do not conclude from a truncated body that evidence is missing, and do not close on that basis: read the
+   diff, and if you still cannot cite evidence for a criterion, treat that criterion as uncertain and ask for
+   nothing.
 2. `class: duplicate`. Only when two issues ask for the same change with the same scope. `issue` is the newer
    one and `canonical` is the number of the older one, which must be in `issuesForDuplicates`. Related is not
    duplicate, and a parent and its sub-issue are not duplicates.

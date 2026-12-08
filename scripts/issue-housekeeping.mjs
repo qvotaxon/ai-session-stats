@@ -13,7 +13,8 @@
 // Gates (ADR-0018, "Enforcement"): the issue is open and authored by the repository owner; a duplicate names a
 // canonical issue that is older, is an issue (not a pull request) and is authored by the owner; a done issue has
 // a merged pull request by the owner that references it and at least one acceptance criterion, and the agent
-// has an evidence line for every criterion that is not ticked; at most one closure per class per run.
+// has an evidence line for every criterion that is not ticked, each citing a merged pull request that this
+// script collected (the citation proves the pull request exists, not that it meets the criterion); at most one closure per class per run.
 // The agent's text is evidence only: the state reason, the comment skeleton, the marker line and the links come
 // from this file.
 //
@@ -33,6 +34,9 @@ const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 const CLAIM_LABEL = 'status:in-progress';
 const DEFAULT_WEEKS = 8;
+// A pull request body in the candidate list. The template body is about 3,000 characters and a long plan can
+// double that, so 12,000 keeps nearly every body whole; a cut is always marked (see cutBody).
+export const PR_BODY_LIMIT = 12_000;
 const MAX_CANDIDATES = 15;
 const MAX_ISSUES_FOR_DUPLICATES = 150;
 const MAX_OUTPUT_CHARS = 400_000;
@@ -112,6 +116,13 @@ export function contradictions(issue, openNumbers) {
 
 const age = (iso, now) => now - Date.parse(iso);
 
+// Cuts a body at PR_BODY_LIMIT and says so inside the text the agent reads, so a cut is never silent.
+export function cutBody(body, limit = PR_BODY_LIMIT) {
+  const text = body ?? '';
+  if (text.length <= limit) return { body: text, bodyTruncated: false };
+  return { body: `${text.slice(0, limit)}\n[truncated, ${text.length - limit} characters omitted]`, bodyTruncated: true };
+}
+
 // ctx: { owner, now, issues (open, owner), closedIssues, prs (all states), claimTimes, reopened (issue numbers
 // with any reopened event), branches, defaultBranch }
 export function analyse(ctx, weeks = DEFAULT_WEEKS) {
@@ -172,7 +183,7 @@ export function analyse(ctx, weeks = DEFAULT_WEEKS) {
       number: issue.number,
       title: issue.title,
       unticked: criteria.filter((c) => !c.ticked).map((c) => c.text),
-      mergedPrs: merged.map((pr) => ({ number: pr.number, title: pr.title, body: (pr.body ?? '').slice(0, 2000) })),
+      mergedPrs: merged.map((pr) => ({ number: pr.number, title: pr.title, ...cutBody(pr.body) })),
     });
   }
 
@@ -246,6 +257,16 @@ export function validateClosure(item, analysis, owner, canonical, runUrl = '') {
     const lines = String(item.criteria ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     if (lines.length !== candidate.unticked.length) {
       return { ok: false, reason: `#${number}: ${candidate.unticked.length} unticked criteria need one evidence line each, got ${lines.length}` };
+    }
+    // Evidence layer: every criterion line must cite a merged pull request that this script collected itself.
+    // This proves the cited pull request exists and references the issue, not that it meets the criterion.
+    const known = new Set(candidate.mergedPrs.map((pr) => pr.number));
+    for (const line of lines) {
+      const cited = [...line.matchAll(/#(\d+)/g)].map((match) => Number(match[1]));
+      if (cited.length === 0) return { ok: false, reason: `#${number}: a criterion line has no reference to a merged pull request` };
+      if (!cited.some((ref) => known.has(ref))) {
+        return { ok: false, reason: `#${number}: ${cited.map((ref) => `#${ref}`).join(', ')} is not a merged pull request that references the issue` };
+      }
     }
     const prs = candidate.mergedPrs.map((pr) => `#${pr.number}`).join(', ');
     const criteria = lines.map((line) => `- ${sanitizeText(line, 500)}`).join('\n');

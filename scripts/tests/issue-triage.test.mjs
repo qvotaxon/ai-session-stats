@@ -811,6 +811,43 @@ test('#341: a closed-meanwhile request that names an invalid label still exits 1
   }
 });
 
+test('#344: a single open candidate whose request names only invalid labels exits 1 with an error', () => {
+  for (const over of [{ type_label: 'type:nonexistent' }, { type_label: 'type:epic' }, { type_label: 'agent-ready' }, { type_label: 'priority:could' }, { type_label: 'bogus', priority_label: 'effort:S' }]) {
+    let result;
+    const out = printed(() => {
+      result = applyManual({ numbers: [7], items: [decision(7, over)] });
+    });
+    assert.equal(result.exitCode, 1, JSON.stringify(over));
+    assert.equal(labelWrites(result.calls).length, 0);
+    assert.equal(result.actions.results[0].status, 'rejected');
+    assert.notEqual(result.actions.results[0].neutral, true);
+    assert.match(result.actions.results[0].reason, /every label is invalid/);
+    assert.match(result.summary, /refused: .*(type:nonexistent|type:epic|agent-ready|priority:could|bogus)/);
+    assert.match(out, /::error::/);
+  }
+});
+
+test('#344: partial acceptance stays applied, exit 0, with the invalid labels listed', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7, { type_label: 'type:bug', priority_label: 'bogus' })] });
+  assert.equal(result.exitCode ?? 0, 0);
+  assert.equal(result.actions.results[0].status, 'applied');
+  assert.equal(labelWrites(result.calls).length, 1);
+  assert.match(result.summary, /refused: bogus/);
+});
+
+test('#344: a mixed run, one request applied and one all-invalid, exits 0 with the rejection counted', () => {
+  const result = applyManual({ numbers: [7, 8], items: [decision(7), decision(8, { type_label: 'type:nonexistent' })] });
+  assert.equal(result.exitCode ?? 0, 0);
+  assert.equal(result.actions.counts.applied, 1);
+  assert.equal(result.actions.counts.rejected, 1);
+  assert.match(result.summary, /rejected #8/);
+});
+
+test('#344: a dry run rejects an all-invalid request too', () => {
+  const [action] = decideTriage({ items: [request({ type_label: 'type:nonexistent' })], candidates: [candidate()], allowed, dryRun: true, detection: 'success' });
+  assert.equal(action.status, 'rejected');
+});
+
 test('#341: an unclean detection verdict fails even when the issue closed meanwhile', () => {
   const result = applyManual({ numbers: [7], items: [decision(7)], issues: { 7: issueJson(7, { state: 'closed' }) }, detection: 'warning' });
   assert.equal(result.exitCode, 1);

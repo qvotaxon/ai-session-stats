@@ -9,6 +9,8 @@
 //            re-checks every request of the agent against the gates below, and writes labels before comments. It counts
 //            the rejected requests and fails when all of them were rejected, unless every one was for an issue that was a
 //            candidate and stopped being eligible during the run (closed, label gone) with valid labels: that ends green.
+//            A request for an open candidate in which every label is invalid (wrong family, not an existing label, never
+//            assignable) is rejected, not neutral; a request with some valid labels is applied and lists the invalid ones.
 //            It closes nothing: duplicates belong to the weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
 //   project  After `apply` (own job, the only one that holds the Project token). Adds the owner's open issues to the
 //            backlog Project and fills Priority and Effort where the field is empty. It never writes Status: the
@@ -218,6 +220,11 @@ export function decideTriage({ items, candidates, allowed, dryRun, detection, ru
     if (!candidate && earlier.includes(number) && validLabels) return { issue: number, status: 'rejected', neutral: true, reason: NO_LONGER_ELIGIBLE };
     if (!candidate) return { issue: number, status: 'rejected', reason: 'not an open issue of the owner that needs triage' };
     const plan = planLabels({ candidate, request: item, allowed });
+    const named = requestedLabels(item).flatMap(([family, names]) => names.map((name) => [family, name]));
+    // A request in which every label is invalid (#344) is rejected like any request the agent got wrong, not neutral.
+    if (named.length > 0 && !named.some(([family, name]) => isNameableLabel(family, name, allowed))) {
+      return { issue: number, status: 'rejected', reason: 'every label is invalid', rejected: plan.rejected };
+    }
     return {
       issue: number,
       status: dryRun ? 'dry-run' : 'apply',

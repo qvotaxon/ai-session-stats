@@ -87,6 +87,10 @@ jobs:
         with:
           name: issue-planning-collected
           path: ${{ runner.temp }}/planning
+      # Before its first Project write this step reads this week's stored status update and proves that the status
+      # step can replace it (the stored Project writes list parses, and the merged list fits the 20,000 characters
+      # with the most this run can add). When that fails the step ends with zero Project writes, the status step stops
+      # at once without sending, the stored update stays as it is, and the last step fails the job.
       - name: Sync the Project
         id: sync
         # Only so that the status update still runs after a failed sync; the last step fails the job visibly.

@@ -1662,7 +1662,8 @@ test('a Project read without data stops the sync, and an add without an item id 
 test('a failed live re-read counts as an attempt and as failed, and the deferral line lists each issue once, ascending', () => {
   const known = Array.from({ length: 60 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
   const base = makeRunner({ issues: known, items: known.map((raw) => projectItem(raw.number)) });
-  const unreadable = { runner: (args, options) => (queryOf({ args, input: options?.input }).includes('node(id:$id)') ? (() => { throw new Error('boom'); })() : base.runner(args, options)) };
+  // The item re-read only: the stored status update is read through `node(id:$id)` too, and must stay readable.
+  const unreadable = { runner: (args, options) => (queryOf({ args, input: options?.input }).includes('node(id:$id)') && !queryOf({ args, input: options?.input }).includes('statusUpdates') ? (() => { throw new Error('boom'); })() : base.runner(args, options)) };
   inTmp((dir) => {
     withRunner(unreadable, () => runSync({ env: ENV, outDir: dir }));
     const { sync } = readJson(dir, 'writes.json');
@@ -2392,4 +2393,132 @@ test('status update: a first run, and a frozen update, are unchanged by the merg
   const frozen = status({ pages: [[existing({ body: oldBody([...LEGACY_WRITES, 'stray']) })]], now: T(30) });
   assert.equal(frozen.error, null);
   assert.equal(frozen.result.outcome, 'update frozen');
+});
+
+// ---- #315: the stored status update is checked before the sync writes ----
+
+const FILLS = Array.from({ length: 60 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
+const FILL_ITEMS = FILLS.map((raw) => projectItem(raw.number));
+// One sync and one status step in the same directory, as the project job runs them. A step that throws is kept.
+function runPlanning({ stored, now = T(6), env = ENV, issues = FILLS, items = FILL_ITEMS }) {
+  const fake = makeRunner({ issues, items, statusPages: [stored ? [stored] : []] });
+  return inTmp((dir) => {
+    writeCollected(dir, build([issue(1, ['needs-human-decision'])]));
+    const attempt = (run) => {
+      try {
+        return { result: withRunner(fake, run), error: null };
+      } catch (error) {
+        return { result: null, error };
+      }
+    };
+    const sync = attempt(() => runSync({ env, outDir: dir, now }));
+    const afterSync = fake.calls.length;
+    const statusStep = attempt(() => runStatusUpdate({ env, outDir: dir, now }));
+    return { fake, sync, status: statusStep, afterSync, writes: readJson(dir, 'writes.json'), report: readFileSync(join(dir, 'report.md'), 'utf8') };
+  });
+}
+const CASES = {
+  'a stray line in the list': oldBody([...LEGACY_WRITES, 'stray text']),
+  'no Project writes heading': [MARKER, 'Week of 2026-11-30', '', 'hand edited'].join('\n'),
+  'a run that does not start with its sync line': oldBody(['- #4 Priority=should', '- #5 Effort=S']),
+  'runs numbered out of order': oldBody(['#### Run 2', '- sync: a']),
+};
+
+test('#315 sync: the stored status update is read before the first Project write', () => {
+  const run = runPlanning({ stored: existing({ body: oldBody() }) });
+  assert.equal(run.sync.error, null);
+  const read = run.fake.calls.findIndex((call) => queryOf(call).includes('statusUpdates'));
+  const firstWrite = run.fake.calls.findIndex(isMutation);
+  assert.ok(read >= 0 && firstWrite >= 0, 'both calls happen');
+  assert.ok(read < firstWrite, `the status updates are read (call ${read}) before the first write (call ${firstWrite})`);
+  assert.deepEqual(run.writes.validation, { state: 'passed', decision: 'update', runs: 1 });
+});
+
+for (const [name, body] of Object.entries(CASES)) {
+  test(`#315 sync: ${name} in the stored update stops the run with zero Project writes, and the status step sends nothing`, () => {
+    const run = runPlanning({ stored: existing({ body }) });
+    assert.ok(parseFailed(run.sync.error), String(run.sync.error));
+    assert.equal(run.fake.mutations().length, 0, 'not one mutation, so no add and no fill');
+    assert.equal(run.writes.sync.state, 'incomplete');
+    assert.deepEqual([run.writes.sync.added, run.writes.sync.filled], [0, 0]);
+    assert.deepEqual(run.writes.validation, { state: 'failed', errorClass: 'parse-failed', decision: 'update' });
+    assert.ok(parseFailed(run.status.error), 'the status step fails with the same class');
+    assert.equal(run.fake.calls.length, run.afterSync, 'the status step makes no call at all');
+    assert.match(run.report, /stored status update check: failed \(parse-failed\)/);
+    assert.match(run.report, /status update: failed/);
+    assert.doesNotMatch(run.report, /stray text|#4 Priority|hand edited/);
+  });
+}
+
+test('#315 sync: a stored update that this run would not replace (frozen, or none) is not parsed', () => {
+  const broken = existing({ body: oldBody([...LEGACY_WRITES, 'stray text']) });
+  for (const [now, stored, decision] of [[T(30), broken, 'frozen'], [T(6), null, 'create']]) {
+    const run = runPlanning({ stored, now });
+    assert.equal(run.sync.error, null, decision);
+    assert.deepEqual(run.writes.validation, { state: 'passed', decision, runs: 0 }, decision);
+  }
+});
+
+test('#315 sync: a failed read of the status updates also stops the run before any write', () => {
+  const fake = makeRunner({ issues: FILLS, items: FILL_ITEMS, statusFail: 'errors' });
+  inTmp((dir) => {
+    assert.throws(() => withRunner(fake, () => runSync({ env: ENV, outDir: dir, now: T(6) })), (error) => error instanceof PlanningError && error.errorClass === 'api-errors');
+    assert.equal(fake.mutations().length, 0);
+    assert.deepEqual(readJson(dir, 'writes.json').validation, { state: 'failed', errorClass: 'api-errors' });
+  });
+});
+
+// A stored list of `count` filler lines after its sync line, as an earlier run of the same week would leave it.
+const storedWith = (count) => existing({ body: oldBody(['- sync: added 0, filled 49, deferred 11, failed 0', ...Array.from({ length: count }, (_, i) => `- #${1000 + i} Effort=S`)]) });
+
+test('#315 sync: a merged list that cannot fit stops the run with zero Project writes (too-large)', () => {
+  const run = runPlanning({ stored: storedWith(1300) });
+  assert.ok(run.sync.error instanceof PlanningError && run.sync.error.errorClass === 'too-large', String(run.sync.error));
+  assert.equal(run.fake.mutations().length, 0);
+  assert.deepEqual(run.writes.validation, { state: 'failed', errorClass: 'too-large', decision: 'update' });
+  assert.equal(run.fake.calls.length, run.afterSync, 'the status step makes no call');
+  assert.match(run.report, /stored status update check: failed \(too-large\)/);
+});
+
+test('#315 sync: whatever the check lets through, the status step can then render and send', () => {
+  const passed = [];
+  const failed = [];
+  for (let count = 1000; count <= 1300; count += 10) {
+    const run = runPlanning({ stored: storedWith(count) });
+    if (run.sync.error) {
+      failed.push(count);
+      assert.equal(run.sync.error.errorClass, 'too-large', String(count));
+      assert.equal(run.fake.mutations().length, 0, String(count));
+    } else {
+      passed.push(count);
+      assert.equal(run.status.error, null, `count ${count}: ${run.status.error}`);
+      assert.equal(run.status.result.outcome, 'updated', String(count));
+      assert.ok(statusInput(run.fake.mutations().at(-1)).body.length <= MAX_BODY_CHARS, String(count));
+    }
+  }
+  assert.ok(passed.length > 0 && failed.length > 0, `the sweep crosses the bound: passed up to ${passed.at(-1)}, failed from ${failed[0]}`);
+});
+
+test('#315 sync: the bound counts what this run can add, so a plan with one write needs less room than one with sixty', () => {
+  const sixty = runPlanning({ stored: storedWith(1120) });
+  assert.equal(sixty.sync.error?.errorClass, 'too-large');
+  const one = runPlanning({ stored: storedWith(1120), issues: [rawIssue(5, { labels: rawLabels('priority:should') })], items: [projectItem(5)] });
+  assert.equal(one.sync.error, null, String(one.sync.error));
+});
+
+test('#315 dry run: the check is made and reported, and nothing is written either way', () => {
+  const ok = runPlanning({ stored: existing({ body: oldBody() }), env: DRY_ENV });
+  assert.equal(ok.fake.mutations().length, 0);
+  assert.deepEqual(ok.writes.validation, { state: 'passed', decision: 'update', runs: 1 });
+  assert.match(ok.report, /stored status update check: passed \(update, 1 earlier run\)/);
+  const bad = runPlanning({ stored: existing({ body: oldBody([...LEGACY_WRITES, 'stray text']) }), env: DRY_ENV });
+  assert.ok(parseFailed(bad.sync.error));
+  assert.equal(bad.fake.mutations().length, 0);
+  assert.match(bad.report, /stored status update check: failed \(parse-failed\)/);
+});
+
+test('#315 a live run keeps the check to a class and a count, never a line of the stored list', () => {
+  const run = runPlanning({ stored: existing({ body: oldBody() }) });
+  assert.equal(run.status.result.outcome, 'updated');
+  assert.doesNotMatch(`${run.status.result.summary}\n${run.report}\n${JSON.stringify(run.writes)}`, /#4 Priority|#5 Effort/);
 });

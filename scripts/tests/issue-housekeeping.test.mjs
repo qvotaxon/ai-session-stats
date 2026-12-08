@@ -6,6 +6,7 @@ import {
   MARKER,
   MAX_FILES,
   MAX_CANDIDATE_BYTES,
+  PATCH_FLOOR,
   PATCH_LIMIT,
   PR_BODY_LIMIT,
   acceptanceCriteria,
@@ -23,6 +24,7 @@ import {
   prReferencesIssue,
   resolveDryRun,
   sanitizeText,
+  unjudgedDone,
   validateClosure,
 } from '../issue-housekeeping.mjs';
 
@@ -374,7 +376,7 @@ test('things give way in order: patches first, then bodies, then file lists, the
 
   // 2. Bodies give way when the skeleton alone is too large, and every body cut is marked with the true count.
   const heavy = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT));
-  heavy.issuesForDuplicates = pool(150);
+  heavy.issuesForDuplicates = pool(100);
   const second = attachDiffs(heavy, diffsFor(15, 'p'));
   const prs = second.done.map((c) => c.mergedPrs[0]);
   assert.ok(prs.every((p) => p.bodyTruncated && p.body.length < PR_BODY_LIMIT));
@@ -384,7 +386,7 @@ test('things give way in order: patches first, then bodies, then file lists, the
 
   // 3. File lists give way before candidates are dropped.
   const names = candidatesOf(15, 'b');
-  names.issuesForDuplicates = pool(150, 30);
+  names.issuesForDuplicates = pool(100, 30);
   const longNames = {};
   for (let i = 0; i < 15; i += 1) longNames[200 + i] = Array.from({ length: 50 }, (_, f) => fileEntry(`${'d'.repeat(180)}${f}.mjs`, ''));
   const third = attachDiffs(names, longNames);
@@ -411,19 +413,150 @@ test('when even the pool alone is over the byte budget the result stays over and
   assert.equal(result.done.length, 0);
   assert.deepEqual(result.omittedDone, [100, 101]);
   assert.ok(bytes(result) > MAX_CANDIDATE_BYTES);
-  const note = guardNote(true, bytes(result));
+  const note = guardNote(true, bytes(result), result.done.length);
   assert.match(note, /agent was not run/i);
   assert.match(note, new RegExp(String(MAX_CANDIDATE_BYTES)));
-  assert.match(note, /duplicate list/i);
+  assert.match(note, /duplicate list alone does not fit/i);
 });
 
-test('the guard note says why the agent was skipped instead of skipping silently', () => {
-  assert.equal(guardNote(true, MAX_CANDIDATE_BYTES), '');
-  assert.equal(guardNote(false, MAX_CANDIDATE_BYTES + 5), '');
-  const note = guardNote(true, MAX_CANDIDATE_BYTES + 5);
-  assert.match(note, /agent was not run/i);
-  assert.match(note, new RegExp(String(MAX_CANDIDATE_BYTES + 5)));
-  assert.match(note, /bytes/);
+test('the guard note says why the agent was skipped, and claims the duplicate list alone only when no candidate is left', () => {
+  assert.equal(guardNote(true, MAX_CANDIDATE_BYTES, 0), '');
+  assert.equal(guardNote(false, MAX_CANDIDATE_BYTES + 5, 0), '');
+  const pool = guardNote(true, MAX_CANDIDATE_BYTES + 5, 0);
+  assert.match(pool, /agent was not run/i);
+  assert.match(pool, new RegExp(String(MAX_CANDIDATE_BYTES + 5)));
+  assert.match(pool, /bytes/);
+  assert.match(pool, /duplicate list alone does not fit/i);
+  const other = guardNote(true, MAX_CANDIDATE_BYTES + 5, 3);
+  assert.match(other, /agent was not run/i);
+  assert.doesNotMatch(other, /duplicate list alone/i);
+  assert.match(other, /bug/i);
+});
+
+const multi = (count, prsPer, body = 'b') => ({
+  done: Array.from({ length: count }, (_, i) => ({
+    number: 100 + i,
+    title: 't',
+    unticked: ['x'],
+    mergedPrs: Array.from({ length: prsPer }, (_, j) => ({ number: 1000 + i * 10 + j, title: 'p', ...cutBody(body) })),
+  })),
+  issuesForDuplicates: [],
+});
+const multiDiffs = (count, prsPer, patch) => {
+  const diffs = {};
+  for (let i = 0; i < count; i += 1) for (let j = 0; j < prsPer; j += 1) diffs[1000 + i * 10 + j] = [fileEntry('src/a.mjs', patch)];
+  return diffs;
+};
+const prsOf = (result) => result.done.flatMap((c) => c.mergedPrs);
+const poolOf = (count) => Array.from({ length: count }, (_, i) => ({ number: i, title: 't'.repeat(200), state: 'open', body: 'b'.repeat(400) }));
+
+test('15 candidates with 2 merged pull requests each and long patches stay under the budget, with every cut marker counted', () => {
+  const data = multi(15, 2, 'w'.repeat(1000));
+  data.issuesForDuplicates = poolOf(66);
+  const result = attachDiffs(data, multiDiffs(15, 2, 'p'.repeat(PATCH_LIMIT * 3)));
+  assert.ok(bytes(result) <= MAX_CANDIDATE_BYTES, `${bytes(result)} bytes`);
+  assert.ok(prsOf(result).every((p) => p.patchTruncated && /omitted\]$/.test(p.patch)));
+});
+
+test('the final size never exceeds the budget over a grid of candidates, pull requests, bodies and pool sizes', () => {
+  for (const count of [1, 2, 5, 8, 12, 15]) {
+    for (const prsPer of [1, 2, 3]) {
+      for (const bodyLength of [500, 2000, 6000, 12_000]) {
+        for (const poolSize of [66, 100, 130]) {
+          const data = multi(count, prsPer, 'w'.repeat(bodyLength));
+          data.issuesForDuplicates = poolOf(poolSize);
+          const result = attachDiffs(data, multiDiffs(count, prsPer, 'p"\n'.repeat(PATCH_LIMIT)));
+          const label = `${count}x${prsPer} body ${bodyLength} pool ${poolSize}`;
+          assert.ok(bytes(result) <= MAX_CANDIDATE_BYTES, `${label}: ${bytes(result)} bytes`);
+          assert.equal(result.done.length + result.omittedDone.length, count, label);
+          const expectedOmitted = Array.from({ length: result.omittedDone.length }, (_, i) => 100 + count - result.omittedDone.length + i);
+          assert.deepEqual(result.omittedDone, expectedOmitted, label);
+          if (count === 1 && prsPer === 1 && poolSize <= 100) assert.deepEqual(result.omittedDone, [], label);
+        }
+      }
+    }
+  }
+});
+
+test('the patch budget is shared fairly and bodies give way before any patch falls below the floor', () => {
+  const crowded = multi(15, 1, 'w'.repeat(12_000));
+  crowded.issuesForDuplicates = poolOf(100);
+  const fifteen = attachDiffs(crowded, multiDiffs(15, 1, 'p'.repeat(PATCH_LIMIT * 2)));
+  assert.deepEqual(fifteen.omittedDone, []);
+  assert.ok(prsOf(fifteen).every((p) => p.patch.length >= PATCH_FLOOR), prsOf(fifteen).map((p) => p.patch.length).join(','));
+  const data = multi(12, 1, 'w'.repeat(12_000));
+  data.issuesForDuplicates = poolOf(100);
+  const result = attachDiffs(data, multiDiffs(12, 1, 'p'.repeat(PATCH_LIMIT * 2)));
+  assert.deepEqual(result.omittedDone, []);
+  const lengths = prsOf(result).map((p) => p.patch.length);
+  assert.ok(lengths.every((length) => length >= PATCH_FLOOR), lengths.join(','));
+  assert.ok(Math.max(...lengths) - Math.min(...lengths) < 200, lengths.join(','));
+  assert.ok(prsOf(result).every((p) => p.body.length < 12_000));
+});
+
+test('bodies give way before file lists, and file lists before candidates (swapping the order fails this)', () => {
+  const data = multi(4, 1, 'w'.repeat(12_000));
+  data.issuesForDuplicates = poolOf(66);
+  const diffs = {};
+  for (let i = 0; i < 4; i += 1) diffs[1000 + i * 10] = Array.from({ length: 50 }, (_, f) => fileEntry(`${'d'.repeat(180)}${f}.mjs`, ''));
+  const result = attachDiffs(data, diffs);
+  assert.deepEqual(result.omittedDone, []);
+  assert.ok(prsOf(result).every((p) => p.files.length === 50 && p.filesOmitted === 0));
+  assert.ok(prsOf(result).every((p) => p.bodyTruncated && p.body.length < 12_000));
+});
+
+test('a body above the first limit is cut again from its true length, and the marker counts from bodyChars', () => {
+  const data = multi(15, 1, 'w'.repeat(30_000));
+  data.issuesForDuplicates = poolOf(100);
+  const result = attachDiffs(data, multiDiffs(15, 1, 'p'));
+  for (const p of prsOf(result)) {
+    const at = p.body.indexOf('\n[truncated, ');
+    assert.ok(at > 0 && at < 12_000);
+    assert.equal(p.body.slice(at), `\n[truncated, ${30_000 - at} characters omitted]`);
+    assert.equal(p.bodyChars, 30_000);
+  }
+});
+
+test('no cut leaves half of an emoji: the body cut, the second body cut and the patch cut all drop a split pair', () => {
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  const first = cutBody(`a${'😀'.repeat(7000)}`);
+  assert.equal(first.body.indexOf('\n[truncated, '), PR_BODY_LIMIT - 1);
+  assert.doesNotMatch(first.body, lone);
+  assert.match(first.body, new RegExp(`\\[truncated, ${first.bodyChars - (PR_BODY_LIMIT - 1)} characters omitted\\]$`));
+
+  // 11,001 characters: below the first limit, so cutBody leaves it whole and only the second cut (at 6,000) acts.
+  const short = multi(1, 1, `a${'😀'.repeat(5500)}`);
+  short.issuesForDuplicates = poolOf(150);
+  const second = prsOf(attachDiffs(short, multiDiffs(1, 1, 'p')))[0];
+  assert.equal(second.bodyTruncated, true);
+  assert.doesNotMatch(second.body, lone);
+
+  const patched = attachDiffs(candidatesOf(1), { 200: [fileEntry('a', `x${'😀'.repeat(6000)}`)] });
+  const patch = prsOf(patched)[0].patch;
+  assert.equal(prsOf(patched)[0].patchTruncated, true);
+  assert.doesNotMatch(patch, lone);
+});
+
+test('a completed closure for a done issue that was left out of the candidate list is refused', () => {
+  const analysis = analyse(doneData());
+  const ask = () => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: '#60: two' }, analysis, OWNER, null);
+  assert.equal(ask().ok, true);
+  analysis.omittedDone = [20];
+  const refused = ask();
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /left out of the candidate list/);
+});
+
+test('the apply step recomputes the unjudged done issues: those cut for size and those beyond the fifteen sent to the agent', () => {
+  const issues = Array.from({ length: 17 }, (_, i) => issue(100 + i, { body: doneBody }));
+  const prs = Array.from({ length: 17 }, (_, i) => pr(300 + i, { state: 'MERGED', body: `Refs #${100 + i}` }));
+  const analysis = analyse(ctx({ issues, prs }));
+  assert.equal(analysis.candidates.done.length, 15);
+  assert.deepEqual(unjudgedDone(analysis, [114]), [114, 115, 116]);
+  analysis.omittedDone = unjudgedDone(analysis, []);
+  const ask = (number) => validateClosure({ issue: String(number), class: 'completed', evidence: 'merged', criteria: `#${200 + number}: x` }, analysis, OWNER, null);
+  assert.equal(ask(116).ok, false);
+  assert.match(ask(116).reason, /left out of the candidate list/);
 });
 
 test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {

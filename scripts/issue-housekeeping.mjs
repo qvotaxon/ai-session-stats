@@ -37,14 +37,17 @@ const DEFAULT_WEEKS = 8;
 // A pull request body in the candidate list. The template body is about 3,000 characters and a long plan can
 // double that, so 12,000 keeps nearly every body whole; a cut is always marked (see cutBody).
 export const PR_BODY_LIMIT = 12_000;
+// At most this many done candidates go to the agent. Done issues beyond it are not in `omittedDone` (that lists the
+// ones cut for size); only report.json lists them (`doneCandidateNumbers`), and they are not closable (unjudgedDone).
 const MAX_CANDIDATES = 15;
 const MAX_ISSUES_FOR_DUPLICATES = 150;
 // The candidate list reaches the agent job as ONE step environment variable (GH_AW_DEFERRED_<hash>: ${{
 // needs.prepare.outputs.candidates }} in the compiled lock file). Linux refuses to start a process when a single
 // environment string is over MAX_ARG_STRLEN, 131,072 bytes (32 pages), name and "=" included, and the step then
 // fails before the agent runs. So the budget is measured in UTF-8 bytes of the JSON, not in characters.
-// Arithmetic: 131,072 - 32 (the name GH_AW_DEFERRED_ plus 16 hex digits, "=", the NUL) = 131,040 bytes of value;
-// 120,000 leaves 11,040 bytes (8%) for anything gh-aw adds to the value and for a different compiler version.
+// Arithmetic: 131,072 - 33 (the name GH_AW_DEFERRED_ is 15 bytes, plus 16 hex digits, "=" and the NUL) = 131,039
+// bytes of value; 120,000 leaves 11,039 bytes (8.4%) for anything gh-aw adds to the value and for a different
+// compiler version.
 export const MAX_CANDIDATE_BYTES = 120_000;
 // Diff evidence per merged pull request, collected by the prepare step so the agent needs no pull request tools
 // (ADR-0018: its GitHub toolset is `issues`). At most PATCH_LIMIT characters of patch and MAX_FILES file names per
@@ -54,33 +57,69 @@ export const MAX_CANDIDATE_BYTES = 120_000;
 // large does the guard trip (see guardNote).
 export const PATCH_LIMIT = 8000;
 export const MAX_FILES = 50;
+// No patch is cut below PATCH_FLOOR bytes (plus its cut marker) while bodies, file lists or candidates can still give
+// way: 1,000 bytes is enough for the file header and a small test or a few changed lines, which is what a citation
+// needs. The marker, "\n[truncated, N characters omitted]" escaped in JSON, is about 45 bytes; MARKER_BYTES reserves
+// 70 for a very large N. Both are reserved for EVERY pull request before any patch bytes are handed out.
+export const PATCH_FLOOR = 1000;
+const MARKER_BYTES = 70;
 const BODY_STEPS = [PR_BODY_LIMIT, 6000, 3000, 1500, 800];
 const FILE_STEPS = [MAX_FILES, 10];
 const MAX_FILE_NAME = 200;
 const SIZE_MARGIN = 500;
 
 const byteSize = (value) => Buffer.byteLength(JSON.stringify(value));
+// The first `limit` characters of the text, never ending in half of a surrogate pair (an emoji).
+const headOf = (text, limit) => {
+  const head = text.slice(0, limit);
+  return /[\ud800-\udbff]$/.test(head) ? head.slice(0, -1) : head;
+};
 const cutText = (text, limit) => {
   if (text.length <= limit) return { text, truncated: false };
-  let head = text.slice(0, limit);
-  if (/[\ud800-\udbff]$/.test(head)) head = head.slice(0, -1);
+  const head = headOf(text, limit);
   return { text: `${head}\n[truncated, ${text.length - head.length} characters omitted]`, truncated: true };
 };
 
 // Cuts an already cut pull request body down to `limit` characters (never above PR_BODY_LIMIT, where the first
-// cut was made). bodyChars is the length of the original body.
+// cut was made). bodyChars is the length of the original body, so the marker counts from it.
 function recutBody(pr, limit) {
   const head = pr.bodyTruncated ? pr.body.slice(0, pr.body.indexOf('\n[truncated, ')) : pr.body;
   if (head.length <= limit) return { body: pr.body, bodyTruncated: pr.bodyTruncated };
-  let kept = head.slice(0, limit);
-  if (/[\ud800-\udbff]$/.test(kept)) kept = kept.slice(0, -1);
+  const kept = headOf(head, limit);
   return { body: `${kept}\n[truncated, ${pr.bodyChars - kept.length} characters omitted]`, bodyTruncated: true };
+}
+
+// Hands out `budget` bytes of patch to the pull requests: an equal share each, where what a small patch does not use
+// goes to the larger ones (water filling). Returns the patch text per pull request, each costing at most its share.
+function sharePatches(raws, budget) {
+  const cost = (text) => Buffer.byteLength(JSON.stringify(text)) - 2;
+  const wanted = raws.map((raw) => cutText(raw, Math.min(PATCH_LIMIT, raw.length)));
+  const order = wanted.map((_, index) => index).sort((a, b) => cost(wanted[a].text) - cost(wanted[b].text));
+  const allowed = [];
+  let remaining = budget;
+  order.forEach((index, position) => {
+    allowed[index] = Math.min(cost(wanted[index].text), Math.floor(remaining / (order.length - position)));
+    remaining -= allowed[index];
+  });
+  return raws.map((raw, index) => {
+    if (cost(wanted[index].text) <= allowed[index]) return wanted[index];
+    // The longest cut that costs no more than its share. Cost grows with the length, so a binary search finds it.
+    let low = 0;
+    let high = raw.length > PATCH_LIMIT ? PATCH_LIMIT : raw.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (cost(cutText(raw, middle).text) <= allowed[index]) low = middle;
+      else high = middle - 1;
+    }
+    return cutText(raw, low);
+  });
 }
 
 // diffs maps a pull request number to its changed files [{ filename, patch? }], or to null when they could not
 // be read. Returns a copy of the candidates whose merged pull requests carry files, patch, filesOmitted,
-// patchTruncated and diffAvailable, whose JSON is at most maxBytes where that is possible, and whose
-// `omittedDone` lists the done issues that did not fit.
+// patchTruncated and diffAvailable, whose JSON is at most maxBytes (the final size is measured, not assumed), and
+// whose `omittedDone` lists the done issues that did not fit. Only when even the duplicate list without any
+// candidate is over maxBytes is the result over the budget (see guardNote).
 export function attachDiffs(candidates, diffs, maxBytes = MAX_CANDIDATE_BYTES) {
   const build = (count, fileLimit, bodyLimit) => ({
     ...candidates,
@@ -103,47 +142,40 @@ export function attachDiffs(candidates, diffs, maxBytes = MAX_CANDIDATE_BYTES) {
     omittedDone: candidates.done.slice(count).map((candidate) => candidate.number),
   });
 
-  let result = null;
-  for (let count = candidates.done.length; count >= 0 && !result; count -= 1) {
+  // Give way in order: patches (down to PATCH_FLOOR), then bodies, then file lists, then the last candidates. The
+  // skeleton, with every patch empty, plus the floor and a marker for every patch must fit; the patches then share
+  // what is left, and the final size is measured again before the attempt is accepted.
+  for (let count = candidates.done.length; count >= 0; count -= 1) {
     for (const fileLimit of FILE_STEPS) {
       for (const bodyLimit of BODY_STEPS) {
         const attempt = build(count, fileLimit, bodyLimit);
-        if (byteSize(attempt) + SIZE_MARGIN <= maxBytes) {
-          result = attempt;
-          break;
-        }
+        const patched = attempt.done.flatMap((candidate) => candidate.mergedPrs).filter((pr) => pr.diffAvailable);
+        const skeleton = byteSize(attempt);
+        if (skeleton + patched.length * (PATCH_FLOOR + MARKER_BYTES) + SIZE_MARGIN > maxBytes) continue;
+        const raws = patched.map((pr) => diffs[pr.number].map((file) => `### ${file.filename}\n${file.patch ?? '[no patch: binary or too large]'}`).join('\n'));
+        const cuts = sharePatches(raws, maxBytes - skeleton - SIZE_MARGIN);
+        patched.forEach((pr, index) => {
+          pr.patch = cuts[index].text;
+          pr.patchTruncated = cuts[index].truncated;
+        });
+        if (byteSize(attempt) <= maxBytes) return attempt;
       }
-      if (result) break;
     }
   }
-  // Nothing fits, not even the duplicate list without any candidate: the guard note reports it.
-  result ??= build(0, FILE_STEPS.at(-1), BODY_STEPS.at(-1));
-
-  // The patches take what is left. The patch sits in JSON, where quotes, newlines and multi-byte characters cost
-  // more than one byte: shrink until it fits.
-  const cost = (text) => Buffer.byteLength(JSON.stringify(text)) - 2;
-  let remaining = Math.max(0, maxBytes - byteSize(result) - SIZE_MARGIN);
-  for (const candidate of result.done) {
-    for (const pr of candidate.mergedPrs.filter((entry) => entry.diffAvailable)) {
-      const raw = diffs[pr.number].map((file) => `### ${file.filename}\n${file.patch ?? '[no patch: binary or too large]'}`).join('\n');
-      let limit = Math.min(PATCH_LIMIT, raw.length);
-      let cut = cutText(raw, limit);
-      while (cost(cut.text) > remaining && limit > 0) {
-        limit = Math.floor(limit * 0.8);
-        cut = cutText(raw, limit);
-      }
-      pr.patch = cut.text;
-      pr.patchTruncated = cut.truncated;
-      remaining -= cost(cut.text);
-    }
-  }
-  return result;
+  // Not even the duplicate list without any candidate fits: the guard note reports it.
+  return build(0, FILE_STEPS.at(-1), BODY_STEPS.at(-1));
 }
 
 // The reason line for the step summary when the agent is not run because the candidate list is over the budget.
-export function guardNote(judge, size) {
+// doneCount is the number of done candidates that are still in the list: attachDiffs drops them all before it
+// gives up, so a list over the budget with none left means that the duplicate list alone does not fit.
+export function guardNote(judge, size, doneCount) {
   if (!judge || size <= MAX_CANDIDATE_BYTES) return '';
-  return `The agent was not run: the candidate list is ${size} bytes, over the ${MAX_CANDIDATE_BYTES} byte budget (the list reaches the agent job as one environment variable, which Linux limits to 131,072 bytes), so nothing was judged this week. Patches, bodies, file lists and candidates were already cut as far as they go; the duplicate list alone does not fit. Shorten the issue bodies or reduce the number of open issues.`;
+  const head = `The agent was not run: the candidate list is ${size} bytes, over the ${MAX_CANDIDATE_BYTES} byte budget (the list reaches the agent job as one environment variable, which Linux limits to 131,072 bytes), so nothing was judged this week.`;
+  if (doneCount === 0) {
+    return `${head} Every done candidate was already left out and the duplicate list alone does not fit. Shorten the issue bodies or reduce the number of open issues.`;
+  }
+  return `${head} The list is over the budget although cuts were made and ${doneCount} done candidate(s) are left; this is a bug in the size fitting, please report it.`;
 }
 
 export function labelNames(issue) {
@@ -225,7 +257,8 @@ const age = (iso, now) => now - Date.parse(iso);
 export function cutBody(body, limit = PR_BODY_LIMIT) {
   const text = body ?? '';
   if (text.length <= limit) return { body: text, bodyTruncated: false, bodyChars: text.length };
-  return { body: `${text.slice(0, limit)}\n[truncated, ${text.length - limit} characters omitted]`, bodyTruncated: true, bodyChars: text.length };
+  const head = headOf(text, limit);
+  return { body: `${head}\n[truncated, ${text.length - head.length} characters omitted]`, bodyTruncated: true, bodyChars: text.length };
 }
 
 // ctx: { owner, now, issues (open, owner), closedIssues, prs (all states), claimTimes, reopened (issue numbers
@@ -359,6 +392,8 @@ export function validateClosure(item, analysis, owner, canonical, runUrl = '') {
   if (item.class === 'completed') {
     const candidate = analysis.doneCandidates.find((entry) => entry.number === number);
     if (!candidate) return { ok: false, reason: `#${number}: no merged pull request by the owner references it, or it has no acceptance criteria` };
+    // The agent never saw this issue's evidence: it did not fit in the candidate list (see attachDiffs).
+    if ((analysis.omittedDone ?? []).includes(number)) return { ok: false, reason: `#${number}: left out of the candidate list because of its size, so it is not judged this run` };
     const lines = String(item.criteria ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     if (lines.length !== candidate.unticked.length) {
       return { ok: false, reason: `#${number}: ${candidate.unticked.length} unticked criteria need one evidence line each, got ${lines.length}` };
@@ -473,16 +508,11 @@ function dryRunFromEnv() {
   });
 }
 
-function collect(outDir) {
-  const repository = requireEnv('GITHUB_REPOSITORY');
-  const owner = requireEnv('REPO_OWNER');
-  const dryRun = dryRunFromEnv();
-  const weeks = parseWeeks(process.env.INACTIVE_WEEKS);
-  const analysis = analyse(collectContext(repository, owner, Date.now()), weeks);
-  // The diffs of the merged pull requests are read here, with the permissions this job already has, so the agent
-  // needs no pull request tools. A diff that cannot be read is flagged, and the agent must not close on it.
+// The diffs of the merged pull requests are read with the permissions the prepare job already has, so the agent needs
+// no pull request tools. A diff that cannot be read is null, and the agent must not close on it.
+function readDiffs(repository, candidates) {
   const diffs = {};
-  for (const candidate of analysis.candidates.done) {
+  for (const candidate of candidates.done) {
     for (const pr of candidate.mergedPrs) {
       try {
         const lines = gh(['api', '--paginate', `repos/${repository}/pulls/${pr.number}/files?per_page=100`, '--jq', '.[] | {filename, patch}']);
@@ -492,6 +522,23 @@ function collect(outDir) {
       }
     }
   }
+  return diffs;
+}
+
+// The done issues the agent was never shown: those left out by attachDiffs, and those beyond MAX_CANDIDATES (which
+// only report.json lists). The apply job has no access to the outputs of the prepare job, so it computes this again
+// from the same inputs.
+export function unjudgedDone(analysis, omittedByFit) {
+  return [...omittedByFit, ...analysis.doneCandidates.slice(MAX_CANDIDATES).map((candidate) => candidate.number)];
+}
+
+function collect(outDir) {
+  const repository = requireEnv('GITHUB_REPOSITORY');
+  const owner = requireEnv('REPO_OWNER');
+  const dryRun = dryRunFromEnv();
+  const weeks = parseWeeks(process.env.INACTIVE_WEEKS);
+  const analysis = analyse(collectContext(repository, owner, Date.now()), weeks);
+  const diffs = readDiffs(repository, analysis.candidates);
   // The agent only runs when there is something to judge, and never with a list over the byte budget.
   const judge = analysis.candidates.done.length > 0 || analysis.candidates.issuesForDuplicates.length > 1;
   analysis.candidates = attachDiffs(analysis.candidates, diffs);
@@ -509,7 +556,7 @@ function collect(outDir) {
     omitted.length > 0
       ? `Done candidates left out because the candidate list is limited to ${MAX_CANDIDATE_BYTES} bytes: ${omitted.map((n) => `#${n}`).join(', ')}. They are not judged this week.\n`
       : '',
-    guardNote(judge, size),
+    guardNote(judge, size, analysis.candidates.done.length),
   ].filter(Boolean).join('\n');
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
   console.log(summary);
@@ -555,6 +602,10 @@ function apply(agentOutputPath, outDir) {
   const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
   const items = (JSON.parse(readFileSync(agentOutputPath, 'utf8')).items ?? []).filter((item) => item.type === CLOSE_TYPE);
   const analysis = analyse(collectContext(repository, owner, Date.now()), parseWeeks(process.env.INACTIVE_WEEKS));
+  // A completed closure for an issue that the agent was never shown is refused (validateClosure).
+  if (items.some((item) => item.class === 'completed')) {
+    analysis.omittedDone = unjudgedDone(analysis, attachDiffs(analysis.candidates, readDiffs(repository, analysis.candidates)).omittedDone);
+  }
   const canonicals = {};
   for (const item of items.filter((i) => i.class === 'duplicate')) {
     const original = asNumber(item.canonical);

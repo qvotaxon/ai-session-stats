@@ -23,6 +23,7 @@ import {
   parseWeeks,
   prReferencesIssue,
   resolveDryRun,
+  guardAnalysis,
   sanitizeText,
   unjudgedDone,
   validateClosure,
@@ -557,6 +558,68 @@ test('the apply step recomputes the unjudged done issues: those cut for size and
   const ask = (number) => validateClosure({ issue: String(number), class: 'completed', evidence: 'merged', criteria: `#${200 + number}: x` }, analysis, OWNER, null);
   assert.equal(ask(116).ok, false);
   assert.match(ask(116).reason, /left out of the candidate list/);
+});
+
+// The apply step decides from what it reads itself, so a failed read must fail closed (guardAnalysis).
+const guardData = () => {
+  const issues = Array.from({ length: 17 }, (_, i) => issue(100 + i, { body: doneBody }));
+  const prs = Array.from({ length: 17 }, (_, i) => pr(300 + i, { state: 'MERGED', body: `Refs #${100 + i}` }));
+  return analyse(ctx({ issues: [...issues, issue(30), issue(31)], prs }));
+};
+const readsFor = (analysis, nullFor = []) => {
+  const diffs = {};
+  for (const candidate of analysis.candidates.done) {
+    for (const p of candidate.mergedPrs) diffs[p.number] = nullFor.includes(p.number) ? null : [fileEntry('a.mjs', '+x')];
+  }
+  return diffs;
+};
+const closure = (number) => ({ issue: String(number), class: 'completed', evidence: 'merged', criteria: `#${200 + number}: x` });
+const decide = (analysis, items) =>
+  decideClosures({ items, analysis, owner: OWNER, canonicals: { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } }, dryRun: false, detection: 'success' });
+
+test('apply: one unreadable diff refuses every completed closure, with a reason that says why', () => {
+  const analysis = guardData();
+  const guarded = guardAnalysis(analysis, readsFor(analysis, [305]));
+  assert.deepEqual(guarded.unreadableDiffs, [305]);
+  const actions = decide(guarded, [closure(100), closure(105)]);
+  assert.deepEqual(actions.map((a) => a.action), ['rejected', 'rejected']);
+  assert.ok(actions.every((a) => /could not be read/.test(a.reason)));
+});
+
+test('apply: with every read ok, an issue that was left out is refused and one that was shown is accepted', () => {
+  const analysis = guardData();
+  analysis.candidates.issuesForDuplicates = poolOf(150).map((entry) => ({ ...entry, title: 't'.repeat(256) }));
+  const guarded = guardAnalysis(analysis, readsFor(analysis));
+  assert.deepEqual(guarded.unreadableDiffs, []);
+  assert.ok(guarded.omittedDone.includes(114) && guarded.omittedDone.includes(116));
+  const refused = decide(guarded, [closure(116)]);
+  assert.equal(refused[0].action, 'rejected');
+  assert.match(refused[0].reason, /left out of the candidate list/);
+
+  const small = guardData();
+  const ok = guardAnalysis(small, readsFor(small));
+  assert.deepEqual(ok.omittedDone, [115, 116]);
+  assert.equal(decide(ok, [closure(100)])[0].action, 'close');
+});
+
+test('apply: a failed read blocks completed closures only, not the other kinds', () => {
+  const analysis = guardData();
+  const guarded = guardAnalysis(analysis, readsFor(analysis, [300]));
+  const actions = decide(guarded, [closure(100), { issue: '31', class: 'duplicate', canonical: '30', evidence: 'same ask' }]);
+  assert.deepEqual(actions.map((a) => a.action), ['rejected', 'close']);
+});
+
+test('apply: no diffs read means no completed closure was requested and nothing changes', () => {
+  const analysis = guardData();
+  assert.equal(guardAnalysis(analysis, undefined), analysis);
+});
+
+test('apply calls the guard before it decides, and only through guardAnalysis', () => {
+  const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
+  const apply = source.slice(source.indexOf('function apply('));
+  assert.ok(apply.indexOf('guardAnalysis(') > 0);
+  assert.ok(apply.indexOf('guardAnalysis(') < apply.indexOf('decideClosures('));
+  assert.match(apply, /decideClosures\(\{[^}]*analysis: guarded/);
 });
 
 test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {

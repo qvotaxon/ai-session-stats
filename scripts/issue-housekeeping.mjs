@@ -392,6 +392,10 @@ export function validateClosure(item, analysis, owner, canonical, runUrl = '') {
   if (item.class === 'completed') {
     const candidate = analysis.doneCandidates.find((entry) => entry.number === number);
     if (!candidate) return { ok: false, reason: `#${number}: no merged pull request by the owner references it, or it has no acceptance criteria` };
+    // Fail closed: when a diff read failed, which issues the agent was shown cannot be established (guardAnalysis).
+    if ((analysis.unreadableDiffs ?? []).length > 0) {
+      return { ok: false, reason: `#${number}: the diffs of ${analysis.unreadableDiffs.map((n) => `#${n}`).join(', ')} could not be read in this step, so it cannot be shown which issues the agent was given; no completed closure is made this run` };
+    }
     // The agent never saw this issue's evidence: it did not fit in the candidate list (see attachDiffs).
     if ((analysis.omittedDone ?? []).includes(number)) return { ok: false, reason: `#${number}: left out of the candidate list because of its size, so it is not judged this run` };
     const lines = String(item.criteria ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -532,6 +536,17 @@ export function unjudgedDone(analysis, omittedByFit) {
   return [...omittedByFit, ...analysis.doneCandidates.slice(MAX_CANDIDATES).map((candidate) => candidate.number)];
 }
 
+// Pure: what the apply step may rely on when it re-derives which done issues the agent was shown. `diffs` are the
+// results of reading the merged pull requests' files again (null for one that failed), or undefined when no
+// completed closure was requested. A failed read cannot prove which issues were shown (it changes what fits in the
+// list), so the analysis then says so and every completed closure is refused (validateClosure): it fails closed.
+export function guardAnalysis(analysis, diffs) {
+  if (!diffs) return analysis;
+  const unreadableDiffs = Object.entries(diffs).filter(([, files]) => files === null).map(([number]) => Number(number));
+  const omittedDone = unjudgedDone(analysis, attachDiffs(analysis.candidates, diffs).omittedDone);
+  return { ...analysis, omittedDone, unreadableDiffs };
+}
+
 function collect(outDir) {
   const repository = requireEnv('GITHUB_REPOSITORY');
   const owner = requireEnv('REPO_OWNER');
@@ -602,10 +617,9 @@ function apply(agentOutputPath, outDir) {
   const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
   const items = (JSON.parse(readFileSync(agentOutputPath, 'utf8')).items ?? []).filter((item) => item.type === CLOSE_TYPE);
   const analysis = analyse(collectContext(repository, owner, Date.now()), parseWeeks(process.env.INACTIVE_WEEKS));
-  // A completed closure for an issue that the agent was never shown is refused (validateClosure).
-  if (items.some((item) => item.class === 'completed')) {
-    analysis.omittedDone = unjudgedDone(analysis, attachDiffs(analysis.candidates, readDiffs(repository, analysis.candidates)).omittedDone);
-  }
+  // A completed closure for an issue that the agent was never shown, or when that cannot be established because a
+  // read failed, is refused (guardAnalysis, validateClosure). Nothing else is affected.
+  const guarded = guardAnalysis(analysis, items.some((item) => item.class === 'completed') ? readDiffs(repository, analysis.candidates) : undefined);
   const canonicals = {};
   for (const item of items.filter((i) => i.class === 'duplicate')) {
     const original = asNumber(item.canonical);
@@ -617,7 +631,7 @@ function apply(agentOutputPath, outDir) {
       canonicals[original] = null;
     }
   }
-  const planned = decideClosures({ items, analysis, owner, canonicals, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
+  const planned = decideClosures({ items, analysis: guarded, owner, canonicals, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
   let failed = false;
   const actions = planned.map((entry) => {
     const { args, comment, ...recorded } = entry;

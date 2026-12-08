@@ -794,6 +794,23 @@ test('#341: closed meanwhile together with a request for a number that was never
   assert.match(result.summary, /every request was rejected/i);
 });
 
+test('#341: two requests for the same issue that closed meanwhile still exit 1', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7), decision(7)], issues: { 7: issueJson(7, { state: 'closed' }) } });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.summary, /second request for the same issue/);
+});
+
+test('#341: a closed-meanwhile request that names an invalid label still exits 1', () => {
+  for (const over of [{ type_label: 'type:nonexistent' }, { type_label: 'type:epic' }, { type_label: 'priority:could' }, { type_label: 'type:bug', priority_label: 'bogus' }]) {
+    let result;
+    const out = printed(() => {
+      result = applyManual({ numbers: [7], items: [decision(7, over)], issues: { 7: issueJson(7, { state: 'closed' }) } });
+    });
+    assert.equal(result.exitCode, 1, JSON.stringify(over));
+    assert.match(out, /::error::/);
+  }
+});
+
 test('#341: an unclean detection verdict fails even when the issue closed meanwhile', () => {
   const result = applyManual({ numbers: [7], items: [decision(7)], issues: { 7: issueJson(7, { state: 'closed' }) }, detection: 'warning' });
   assert.equal(result.exitCode, 1);

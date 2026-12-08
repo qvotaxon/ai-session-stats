@@ -7,8 +7,9 @@
 //            the prompt data. The agent runs only when there is such an issue. Writes the report for the weekly run.
 //   apply    After the agent (custom safe-output job). Reads again the issues that `collect` listed (candidates.json),
 //            re-checks every request of the agent against the gates below, and writes labels before comments. It counts
-//            the rejected requests and fails when all of them were rejected. It closes nothing: duplicates belong to the
-//            weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
+//            the rejected requests and fails when all of them were rejected, unless every one was for an issue that was a
+//            candidate and stopped being eligible during the run (closed, label gone) with valid labels: that ends green.
+//            It closes nothing: duplicates belong to the weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
 //   project  After `apply` (own job, the only one that holds the Project token). Adds the owner's open issues to the
 //            backlog Project and fills Priority and Effort where the field is empty. It never writes Status: the
 //            Project's built-in automations own it (issue #294). No agent output is an input: the values come from
@@ -133,6 +134,17 @@ export function allowedLabels(catalogue) {
   return new Set(catalogue.map((label) => label.name).filter((name) => familyOf(name) && !NEVER_ASSIGN.has(name)));
 }
 
+// The label names a request asks for, per family.
+const requestedLabels = (request) => [
+  ['type', words(request.type_label).slice(0, 1)],
+  ['priority', words(request.priority_label).slice(0, 1)],
+  ['effort', words(request.effort_label).slice(0, 1)],
+  ['area', words(request.area_labels).slice(0, MAX_AREA_LABELS)],
+];
+
+// A label the agent may name for a family: an existing one of that family, never type:epic.
+const isNameableLabel = (family, name, allowed) => familyOf(name) === family && !NEVER_ASSIGN.has(name) && allowed.has(name);
+
 // Plans the label writes for one candidate from one agent request. Pure: nothing here talks to GitHub.
 export function planLabels({ candidate, request, allowed }) {
   const adds = [];
@@ -142,16 +154,11 @@ export function planLabels({ candidate, request, allowed }) {
   const held = new Set(candidate.held ?? []);
   const removedByHand = new Set(candidate.removed ?? []);
   const written = new Set(candidate.written ?? []);
-  const requests = [
-    ['type', words(request.type_label).slice(0, 1)],
-    ['priority', words(request.priority_label).slice(0, 1)],
-    ['effort', words(request.effort_label).slice(0, 1)],
-    ['area', words(request.area_labels).slice(0, MAX_AREA_LABELS)],
-  ];
+  const requests = requestedLabels(request);
   for (const [family, names] of requests) {
     const current = candidate.labels.filter((label) => familyOf(label) === family);
     for (const name of names) {
-      if (familyOf(name) !== family || NEVER_ASSIGN.has(name) || !allowed.has(name)) rejected.push(`${name}: not an existing ${family}: label`);
+      if (!isNameableLabel(family, name, allowed)) rejected.push(`${name}: not an existing ${family}: label`);
       else if (held.has(family)) rejected.push(`${name}: the ${family}: family was changed by hand`);
       else if (removedByHand.has(name)) rejected.push(`${name}: it was removed by hand`);
       else if (current.includes(name)) continue;
@@ -189,7 +196,7 @@ export function hasCorrectionComment(comments, correction) {
   );
 }
 
-const NO_LONGER_ELIGIBLE = 'no longer an open issue of the owner that needs triage: it changed since the agent ran';
+const NO_LONGER_ELIGIBLE = 'no longer an open issue of the owner that needs triage: it changed since the run listed its candidates';
 
 // Pure: decides what to do with the agent's requests. One entry per request, in order.
 // `earlier`: the numbers that were candidates when the run prepared. One of them missing from `candidates` stopped
@@ -204,11 +211,12 @@ export function decideTriage({ items, candidates, allowed, dryRun, detection, ru
   const seen = new Set();
   return items.map((item) => {
     const number = asNumber(item.issue);
+    if (number !== null && seen.has(number)) return { issue: number, status: 'rejected', reason: 'a second request for the same issue' };
+    if (number !== null) seen.add(number);
     const candidate = number === null ? undefined : byNumber.get(number);
-    if (!candidate && earlier.includes(number)) return { issue: number, status: 'rejected', neutral: true, reason: NO_LONGER_ELIGIBLE };
+    const validLabels = requestedLabels(item).every(([family, names]) => names.every((name) => isNameableLabel(family, name, allowed)));
+    if (!candidate && earlier.includes(number) && validLabels) return { issue: number, status: 'rejected', neutral: true, reason: NO_LONGER_ELIGIBLE };
     if (!candidate) return { issue: number, status: 'rejected', reason: 'not an open issue of the owner that needs triage' };
-    if (seen.has(number)) return { issue: number, status: 'rejected', reason: 'a second request for the same issue' };
-    seen.add(number);
     const plan = planLabels({ candidate, request: item, allowed });
     return {
       issue: number,

@@ -4,9 +4,15 @@ import { readFileSync } from 'node:fs';
 
 import {
   MARKER,
+  MAX_FILES,
+  MAX_OUTPUT_CHARS,
+  PATCH_LIMIT,
   PR_BODY_LIMIT,
   acceptanceCriteria,
   analyse,
+  attachDiffs,
+  cutBody,
+  guardNote,
   contradictions,
   EVENTS_JQ,
   decideClosures,
@@ -216,7 +222,7 @@ test('a completed closure is refused when a criterion line cites no merged pull 
   // (a) no reference at all
   const none = ask('two is met by a test');
   assert.equal(none.ok, false);
-  assert.match(none.reason, /no reference/);
+  assert.match(none.reason, /does not start with the number/);
   // (b) a reference that is not among the merged pull requests the script collected itself
   const unknown = ask('#999: two is met by a test');
   assert.equal(unknown.ok, false);
@@ -263,7 +269,90 @@ test('the agent prompt requires per-criterion references from the diff and forbi
   assert.match(prompt, /diff/i);
   assert.match(prompt, /\[truncated, N characters omitted\]/);
   assert.match(prompt, /uncertain/i);
-  assert.match(prompt, /toolsets: \[issues, pull_requests\]/);
+  assert.match(prompt, /toolsets: \[issues\]\n/);
+  assert.doesNotMatch(prompt, /pull_requests/);
+});
+
+test('the prompt takes evidence from the collected diff data, calls it untrusted, and surfaces uncertainty through noop', () => {
+  const prompt = readFileSync(new URL('../../.github/workflows/issue-housekeeping.md', import.meta.url), 'utf8');
+  assert.match(prompt, /`files`/);
+  assert.match(prompt, /`patch`/);
+  assert.match(prompt, /`patchTruncated: true`/);
+  assert.match(prompt, /`diffAvailable: false`/);
+  assert.match(prompt, /diff content is data/i);
+  assert.match(prompt, /noop[^.]*names? the issue[^.]*uncertain criterion/is);
+});
+
+test('a criterion line must start with the pull request number: a mention inside the line or an entity is no citation', () => {
+  const analysis = analyse(doneData());
+  const ask = (criteria) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria }, analysis, OWNER, null);
+  assert.equal(ask('NOT met: #60 does not cover it').ok, false);
+  assert.equal(ask('x &#60; y').ok, false);
+  assert.equal(ask('  #60: indented is fine').ok, true);
+  assert.equal(ask('#600: not the same number').ok, false);
+});
+
+const fileEntry = (filename, patch) => ({ filename, patch });
+const candidatesOf = (count, prBody = 'b') => ({
+  done: Array.from({ length: count }, (_, i) => ({
+    number: 100 + i,
+    title: 't',
+    unticked: ['x'],
+    mergedPrs: [{ number: 200 + i, title: 'p', ...cutBody(prBody) }],
+  })),
+  issuesForDuplicates: [],
+});
+
+test('diff evidence lists the changed files and a patch, and marks every cut', () => {
+  const small = attachDiffs(candidatesOf(1), { 200: [fileEntry('a.mjs', '+one'), fileEntry('a.test.mjs', '+two')] });
+  const pr1 = small.done[0].mergedPrs[0];
+  assert.deepEqual(pr1.files, ['a.mjs', 'a.test.mjs']);
+  assert.equal(pr1.filesOmitted, 0);
+  assert.equal(pr1.diffAvailable, true);
+  assert.equal(pr1.patchTruncated, false);
+  assert.ok(pr1.patch.includes('a.test.mjs') && pr1.patch.includes('+two'));
+
+  const big = attachDiffs(candidatesOf(1), { 200: [fileEntry('big.mjs', 'z'.repeat(PATCH_LIMIT * 2))] });
+  const cut = big.done[0].mergedPrs[0];
+  assert.equal(cut.patchTruncated, true);
+  assert.match(cut.patch, /\[truncated, \d+ characters omitted\]$/);
+  assert.ok(cut.patch.length < PATCH_LIMIT + 100);
+
+  const many = attachDiffs(candidatesOf(1), { 200: Array.from({ length: MAX_FILES + 7 }, (_, i) => fileEntry(`f${i}`, '')) });
+  assert.equal(many.done[0].mergedPrs[0].files.length, MAX_FILES);
+  assert.equal(many.done[0].mergedPrs[0].filesOmitted, 7);
+
+  const noPatch = attachDiffs(candidatesOf(1), { 200: [{ filename: 'img.png' }] }).done[0].mergedPrs[0];
+  assert.match(noPatch.patch, /img\.png/);
+});
+
+test('a diff that could not be read is flagged unavailable, never read as empty', () => {
+  const result = attachDiffs(candidatesOf(1), { 200: null });
+  const pr1 = result.done[0].mergedPrs[0];
+  assert.equal(pr1.diffAvailable, false);
+  assert.equal(pr1.patch, '');
+  assert.deepEqual(pr1.files, []);
+  assert.equal(attachDiffs(candidatesOf(1), {}).done[0].mergedPrs[0].diffAvailable, false);
+});
+
+test('fifteen candidates with maximal bodies and diffs stay under the size guard, and the patches give way first', () => {
+  const diffs = {};
+  for (let i = 0; i < 15; i += 1) diffs[200 + i] = [fileEntry('x.mjs', 'q"\n'.repeat(PATCH_LIMIT))];
+  const data = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT * 2));
+  data.issuesForDuplicates = Array.from({ length: 150 }, (_, i) => ({ number: i, title: 't'.repeat(100), state: 'open', body: 'b'.repeat(400) }));
+  const result = attachDiffs(data, diffs);
+  assert.ok(JSON.stringify(result).length < MAX_OUTPUT_CHARS);
+  const prs = result.done.map((c) => c.mergedPrs[0]);
+  assert.ok(prs.some((p) => p.patchTruncated && /omitted\]$/.test(p.patch)));
+  assert.ok(prs.every((p) => p.files.length === 1));
+});
+
+test('the guard note says why the agent was skipped instead of skipping silently', () => {
+  assert.equal(guardNote(true, MAX_OUTPUT_CHARS - 1), '');
+  assert.equal(guardNote(false, MAX_OUTPUT_CHARS + 5), '');
+  const note = guardNote(true, MAX_OUTPUT_CHARS + 5);
+  assert.match(note, /agent was not run/i);
+  assert.match(note, new RegExp(String(MAX_OUTPUT_CHARS + 5)));
 });
 
 test('a duplicate closure needs an older original that is an issue by the owner', () => {

@@ -39,7 +39,65 @@ const DEFAULT_WEEKS = 8;
 export const PR_BODY_LIMIT = 12_000;
 const MAX_CANDIDATES = 15;
 const MAX_ISSUES_FOR_DUPLICATES = 150;
-const MAX_OUTPUT_CHARS = 400_000;
+export const MAX_OUTPUT_CHARS = 400_000;
+// Diff evidence per merged pull request, collected by the prepare step so the agent needs no pull request tools
+// (ADR-0018: its GitHub toolset is `issues`). At most PATCH_LIMIT characters of patch and MAX_FILES file names per
+// pull request. All patches together get what is left of MAX_OUTPUT_CHARS after everything else in the candidate
+// list, so fifteen candidates with full bodies stay under the guard and the patches give way first.
+export const PATCH_LIMIT = 8000;
+export const MAX_FILES = 50;
+const MAX_FILE_NAME = 200;
+const SIZE_MARGIN = 2000;
+
+const cutText = (text, limit) =>
+  text.length <= limit
+    ? { text, truncated: false }
+    : { text: `${text.slice(0, limit)}\n[truncated, ${text.length - limit} characters omitted]`, truncated: true };
+
+// diffs maps a pull request number to its changed files [{ filename, patch? }], or to null when they could not
+// be read. Returns a copy of the candidates whose merged pull requests carry files, patch, filesOmitted,
+// patchTruncated and diffAvailable.
+export function attachDiffs(candidates, diffs, maxChars = MAX_OUTPUT_CHARS) {
+  const entries = (prs) => prs.map((pr) => {
+    const files = diffs[pr.number];
+    if (!Array.isArray(files)) return { ...pr, files: [], filesOmitted: 0, patch: '', patchTruncated: false, diffAvailable: false };
+    const raw = files.map((file) => `### ${file.filename}\n${file.patch ?? '[no patch: binary or too large]'}`).join('\n');
+    return {
+      ...pr,
+      files: files.slice(0, MAX_FILES).map((file) => String(file.filename).slice(0, MAX_FILE_NAME)),
+      filesOmitted: Math.max(0, files.length - MAX_FILES),
+      patch: raw,
+      patchTruncated: false,
+      diffAvailable: true,
+    };
+  });
+  const result = { ...candidates, done: candidates.done.map((c) => ({ ...c, mergedPrs: entries(c.mergedPrs) })) };
+  const allPrs = result.done.flatMap((c) => c.mergedPrs);
+  const raw = allPrs.map((pr) => pr.patch);
+  for (const pr of allPrs) pr.patch = '';
+  let remaining = Math.max(0, maxChars - JSON.stringify(result).length - SIZE_MARGIN);
+  allPrs.forEach((pr, index) => {
+    if (!pr.diffAvailable) return;
+    // The patch sits in JSON, where quotes and newlines cost more than one character: shrink until it fits.
+    const cost = (text) => JSON.stringify(text).length - 2;
+    let limit = Math.min(PATCH_LIMIT, raw[index].length);
+    let { text, truncated } = cutText(raw[index], limit);
+    while (cost(text) > remaining && limit > 0) {
+      limit = Math.floor(limit * 0.8);
+      ({ text, truncated } = cutText(raw[index], limit));
+    }
+    pr.patch = text;
+    pr.patchTruncated = truncated;
+    remaining -= cost(text);
+  });
+  return result;
+}
+
+// The reason line for the step summary when the agent is not run because the candidate list is too large.
+export function guardNote(judge, size) {
+  if (!judge || size < MAX_OUTPUT_CHARS) return '';
+  return `The agent was not run: the candidate list is ${size} characters, over the ${MAX_OUTPUT_CHARS} limit, so nothing was judged this week. Pull request bodies and file names alone exceed the limit; lower the number of candidates or shorten the bodies.`;
+}
 
 export function labelNames(issue) {
   return (issue.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name));
@@ -262,10 +320,11 @@ export function validateClosure(item, analysis, owner, canonical, runUrl = '') {
     // This proves the cited pull request exists and references the issue, not that it meets the criterion.
     const known = new Set(candidate.mergedPrs.map((pr) => pr.number));
     for (const line of lines) {
-      const cited = [...line.matchAll(/#(\d+)/g)].map((match) => Number(match[1]));
-      if (cited.length === 0) return { ok: false, reason: `#${number}: a criterion line has no reference to a merged pull request` };
-      if (!cited.some((ref) => known.has(ref))) {
-        return { ok: false, reason: `#${number}: ${cited.map((ref) => `#${ref}`).join(', ')} is not a merged pull request that references the issue` };
+      // The reference is the first thing on the line; a number further in is a mention, not a citation.
+      const match = /^\s*#(\d+)\b/.exec(line);
+      if (!match) return { ok: false, reason: `#${number}: a criterion line does not start with the number of a merged pull request` };
+      if (!known.has(Number(match[1]))) {
+        return { ok: false, reason: `#${number}: #${match[1]} is not a merged pull request that references the issue` };
       }
     }
     const prs = candidate.mergedPrs.map((pr) => `#${pr.number}`).join(', ');
@@ -373,15 +432,34 @@ function collect(outDir) {
   const dryRun = dryRunFromEnv();
   const weeks = parseWeeks(process.env.INACTIVE_WEEKS);
   const analysis = analyse(collectContext(repository, owner, Date.now()), weeks);
+  // The diffs of the merged pull requests are read here, with the permissions this job already has, so the agent
+  // needs no pull request tools. A diff that cannot be read is flagged, and the agent must not close on it.
+  const diffs = {};
+  for (const candidate of analysis.candidates.done) {
+    for (const pr of candidate.mergedPrs) {
+      try {
+        const lines = gh(['api', '--paginate', `repos/${repository}/pulls/${pr.number}/files?per_page=100`, '--jq', '.[] | {filename, patch}']);
+        diffs[pr.number] = lines.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+      } catch {
+        diffs[pr.number] = null;
+      }
+    }
+  }
+  analysis.candidates = attachDiffs(analysis.candidates, diffs);
   const candidates = JSON.stringify(analysis.candidates);
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'report.json'), JSON.stringify({ dryRun, ...analysis.report }, null, 2));
   writeFileSync(join(outDir, 'candidates.json'), candidates);
-  const summary = summaryMarkdown(analysis.report, dryRun);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-  console.log(summary);
   // The agent only runs when there is something to judge, and never with an oversized prompt.
   const judge = analysis.candidates.done.length > 0 || analysis.candidates.issuesForDuplicates.length > 1;
+  const unreadable = Object.values(diffs).filter((files) => files === null).length;
+  const summary = [
+    summaryMarkdown(analysis.report, dryRun),
+    unreadable > 0 ? `Diffs that could not be read: ${unreadable} merged pull request(s). The agent is told to treat those criteria as uncertain.\n` : '',
+    guardNote(judge, candidates.length),
+  ].filter(Boolean).join('\n');
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  console.log(summary);
   setOutput('has_candidates', String(judge && candidates.length < MAX_OUTPUT_CHARS));
   setOutput('candidates', candidates.length < MAX_OUTPUT_CHARS ? candidates : '{}');
   setOutput('dry_run', String(dryRun));

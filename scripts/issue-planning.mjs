@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DRY_RUN_ARTIFACT } from './external-blockers.mjs';
 import { ghApi as dependenciesApi } from './issue-dependencies.mjs';
 import { prReferencesIssue } from './issue-housekeeping.mjs';
 import { MARKER, agentReadyCandidate, backlogProjectUrl, eligibleForProject, missingSections, planProjectFields, resolveDryRun, sanitizeText } from './issue-triage.mjs';
@@ -418,7 +419,11 @@ export function pickRun(runs, window) {
 const CONCLUSIONS = Object.freeze(['success', 'failure', 'cancelled', 'skipped', 'timed_out', 'action_required', 'neutral', 'stale', 'startup_failure']);
 
 // A run that is missing reads "not run this week", never "none". The conclusion is one of the GitHub values or "other".
-export function upstreamStatus(run, { dryRun = false } = {}) {
+// With no run to read, dryRuns and unreadable (counts of the week's runs that were skipped) say why: only dry runs
+// existed, which is not the same as "not run".
+export function upstreamStatus(run, { dryRun = false, dryRuns = 0, unreadable = 0 } = {}) {
+  if (!run && dryRuns > 0) return { found: false, dryRunsOnly: true, line: unreadable > 0 ? 'only dry or unreadable runs this week' : 'only dry runs this week' };
+  if (!run && unreadable > 0) return { found: false, dryRunsOnly: false, line: 'only unreadable runs this week' };
   if (!run) return { found: false, line: 'not run this week' };
   const conclusion = run.conclusion == null ? 'in progress' : CONCLUSIONS.includes(run.conclusion) ? run.conclusion : 'other';
   return { found: true, conclusion, dryRun: dryRun === true, line: dryRun === true ? `${conclusion}, dry run` : conclusion };
@@ -564,7 +569,9 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...bullets(null, facts.closed.items, (item) => `${ref(item)}: ${safe(item.class)}`),
     ...bullets('reported closed, but open', facts.closed.reportedClosedButOpen, (number) => ref({ number, title: titleOf(number) })),
   ]);
-  section('Resolved external blockers', bullets(null, facts.resolved, ref));
+  // Without a live run to read, an empty list does not mean nothing was resolved. The plain line is no bullet, so it counts as no item.
+  const resolvedNote = upstream.externalBlockers.found === false && upstream.externalBlockers.line.startsWith('only ') ? [`none read: ${upstream.externalBlockers.line}, see Upstream runs`] : [];
+  section('Resolved external blockers', [...bullets(null, facts.resolved, ref), ...(facts.resolved.length === 0 ? resolvedNote : [])]);
   section('Needs the owner', [
     ...bullets('needs-human-decision', needs.needsHumanDecision, ref),
     ...bullets('agent-ready candidate', needs.agentReadyCandidates, ref),
@@ -1279,13 +1286,44 @@ export function listOwnerPrs({ repository, window }) {
 
 // The newest run of one upstream workflow created inside the week, or null.
 export function findUpstreamRun({ repository, workflowFile, window }) {
+  return pickRun(weekRuns({ repository, workflowFile, window }), window);
+}
+
+function weekRuns({ repository, workflowFile, window }) {
   if (!UPSTREAM_WORKFLOWS.includes(workflowFile)) throw new PlanningError('not an upstream workflow', 'input');
   const created = `${zulu(window.weekStart)}..${zulu(window.weekEnd)}`;
   const response = restOne(`repos/${repository}/actions/workflows/${workflowFile}/runs?created=${created}&per_page=100`);
   // Only a run of `main` that a schedule or a manual dispatch started is the week's run: a run of another branch or
   // another event inside the week is not. A run without these fields is left out.
-  const runs = (response.workflow_runs ?? []).filter((run) => run.head_branch === UPSTREAM_BRANCH && UPSTREAM_EVENTS.includes(run.event));
-  return pickRun(runs, window);
+  return (response.workflow_runs ?? []).filter((run) => run.head_branch === UPSTREAM_BRANCH && UPSTREAM_EVENTS.includes(run.event));
+}
+
+// The marker artifact is what external-blockers uploads in a dry run (see DRY_RUN_ARTIFACT there). The name filter
+// narrows the list on the server, and the name is checked here as well. A listing that cannot be read throws.
+function hasDryRunMarker({ repository, runId }) {
+  if (!/^\d+$/.test(String(runId))) throw new PlanningError('the run id is not a number', 'input');
+  const found = restOne(`repos/${repository}/actions/runs/${runId}/artifacts?name=${encodeURIComponent(DRY_RUN_ARTIFACT)}&per_page=100`);
+  return (found.artifacts ?? []).some((artifact) => artifact.name === DRY_RUN_ARTIFACT);
+}
+
+// The newest external-blockers run of the week that is not a dry run. A dry run changed nothing and resolved nothing, so
+// its empty result must not stand for the week. A run whose artifact list cannot be read is neither: it is not picked and
+// is counted, so the report can say so. Both counts are of the runs skipped. An expired marker (about 90 days, ADR-0018
+// amendment of #328) leaves the list, so a dry run that old would look live; a run of this week is never that old.
+export function findExternalBlockersRun({ repository, window }) {
+  let dryRuns = 0;
+  let unreadable = 0;
+  const live = weekRuns({ repository, workflowFile: UPSTREAM_WORKFLOWS[1], window }).filter((run) => {
+    if (!inWindow(run.created_at, window)) return false;
+    try {
+      if (!hasDryRunMarker({ repository, runId: run.id })) return true;
+      dryRuns += 1;
+    } catch {
+      unreadable += 1;
+    }
+    return false;
+  });
+  return { run: pickRun(live, window), dryRuns, unreadable };
 }
 
 export function listRunJobs({ repository, runId }) {
@@ -1340,7 +1378,8 @@ export async function collect({ env, outDir, now = new Date(), api }) {
 
   const prs = listOwnerPrs({ repository, window });
   const scratch = join(outDir, 'artifacts');
-  const [housekeepingRun, externalRun] = UPSTREAM_WORKFLOWS.map((workflowFile) => findUpstreamRun({ repository, workflowFile, window }));
+  const housekeepingRun = findUpstreamRun({ repository, workflowFile: UPSTREAM_WORKFLOWS[0], window });
+  const { run: externalRun, dryRuns: externalDryRuns, unreadable: externalUnreadable } = findExternalBlockersRun({ repository, window });
   const artifact = (run, name, file) => (run ? downloadArtifact({ repository, runId: run.id, name, file, dir: join(scratch, name) }) : null);
   const housekeepingReport = artifact(housekeepingRun, 'issue-housekeeping-report', 'report.json');
   const housekeepingActions = artifact(housekeepingRun, 'issue-housekeeping-actions', 'actions.json');
@@ -1377,7 +1416,7 @@ export async function collect({ env, outDir, now = new Date(), api }) {
     epics: epicsWithoutProgress({ model, now }),
     upstream: {
       housekeeping: upstreamStatus(housekeepingRun, { dryRun: housekeepingReport?.dryRun === true }),
-      externalBlockers: upstreamStatus(externalRun, { dryRun: upstream?.dryRun === true }),
+      externalBlockers: upstreamStatus(externalRun, { dryRun: upstream?.dryRun === true, dryRuns: externalDryRuns, unreadable: externalUnreadable }),
       watch: externalRun ? watchState({ jobs, watchAvailable: watch != null }) : 'not available',
     },
   };

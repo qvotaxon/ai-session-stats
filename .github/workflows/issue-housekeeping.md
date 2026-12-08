@@ -181,8 +181,10 @@ wrong issue costs the owner more than leaving an issue open for a week.
    `bodyTruncated: true`. A patch that was cut ends the same way and has `patchTruncated: true`. A pull request
    whose diff could not be read has `diffAvailable: false`, and `filesOmitted` counts file names that are not
    listed. Do not conclude from a cut or missing body, patch or file list that evidence is missing, and do not
-   close on that basis. If you cannot cite evidence for a criterion because of a cut, treat that criterion as
-   uncertain and ask for nothing.
+   close on that basis. If you cannot cite evidence for a criterion because of a cut or because of
+   `diffAvailable: false`, treat that criterion as uncertain and ask for nothing.
+
+   `omittedDone` lists done issues that did not fit in this list. Do not judge them; the script reports them.
 2. `class: duplicate`. Only when two issues ask for the same change with the same scope. `issue` is the newer
    one and `canonical` is the number of the older one, which must be in `issuesForDuplicates`. Related is not
    duplicate, and a parent and its sub-issue are not duplicates.

@@ -39,64 +39,111 @@ const DEFAULT_WEEKS = 8;
 export const PR_BODY_LIMIT = 12_000;
 const MAX_CANDIDATES = 15;
 const MAX_ISSUES_FOR_DUPLICATES = 150;
-export const MAX_OUTPUT_CHARS = 400_000;
+// The candidate list reaches the agent job as ONE step environment variable (GH_AW_DEFERRED_<hash>: ${{
+// needs.prepare.outputs.candidates }} in the compiled lock file). Linux refuses to start a process when a single
+// environment string is over MAX_ARG_STRLEN, 131,072 bytes (32 pages), name and "=" included, and the step then
+// fails before the agent runs. So the budget is measured in UTF-8 bytes of the JSON, not in characters.
+// Arithmetic: 131,072 - 32 (the name GH_AW_DEFERRED_ plus 16 hex digits, "=", the NUL) = 131,040 bytes of value;
+// 120,000 leaves 11,040 bytes (8%) for anything gh-aw adds to the value and for a different compiler version.
+export const MAX_CANDIDATE_BYTES = 120_000;
 // Diff evidence per merged pull request, collected by the prepare step so the agent needs no pull request tools
 // (ADR-0018: its GitHub toolset is `issues`). At most PATCH_LIMIT characters of patch and MAX_FILES file names per
-// pull request. All patches together get what is left of MAX_OUTPUT_CHARS after everything else in the candidate
-// list, so fifteen candidates with full bodies stay under the guard and the patches give way first.
+// pull request, and everything together at most MAX_CANDIDATE_BYTES. When that is too much, things give way in
+// this order: the patches (they take only what is left), then the pull request bodies (BODY_STEPS), then the file
+// lists (FILE_STEPS), then the last candidates (named in `omittedDone`). Only when the duplicate list alone is too
+// large does the guard trip (see guardNote).
 export const PATCH_LIMIT = 8000;
 export const MAX_FILES = 50;
+const BODY_STEPS = [PR_BODY_LIMIT, 6000, 3000, 1500, 800];
+const FILE_STEPS = [MAX_FILES, 10];
 const MAX_FILE_NAME = 200;
-const SIZE_MARGIN = 2000;
+const SIZE_MARGIN = 500;
 
-const cutText = (text, limit) =>
-  text.length <= limit
-    ? { text, truncated: false }
-    : { text: `${text.slice(0, limit)}\n[truncated, ${text.length - limit} characters omitted]`, truncated: true };
+const byteSize = (value) => Buffer.byteLength(JSON.stringify(value));
+const cutText = (text, limit) => {
+  if (text.length <= limit) return { text, truncated: false };
+  let head = text.slice(0, limit);
+  if (/[\ud800-\udbff]$/.test(head)) head = head.slice(0, -1);
+  return { text: `${head}\n[truncated, ${text.length - head.length} characters omitted]`, truncated: true };
+};
+
+// Cuts an already cut pull request body down to `limit` characters (never above PR_BODY_LIMIT, where the first
+// cut was made). bodyChars is the length of the original body.
+function recutBody(pr, limit) {
+  const head = pr.bodyTruncated ? pr.body.slice(0, pr.body.indexOf('\n[truncated, ')) : pr.body;
+  if (head.length <= limit) return { body: pr.body, bodyTruncated: pr.bodyTruncated };
+  let kept = head.slice(0, limit);
+  if (/[\ud800-\udbff]$/.test(kept)) kept = kept.slice(0, -1);
+  return { body: `${kept}\n[truncated, ${pr.bodyChars - kept.length} characters omitted]`, bodyTruncated: true };
+}
 
 // diffs maps a pull request number to its changed files [{ filename, patch? }], or to null when they could not
 // be read. Returns a copy of the candidates whose merged pull requests carry files, patch, filesOmitted,
-// patchTruncated and diffAvailable.
-export function attachDiffs(candidates, diffs, maxChars = MAX_OUTPUT_CHARS) {
-  const entries = (prs) => prs.map((pr) => {
-    const files = diffs[pr.number];
-    if (!Array.isArray(files)) return { ...pr, files: [], filesOmitted: 0, patch: '', patchTruncated: false, diffAvailable: false };
-    const raw = files.map((file) => `### ${file.filename}\n${file.patch ?? '[no patch: binary or too large]'}`).join('\n');
-    return {
-      ...pr,
-      files: files.slice(0, MAX_FILES).map((file) => String(file.filename).slice(0, MAX_FILE_NAME)),
-      filesOmitted: Math.max(0, files.length - MAX_FILES),
-      patch: raw,
-      patchTruncated: false,
-      diffAvailable: true,
-    };
+// patchTruncated and diffAvailable, whose JSON is at most maxBytes where that is possible, and whose
+// `omittedDone` lists the done issues that did not fit.
+export function attachDiffs(candidates, diffs, maxBytes = MAX_CANDIDATE_BYTES) {
+  const build = (count, fileLimit, bodyLimit) => ({
+    ...candidates,
+    done: candidates.done.slice(0, count).map((candidate) => ({
+      ...candidate,
+      mergedPrs: candidate.mergedPrs.map((pr) => {
+        const files = diffs[pr.number];
+        const base = { ...pr, ...recutBody(pr, bodyLimit) };
+        if (!Array.isArray(files)) return { ...base, files: [], filesOmitted: 0, patch: '', patchTruncated: false, diffAvailable: false };
+        return {
+          ...base,
+          files: files.slice(0, fileLimit).map((file) => String(file.filename).slice(0, MAX_FILE_NAME)),
+          filesOmitted: Math.max(0, files.length - fileLimit),
+          patch: '',
+          patchTruncated: false,
+          diffAvailable: true,
+        };
+      }),
+    })),
+    omittedDone: candidates.done.slice(count).map((candidate) => candidate.number),
   });
-  const result = { ...candidates, done: candidates.done.map((c) => ({ ...c, mergedPrs: entries(c.mergedPrs) })) };
-  const allPrs = result.done.flatMap((c) => c.mergedPrs);
-  const raw = allPrs.map((pr) => pr.patch);
-  for (const pr of allPrs) pr.patch = '';
-  let remaining = Math.max(0, maxChars - JSON.stringify(result).length - SIZE_MARGIN);
-  allPrs.forEach((pr, index) => {
-    if (!pr.diffAvailable) return;
-    // The patch sits in JSON, where quotes and newlines cost more than one character: shrink until it fits.
-    const cost = (text) => JSON.stringify(text).length - 2;
-    let limit = Math.min(PATCH_LIMIT, raw[index].length);
-    let { text, truncated } = cutText(raw[index], limit);
-    while (cost(text) > remaining && limit > 0) {
-      limit = Math.floor(limit * 0.8);
-      ({ text, truncated } = cutText(raw[index], limit));
+
+  let result = null;
+  for (let count = candidates.done.length; count >= 0 && !result; count -= 1) {
+    for (const fileLimit of FILE_STEPS) {
+      for (const bodyLimit of BODY_STEPS) {
+        const attempt = build(count, fileLimit, bodyLimit);
+        if (byteSize(attempt) + SIZE_MARGIN <= maxBytes) {
+          result = attempt;
+          break;
+        }
+      }
+      if (result) break;
     }
-    pr.patch = text;
-    pr.patchTruncated = truncated;
-    remaining -= cost(text);
-  });
+  }
+  // Nothing fits, not even the duplicate list without any candidate: the guard note reports it.
+  result ??= build(0, FILE_STEPS.at(-1), BODY_STEPS.at(-1));
+
+  // The patches take what is left. The patch sits in JSON, where quotes, newlines and multi-byte characters cost
+  // more than one byte: shrink until it fits.
+  const cost = (text) => Buffer.byteLength(JSON.stringify(text)) - 2;
+  let remaining = Math.max(0, maxBytes - byteSize(result) - SIZE_MARGIN);
+  for (const candidate of result.done) {
+    for (const pr of candidate.mergedPrs.filter((entry) => entry.diffAvailable)) {
+      const raw = diffs[pr.number].map((file) => `### ${file.filename}\n${file.patch ?? '[no patch: binary or too large]'}`).join('\n');
+      let limit = Math.min(PATCH_LIMIT, raw.length);
+      let cut = cutText(raw, limit);
+      while (cost(cut.text) > remaining && limit > 0) {
+        limit = Math.floor(limit * 0.8);
+        cut = cutText(raw, limit);
+      }
+      pr.patch = cut.text;
+      pr.patchTruncated = cut.truncated;
+      remaining -= cost(cut.text);
+    }
+  }
   return result;
 }
 
-// The reason line for the step summary when the agent is not run because the candidate list is too large.
+// The reason line for the step summary when the agent is not run because the candidate list is over the budget.
 export function guardNote(judge, size) {
-  if (!judge || size < MAX_OUTPUT_CHARS) return '';
-  return `The agent was not run: the candidate list is ${size} characters, over the ${MAX_OUTPUT_CHARS} limit, so nothing was judged this week. Pull request bodies and file names alone exceed the limit; lower the number of candidates or shorten the bodies.`;
+  if (!judge || size <= MAX_CANDIDATE_BYTES) return '';
+  return `The agent was not run: the candidate list is ${size} bytes, over the ${MAX_CANDIDATE_BYTES} byte budget (the list reaches the agent job as one environment variable, which Linux limits to 131,072 bytes), so nothing was judged this week. Patches, bodies, file lists and candidates were already cut as far as they go; the duplicate list alone does not fit. Shorten the issue bodies or reduce the number of open issues.`;
 }
 
 export function labelNames(issue) {
@@ -177,8 +224,8 @@ const age = (iso, now) => now - Date.parse(iso);
 // Cuts a body at PR_BODY_LIMIT and says so inside the text the agent reads, so a cut is never silent.
 export function cutBody(body, limit = PR_BODY_LIMIT) {
   const text = body ?? '';
-  if (text.length <= limit) return { body: text, bodyTruncated: false };
-  return { body: `${text.slice(0, limit)}\n[truncated, ${text.length - limit} characters omitted]`, bodyTruncated: true };
+  if (text.length <= limit) return { body: text, bodyTruncated: false, bodyChars: text.length };
+  return { body: `${text.slice(0, limit)}\n[truncated, ${text.length - limit} characters omitted]`, bodyTruncated: true, bodyChars: text.length };
 }
 
 // ctx: { owner, now, issues (open, owner), closedIssues, prs (all states), claimTimes, reopened (issue numbers
@@ -445,23 +492,29 @@ function collect(outDir) {
       }
     }
   }
+  // The agent only runs when there is something to judge, and never with a list over the byte budget.
+  const judge = analysis.candidates.done.length > 0 || analysis.candidates.issuesForDuplicates.length > 1;
   analysis.candidates = attachDiffs(analysis.candidates, diffs);
   const candidates = JSON.stringify(analysis.candidates);
+  const size = Buffer.byteLength(candidates);
+  const fits = size <= MAX_CANDIDATE_BYTES;
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'report.json'), JSON.stringify({ dryRun, ...analysis.report }, null, 2));
   writeFileSync(join(outDir, 'candidates.json'), candidates);
-  // The agent only runs when there is something to judge, and never with an oversized prompt.
-  const judge = analysis.candidates.done.length > 0 || analysis.candidates.issuesForDuplicates.length > 1;
   const unreadable = Object.values(diffs).filter((files) => files === null).length;
+  const omitted = analysis.candidates.omittedDone;
   const summary = [
     summaryMarkdown(analysis.report, dryRun),
     unreadable > 0 ? `Diffs that could not be read: ${unreadable} merged pull request(s). The agent is told to treat those criteria as uncertain.\n` : '',
-    guardNote(judge, candidates.length),
+    omitted.length > 0
+      ? `Done candidates left out because the candidate list is limited to ${MAX_CANDIDATE_BYTES} bytes: ${omitted.map((n) => `#${n}`).join(', ')}. They are not judged this week.\n`
+      : '',
+    guardNote(judge, size),
   ].filter(Boolean).join('\n');
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
   console.log(summary);
-  setOutput('has_candidates', String(judge && candidates.length < MAX_OUTPUT_CHARS));
-  setOutput('candidates', candidates.length < MAX_OUTPUT_CHARS ? candidates : '{}');
+  setOutput('has_candidates', String(judge && fits));
+  setOutput('candidates', fits ? candidates : '{}');
   setOutput('dry_run', String(dryRun));
 }
 

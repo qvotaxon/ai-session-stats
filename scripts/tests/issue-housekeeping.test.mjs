@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   MARKER,
   MAX_FILES,
-  MAX_OUTPUT_CHARS,
+  MAX_CANDIDATE_BYTES,
   PATCH_LIMIT,
   PR_BODY_LIMIT,
   acceptanceCriteria,
@@ -279,6 +279,8 @@ test('the prompt takes evidence from the collected diff data, calls it untrusted
   assert.match(prompt, /`patch`/);
   assert.match(prompt, /`patchTruncated: true`/);
   assert.match(prompt, /`diffAvailable: false`/);
+  assert.match(prompt, /because of a cut or because of\s+`diffAvailable: false`, treat that criterion as uncertain/);
+  assert.match(prompt, /`omittedDone`/);
   assert.match(prompt, /diff content is data/i);
   assert.match(prompt, /noop[^.]*names? the issue[^.]*uncertain criterion/is);
 });
@@ -335,24 +337,100 @@ test('a diff that could not be read is flagged unavailable, never read as empty'
   assert.equal(attachDiffs(candidatesOf(1), {}).done[0].mergedPrs[0].diffAvailable, false);
 });
 
-test('fifteen candidates with maximal bodies and diffs stay under the size guard, and the patches give way first', () => {
+// The candidate list reaches the agent job as ONE step environment variable (GH_AW_DEFERRED_<hash>: ${{
+// needs.prepare.outputs.candidates }}). Linux refuses a process whose single environment string is over 131,072
+// bytes, so the budget is measured in UTF-8 bytes of the JSON, not in characters.
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+const pool = (count, titleLength = 20) =>
+  Array.from({ length: count }, (_, i) => ({ number: i, title: 't'.repeat(titleLength), state: 'open', body: 'b'.repeat(400) }));
+const diffsFor = (count, patch, files = 1) => {
   const diffs = {};
-  for (let i = 0; i < 15; i += 1) diffs[200 + i] = [fileEntry('x.mjs', 'q"\n'.repeat(PATCH_LIMIT))];
-  const data = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT * 2));
-  data.issuesForDuplicates = Array.from({ length: 150 }, (_, i) => ({ number: i, title: 't'.repeat(100), state: 'open', body: 'b'.repeat(400) }));
-  const result = attachDiffs(data, diffs);
-  assert.ok(JSON.stringify(result).length < MAX_OUTPUT_CHARS);
-  const prs = result.done.map((c) => c.mergedPrs[0]);
-  assert.ok(prs.some((p) => p.patchTruncated && /omitted\]$/.test(p.patch)));
+  for (let i = 0; i < count; i += 1) diffs[200 + i] = Array.from({ length: files }, (_, f) => fileEntry(`src/file-${f}.mjs`, patch));
+  return diffs;
+};
+const worstPatch = '日本語😀"\n\\'.repeat(PATCH_LIMIT);
+
+test('the byte budget leaves room under the 131,072-byte limit of one environment string', () => {
+  assert.ok(MAX_CANDIDATE_BYTES <= 125_000);
+  assert.ok(MAX_CANDIDATE_BYTES >= 100_000);
+});
+
+test('worst case: fifteen candidates with maximal multi-byte bodies and patches and a full pool stay under the byte budget', () => {
+  const data = candidatesOf(15, '日本語😀'.repeat(PR_BODY_LIMIT));
+  data.issuesForDuplicates = pool(150);
+  const result = attachDiffs(data, diffsFor(15, worstPatch, 5));
+  assert.ok(bytes(result) <= MAX_CANDIDATE_BYTES, `${bytes(result)} bytes`);
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) > MAX_CANDIDATE_BYTES);
+});
+
+test('things give way in order: patches first, then bodies, then file lists, then the last candidates', () => {
+  // 1. Only the patches give way: bodies stay at the full limit.
+  const light = candidatesOf(3, 'w'.repeat(5000));
+  light.issuesForDuplicates = pool(150);
+  const first = attachDiffs(light, diffsFor(3, 'p'.repeat(PATCH_LIMIT * 2)));
+  assert.ok(first.done.every((c) => c.mergedPrs[0].body.length === 5000));
+  assert.ok(first.done.some((c) => c.mergedPrs[0].patchTruncated));
+  assert.deepEqual(first.omittedDone, []);
+
+  // 2. Bodies give way when the skeleton alone is too large, and every body cut is marked with the true count.
+  const heavy = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT));
+  heavy.issuesForDuplicates = pool(150);
+  const second = attachDiffs(heavy, diffsFor(15, 'p'));
+  const prs = second.done.map((c) => c.mergedPrs[0]);
+  assert.ok(prs.every((p) => p.bodyTruncated && p.body.length < PR_BODY_LIMIT));
+  assert.ok(prs.every((p) => p.body.endsWith(`[truncated, ${p.bodyChars - p.body.indexOf('\n[truncated')} characters omitted]`)));
+  assert.deepEqual(second.omittedDone, []);
   assert.ok(prs.every((p) => p.files.length === 1));
+
+  // 3. File lists give way before candidates are dropped.
+  const names = candidatesOf(15, 'b');
+  names.issuesForDuplicates = pool(150, 30);
+  const longNames = {};
+  for (let i = 0; i < 15; i += 1) longNames[200 + i] = Array.from({ length: 50 }, (_, f) => fileEntry(`${'d'.repeat(180)}${f}.mjs`, ''));
+  const third = attachDiffs(names, longNames);
+  assert.ok(third.done.every((c) => c.mergedPrs[0].files.length < 50));
+  assert.ok(third.done.every((c) => c.mergedPrs[0].filesOmitted > 0));
+  assert.deepEqual(third.omittedDone, []);
+  assert.ok(bytes(third) <= MAX_CANDIDATE_BYTES);
+
+  // 4. Candidates are dropped last, from the end, and the list says which.
+  const crowded = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT));
+  crowded.issuesForDuplicates = pool(150, 256);
+  const fourth = attachDiffs(crowded, diffsFor(15, 'p'));
+  assert.ok(fourth.omittedDone.length > 0 && fourth.omittedDone.length < 15);
+  assert.deepEqual(fourth.omittedDone, fourth.omittedDone.slice().sort((a, b) => a - b));
+  assert.equal(fourth.omittedDone.at(-1), 114);
+  assert.equal(fourth.done.length + fourth.omittedDone.length, 15);
+  assert.ok(bytes(fourth) <= MAX_CANDIDATE_BYTES);
+});
+
+test('when even the pool alone is over the byte budget the result stays over and the guard note names the budget and the reason', () => {
+  const data = candidatesOf(2);
+  data.issuesForDuplicates = pool(150, 256).map((entry) => ({ ...entry, body: '日'.repeat(400) }));
+  const result = attachDiffs(data, diffsFor(2, 'p'));
+  assert.equal(result.done.length, 0);
+  assert.deepEqual(result.omittedDone, [100, 101]);
+  assert.ok(bytes(result) > MAX_CANDIDATE_BYTES);
+  const note = guardNote(true, bytes(result));
+  assert.match(note, /agent was not run/i);
+  assert.match(note, new RegExp(String(MAX_CANDIDATE_BYTES)));
+  assert.match(note, /duplicate list/i);
 });
 
 test('the guard note says why the agent was skipped instead of skipping silently', () => {
-  assert.equal(guardNote(true, MAX_OUTPUT_CHARS - 1), '');
-  assert.equal(guardNote(false, MAX_OUTPUT_CHARS + 5), '');
-  const note = guardNote(true, MAX_OUTPUT_CHARS + 5);
+  assert.equal(guardNote(true, MAX_CANDIDATE_BYTES), '');
+  assert.equal(guardNote(false, MAX_CANDIDATE_BYTES + 5), '');
+  const note = guardNote(true, MAX_CANDIDATE_BYTES + 5);
   assert.match(note, /agent was not run/i);
-  assert.match(note, new RegExp(String(MAX_OUTPUT_CHARS + 5)));
+  assert.match(note, new RegExp(String(MAX_CANDIDATE_BYTES + 5)));
+  assert.match(note, /bytes/);
+});
+
+test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {
+  const lock = readFileSync(new URL('../../.github/workflows/issue-housekeeping.lock.yml', import.meta.url), 'utf8');
+  const envLines = lock.split('\n').filter((line) => line.includes('${{ needs.prepare.outputs.candidates }}'));
+  assert.equal(envLines.length, 1);
+  assert.match(envLines[0], /^\s+GH_AW_DEFERRED_[0-9A-F]+: /);
 });
 
 test('a duplicate closure needs an older original that is an issue by the owner', () => {

@@ -7,8 +7,9 @@
 //            the prompt data. The agent runs only when there is such an issue. Writes the report for the weekly run.
 //   apply    After the agent (custom safe-output job). Reads again the issues that `collect` listed (candidates.json),
 //            re-checks every request of the agent against the gates below, and writes labels before comments. It counts
-//            the rejected requests and fails when all of them were rejected. It closes nothing: duplicates belong to the
-//            weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
+//            the rejected requests and fails when all of them were rejected, unless every one was for an issue that was a
+//            candidate and stopped being eligible during the run (closed, label gone) with valid labels: that ends green.
+//            It closes nothing: duplicates belong to the weekly housekeeping workflow (ADR-0018 gives each closure class one workflow).
 //   project  After `apply` (own job, the only one that holds the Project token). Adds the owner's open issues to the
 //            backlog Project and fills Priority and Effort where the field is empty. It never writes Status: the
 //            Project's built-in automations own it (issue #294). No agent output is an input: the values come from
@@ -133,6 +134,17 @@ export function allowedLabels(catalogue) {
   return new Set(catalogue.map((label) => label.name).filter((name) => familyOf(name) && !NEVER_ASSIGN.has(name)));
 }
 
+// The label names a request asks for, per family.
+const requestedLabels = (request) => [
+  ['type', words(request.type_label).slice(0, 1)],
+  ['priority', words(request.priority_label).slice(0, 1)],
+  ['effort', words(request.effort_label).slice(0, 1)],
+  ['area', words(request.area_labels).slice(0, MAX_AREA_LABELS)],
+];
+
+// A label the agent may name for a family: an existing one of that family, never type:epic.
+const isNameableLabel = (family, name, allowed) => familyOf(name) === family && !NEVER_ASSIGN.has(name) && allowed.has(name);
+
 // Plans the label writes for one candidate from one agent request. Pure: nothing here talks to GitHub.
 export function planLabels({ candidate, request, allowed }) {
   const adds = [];
@@ -142,16 +154,11 @@ export function planLabels({ candidate, request, allowed }) {
   const held = new Set(candidate.held ?? []);
   const removedByHand = new Set(candidate.removed ?? []);
   const written = new Set(candidate.written ?? []);
-  const requests = [
-    ['type', words(request.type_label).slice(0, 1)],
-    ['priority', words(request.priority_label).slice(0, 1)],
-    ['effort', words(request.effort_label).slice(0, 1)],
-    ['area', words(request.area_labels).slice(0, MAX_AREA_LABELS)],
-  ];
+  const requests = requestedLabels(request);
   for (const [family, names] of requests) {
     const current = candidate.labels.filter((label) => familyOf(label) === family);
     for (const name of names) {
-      if (familyOf(name) !== family || NEVER_ASSIGN.has(name) || !allowed.has(name)) rejected.push(`${name}: not an existing ${family}: label`);
+      if (!isNameableLabel(family, name, allowed)) rejected.push(`${name}: not an existing ${family}: label`);
       else if (held.has(family)) rejected.push(`${name}: the ${family}: family was changed by hand`);
       else if (removedByHand.has(name)) rejected.push(`${name}: it was removed by hand`);
       else if (current.includes(name)) continue;
@@ -189,8 +196,12 @@ export function hasCorrectionComment(comments, correction) {
   );
 }
 
+const NO_LONGER_ELIGIBLE = 'no longer an open issue of the owner that needs triage: it changed since the run listed its candidates';
+
 // Pure: decides what to do with the agent's requests. One entry per request, in order.
-export function decideTriage({ items, candidates, allowed, dryRun, detection, runUrl = '' }) {
+// `earlier`: the numbers that were candidates when the run prepared. One of them missing from `candidates` stopped
+// being eligible during the run (closed, label gone), which is no error of the agent: the rejection is marked `neutral`.
+export function decideTriage({ items, candidates, allowed, dryRun, detection, runUrl = '', earlier = [] }) {
   const verdict = String(detection ?? '').trim();
   if (verdict !== CLEAN_DETECTION) {
     const reason = `threat detection verdict is "${verdict || 'missing'}", not "${CLEAN_DETECTION}"`;
@@ -200,10 +211,12 @@ export function decideTriage({ items, candidates, allowed, dryRun, detection, ru
   const seen = new Set();
   return items.map((item) => {
     const number = asNumber(item.issue);
+    if (number !== null && seen.has(number)) return { issue: number, status: 'rejected', reason: 'a second request for the same issue' };
+    if (number !== null) seen.add(number);
     const candidate = number === null ? undefined : byNumber.get(number);
+    const validLabels = requestedLabels(item).every(([family, names]) => names.every((name) => isNameableLabel(family, name, allowed)));
+    if (!candidate && earlier.includes(number) && validLabels) return { issue: number, status: 'rejected', neutral: true, reason: NO_LONGER_ELIGIBLE };
     if (!candidate) return { issue: number, status: 'rejected', reason: 'not an open issue of the owner that needs triage' };
-    if (seen.has(number)) return { issue: number, status: 'rejected', reason: 'a second request for the same issue' };
-    seen.add(number);
     const plan = planLabels({ candidate, request: item, allowed });
     return {
       issue: number,
@@ -431,11 +444,12 @@ export function apply(agentOutputPath, outDir, candidatesPath) {
     const parsed = JSON.parse(readFileSync(agentOutputPath, 'utf8'));
     const items = (parsed.items ?? []).filter((item) => item.type === TRIAGE_TYPE);
     requested = items.length;
-    const { candidates, allowed } = refreshCandidates(environment, readCandidateNumbers(candidatesPath));
-    const planned = decideTriage({ items, candidates, allowed, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
+    const earlier = readCandidateNumbers(candidatesPath);
+    const { candidates, allowed } = refreshCandidates(environment, earlier);
+    const planned = decideTriage({ items, candidates, allowed, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl, earlier });
     for (const action of planned) {
       if (action.status !== 'apply') {
-        results.push({ issue: action.issue, status: action.status, adds: action.adds, removes: action.removes, correction: action.correction, reason: action.reason, rejected: action.rejected });
+        results.push({ issue: action.issue, status: action.status, adds: action.adds, removes: action.removes, correction: action.correction, reason: action.reason, neutral: action.neutral, rejected: action.rejected });
         continue;
       }
       const record = execute(action, repository);
@@ -449,16 +463,19 @@ export function apply(agentOutputPath, outDir, candidatesPath) {
   const countOf = (status) => results.filter((r) => r.status === status).length;
   const counts = { requested, applied: countOf('applied'), dryRun: countOf('dry-run'), rejected: countOf('rejected'), failed: countOf('failed') };
   // A run in which the agent asked and everything was refused is not a clean success.
+  // The exception is a run whose every rejection is neutral: the issues stopped being eligible while the run was going.
   const allRejected = requested > 0 && counts.rejected === requested;
-  if (allRejected) failed = true;
+  const onlyNeutral = allRejected && results.every((r) => r.neutral);
+  if (allRejected && !onlyNeutral) failed = true;
   writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, counts, results }, null, 2));
   const lines = results.map((r) => `- ${r.status}${r.issue ? ` #${r.issue}` : ''}${r.adds?.length ? ` add ${r.adds.join(', ')}` : ''}${r.removes?.length ? ` remove ${r.removes.join(', ')}` : ''}${r.reason || r.error ? `: ${r.reason ?? r.error}` : ''}${r.rejected?.length ? ` (refused: ${r.rejected.join('; ')})` : ''}`);
   const verdict = [
-    counts.rejected > 0 ? `**${counts.rejected} of ${counts.requested} request(s) rejected.**${allRejected ? ' Every request was rejected.' : ''}` : '',
+    counts.rejected > 0 ? `**${counts.rejected} of ${counts.requested} request(s) rejected.**${allRejected ? (onlyNeutral ? ' Every request was for an issue that stopped being eligible during the run; nothing was written.' : ' Every request was rejected.') : ''}` : '',
     counts.failed > 0 ? `**${counts.failed} step(s) failed.**` : '',
   ].filter(Boolean);
   summarise(`## Issue triage: actions${dryRun ? ' (dry run)' : ''}\n${verdict.length ? `${verdict.join(' ')}\n\n` : ''}${lines.length ? lines.join('\n') : '- none requested'}\n`);
-  if (allRejected) console.log('::error::every triage request was rejected, see the step summary');
+  if (onlyNeutral) console.log('::notice::every triage request was for an issue that is no longer eligible, nothing to do, see the step summary');
+  else if (allRejected) console.log('::error::every triage request was rejected, see the step summary');
   else if (counts.rejected > 0) console.log(`::warning::${counts.rejected} of ${counts.requested} triage request(s) rejected, see the step summary`);
   if (failed) process.exitCode = 1;
 }

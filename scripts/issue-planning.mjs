@@ -422,11 +422,13 @@ const CONCLUSIONS = Object.freeze(['success', 'failure', 'cancelled', 'skipped',
 // With no run to read, dryRuns and unreadable (counts of the week's runs that were skipped) say why: only dry runs
 // existed, which is not the same as "not run".
 export function upstreamStatus(run, { dryRun = false, dryRuns = 0, unreadable = 0 } = {}) {
-  if (!run && dryRuns > 0) return { found: false, dryRunsOnly: true, line: unreadable > 0 ? 'only dry or unreadable runs this week' : 'only dry runs this week' };
-  if (!run && unreadable > 0) return { found: false, dryRunsOnly: false, line: 'only unreadable runs this week' };
+  if (!run && dryRuns > 0) return { found: false, line: unreadable > 0 ? 'only dry or unreadable runs this week' : 'only dry runs this week' };
+  if (!run && unreadable > 0) return { found: false, line: 'only unreadable runs this week' };
   if (!run) return { found: false, line: 'not run this week' };
   const conclusion = run.conclusion == null ? 'in progress' : CONCLUSIONS.includes(run.conclusion) ? run.conclusion : 'other';
-  return { found: true, conclusion, dryRun: dryRun === true, line: dryRun === true ? `${conclusion}, dry run` : conclusion };
+  // A picked run is not the whole week when a run next to it could not be classified: say so.
+  const notRead = unreadable > 0 ? `, ${unreadable} ${unreadable === 1 ? 'run' : 'runs'} not read (artifact list unreadable)` : '';
+  return { found: true, conclusion, dryRun: dryRun === true, line: `${dryRun === true ? `${conclusion}, dry run` : conclusion}${notRead}` };
 }
 
 // The watch artifact exists only when the external-blockers `agent` job ran. jobs: the run's jobs (name, conclusion).
@@ -569,9 +571,10 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...bullets(null, facts.closed.items, (item) => `${ref(item)}: ${safe(item.class)}`),
     ...bullets('reported closed, but open', facts.closed.reportedClosedButOpen, (number) => ref({ number, title: titleOf(number) })),
   ]);
-  // Without a live run to read, an empty list does not mean nothing was resolved. The plain line is no bullet, so it counts as no item.
-  const resolvedNote = upstream.externalBlockers.found === false && upstream.externalBlockers.line.startsWith('only ') ? [`none read: ${upstream.externalBlockers.line}, see Upstream runs`] : [];
-  section('Resolved external blockers', [...bullets(null, facts.resolved, ref), ...(facts.resolved.length === 0 ? resolvedNote : [])]);
+  // Without a live run to read, the list holds only what the events found, empty or not: the note says so. The plain
+  // line is no bullet, so it counts as no item.
+  const resolvedNote = upstream.externalBlockers.found === false && upstream.externalBlockers.line.startsWith('only ') ? [`no run read: ${upstream.externalBlockers.line}, see Upstream runs`] : [];
+  section('Resolved external blockers', [...bullets(null, facts.resolved, ref), ...resolvedNote]);
   section('Needs the owner', [
     ...bullets('needs-human-decision', needs.needsHumanDecision, ref),
     ...bullets('agent-ready candidate', needs.agentReadyCandidates, ref),
@@ -1308,8 +1311,10 @@ function hasDryRunMarker({ repository, runId }) {
 
 // The newest external-blockers run of the week that is not a dry run. A dry run changed nothing and resolved nothing, so
 // its empty result must not stand for the week. A run whose artifact list cannot be read is neither: it is not picked and
-// is counted, so the report can say so. Both counts are of the runs skipped. An expired marker (about 90 days, ADR-0018
-// amendment of #328) leaves the list, so a dry run that old would look live; a run of this week is never that old.
+// is counted, so the report can say so, also when a run is picked. Both counts are of the runs skipped. An expired marker
+// leaves the list, so a dry run that old would look live (ADR-0018, amendments of #308 and #328). The marker keeps
+// `vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '90'` days, so a run of the reported week is never that old only while
+// that variable is unset or at least about 8 days.
 export function findExternalBlockersRun({ repository, window }) {
   let dryRuns = 0;
   let unreadable = 0;

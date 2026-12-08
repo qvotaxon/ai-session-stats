@@ -843,6 +843,15 @@ test('#344: a mixed run, one request applied and one all-invalid, exits 0 with t
   assert.match(result.summary, /rejected #8/);
 });
 
+test('#344: a request that names no label at all is not rejected: applied with nothing added, exit 0', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7, { type_label: '' })] });
+  assert.equal(result.exitCode ?? 0, 0);
+  assert.equal(result.actions.results[0].status, 'applied');
+  assert.equal(labelWrites(result.calls).length, 0);
+  const [action] = decideTriage({ items: [request()], candidates: [candidate()], allowed, dryRun: true, detection: 'success' });
+  assert.equal(action.status, 'dry-run');
+});
+
 test('#344: a dry run rejects an all-invalid request too', () => {
   const [action] = decideTriage({ items: [request({ type_label: 'type:nonexistent' })], candidates: [candidate()], allowed, dryRun: true, detection: 'success' });
   assert.equal(action.status, 'rejected');

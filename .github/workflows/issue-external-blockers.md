@@ -81,7 +81,7 @@ jobs:
           if-no-files-found: ignore
       # Only the script decides dry or live (resolveDryRun); expressions here compare strings case-insensitively and could
       # disagree with it. A run with this marker never counts as the last successful run (sinceDate). 90 days is the maximum
-      # retention; an expired artifact is still listed.
+      # retention; an expired artifact leaves the list and its download returns 404 (measured 2026-12-07, see the ADR-0018 amendment of #328).
       - name: Mark a dry run, so the next run's release window skips it
         if: steps.upstream.outputs.dry_run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

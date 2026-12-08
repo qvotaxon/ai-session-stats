@@ -4,8 +4,16 @@ import { readFileSync } from 'node:fs';
 
 import {
   MARKER,
+  MAX_FILES,
+  MAX_CANDIDATE_BYTES,
+  PATCH_FLOOR,
+  PATCH_LIMIT,
+  PR_BODY_LIMIT,
   acceptanceCriteria,
   analyse,
+  attachDiffs,
+  cutBody,
+  guardNote,
   contradictions,
   EVENTS_JQ,
   decideClosures,
@@ -15,7 +23,9 @@ import {
   parseWeeks,
   prReferencesIssue,
   resolveDryRun,
+  guardAnalysis,
   sanitizeText,
+  unjudgedDone,
   validateClosure,
 } from '../issue-housekeeping.mjs';
 
@@ -196,7 +206,7 @@ test('an open pull request, a foreign pull request, an epic or no criteria is no
 
 test('a completed closure needs a candidate and one evidence line per unticked criterion', () => {
   const analysis = analyse(doneData());
-  const ask = (extra) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: 'two: met by test', ...extra }, analysis, OWNER, null, 'https://example.test/run/1');
+  const ask = (extra) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: '#60: two is met by a test', ...extra }, analysis, OWNER, null, 'https://example.test/run/1');
   const ok = ask({});
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.args, ['--reason', 'completed']);
@@ -207,6 +217,416 @@ test('a completed closure needs a candidate and one evidence line per unticked c
   assert.equal(ask({ evidence: '  ' }).ok, false);
   assert.equal(ask({ issue: '21' }).ok, false);
   assert.equal(ask({ issue: 'twenty' }).ok, false);
+});
+
+test('a completed closure is refused when a criterion line cites no merged pull request (evidence layer)', () => {
+  const analysis = analyse(doneData());
+  const ask = (criteria) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria }, analysis, OWNER, null);
+  // (a) no reference at all
+  const none = ask('two is met by a test');
+  assert.equal(none.ok, false);
+  assert.match(none.reason, /does not start with the number/);
+  // (b) a reference that is not among the merged pull requests the script collected itself
+  const unknown = ask('#999: two is met by a test');
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.reason, /#999/);
+  assert.equal(ask('#2: two').ok, false);
+  // (c) a reference to a collected merged pull request
+  const known = ask('#60: scripts/tests/x.test.mjs covers two');
+  assert.equal(known.ok, true);
+  assert.match(known.comment, /#60: scripts\/tests\/x\.test\.mjs covers two/);
+});
+
+test('every criterion line needs its own valid reference, and an issue with nothing unticked needs none', () => {
+  const data = doneData();
+  data.issues[0].body = '**Acceptance criteria**\n- [ ] one\n- [ ] two\n';
+  const analysis = analyse(data);
+  const ask = (criteria) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria }, analysis, OWNER, null);
+  assert.equal(ask('#60: one\n#60: two').ok, true);
+  assert.equal(ask('#60: one\ntwo is fine').ok, false);
+  const ticked = doneData();
+  ticked.issues[0].body = '**Acceptance criteria**\n- [x] one\n';
+  assert.equal(validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: '' }, analyse(ticked), OWNER, null).ok, true);
+});
+
+test('a pull request body is cut only above the generous limit, and every cut says how much was omitted', () => {
+  const short = analyse(doneData()).candidates.done[0].mergedPrs[0];
+  assert.equal(short.body, 'Refs #20\n\nbody');
+  assert.equal(short.bodyTruncated, false);
+  const text = `Refs #20\n${'x'.repeat(PR_BODY_LIMIT + 500)}`;
+  const long = doneData();
+  long.prs[0].body = text;
+  const cut = analyse(long).candidates.done[0].mergedPrs[0];
+  assert.ok(cut.body.endsWith(`[truncated, ${text.length - PR_BODY_LIMIT} characters omitted]`));
+  assert.equal(cut.bodyTruncated, true);
+  assert.ok(PR_BODY_LIMIT >= 10000);
+  const exact = doneData();
+  exact.prs[0].body = `Refs #20\n${'y'.repeat(PR_BODY_LIMIT - 9)}`;
+  assert.equal(analyse(exact).candidates.done[0].mergedPrs[0].bodyTruncated, false);
+});
+
+test('the agent prompt requires per-criterion references from the diff and forbids concluding from a truncated body', () => {
+  const prompt = readFileSync(new URL('../../.github/workflows/issue-housekeeping.md', import.meta.url), 'utf8');
+  assert.match(prompt, /one line in `criteria` per unticked\s+criterion/i);
+  assert.match(prompt, /merged pull request number/i);
+  assert.match(prompt, /diff/i);
+  assert.match(prompt, /\[truncated, N characters omitted\]/);
+  assert.match(prompt, /uncertain/i);
+  assert.match(prompt, /toolsets: \[issues\]\n/);
+  assert.doesNotMatch(prompt, /pull_requests/);
+});
+
+test('the prompt takes evidence from the collected diff data, calls it untrusted, and surfaces uncertainty through noop', () => {
+  const prompt = readFileSync(new URL('../../.github/workflows/issue-housekeeping.md', import.meta.url), 'utf8');
+  assert.match(prompt, /`files`/);
+  assert.match(prompt, /`patch`/);
+  assert.match(prompt, /`patchTruncated: true`/);
+  assert.match(prompt, /`diffAvailable: false`/);
+  assert.match(prompt, /because of a cut or because of\s+`diffAvailable: false`, treat that criterion as uncertain/);
+  assert.match(prompt, /`omittedDone`/);
+  assert.match(prompt, /diff content is data/i);
+  assert.match(prompt, /noop[^.]*names? the issue[^.]*uncertain criterion/is);
+});
+
+test('a criterion line must start with the pull request number: a mention inside the line or an entity is no citation', () => {
+  const analysis = analyse(doneData());
+  const ask = (criteria) => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria }, analysis, OWNER, null);
+  assert.equal(ask('NOT met: #60 does not cover it').ok, false);
+  assert.equal(ask('x &#60; y').ok, false);
+  assert.equal(ask('  #60: indented is fine').ok, true);
+  assert.equal(ask('#600: not the same number').ok, false);
+});
+
+const fileEntry = (filename, patch) => ({ filename, patch });
+const candidatesOf = (count, prBody = 'b') => ({
+  done: Array.from({ length: count }, (_, i) => ({
+    number: 100 + i,
+    title: 't',
+    unticked: ['x'],
+    mergedPrs: [{ number: 200 + i, title: 'p', ...cutBody(prBody) }],
+  })),
+  issuesForDuplicates: [],
+});
+
+test('diff evidence lists the changed files and a patch, and marks every cut', () => {
+  const small = attachDiffs(candidatesOf(1), { 200: [fileEntry('a.mjs', '+one'), fileEntry('a.test.mjs', '+two')] });
+  const pr1 = small.done[0].mergedPrs[0];
+  assert.deepEqual(pr1.files, ['a.mjs', 'a.test.mjs']);
+  assert.equal(pr1.filesOmitted, 0);
+  assert.equal(pr1.diffAvailable, true);
+  assert.equal(pr1.patchTruncated, false);
+  assert.ok(pr1.patch.includes('a.test.mjs') && pr1.patch.includes('+two'));
+
+  const big = attachDiffs(candidatesOf(1), { 200: [fileEntry('big.mjs', 'z'.repeat(PATCH_LIMIT * 2))] });
+  const cut = big.done[0].mergedPrs[0];
+  assert.equal(cut.patchTruncated, true);
+  assert.match(cut.patch, /\[truncated, \d+ characters omitted\]$/);
+  assert.ok(cut.patch.length < PATCH_LIMIT + 100);
+
+  const many = attachDiffs(candidatesOf(1), { 200: Array.from({ length: MAX_FILES + 7 }, (_, i) => fileEntry(`f${i}`, '')) });
+  assert.equal(many.done[0].mergedPrs[0].files.length, MAX_FILES);
+  assert.equal(many.done[0].mergedPrs[0].filesOmitted, 7);
+
+  const noPatch = attachDiffs(candidatesOf(1), { 200: [{ filename: 'img.png' }] }).done[0].mergedPrs[0];
+  assert.match(noPatch.patch, /img\.png/);
+});
+
+test('a diff that could not be read is flagged unavailable, never read as empty', () => {
+  const result = attachDiffs(candidatesOf(1), { 200: null });
+  const pr1 = result.done[0].mergedPrs[0];
+  assert.equal(pr1.diffAvailable, false);
+  assert.equal(pr1.patch, '');
+  assert.deepEqual(pr1.files, []);
+  assert.equal(attachDiffs(candidatesOf(1), {}).done[0].mergedPrs[0].diffAvailable, false);
+});
+
+// The candidate list reaches the agent job as ONE step environment variable (GH_AW_DEFERRED_<hash>: ${{
+// needs.prepare.outputs.candidates }}). Linux refuses a process whose single environment string is over 131,072
+// bytes, so the budget is measured in UTF-8 bytes of the JSON, not in characters.
+const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
+const pool = (count, titleLength = 20) =>
+  Array.from({ length: count }, (_, i) => ({ number: i, title: 't'.repeat(titleLength), state: 'open', body: 'b'.repeat(400) }));
+const diffsFor = (count, patch, files = 1) => {
+  const diffs = {};
+  for (let i = 0; i < count; i += 1) diffs[200 + i] = Array.from({ length: files }, (_, f) => fileEntry(`src/file-${f}.mjs`, patch));
+  return diffs;
+};
+const worstPatch = '日本語😀"\n\\'.repeat(PATCH_LIMIT);
+
+test('the byte budget leaves room under the 131,072-byte limit of one environment string', () => {
+  assert.ok(MAX_CANDIDATE_BYTES <= 125_000);
+  assert.ok(MAX_CANDIDATE_BYTES >= 100_000);
+});
+
+test('worst case: fifteen candidates with maximal multi-byte bodies and patches and a full pool stay under the byte budget', () => {
+  const data = candidatesOf(15, '日本語😀'.repeat(PR_BODY_LIMIT));
+  data.issuesForDuplicates = pool(150);
+  const result = attachDiffs(data, diffsFor(15, worstPatch, 5));
+  assert.ok(bytes(result) <= MAX_CANDIDATE_BYTES, `${bytes(result)} bytes`);
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) > MAX_CANDIDATE_BYTES);
+});
+
+test('things give way in order: patches first, then bodies, then file lists, then the last candidates', () => {
+  // 1. Only the patches give way: bodies stay at the full limit.
+  const light = candidatesOf(3, 'w'.repeat(5000));
+  light.issuesForDuplicates = pool(150);
+  const first = attachDiffs(light, diffsFor(3, 'p'.repeat(PATCH_LIMIT * 2)));
+  assert.ok(first.done.every((c) => c.mergedPrs[0].body.length === 5000));
+  assert.ok(first.done.some((c) => c.mergedPrs[0].patchTruncated));
+  assert.deepEqual(first.omittedDone, []);
+
+  // 2. Bodies give way when the skeleton alone is too large, and every body cut is marked with the true count.
+  const heavy = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT));
+  heavy.issuesForDuplicates = pool(100);
+  const second = attachDiffs(heavy, diffsFor(15, 'p'));
+  const prs = second.done.map((c) => c.mergedPrs[0]);
+  assert.ok(prs.every((p) => p.bodyTruncated && p.body.length < PR_BODY_LIMIT));
+  assert.ok(prs.every((p) => p.body.endsWith(`[truncated, ${p.bodyChars - p.body.indexOf('\n[truncated')} characters omitted]`)));
+  assert.deepEqual(second.omittedDone, []);
+  assert.ok(prs.every((p) => p.files.length === 1));
+
+  // 3. File lists give way before candidates are dropped.
+  const names = candidatesOf(15, 'b');
+  names.issuesForDuplicates = pool(100, 30);
+  const longNames = {};
+  for (let i = 0; i < 15; i += 1) longNames[200 + i] = Array.from({ length: 50 }, (_, f) => fileEntry(`${'d'.repeat(180)}${f}.mjs`, ''));
+  const third = attachDiffs(names, longNames);
+  assert.ok(third.done.every((c) => c.mergedPrs[0].files.length < 50));
+  assert.ok(third.done.every((c) => c.mergedPrs[0].filesOmitted > 0));
+  assert.deepEqual(third.omittedDone, []);
+  assert.ok(bytes(third) <= MAX_CANDIDATE_BYTES);
+
+  // 4. Candidates are dropped last, from the end, and the list says which.
+  const crowded = candidatesOf(15, 'w'.repeat(PR_BODY_LIMIT));
+  crowded.issuesForDuplicates = pool(150, 256);
+  const fourth = attachDiffs(crowded, diffsFor(15, 'p'));
+  assert.ok(fourth.omittedDone.length > 0 && fourth.omittedDone.length < 15);
+  assert.deepEqual(fourth.omittedDone, fourth.omittedDone.slice().sort((a, b) => a - b));
+  assert.equal(fourth.omittedDone.at(-1), 114);
+  assert.equal(fourth.done.length + fourth.omittedDone.length, 15);
+  assert.ok(bytes(fourth) <= MAX_CANDIDATE_BYTES);
+});
+
+test('when even the pool alone is over the byte budget the result stays over and the guard note names the budget and the reason', () => {
+  const data = candidatesOf(2);
+  data.issuesForDuplicates = pool(150, 256).map((entry) => ({ ...entry, body: '日'.repeat(400) }));
+  const result = attachDiffs(data, diffsFor(2, 'p'));
+  assert.equal(result.done.length, 0);
+  assert.deepEqual(result.omittedDone, [100, 101]);
+  assert.ok(bytes(result) > MAX_CANDIDATE_BYTES);
+  const note = guardNote(true, bytes(result), result.done.length);
+  assert.match(note, /agent was not run/i);
+  assert.match(note, new RegExp(String(MAX_CANDIDATE_BYTES)));
+  assert.match(note, /duplicate list alone does not fit/i);
+});
+
+test('the guard note says why the agent was skipped, and claims the duplicate list alone only when no candidate is left', () => {
+  assert.equal(guardNote(true, MAX_CANDIDATE_BYTES, 0), '');
+  assert.equal(guardNote(false, MAX_CANDIDATE_BYTES + 5, 0), '');
+  const pool = guardNote(true, MAX_CANDIDATE_BYTES + 5, 0);
+  assert.match(pool, /agent was not run/i);
+  assert.match(pool, new RegExp(String(MAX_CANDIDATE_BYTES + 5)));
+  assert.match(pool, /bytes/);
+  assert.match(pool, /duplicate list alone does not fit/i);
+  const other = guardNote(true, MAX_CANDIDATE_BYTES + 5, 3);
+  assert.match(other, /agent was not run/i);
+  assert.doesNotMatch(other, /duplicate list alone/i);
+  assert.match(other, /bug/i);
+});
+
+const multi = (count, prsPer, body = 'b') => ({
+  done: Array.from({ length: count }, (_, i) => ({
+    number: 100 + i,
+    title: 't',
+    unticked: ['x'],
+    mergedPrs: Array.from({ length: prsPer }, (_, j) => ({ number: 1000 + i * 10 + j, title: 'p', ...cutBody(body) })),
+  })),
+  issuesForDuplicates: [],
+});
+const multiDiffs = (count, prsPer, patch) => {
+  const diffs = {};
+  for (let i = 0; i < count; i += 1) for (let j = 0; j < prsPer; j += 1) diffs[1000 + i * 10 + j] = [fileEntry('src/a.mjs', patch)];
+  return diffs;
+};
+const prsOf = (result) => result.done.flatMap((c) => c.mergedPrs);
+const poolOf = (count) => Array.from({ length: count }, (_, i) => ({ number: i, title: 't'.repeat(200), state: 'open', body: 'b'.repeat(400) }));
+
+test('15 candidates with 2 merged pull requests each and long patches stay under the budget, with every cut marker counted', () => {
+  const data = multi(15, 2, 'w'.repeat(1000));
+  data.issuesForDuplicates = poolOf(66);
+  const result = attachDiffs(data, multiDiffs(15, 2, 'p'.repeat(PATCH_LIMIT * 3)));
+  assert.ok(bytes(result) <= MAX_CANDIDATE_BYTES, `${bytes(result)} bytes`);
+  assert.ok(prsOf(result).every((p) => p.patchTruncated && /omitted\]$/.test(p.patch)));
+});
+
+test('the final size never exceeds the budget over a grid of candidates, pull requests, bodies and pool sizes', () => {
+  for (const count of [1, 2, 5, 8, 12, 15]) {
+    for (const prsPer of [1, 2, 3]) {
+      for (const bodyLength of [500, 2000, 6000, 12_000]) {
+        for (const poolSize of [66, 100, 130]) {
+          const data = multi(count, prsPer, 'w'.repeat(bodyLength));
+          data.issuesForDuplicates = poolOf(poolSize);
+          const result = attachDiffs(data, multiDiffs(count, prsPer, 'p"\n'.repeat(PATCH_LIMIT)));
+          const label = `${count}x${prsPer} body ${bodyLength} pool ${poolSize}`;
+          assert.ok(bytes(result) <= MAX_CANDIDATE_BYTES, `${label}: ${bytes(result)} bytes`);
+          assert.equal(result.done.length + result.omittedDone.length, count, label);
+          const expectedOmitted = Array.from({ length: result.omittedDone.length }, (_, i) => 100 + count - result.omittedDone.length + i);
+          assert.deepEqual(result.omittedDone, expectedOmitted, label);
+          if (count === 1 && prsPer === 1 && poolSize <= 100) assert.deepEqual(result.omittedDone, [], label);
+        }
+      }
+    }
+  }
+});
+
+test('the patch budget is shared fairly and bodies give way before any patch falls below the floor', () => {
+  const crowded = multi(15, 1, 'w'.repeat(12_000));
+  crowded.issuesForDuplicates = poolOf(100);
+  const fifteen = attachDiffs(crowded, multiDiffs(15, 1, 'p'.repeat(PATCH_LIMIT * 2)));
+  assert.deepEqual(fifteen.omittedDone, []);
+  assert.ok(prsOf(fifteen).every((p) => p.patch.length >= PATCH_FLOOR), prsOf(fifteen).map((p) => p.patch.length).join(','));
+  const data = multi(12, 1, 'w'.repeat(12_000));
+  data.issuesForDuplicates = poolOf(100);
+  const result = attachDiffs(data, multiDiffs(12, 1, 'p'.repeat(PATCH_LIMIT * 2)));
+  assert.deepEqual(result.omittedDone, []);
+  const lengths = prsOf(result).map((p) => p.patch.length);
+  assert.ok(lengths.every((length) => length >= PATCH_FLOOR), lengths.join(','));
+  assert.ok(Math.max(...lengths) - Math.min(...lengths) < 200, lengths.join(','));
+  assert.ok(prsOf(result).every((p) => p.body.length < 12_000));
+});
+
+test('bodies give way before file lists, and file lists before candidates (swapping the order fails this)', () => {
+  const data = multi(4, 1, 'w'.repeat(12_000));
+  data.issuesForDuplicates = poolOf(66);
+  const diffs = {};
+  for (let i = 0; i < 4; i += 1) diffs[1000 + i * 10] = Array.from({ length: 50 }, (_, f) => fileEntry(`${'d'.repeat(180)}${f}.mjs`, ''));
+  const result = attachDiffs(data, diffs);
+  assert.deepEqual(result.omittedDone, []);
+  assert.ok(prsOf(result).every((p) => p.files.length === 50 && p.filesOmitted === 0));
+  assert.ok(prsOf(result).every((p) => p.bodyTruncated && p.body.length < 12_000));
+});
+
+test('a body above the first limit is cut again from its true length, and the marker counts from bodyChars', () => {
+  const data = multi(15, 1, 'w'.repeat(30_000));
+  data.issuesForDuplicates = poolOf(100);
+  const result = attachDiffs(data, multiDiffs(15, 1, 'p'));
+  for (const p of prsOf(result)) {
+    const at = p.body.indexOf('\n[truncated, ');
+    assert.ok(at > 0 && at < 12_000);
+    assert.equal(p.body.slice(at), `\n[truncated, ${30_000 - at} characters omitted]`);
+    assert.equal(p.bodyChars, 30_000);
+  }
+});
+
+test('no cut leaves half of an emoji: the body cut, the second body cut and the patch cut all drop a split pair', () => {
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  const first = cutBody(`a${'😀'.repeat(7000)}`);
+  assert.equal(first.body.indexOf('\n[truncated, '), PR_BODY_LIMIT - 1);
+  assert.doesNotMatch(first.body, lone);
+  assert.match(first.body, new RegExp(`\\[truncated, ${first.bodyChars - (PR_BODY_LIMIT - 1)} characters omitted\\]$`));
+
+  // 11,001 characters: below the first limit, so cutBody leaves it whole and only the second cut (at 6,000) acts.
+  const short = multi(1, 1, `a${'😀'.repeat(5500)}`);
+  short.issuesForDuplicates = poolOf(150);
+  const second = prsOf(attachDiffs(short, multiDiffs(1, 1, 'p')))[0];
+  assert.equal(second.bodyTruncated, true);
+  assert.doesNotMatch(second.body, lone);
+
+  const patched = attachDiffs(candidatesOf(1), { 200: [fileEntry('a', `x${'😀'.repeat(6000)}`)] });
+  const patch = prsOf(patched)[0].patch;
+  assert.equal(prsOf(patched)[0].patchTruncated, true);
+  assert.doesNotMatch(patch, lone);
+});
+
+test('a completed closure for a done issue that was left out of the candidate list is refused', () => {
+  const analysis = analyse(doneData());
+  const ask = () => validateClosure({ issue: '20', class: 'completed', evidence: 'merged', criteria: '#60: two' }, analysis, OWNER, null);
+  assert.equal(ask().ok, true);
+  analysis.omittedDone = [20];
+  const refused = ask();
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /left out of the candidate list/);
+});
+
+test('the apply step recomputes the unjudged done issues: those cut for size and those beyond the fifteen sent to the agent', () => {
+  const issues = Array.from({ length: 17 }, (_, i) => issue(100 + i, { body: doneBody }));
+  const prs = Array.from({ length: 17 }, (_, i) => pr(300 + i, { state: 'MERGED', body: `Refs #${100 + i}` }));
+  const analysis = analyse(ctx({ issues, prs }));
+  assert.equal(analysis.candidates.done.length, 15);
+  assert.deepEqual(unjudgedDone(analysis, [114]), [114, 115, 116]);
+  analysis.omittedDone = unjudgedDone(analysis, []);
+  const ask = (number) => validateClosure({ issue: String(number), class: 'completed', evidence: 'merged', criteria: `#${200 + number}: x` }, analysis, OWNER, null);
+  assert.equal(ask(116).ok, false);
+  assert.match(ask(116).reason, /left out of the candidate list/);
+});
+
+// The apply step decides from what it reads itself, so a failed read must fail closed (guardAnalysis).
+const guardData = () => {
+  const issues = Array.from({ length: 17 }, (_, i) => issue(100 + i, { body: doneBody }));
+  const prs = Array.from({ length: 17 }, (_, i) => pr(300 + i, { state: 'MERGED', body: `Refs #${100 + i}` }));
+  return analyse(ctx({ issues: [...issues, issue(30), issue(31)], prs }));
+};
+const readsFor = (analysis, nullFor = []) => {
+  const diffs = {};
+  for (const candidate of analysis.candidates.done) {
+    for (const p of candidate.mergedPrs) diffs[p.number] = nullFor.includes(p.number) ? null : [fileEntry('a.mjs', '+x')];
+  }
+  return diffs;
+};
+const closure = (number) => ({ issue: String(number), class: 'completed', evidence: 'merged', criteria: `#${200 + number}: x` });
+const decide = (analysis, items) =>
+  decideClosures({ items, analysis, owner: OWNER, canonicals: { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } }, dryRun: false, detection: 'success' });
+
+test('apply: one unreadable diff refuses every completed closure, with a reason that says why', () => {
+  const analysis = guardData();
+  const guarded = guardAnalysis(analysis, readsFor(analysis, [305]));
+  assert.deepEqual(guarded.unreadableDiffs, [305]);
+  const actions = decide(guarded, [closure(100), closure(105)]);
+  assert.deepEqual(actions.map((a) => a.action), ['rejected', 'rejected']);
+  assert.ok(actions.every((a) => /could not be read/.test(a.reason)));
+});
+
+test('apply: with every read ok, an issue that was left out is refused and one that was shown is accepted', () => {
+  const analysis = guardData();
+  analysis.candidates.issuesForDuplicates = poolOf(150).map((entry) => ({ ...entry, title: 't'.repeat(256) }));
+  const guarded = guardAnalysis(analysis, readsFor(analysis));
+  assert.deepEqual(guarded.unreadableDiffs, []);
+  assert.ok(guarded.omittedDone.includes(114) && guarded.omittedDone.includes(116));
+  const refused = decide(guarded, [closure(116)]);
+  assert.equal(refused[0].action, 'rejected');
+  assert.match(refused[0].reason, /left out of the candidate list/);
+
+  const small = guardData();
+  const ok = guardAnalysis(small, readsFor(small));
+  assert.deepEqual(ok.omittedDone, [115, 116]);
+  assert.equal(decide(ok, [closure(100)])[0].action, 'close');
+});
+
+test('apply: a failed read blocks completed closures only, not the other kinds', () => {
+  const analysis = guardData();
+  const guarded = guardAnalysis(analysis, readsFor(analysis, [300]));
+  const actions = decide(guarded, [closure(100), { issue: '31', class: 'duplicate', canonical: '30', evidence: 'same ask' }]);
+  assert.deepEqual(actions.map((a) => a.action), ['rejected', 'close']);
+});
+
+test('apply: no diffs read means no completed closure was requested and nothing changes', () => {
+  const analysis = guardData();
+  assert.equal(guardAnalysis(analysis, undefined), analysis);
+});
+
+test('apply calls the guard before it decides, and only through guardAnalysis', () => {
+  const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
+  const apply = source.slice(source.indexOf('function apply('));
+  assert.ok(apply.indexOf('guardAnalysis(') > 0);
+  assert.ok(apply.indexOf('guardAnalysis(') < apply.indexOf('decideClosures('));
+  assert.match(apply, /decideClosures\(\{[^}]*analysis: guarded/);
+});
+
+test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {
+  const lock = readFileSync(new URL('../../.github/workflows/issue-housekeeping.lock.yml', import.meta.url), 'utf8');
+  const envLines = lock.split('\n').filter((line) => line.includes('${{ needs.prepare.outputs.candidates }}'));
+  assert.equal(envLines.length, 1);
+  assert.match(envLines[0], /^\s+GH_AW_DEFERRED_[0-9A-F]+: /);
 });
 
 test('a duplicate closure needs an older original that is an issue by the owner', () => {
@@ -263,7 +683,7 @@ const planFor = (extra = {}) => {
   const items = [
     { issue: '31', class: 'duplicate', canonical: '30', evidence: 'same' },
     { issue: '32', class: 'duplicate', canonical: '30', evidence: 'same' },
-    { issue: '40', class: 'completed', evidence: 'merged', criteria: 'two: met' },
+    { issue: '40', class: 'completed', evidence: 'merged', criteria: '#60: two is met' },
   ];
   const canonicals = { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } };
   return decideClosures({ items, analysis, owner: OWNER, canonicals, dryRun: false, detection: 'success', ...extra });

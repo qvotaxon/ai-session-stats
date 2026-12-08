@@ -427,7 +427,7 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
 // A dry run changed nothing, so the next run must still look at the releases it covered. The apply-upstream job uploads an
 // artifact with this name only when this script itself decided the run is dry (output `dry_run`), so resolveDryRun is the
 // only place that decides. GitHub expressions compare strings case-insensitively and would disagree with it on "False".
-// The artifact stays listed after it expires, so an old dry run is still recognised.
+// An expired artifact leaves the list (measured 2026-12-07), so an expired dry run is no longer recognised.
 export const DRY_RUN_ARTIFACT = 'external-blockers-dry-run';
 const RUNS_LOOKED_AT = 30;
 

@@ -1314,7 +1314,8 @@ function hasDryRunMarker({ repository, runId }) {
 // is counted, so the report can say so, also when a run is picked. Both counts are of the runs skipped. An expired marker
 // leaves the list, so a dry run that old would look live (ADR-0018, amendments of #308 and #328). The marker keeps
 // `vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '90'` days, so a run of the reported week is never that old only while
-// that variable is unset or at least about 8 days.
+// that variable is unset or at least 14 days: a later run inside the posting period (up to 7 days after the week ends)
+// can create the update, and the oldest run of the week is then up to 14 days old.
 export function findExternalBlockersRun({ repository, window }) {
   let dryRuns = 0;
   let unreadable = 0;

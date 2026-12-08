@@ -189,8 +189,12 @@ export function hasCorrectionComment(comments, correction) {
   );
 }
 
+const NO_LONGER_ELIGIBLE = 'no longer an open issue of the owner that needs triage: it changed since the agent ran';
+
 // Pure: decides what to do with the agent's requests. One entry per request, in order.
-export function decideTriage({ items, candidates, allowed, dryRun, detection, runUrl = '' }) {
+// `earlier`: the numbers that were candidates when the run prepared. One of them missing from `candidates` stopped
+// being eligible during the run (closed, label gone), which is no error of the agent: the rejection is marked `neutral`.
+export function decideTriage({ items, candidates, allowed, dryRun, detection, runUrl = '', earlier = [] }) {
   const verdict = String(detection ?? '').trim();
   if (verdict !== CLEAN_DETECTION) {
     const reason = `threat detection verdict is "${verdict || 'missing'}", not "${CLEAN_DETECTION}"`;
@@ -201,6 +205,7 @@ export function decideTriage({ items, candidates, allowed, dryRun, detection, ru
   return items.map((item) => {
     const number = asNumber(item.issue);
     const candidate = number === null ? undefined : byNumber.get(number);
+    if (!candidate && earlier.includes(number)) return { issue: number, status: 'rejected', neutral: true, reason: NO_LONGER_ELIGIBLE };
     if (!candidate) return { issue: number, status: 'rejected', reason: 'not an open issue of the owner that needs triage' };
     if (seen.has(number)) return { issue: number, status: 'rejected', reason: 'a second request for the same issue' };
     seen.add(number);
@@ -431,11 +436,12 @@ export function apply(agentOutputPath, outDir, candidatesPath) {
     const parsed = JSON.parse(readFileSync(agentOutputPath, 'utf8'));
     const items = (parsed.items ?? []).filter((item) => item.type === TRIAGE_TYPE);
     requested = items.length;
-    const { candidates, allowed } = refreshCandidates(environment, readCandidateNumbers(candidatesPath));
-    const planned = decideTriage({ items, candidates, allowed, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
+    const earlier = readCandidateNumbers(candidatesPath);
+    const { candidates, allowed } = refreshCandidates(environment, earlier);
+    const planned = decideTriage({ items, candidates, allowed, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl, earlier });
     for (const action of planned) {
       if (action.status !== 'apply') {
-        results.push({ issue: action.issue, status: action.status, adds: action.adds, removes: action.removes, correction: action.correction, reason: action.reason, rejected: action.rejected });
+        results.push({ issue: action.issue, status: action.status, adds: action.adds, removes: action.removes, correction: action.correction, reason: action.reason, neutral: action.neutral, rejected: action.rejected });
         continue;
       }
       const record = execute(action, repository);
@@ -449,16 +455,19 @@ export function apply(agentOutputPath, outDir, candidatesPath) {
   const countOf = (status) => results.filter((r) => r.status === status).length;
   const counts = { requested, applied: countOf('applied'), dryRun: countOf('dry-run'), rejected: countOf('rejected'), failed: countOf('failed') };
   // A run in which the agent asked and everything was refused is not a clean success.
+  // The exception is a run whose every rejection is neutral: the issues stopped being eligible while the run was going.
   const allRejected = requested > 0 && counts.rejected === requested;
-  if (allRejected) failed = true;
+  const onlyNeutral = allRejected && results.every((r) => r.neutral);
+  if (allRejected && !onlyNeutral) failed = true;
   writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, counts, results }, null, 2));
   const lines = results.map((r) => `- ${r.status}${r.issue ? ` #${r.issue}` : ''}${r.adds?.length ? ` add ${r.adds.join(', ')}` : ''}${r.removes?.length ? ` remove ${r.removes.join(', ')}` : ''}${r.reason || r.error ? `: ${r.reason ?? r.error}` : ''}${r.rejected?.length ? ` (refused: ${r.rejected.join('; ')})` : ''}`);
   const verdict = [
-    counts.rejected > 0 ? `**${counts.rejected} of ${counts.requested} request(s) rejected.**${allRejected ? ' Every request was rejected.' : ''}` : '',
+    counts.rejected > 0 ? `**${counts.rejected} of ${counts.requested} request(s) rejected.**${allRejected ? (onlyNeutral ? ' Every request was for an issue that stopped being eligible during the run; nothing was written.' : ' Every request was rejected.') : ''}` : '',
     counts.failed > 0 ? `**${counts.failed} step(s) failed.**` : '',
   ].filter(Boolean);
   summarise(`## Issue triage: actions${dryRun ? ' (dry run)' : ''}\n${verdict.length ? `${verdict.join(' ')}\n\n` : ''}${lines.length ? lines.join('\n') : '- none requested'}\n`);
-  if (allRejected) console.log('::error::every triage request was rejected, see the step summary');
+  if (onlyNeutral) console.log('::notice::every triage request was for an issue that is no longer eligible, nothing to do, see the step summary');
+  else if (allRejected) console.log('::error::every triage request was rejected, see the step summary');
   else if (counts.rejected > 0) console.log(`::warning::${counts.rejected} of ${counts.requested} triage request(s) rejected, see the step summary`);
   if (failed) process.exitCode = 1;
 }

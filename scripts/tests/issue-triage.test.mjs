@@ -753,6 +753,52 @@ test('#307 (c): a run in which every request was rejected does not look like a c
   assert.match(result.summary, /every request was rejected/i);
 });
 
+// Runs fn while collecting what the script prints, so the annotations (::error::, ::notice::) can be asserted.
+function printed(fn) {
+  const lines = [];
+  const original = console.log;
+  console.log = (...args) => lines.push(args.join(' '));
+  try {
+    fn();
+  } finally {
+    console.log = original;
+  }
+  return lines.join('\n');
+}
+
+test('#341: a single request for an issue that closed during the run ends green with a notice', () => {
+  let result;
+  const out = printed(() => {
+    result = applyManual({ numbers: [7], items: [decision(7)], issues: { 7: issueJson(7, { state: 'closed' }) } });
+  });
+  assert.equal(result.exitCode ?? 0, 0);
+  assert.equal(labelWrites(result.calls).length, 0);
+  assert.equal(result.actions.results[0].status, 'rejected');
+  assert.match(result.summary, /#7/);
+  assert.match(result.summary, /no longer/i);
+  assert.match(out, /::notice::/);
+  assert.doesNotMatch(out, /::error::/);
+});
+
+test('#341: a mixed run, one applied and one closed meanwhile, exits 0 with the rejection counted and listed', () => {
+  const result = applyManual({ numbers: [7, 8], items: [decision(7), decision(8)], issues: { 8: issueJson(8, { state: 'closed' }) } });
+  assert.equal(result.exitCode ?? 0, 0);
+  assert.equal(result.actions.counts.applied, 1);
+  assert.equal(result.actions.counts.rejected, 1);
+  assert.match(result.summary, /rejected #8/);
+});
+
+test('#341: closed meanwhile together with a request for a number that was never a candidate still fails', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7), decision(9)], issues: { 7: issueJson(7, { state: 'closed' }) } });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.summary, /every request was rejected/i);
+});
+
+test('#341: an unclean detection verdict fails even when the issue closed meanwhile', () => {
+  const result = applyManual({ numbers: [7], items: [decision(7)], issues: { 7: issueJson(7, { state: 'closed' }) }, detection: 'warning' });
+  assert.equal(result.exitCode, 1);
+});
+
 test('#307 (c): an unclean detection verdict also fails the job instead of passing as a quiet success', () => {
   const result = applyManual({ numbers: [7], items: [decision(7)], detection: 'warning' });
   assert.equal(result.actions.counts.rejected, 1);

@@ -2721,6 +2721,22 @@ test('#315 sync: a count that passes the check always renders and sends, for lon
   }
 });
 
+// An earlier run holds the 49 fill lines word for word; 30 short adds come first, so the real run prints other lines than the bound's 49 longest.
+test('#315 sync: the bound counts item lines in full when the real run prints other lines than the bound picked', () => {
+  const adds = range(200, 229, (n) => rawIssue(n, { labels: [] }));
+  const fills = range(101, 149, (n) => rawIssue(n, { labels: rawLabels('priority:should') }));
+  const stored = (count, pad) => existing({ body: oldBody(['- sync: added 0, filled 49, deferred 0 writes for 0 issues, failed 0', ...range(101, 149, (n) => `- #${n} Priority=should`), ...Array.from({ length: count }, (_, i) => `- #${1000 + i} Effort=S`), ...(pad > 0 ? [`- #1 ${'x'.repeat(pad)}`] : [])]) });
+  let passed = 0;
+  for (let count = 980; count <= 1120; count += 1) for (const pad of [0, 4, 8, 12, 16]) {
+    const run = runPlanning({ stored: stored(count, pad), issues: [...adds, ...fills], items: fills.map((raw) => projectItem(raw.number)) });
+    if (run.sync.error) continue;
+    passed += 1;
+    assert.equal(run.status.error, null, `count ${count} pad ${pad}: ${run.status.error}`);
+    assert.ok(statusInput(run.fake.mutations().at(-1)).body.length <= MAX_BODY_CHARS);
+  }
+  assert.ok(passed > 0);
+});
+
 test('#315 sync: the same holds when an earlier run holds the planned item lines word for word', () => {
   const held = range(101, 160, (n) => `- #${n} Priority=should`);
   let passed = 0;

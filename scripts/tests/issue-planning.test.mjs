@@ -2473,7 +2473,8 @@ test('#315 sync: a failed read of the status updates also stops the run before a
 });
 
 // A stored list of `count` filler lines after its sync line, as an earlier run of the same week would leave it.
-const storedWith = (count) => existing({ body: oldBody(['- sync: added 0, filled 49, deferred 11, failed 0', ...Array.from({ length: count }, (_, i) => `- #${1000 + i} Effort=S`)]) });
+const storedWith = (count, pad = 0) =>
+  existing({ body: oldBody(['- sync: added 0, filled 49, deferred 11, failed 0', ...Array.from({ length: count }, (_, i) => `- #${1000 + i} Effort=S`), ...(pad > 0 ? [`- #1 ${'x'.repeat(pad)}`] : [])]) });
 
 test('#315 sync: a merged list that cannot fit stops the run with zero Project writes (too-large)', () => {
   const run = runPlanning({ stored: storedWith(1300) });
@@ -2503,11 +2504,12 @@ const MIXED = withItems([
   ...range(500, 548, (n) => rawIssue(n, { labels: rawLabels('priority:should') })),
 ]);
 // One line at a time: every stored list the check lets through must render and send; the rest must stop with zero writes.
-function sweepBound(plan, from, to) {
+// `pad` makes the last stored line longer by that many characters, so the sweep also moves in steps finer than one line (17 characters).
+function sweepBound(plan, from, to, pads = [0, 3, 6, 9, 12, 15]) {
   const passed = [];
   const failed = [];
-  for (let count = from; count <= to; count += 1) {
-    const run = runPlanning({ stored: storedWith(count), ...plan });
+  for (const [count, pad] of range(from, to, (n) => n).flatMap((n) => pads.map((p) => [n, p]))) {
+    const run = runPlanning({ stored: storedWith(count, pad), ...plan });
     if (run.sync.error) {
       failed.push(count);
       assert.equal(run.sync.error.errorClass, 'too-large', String(count));
@@ -2532,6 +2534,16 @@ test('#315 sync: the same holds with mixed line lengths and options the sanitize
 
 test('#315 sync: reviewer reproduction: sanitized-longer fills that come first are counted by their sanitized length', () => {
   sweepBound(REPRO, 1040, 1110);
+});
+
+// At most 49 planned writes, so no `deferred:` line absorbs a difference, and 12 milestones that are no option of the Wave field,
+// so the real sync line carries `, unmatched 12`.
+const UNMATCHED = withItems([
+  ...range(500, 548, (n) => rawIssue(n, { labels: rawLabels('priority:should') })),
+  ...range(600, 611, (n) => rawIssue(n, { milestone: { title: 'Wave 99' } })),
+]);
+test('#315 sync: the sync line of the bound carries the largest parts (incomplete, unmatched), tested with no deferred line to absorb them', () => {
+  sweepBound(UNMATCHED, 1040, 1100);
 });
 
 test('#315 sync: the bound counts what this run can add, so a plan with one write needs less room than one with sixty', () => {

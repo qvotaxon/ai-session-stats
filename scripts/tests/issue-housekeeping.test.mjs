@@ -24,6 +24,7 @@ import {
   prReferencesIssue,
   resolveDryRun,
   guardAnalysis,
+  planClosures,
   sanitizeText,
   unjudgedDone,
   validateClosure,
@@ -614,12 +615,64 @@ test('apply: no diffs read means no completed closure was requested and nothing 
   assert.equal(guardAnalysis(analysis, undefined), analysis);
 });
 
-test('apply calls the guard before it decides, and only through guardAnalysis', () => {
+// planClosures is what apply calls: it takes the reader as a parameter, so these tests use a stub reader.
+const plan = (analysis, items, readDiffs) =>
+  planClosures({ items, analysis, readDiffs, owner: OWNER, canonicals: { 30: { number: 30, authorLogin: OWNER, isPullRequest: false } }, dryRun: false, detection: 'success' });
+const stubReader = (diffsFor) => {
+  const calls = [];
+  const reader = (candidates) => {
+    calls.push(candidates);
+    return diffsFor();
+  };
+  reader.calls = calls;
+  return reader;
+};
+const duplicate = { issue: '31', class: 'duplicate', canonical: '30', evidence: 'same ask' };
+
+test('planClosures reads the diffs when a completed closure is requested, once and with the candidates, and not otherwise', () => {
+  const analysis = guardData();
+  const completed = stubReader(() => readsFor(analysis));
+  assert.equal(plan(analysis, [closure(100), duplicate], completed)[0].action, 'close');
+  assert.deepEqual(completed.calls, [analysis.candidates]);
+
+  const other = stubReader(() => readsFor(analysis));
+  assert.equal(plan(analysis, [duplicate], other)[0].action, 'close');
+  assert.equal(plan(analysis, [], other).length, 0);
+  assert.equal(other.calls.length, 0);
+});
+
+test('planClosures: a null read refuses every completed closure and leaves a duplicate alone', () => {
+  const analysis = guardData();
+  const actions = plan(analysis, [closure(100), closure(105), duplicate], stubReader(() => readsFor(analysis, [305])));
+  assert.deepEqual(actions.map((a) => a.action), ['rejected', 'rejected', 'close']);
+  assert.ok(actions.slice(0, 2).every((a) => /could not be read/.test(a.reason)));
+});
+
+test('planClosures: an issue omitted from the candidate list is refused and one that was shown is accepted', () => {
+  const big = guardData();
+  big.candidates.issuesForDuplicates = poolOf(150).map((entry) => ({ ...entry, title: 't'.repeat(256) }));
+  const refused = plan(big, [closure(114)], stubReader(() => readsFor(big)));
+  assert.equal(refused[0].action, 'rejected');
+  assert.match(refused[0].reason, /left out of the candidate list/);
+  assert.equal(plan(big, [closure(100)], stubReader(() => readsFor(big)))[0].action, 'close');
+});
+
+test('planClosures: the reader result decides, so replacing it with undefined fails this test', () => {
+  const analysis = guardData();
+  const unreadable = plan(analysis, [closure(100)], stubReader(() => readsFor(analysis, [300])));
+  const readable = plan(analysis, [closure(100)], stubReader(() => readsFor(analysis)));
+  assert.deepEqual([unreadable[0].action, readable[0].action], ['rejected', 'close']);
+});
+
+test('apply decides only through planClosures', () => {
   const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
   const apply = source.slice(source.indexOf('function apply('));
-  assert.ok(apply.indexOf('guardAnalysis(') > 0);
-  assert.ok(apply.indexOf('guardAnalysis(') < apply.indexOf('decideClosures('));
-  assert.match(apply, /decideClosures\(\{[^}]*analysis: guarded/);
+  assert.match(
+    apply,
+    /planClosures\(\{[^}]*readDiffs: \(candidates\) => readDiffs\(repository, candidates\)/,
+    'apply must call planClosures with the real reader: readDiffs: (candidates) => readDiffs(repository, candidates)',
+  );
+  assert.doesNotMatch(apply, /decideClosures\(/, 'apply must decide only through planClosures');
 });
 
 test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {

@@ -610,6 +610,15 @@ export function decideClosures({ items, analysis, owner, canonicals = {}, dryRun
   return actions;
 }
 
+// Pure apart from the reader: what the apply step does with the agent's closure requests. `readDiffs(candidates)` reads
+// the merged pull requests' files again and is called only when a completed closure is requested. A completed closure
+// for an issue that the agent was never shown, or when that cannot be established because a read failed, is refused
+// (guardAnalysis, validateClosure). Nothing else is affected.
+export function planClosures({ items, analysis, readDiffs: read, ...rest }) {
+  const diffs = items.some((item) => item.class === 'completed') ? read(analysis.candidates) : undefined;
+  return decideClosures({ items, analysis: guardAnalysis(analysis, diffs), ...rest });
+}
+
 function apply(agentOutputPath, outDir) {
   const repository = requireEnv('GITHUB_REPOSITORY');
   const owner = requireEnv('REPO_OWNER');
@@ -617,9 +626,6 @@ function apply(agentOutputPath, outDir) {
   const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
   const items = (JSON.parse(readFileSync(agentOutputPath, 'utf8')).items ?? []).filter((item) => item.type === CLOSE_TYPE);
   const analysis = analyse(collectContext(repository, owner, Date.now()), parseWeeks(process.env.INACTIVE_WEEKS));
-  // A completed closure for an issue that the agent was never shown, or when that cannot be established because a
-  // read failed, is refused (guardAnalysis, validateClosure). Nothing else is affected.
-  const guarded = guardAnalysis(analysis, items.some((item) => item.class === 'completed') ? readDiffs(repository, analysis.candidates) : undefined);
   const canonicals = {};
   for (const item of items.filter((i) => i.class === 'duplicate')) {
     const original = asNumber(item.canonical);
@@ -631,7 +637,7 @@ function apply(agentOutputPath, outDir) {
       canonicals[original] = null;
     }
   }
-  const planned = decideClosures({ items, analysis: guarded, owner, canonicals, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
+  const planned = planClosures({ items, analysis, readDiffs: (candidates) => readDiffs(repository, candidates), owner, canonicals, dryRun, detection: process.env.GH_AW_DETECTION_CONCLUSION, runUrl });
   let failed = false;
   const actions = planned.map((entry) => {
     const { args, comment, ...recorded } = entry;

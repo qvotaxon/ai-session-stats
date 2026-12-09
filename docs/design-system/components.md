@@ -1,0 +1,122 @@
+# Components
+
+Each component lists its variants, states and the file in `apps/frontend/src/components/ui` that implements it. "New" means the component does not exist yet; build it there on the Radix primitives from the `radix-ui` package, which is already a dependency, with variants through `class-variance-authority`. Adding any other package needs the owner's approval first (`AGENTS.md`).
+
+Every interactive component has a visible focus ring: 2 px `--ring` with a 2 px gap in the surface colour (`box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring)`), shown on `:focus-visible` only.
+
+## Button — `button.tsx`
+
+| Variant | Look | Use |
+|---|---|---|
+| `outline` (default) | `--card` fill, 1 px `--border-strong` inset outline | Most actions |
+| `default` (primary) | `--primary` fill, `--primary-foreground` text, no outline | The one main action of a view, at most one per card or dialog |
+| `ghost` | No fill, `--muted-foreground` text, `--muted` on hover | Toolbars, "All →" links in card headers, icon buttons |
+| `destructive` | Outline look with `--destructive` text | Delete and remove, only after inline confirmation |
+
+Sizes: `default` (control height), `sm` (24 px, 12 px text, for rows and card headers), `icon` (square, control height). Label in sentence case with a verb ("Remove worktree", not "Worktree removal").
+
+States, in this order of a press:
+
+1. **Hover:** fill one step up (`--muted`).
+2. **Pressed:** scale to 0.965 for 120 ms.
+3. **Busy:** the icon slot shows a spinner and the label may change to a progressive verb ("Scanning…"); the button keeps its width, sets `aria-busy="true"` and ignores further clicks.
+4. **Done:** the icon becomes a check that draws itself, the button tints to `--success` on `--success-soft` (primary: `--success-fill`) with one soft pulse. Then either it returns to rest after about 1.3 s ("flash"), or it stays done with a new label such as "Restart to finish" ("stay").
+5. **Failed:** tint to `--destructive` on `--destructive-soft` and shake once; show the reason in a toast or next to the control.
+
+Announce the result for screen readers through the toast or a polite live region, not through the animation.
+
+## Segmented control — new, Radix `ToggleGroup`
+
+A track in `--muted` with a thumb in `--card` that slides to the chosen option (250 ms). Use for 2–5 mutually exclusive views or ranges (7d · 30d · 90d · All, Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
+
+## Filter chip — new, or `button.tsx` variant `chip`
+
+Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--brand` text on `--brand-soft`. Use for multi-select filters above a list. A chip may carry a count.
+
+## Badge — `badge.tsx`
+
+Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500.
+
+| Variant | Use |
+|---|---|
+| `neutral` | Types and categories ("Habit", "Skill") |
+| `success` | Active, smooth, improved |
+| `warning` | Stale, some friction, needs a look |
+| `destructive` | Leftover, hard going, failed |
+| `brand` | New, recommended |
+
+A status badge always has text and, where it helps scanning, an icon. Never a colour-only dot for status.
+
+## Card — `card.tsx`
+
+`--card` fill, 1 px `--border`, `--radius-lg`, no shadow. Header: 13 px title (600), an optional info button right after the title, a flexible gap, then a subtitle (`--subtle-foreground`, 12 px) or a `ghost` `sm` action such as "All →". Body padding 10–12 px. Tables inside a card go edge to edge.
+
+## KPI tile — new
+
+A small card with a label (12 px, `--muted-foreground`, optional icon or swatch), a key value (20–22 px, 600, tabular) and one line of context (11.5 px): a delta, a comparison or a sample size. A delta is coloured only when better or worse is unambiguous for that metric, and always with an arrow and text, for example "↓ 12% vs your median". Values count up once on first load.
+
+## Table — `table.tsx` with TanStack Table
+
+- Header: sticky, `--background` fill, 12 px weight 500, `--subtle-foreground`; sortable headers show an arrow on hover and when active.
+- Rows: density row height, 1 px `--border` between rows, `--hover` on hover, selected row `--selection` with a 2 px `--brand` bar on the left.
+- Cells: single line with ellipsis by default; numbers right-aligned and tabular; secondary values in `--muted-foreground`; ids, paths and commands in the monospace font at 11.5 px.
+- A row that opens a detail is fully clickable and keyboard reachable (J/K to move, Enter to open).
+- Actions sit right-aligned in the last column; a refused action shows a `Lock` icon with the reason as text, not a disabled button without explanation.
+
+## Tabs — `tabs.tsx`
+
+Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Use inside a detail panel (Timeline · Where time went · Findings and rating). Number keys 1–9 switch tabs where the page documents it.
+
+## Switch — new, Radix `Switch`
+
+34 × 20 px; off: `--input` outline; on: `--primary` fill. Always in a settings row with a title (weight 500) and a one- or two-sentence description that says exactly what changes and what does not. Changing a switch saves at once and confirms with a toast.
+
+## Input and select — `input.tsx`, `select.tsx`
+
+Control height, `--input` boundary, `--card` fill, `--ring` on focus. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.
+
+## Tooltip — `tooltip.tsx`
+
+For icon-only buttons, truncated text and short explanations of a state. Appears after a short delay, never holds essential information that is not reachable otherwise, and never holds actions. Chart tooltips: see [patterns.md](patterns.md#data-visualisation).
+
+## Toast — `sonner.tsx`
+
+Bottom right, one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; longer when it carries an action. Never use a toast for an error the user must act on; show that inline.
+
+## Alert banner — `alert.tsx`
+
+Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`). Use only for a state that affects the user now (personal licence, low disk space). It disappears when the state clears.
+
+## Status chip in the top bar — new
+
+Shown only while a system status is at warning or critical, for example "98 GB free". Warning or destructive soft fill, icon plus text, links to the page that explains it. Never a permanent meter. It must look different from the allowance bars: text and an icon, not a bar. `aria-label` states the full meaning ("Disk warning: 98 GB free on the system disk. Open This machine.").
+
+## Dialog — `alert-dialog.tsx` and Radix `Dialog`
+
+Centered near the top (12 vh), `--card`, `--radius-xl`, `--shadow-overlay`, on the backdrop. Title with icon, a lead sentence, the body, and a footer with actions right-aligned (primary last). Closes with Esc and on a backdrop click (unless it holds unsaved input), and returns focus to the element that opened it. Use for short forms (add a finding) and for confirmations that cannot happen inline. Never stack a dialog on a dialog.
+
+## Info dialog — new
+
+Opened from the info button next to a metric or card title. Four fixed sections: **What it shows**, **How it is calculated** (with the formula in monospace where there is one), **Use it to** (a short list) and **Keep in mind** (caveats, privacy). The text comes from `docs/metrics.md` (#68, #251) so the docs and the UI say the same.
+
+## Command palette — new, Radix `Dialog`
+
+Ctrl+K opens it from anywhere. One search field, results grouped (Pages, Repositories, Sessions, Recommendations, Actions), arrow keys to move, Enter to run, Esc to close. Each result shows an icon or provider dot and, on the right, context or its shortcut. Without a query it shows pages, recent sessions and actions.
+
+## Skeleton — `skeleton.tsx`
+
+Shimmering blocks in the shape of the content that is loading (`--muted` to `--border-strong`, 1.3 s loop). Use for first loads of cards and tables. Do not use a spinner for content.
+
+## Progress — new, Radix `Progress`
+
+- **Top bar progress:** a 2 px `--brand` line at the bottom edge of the top bar during navigation and refreshes.
+- **Meter:** a labelled horizontal bar for a share of a limit (allowance) with the percentage as text beside it. Warning colour from the documented threshold. `role="meter"` with `aria-valuenow` and a label.
+- **Composition bar:** one stacked bar with a legend for parts of a whole (disk usage by category).
+
+## Sidebar navigation — `components/layout`
+
+Brand at the top; groups with an 11 px label (You, Repositories, Harness); a system group at the bottom (This machine, Settings, Collapse). Items are 30 px high with an icon, a label and, on the right, either a shortcut hint or a count. The active item has a `--hover` pill with a `--border` outline that slides to it, and its icon turns `--brand`. Collapsed: icons only, labels in tooltips. A placeholder item for a section that is not built yet has a dashed outline and explains itself in a tooltip.
+
+## Empty state
+
+Centered in the card: an icon in `--subtle-foreground`, one bold line that says what is missing, one line on how to get data or why there is none ("Too little data: 4 of 10 sessions needed"). No illustrations.

@@ -671,7 +671,8 @@ function projectWritesLines(writes, previous, hideEarlier, dryRun) {
   if (previous.length === 0) return current.map((line) => `- ${line}`);
   const seen = new Set(previous.flat());
   const fresh = [current[0], ...current.slice(1).filter((line) => !seen.has(line))];
-  const shown = previous.map((run) => (hideEarlier ? [run[0], ...(run.length > 1 ? [`earlier run: and ${run.length - 1} more`] : [])] : run));
+  const writesOfRun = (run) => run.slice(1).filter((line) => !NOT_A_WRITE.test(line)).length;
+  const shown = previous.map((run) => (hideEarlier ? [run[0], ...(writesOfRun(run) > 0 ? [`earlier run: and ${writesOfRun(run)} more`] : [])] : run));
   return [...shown, fresh].flatMap((run, index) => [`#### Run ${index + 1}`, ...run.map((line) => `- ${line}`)]);
 }
 
@@ -692,10 +693,11 @@ export function syncLine(sync, { dryRun = false } = {}) {
 
 // Items per section of a rendered body; "none" counts as 0. A bullet is one item, "and N more" is N items, and the
 // `sync:` line of the Project writes is a summary, not an item, and neither is its `deferred issues:` line (or the
-// earlier `deferred:` line): the Project writes count is the writes made. A bullet label never starts with `#` or holds a colon (a
-// new label must keep to this), so a title that ends in "and N more" is not mistaken for the cap line.
-const DEFERRED_LINE = /^- (?:deferred issues|deferred): /;
-const MORE_LINE =/^- (?:[^#:][^:]*: )?and ([0-9]+) more$/;
+// earlier `deferred:` line) or a dry run's archived line: the Project writes count is the writes made. A bullet label
+// never starts with `#` or holds a colon (a new label must keep to this), so a title that ends in "and N more" is not
+// mistaken for the cap line.
+const NOT_A_WRITE = /^(?:(?:deferred issues|deferred): |#[0-9]+ archived in the Project, left alone$)/;
+const MORE_LINE = /^- (?:[^#:][^:]*: )?and ([0-9]+) more$/;
 export function sectionCounts(body) {
   const counts = {};
   let current = null;
@@ -704,7 +706,7 @@ export function sectionCounts(body) {
     if (heading) {
       current = heading[1];
       counts[current] = 0;
-    } else if (current && line.startsWith('- ') && !line.startsWith('- sync: ') && !(current === 'Project writes' && DEFERRED_LINE.test(line))) {
+    } else if (current && line.startsWith('- ') && !line.startsWith('- sync: ') && !(current === 'Project writes' && NOT_A_WRITE.test(line.slice(2)))) {
       const more = MORE_LINE.exec(line);
       counts[current] += more ? Number(more[1]) : 1;
     }
@@ -1037,7 +1039,7 @@ function applySync({ plan, project, token, dryRun, result }) {
 // The most the Project writes list of a run can hold, as lines, from its plan. A live run makes at most
 // MAX_PROJECT_WRITES attempts and each line comes from one planned add or fill, so the list holds at most that many
 // item lines: the bound takes the MAX_PROJECT_WRITES longest planned lines, longest by the length the renderer
-// measures (after safe()). The `deferred:` line exists only when more than MAX_PROJECT_WRITES writes are planned and
+// measures (after safe()). The `deferred issues:` line exists only when more than MAX_PROJECT_WRITES writes are planned and
 // names at most every issue of the plan. The sync line gets the largest counts. A line the run would not repeat (an
 // earlier run already holds it) is counted anyway, so the bound is an upper bound of what the renderer sees and errs
 // towards stopping. A dry run's own lines are longer, but a dry run is never stored, so the bound is the live one.

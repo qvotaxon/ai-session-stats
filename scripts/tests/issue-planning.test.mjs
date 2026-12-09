@@ -2641,3 +2641,21 @@ test('#318 the status step writes the new wording of the sync line and the defer
   assert.ok(lines.some((line) => /^- sync: .*deferred 11 writes for 11 issues/.test(line)), lines.join('\n'));
   assert.ok(lines.some((line) => line.startsWith('- deferred issues: #')), lines.join('\n'));
 });
+
+test('#318 dry run: the Project writes count of an earlier run leaves out its deferred line', () => {
+  for (const lines of [
+    ['- sync: added 0, filled 3, deferred 2 writes for 2 issues, failed 0', '- #7 Priority=must', '- #8 Priority=must', '- #9 Priority=must', '- deferred issues: #10, #11'],
+    ['- sync: added 0, filled 3, deferred 2, failed 0', '- #7 Priority=must', '- #8 Priority=must', '- #9 Priority=must', '- deferred: #10, #11'],
+  ]) {
+    for (const env of [ENV, DRY_ENV]) {
+      const run = runPlanning({ stored: existing({ body: oldBody(lines) }), issues: [rawIssue(5, { labels: rawLabels('priority:should') })], items: [projectItem(5)], env });
+      assert.match(run.report, /sections: .*Project writes 4\b/, `${env === DRY_ENV ? 'dry' : 'live'} ${lines[0]}`);
+    }
+  }
+});
+
+test('#318 dry run: an archived line is no write and is left out of the Project writes count', () => {
+  const sync = { ...COMPLETE, filled: 1 };
+  const body = render(build([]), {}, { sync, lines: ['#6 would fill Priority=should', '#9 archived in the Project, left alone'] }, { dryRun: true });
+  assert.equal(sectionCounts(body)['Project writes'], 1);
+});

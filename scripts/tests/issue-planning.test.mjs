@@ -2659,3 +2659,78 @@ test('#318 dry run: an archived line is no write and is left out of the Project 
   const body = render(build([]), {}, { sync, lines: ['#6 would fill Priority=should', '#9 archived in the Project, left alone'] }, { dryRun: true });
   assert.equal(sectionCounts(body)['Project writes'], 1);
 });
+
+// The bound counts every planned line in full, whatever the earlier runs hold: the real run lists a line again unless an earlier run
+// holds it word for word, and what it lists can differ from what the bound assumed (the deferred line, cut at 200 characters, names
+// the lowest issues first, so an earlier run that deferred the same issues holds the bound's line but not the real one).
+const heldBack = (storedLines, count, pad) =>
+  existing({ body: oldBody(['- sync: added 0, filled 49, deferred 60 writes for 60 issues, failed 0', ...Array.from({ length: count }, (_, i) => `- #${1000 + i} Effort=S`), ...(pad > 0 ? [`- #1 ${'x'.repeat(pad)}`] : []), ...storedLines]) });
+
+test('#315 sync: an earlier run whose deferred line equals this run\'s bound line still leaves room for the real line', () => {
+  const storedLine = `- ${`deferred issues: ${range(101, 160, (n) => `#${n}`).join(', ')}`.slice(0, 200)}`;
+  let passed = 0;
+  for (const count of range(1060, 1100, (n) => n)) {
+    for (const pad of [0, 3, 6, 9, 12, 15]) {
+      const run = runPlanning({ stored: heldBack([storedLine], count, pad) });
+      if (run.sync.error) {
+        assert.equal(run.fake.mutations().length, 0, `${count}/${pad}`);
+        continue;
+      }
+      passed += 1;
+      assert.equal(run.status.error, null, `count ${count} pad ${pad}: ${run.status.error}`);
+    }
+  }
+  assert.ok(passed > 0, 'the sweep passes the check somewhere');
+});
+
+// The invariant over more shapes: whatever the check lets through renders and sends within the limit. Six-digit issue numbers, a
+// plan of 60 fills, earlier runs in the old and the new wording (one run, and three labelled runs), each holding a deferred line
+// that starts with this run's own lowest issues.
+test('#315 sync: a count that passes the check always renders and sends, for long issue numbers and several earlier runs in both wordings', () => {
+  const plans = {
+    short: { issues: FILLS, items: FILL_ITEMS, first: 101 },
+    long: (() => {
+      const issues = Array.from({ length: 60 }, (_, i) => rawIssue(100001 + i, { labels: rawLabels('priority:should') }));
+      return { issues, items: issues.map((raw) => projectItem(raw.number)), first: 100001 };
+    })(),
+  };
+  const deferredLine = (first, tag) => `${tag} ${Array.from({ length: 60 }, (_, i) => `#${first + i}`).join(', ')}`.slice(0, 200);
+  const bodies = {
+    'one run, old wording': (n, pad, first) => ['- sync: added 0, filled 49, deferred 11, failed 0', ...items(n, pad), `- ${deferredLine(first, 'deferred:')}`],
+    'one run, new wording': (n, pad, first) => ['- sync: added 0, filled 49, deferred 60 writes for 60 issues, failed 0', ...items(n, pad), `- ${deferredLine(first, 'deferred issues:')}`],
+    'three runs, mixed wording': (n, pad, first) => [
+      '#### Run 1', '- sync: added 0, filled 49, deferred 11, failed 0', ...items(Math.floor(n / 3), 0), `- ${deferredLine(first, 'deferred:')}`,
+      '#### Run 2', '- sync: added 0, filled 49, deferred 60 writes for 60 issues, failed 0', ...items(Math.floor(n / 3), 0), `- ${deferredLine(first, 'deferred issues:')}`,
+      '#### Run 3', '- sync: added 0, filled 49, deferred 60 writes for 60 issues, failed 0', ...items(n - 2 * Math.floor(n / 3), pad), `- ${deferredLine(first, 'deferred issues:')}`,
+    ],
+  };
+  const items = (n, pad) => [...Array.from({ length: n }, (_, i) => `- #${1000 + i} Effort=S`), ...(pad > 0 ? [`- #1 ${'x'.repeat(pad)}`] : [])];
+  for (const [planName, plan] of Object.entries(plans)) {
+    for (const [bodyName, make] of Object.entries(bodies)) {
+      let passed = 0;
+      for (const count of range(900, 1150, (n) => n).filter((n) => n % 2 === 0)) {
+        for (const pad of [0, 5, 11]) {
+          const run = runPlanning({ stored: existing({ body: oldBody(make(count, pad, plan.first)) }), issues: plan.issues, items: plan.items });
+          if (run.sync.error) continue;
+          passed += 1;
+          assert.equal(run.status.error, null, `${planName} / ${bodyName} / count ${count} pad ${pad}: ${run.status.error}`);
+        }
+      }
+      assert.ok(passed > 0, `${planName} / ${bodyName}: the sweep passes the check somewhere`);
+    }
+  }
+});
+
+test('#315 sync: the same holds when an earlier run holds the planned item lines word for word', () => {
+  const held = range(101, 160, (n) => `- #${n} Priority=should`);
+  let passed = 0;
+  for (const count of range(960, 1100, (n) => n)) {
+    for (const pad of [0, 3, 6, 9, 12, 15]) {
+      const run = runPlanning({ stored: heldBack(held, count, pad) });
+      if (run.sync.error) continue;
+      passed += 1;
+      assert.equal(run.status.error, null, `count ${count} pad ${pad}: ${run.status.error}`);
+    }
+  }
+  assert.ok(passed > 0);
+});

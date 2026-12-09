@@ -625,8 +625,8 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
 // The Project writes section of a body and the room left above it. Throws 'too-large' when the section alone, with the
 // marker, the week line and a minimum of the sections above, does not fit in max. The sync also calls it, before its
 // first write, with the largest list the run can add (see worstCaseWrites).
-function projectWritesRoom({ week, writes, previous, hideEarlier = false, dryRun = false, max = MAX_BODY_CHARS }) {
-  const tail = [WRITES_HEADING, ...projectWritesLines(writes, previous, hideEarlier, dryRun), ''].join('\n');
+function projectWritesRoom({ week, writes, previous, hideEarlier = false, dryRun = false, dedupe = true, max = MAX_BODY_CHARS }) {
+  const tail = [WRITES_HEADING, ...projectWritesLines(writes, previous, hideEarlier, dryRun, dedupe), ''].join('\n');
   const room = max - tail.length - 2;
   if (room < MARKER.length + `Week of ${week.startDate}`.length + 16) throw new PlanningError('the Project writes list does not fit in the status update', 'too-large');
   return { tail, room };
@@ -665,11 +665,13 @@ export function parseProjectWrites(body) {
 
 // The lines under `### Project writes`: this run's list, merged into the runs before it. The first run keeps the
 // unlabelled form; with earlier runs every run gets a `#### Run N` heading. A line an earlier run already holds is
-// not listed again. hideEarlier keeps only the sync line of an earlier run (dry-run display).
-function projectWritesLines(writes, previous, hideEarlier, dryRun) {
+// not listed again, unless `dedupe` is false: the size bound lists every planned line, because the real run's lines
+// can differ from the bound's and so can be listed where the bound's equal line was not. hideEarlier keeps only the
+// sync line of an earlier run (dry-run display).
+function projectWritesLines(writes, previous, hideEarlier, dryRun, dedupe = true) {
   const current = [syncLine(writes.sync, { dryRun }), ...writes.lines.map(safe)];
   if (previous.length === 0) return current.map((line) => `- ${line}`);
-  const seen = new Set(previous.flat());
+  const seen = new Set(dedupe ? previous.flat() : []);
   const fresh = [current[0], ...current.slice(1).filter((line) => !seen.has(line))];
   const writesOfRun = (run) => run.slice(1).filter((line) => !NOT_A_WRITE.test(line)).length;
   const shown = previous.map((run) => (hideEarlier ? [run[0], ...(writesOfRun(run) > 0 ? [`earlier run: and ${writesOfRun(run)} more`] : [])] : run));
@@ -1040,9 +1042,9 @@ function applySync({ plan, project, token, dryRun, result }) {
 // MAX_PROJECT_WRITES attempts and each line comes from one planned add or fill, so the list holds at most that many
 // item lines: the bound takes the MAX_PROJECT_WRITES longest planned lines, longest by the length the renderer
 // measures (after safe()). The `deferred issues:` line exists only when more than MAX_PROJECT_WRITES writes are planned and
-// names at most every issue of the plan. The sync line gets the largest counts. A line the run would not repeat (an
-// earlier run already holds it) is counted anyway, so the bound is an upper bound of what the renderer sees and errs
-// towards stopping. A dry run's own lines are longer, but a dry run is never stored, so the bound is the live one.
+// names at most every issue of the plan. The sync line gets the largest counts. The bound is rendered without
+// the merge's de-duplication (projectWritesRoom with `dedupe: false`), so every one of these lines is counted in full
+// even when an earlier run holds the same text, and it is an upper bound of what the renderer sees: it errs towards stopping. A dry run's own lines are longer, but a dry run is never stored, so the bound is the live one.
 function worstCaseWrites(plan) {
   const planned = [...plan.adds.map((add) => ({ issue: add.issue, line: `#${add.issue} added` })), ...plan.fills.map((fill) => ({ issue: fill.issue, line: `#${fill.issue} ${fill.field}=${fill.option}` }))];
   // The lines stay raw, because projectWritesLines applies safe() to them (it is not idempotent): only the ranking uses safe().
@@ -1062,7 +1064,7 @@ function checkStoredStatusUpdate({ token, projectId, window, now, plan, check })
   const existing = findThisWeeksUpdate(readStatusUpdates({ token, projectId, window }), window);
   check.decision = postingDecision({ now, window, existing });
   const previous = check.decision === 'update' ? parseProjectWrites(existing.body) : [];
-  projectWritesRoom({ week: window, writes: worstCaseWrites(plan), previous });
+  projectWritesRoom({ week: window, writes: worstCaseWrites(plan), previous, dedupe: false });
   check.runs = previous.length;
   check.state = 'passed';
 }

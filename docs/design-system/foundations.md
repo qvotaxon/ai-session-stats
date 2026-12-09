@@ -116,7 +116,7 @@ The design demo used lighter values for meta text, the light accent, light succe
 
 ## Typography
 
-- **Families:** Inter for the interface, with tabular figures and the alternates `cv11` and `ss01`; JetBrains Mono for code, paths, commands, file names, ids and formulas. Both bundled with the app (see the open decision in the [README](README.md#status-and-open-decisions)). Fallback: `ui-sans-serif, system-ui, "Segoe UI", sans-serif` and `ui-monospace, Consolas, monospace`.
+- **Families:** `"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif` for the interface, with tabular figures and the alternates `cv11` and `ss01`; `"JetBrains Mono Variable", ui-monospace, Consolas, monospace` for code, paths, commands, file names, ids and formulas. The family names are the ones that `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` register; both packages are bundled with the app (see the decision in the [README](README.md#status-and-open-decisions)).
 - **Numbers:** always tabular (`font-variant-numeric: tabular-nums`) and right-aligned in tables.
 - **Weights:** 400 body, 500 labels, buttons and emphasis, 600 headings and key values. No other weights.
 

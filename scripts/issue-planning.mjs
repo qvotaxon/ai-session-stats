@@ -1025,13 +1025,15 @@ function applySync({ plan, project, token, dryRun, result }) {
 
 // The most the Project writes list of a run can hold, as lines, from its plan. A live run makes at most
 // MAX_PROJECT_WRITES attempts and each line comes from one planned add or fill, so the list holds at most that many
-// item lines, each no longer than the longest planned one. The `deferred:` line exists only when more than
-// MAX_PROJECT_WRITES writes are planned and names at most every issue of the plan. The sync line gets the largest counts.
-// A line the run would not repeat (an earlier run already holds it) is counted anyway: the bound only errs towards
-// stopping. A dry run's own lines are longer, but a dry run is never stored, so the bound is the live one.
+// item lines: the bound takes the MAX_PROJECT_WRITES longest planned lines, longest by the length the renderer
+// measures (after safe()). The `deferred:` line exists only when more than MAX_PROJECT_WRITES writes are planned and
+// names at most every issue of the plan. The sync line gets the largest counts. A line the run would not repeat (an
+// earlier run already holds it) is counted anyway, so the bound is an upper bound of what the renderer sees and errs
+// towards stopping. A dry run's own lines are longer, but a dry run is never stored, so the bound is the live one.
 function worstCaseWrites(plan) {
   const planned = [...plan.adds.map((add) => ({ issue: add.issue, line: `#${add.issue} added` })), ...plan.fills.map((fill) => ({ issue: fill.issue, line: `#${fill.issue} ${fill.field}=${fill.option}` }))];
-  const lines = planned.map((entry) => entry.line).sort((a, b) => b.length - a.length).slice(0, MAX_PROJECT_WRITES);
+  // The lines stay raw, because projectWritesLines applies safe() to them (it is not idempotent): only the ranking uses safe().
+  const lines = planned.map((entry) => entry.line).sort((a, b) => safe(b).length - safe(a).length).slice(0, MAX_PROJECT_WRITES);
   if (planned.length > MAX_PROJECT_WRITES) lines.push(`deferred: ${[...new Set(planned.map((entry) => entry.issue))].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
   const sync = { state: 'incomplete', added: Math.min(plan.adds.length, MAX_PROJECT_WRITES), filled: Math.min(plan.fills.length, MAX_PROJECT_WRITES), deferred: planned.length, failed: MAX_PROJECT_WRITES, unmatched: plan.unmatched };
   return { sync, lines };
@@ -1059,8 +1061,8 @@ const checkLine = (check) =>
     : `stored status update check: failed (${check.errorClass}), the sync made no Project write`;
 
 // The `sync` command. Re-lists the issues live and reads the Project live: nothing comes from model.json. The stored
-// status update is checked before the first write (checkStoredStatusUpdate); the week is the one `now` falls in, as
-// in `collect`. Results are written in `finally`, with `complete: false` unless the run got to its end. The per-item
+// status update is checked before the first write (checkStoredStatusUpdate); the week is the one that ended most
+// recently before `now`, as in `collect`. Results are written in `finally`, with `complete: false` unless the run got to its end. The per-item
 // lines go to sync-items.json, which is never uploaded; writes.json carries counts only (and the lines in a dry run).
 export function runSync({ env, outDir, now = new Date() }) {
   const config = readPlanningEnv(env);
@@ -1484,6 +1486,13 @@ export async function collect({ env, outDir, now = new Date(), api }) {
   return { week: window.startDate, issues: model.issues.length };
 }
 
+// The step summary of a sync that stopped at its check of the stored status update, from the validation that runSync
+// left in writes.json; null when the sync did not stop there. A class only, never a line of a stored list.
+export function failedCheckSummary(outDir) {
+  const check = readJsonOrNull(join(outDir, 'writes.json'))?.validation;
+  return check?.state === 'failed' && typeof check.errorClass === 'string' ? `## Weekly planning: Project sync\n${checkLine(check)}` : null;
+}
+
 function summarise(text) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   console.log(text);
@@ -1495,7 +1504,15 @@ async function main(command, outDir) {
     const result = await collect({ env: process.env, outDir });
     summarise(`## Weekly planning: collect\nweek of ${result.week}, ${result.issues} owner issues`);
   } else if (command === 'sync') {
-    const result = runSync({ env: process.env, outDir });
+    let result;
+    try {
+      result = runSync({ env: process.env, outDir });
+    } catch (error) {
+      // A throw writes no summary below, so the failed check is put in the step summary here.
+      const failed = failedCheckSummary(outDir);
+      if (failed) summarise(failed);
+      throw error;
+    }
     // Per-item lines exist only for a dry run.
     const { archivedCheck } = result;
     const listed = (numbers) => (numbers.length ? numbers.map((number) => `#${number}`).join(', ') : 'none');

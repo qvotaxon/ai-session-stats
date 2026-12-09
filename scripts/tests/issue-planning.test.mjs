@@ -22,6 +22,7 @@ import {
   collect,
   doneThisWeek,
   downloadArtifact,
+  failedCheckSummary,
   epicsWithoutProgress,
   findThisWeeksUpdate,
   findExternalBlockersRun,
@@ -1019,7 +1020,7 @@ const queryOf = (call) => (argValue(call.args, 'query') ?? (call.input ? JSON.pa
 const isMutation = (call) => queryOf(call).startsWith('mutation');
 
 // A fake `gh`: records argv, stdin and token of every call, and answers by what the call asks for.
-function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemValues = {}, failSet = () => false, abortAt = 0, statusPages = [[]], statusFail = null, statusError = null, archivedFor = {} } = {}) {
+function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemValues = {}, failSet = () => false, abortAt = 0, statusPages = [[]], statusFail = null, statusError = null, archivedFor = {}, fieldDefs = FIELD_DEFS } = {}) {
   const calls = [];
   let sets = 0;
   const runner = (args, options = {}) => {
@@ -1048,7 +1049,7 @@ function makeRunner({ issues = [], items = [], projectUrl = PROJECT_URL, itemVal
     }
     if (query.includes('projectV2(number')) {
       return JSON.stringify({
-        data: { user: { projectV2: { id: 'PVT1', url: projectUrl, fields: { nodes: [...fieldNodes(), {}] }, items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: items } } } },
+        data: { user: { projectV2: { id: 'PVT1', url: projectUrl, fields: { nodes: [...fieldNodes(fieldDefs), {}] }, items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: items } } } },
       });
     }
     if (query.includes('projectItems')) {
@@ -2400,8 +2401,8 @@ test('status update: a first run, and a frozen update, are unchanged by the merg
 const FILLS = Array.from({ length: 60 }, (_, i) => rawIssue(101 + i, { labels: rawLabels('priority:should') }));
 const FILL_ITEMS = FILLS.map((raw) => projectItem(raw.number));
 // One sync and one status step in the same directory, as the project job runs them. A step that throws is kept.
-function runPlanning({ stored, now = T(6), env = ENV, issues = FILLS, items = FILL_ITEMS }) {
-  const fake = makeRunner({ issues, items, statusPages: [stored ? [stored] : []] });
+function runPlanning({ stored, now = T(6), env = ENV, issues = FILLS, items = FILL_ITEMS, fieldDefs }) {
+  const fake = makeRunner({ issues, items, statusPages: [stored ? [stored] : []], fieldDefs });
   return inTmp((dir) => {
     writeCollected(dir, build([issue(1, ['needs-human-decision'])]));
     const attempt = (run) => {
@@ -2414,7 +2415,7 @@ function runPlanning({ stored, now = T(6), env = ENV, issues = FILLS, items = FI
     const sync = attempt(() => runSync({ env, outDir: dir, now }));
     const afterSync = fake.calls.length;
     const statusStep = attempt(() => runStatusUpdate({ env, outDir: dir, now }));
-    return { fake, sync, status: statusStep, afterSync, writes: readJson(dir, 'writes.json'), report: readFileSync(join(dir, 'report.md'), 'utf8') };
+    return { fake, sync, status: statusStep, afterSync, failedSummary: failedCheckSummary(dir), writes: readJson(dir, 'writes.json'), report: readFileSync(join(dir, 'report.md'), 'utf8') };
   });
 }
 const CASES = {
@@ -2432,6 +2433,7 @@ test('#315 sync: the stored status update is read before the first Project write
   assert.ok(read >= 0 && firstWrite >= 0, 'both calls happen');
   assert.ok(read < firstWrite, `the status updates are read (call ${read}) before the first write (call ${firstWrite})`);
   assert.deepEqual(run.writes.validation, { state: 'passed', decision: 'update', runs: 1 });
+  assert.equal(run.failedSummary, null, 'a passed check has no failure summary');
 });
 
 for (const [name, body] of Object.entries(CASES)) {
@@ -2447,6 +2449,8 @@ for (const [name, body] of Object.entries(CASES)) {
     assert.match(run.report, /stored status update check: failed \(parse-failed\)/);
     assert.match(run.report, /status update: failed/);
     assert.doesNotMatch(run.report, /stray text|#4 Priority|hand edited/);
+    // The sync step prints this to the step summary when it throws (main), so the failure is visible there too.
+    assert.equal(run.failedSummary, '## Weekly planning: Project sync\nstored status update check: failed (parse-failed), the sync made no Project write');
   });
 }
 
@@ -2480,11 +2484,30 @@ test('#315 sync: a merged list that cannot fit stops the run with zero Project w
   assert.match(run.report, /stored status update check: failed \(too-large\)/);
 });
 
-test('#315 sync: whatever the check lets through, the status step can then render and send', () => {
+// Option names that the sanitizer makes longer: `<` becomes `&lt;`, `@` gets a zero-width space, and `closes #5` gets backticks.
+const EXPAND_DEFS = { ...FIELD_DEFS, Effort: { id: 'F_E', options: { S: 'O_es', '<<<<<<<': 'O_x1', '@team': 'O_x2', '<1h': 'O_x3', 'closes #5': 'O_x4' } } };
+const withItems = (issues) => ({ issues, items: issues.filter((raw) => raw.number > 5).map((raw) => projectItem(raw.number)), fieldDefs: EXPAND_DEFS });
+const range = (from, to, make) => Array.from({ length: to - from + 1 }, (_, i) => make(from + i));
+// The reviewer's reproduction: 30 Effort fills with the longest sanitized option come first, 49 Priority fills with the longest raw line after them.
+const REPRO = withItems([
+  ...range(100, 129, (n) => rawIssue(n, { labels: rawLabels('effort:<<<<<<<') })),
+  ...range(500, 548, (n) => rawIssue(n, { labels: rawLabels('priority:should') })),
+]);
+// Mixed line lengths: adds, short and long fills, and every kind of option the sanitizer expands.
+const MIXED = withItems([
+  ...range(1, 5, (n) => rawIssue(n, { labels: rawLabels('effort:closes #5') })),
+  ...range(100, 129, (n) => rawIssue(n, { labels: rawLabels('effort:<<<<<<<') })),
+  ...range(200, 209, (n) => rawIssue(n, { labels: rawLabels('priority:should', 'effort:@team') })),
+  ...range(300, 309, (n) => rawIssue(n, { labels: rawLabels('effort:<1h') })),
+  ...range(400, 419, (n) => rawIssue(n, { labels: rawLabels('effort:S') })),
+  ...range(500, 548, (n) => rawIssue(n, { labels: rawLabels('priority:should') })),
+]);
+// One line at a time: every stored list the check lets through must render and send; the rest must stop with zero writes.
+function sweepBound(plan, from, to) {
   const passed = [];
   const failed = [];
-  for (let count = 1000; count <= 1300; count += 10) {
-    const run = runPlanning({ stored: storedWith(count) });
+  for (let count = from; count <= to; count += 1) {
+    const run = runPlanning({ stored: storedWith(count), ...plan });
     if (run.sync.error) {
       failed.push(count);
       assert.equal(run.sync.error.errorClass, 'too-large', String(count));
@@ -2497,6 +2520,18 @@ test('#315 sync: whatever the check lets through, the status step can then rende
     }
   }
   assert.ok(passed.length > 0 && failed.length > 0, `the sweep crosses the bound: passed up to ${passed.at(-1)}, failed from ${failed[0]}`);
+}
+
+test('#315 sync: whatever the check lets through, the status step can then render and send', () => {
+  sweepBound({}, 1060, 1100);
+});
+
+test('#315 sync: the same holds with mixed line lengths and options the sanitizer expands, one line at a time', () => {
+  sweepBound(MIXED, 1040, 1110);
+});
+
+test('#315 sync: reviewer reproduction: sanitized-longer fills that come first are counted by their sanitized length', () => {
+  sweepBound(REPRO, 1040, 1110);
 });
 
 test('#315 sync: the bound counts what this run can add, so a plan with one write needs less room than one with sixty', () => {

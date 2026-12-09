@@ -790,7 +790,7 @@ function baseFacts(model, over = {}) {
     ...over,
   };
 }
-const COMPLETE = { state: 'complete', added: 0, filled: 0, deferred: 0, failed: 0, unmatched: 0 };
+const COMPLETE = { state: 'complete', added: 0, filled: 0, deferred: 0, deferredIssues: 0, failed: 0, unmatched: 0 };
 const NO_WRITES = { sync: null, lines: [] };
 const render = (model, over = {}, writes = NO_WRITES, opts = {}) => renderStatusUpdate(model, baseFacts(model, over), writes, { week: win, ...opts });
 const HEADINGS = [
@@ -873,7 +873,7 @@ test('renderStatusUpdate lists Wave drift, Status drift, risks and the sync defe
       },
       epics: [{ issue: 7, reason: 'no sub-issues' }],
     },
-    { sync: { ...COMPLETE, deferred: 4 }, lines: [] },
+    { sync: { ...COMPLETE, deferred: 4, deferredIssues: 2 }, lines: [] },
   );
   const drift = sectionOf(body, 'Status drift');
   assert.match(drift, /- #1 expected In Progress, is Todo/);
@@ -883,7 +883,7 @@ test('renderStatusUpdate lists Wave drift, Status drift, risks and the sync defe
   assert.match(risks, /cycle: #2, #3/);
   assert.match(risks, /inversion: #2 \(Wave 1\) is blocked by #3 \(Wave 3\)/);
   assert.match(risks, /epic #7: no sub-issues/);
-  assert.match(risks, /Project sync deferred 4 writes/);
+  assert.match(risks, /Project sync deferred 4 writes for 2 issues/);
 });
 
 test('renderStatusUpdate shows effort next to proposed items and labels proposals as proposals', () => {
@@ -911,7 +911,7 @@ test('renderStatusUpdate stays within max, keeps the first two lines and the Pro
   assert.equal(lines[0], MARKER);
   assert.equal(lines[1], 'Week of 2026-11-30');
   assert.ok(lines.some((line) => /^and \d+ more$/.test(line)));
-  assert.match(sectionOf(body, 'Project writes'), /- sync: added 0, filled 1, deferred 0, failed 0\n- #4 Priority=should$/);
+  assert.match(sectionOf(body, 'Project writes'), /- sync: added 0, filled 1, deferred 0 writes for 0 issues, failed 0\n- #4 Priority=should$/);
   assert.doesNotMatch(render(model, {}, writes), /^and \d+ more$/m);
 });
 
@@ -919,7 +919,7 @@ test('renderStatusUpdate: Project writes shows the sync state, never zero counts
   const model = build([]);
   assert.match(sectionOf(render(model), 'Project writes'), /^- sync: not available$/);
   const incomplete = render(model, {}, { sync: { ...COMPLETE, state: 'incomplete', filled: 1, failed: 1 }, lines: [] });
-  assert.match(sectionOf(incomplete, 'Project writes'), /^- sync: incomplete, added 0, filled 1, deferred 0, failed 1$/);
+  assert.match(sectionOf(incomplete, 'Project writes'), /^- sync: incomplete, added 0, filled 1, deferred 0 writes for 0 issues, failed 1$/);
   const unmatched = render(model, {}, { sync: { ...COMPLETE, unmatched: 2 }, lines: ['deferred: #7, #8'] });
   assert.match(sectionOf(unmatched, 'Project writes'), /unmatched 2\n- deferred: #7, #8$/);
 });
@@ -939,7 +939,7 @@ test('renderStatusUpdate prints upstream findings, with "report not available" f
   assert.match(upstream, /- dropped upstream entries: 1/);
 });
 
-const SYNC = { state: 'complete', added: 2, filled: 3, deferred: 1, failed: 0, unmatched: 0 };
+const SYNC = { state: 'complete', added: 2, filled: 3, deferred: 1, deferredIssues: 1, failed: 0, unmatched: 0 };
 const ONE_WRITE = [{ issue: 12, field: 'Wave', option: 'Wave 1' }];
 
 test('runReport: a dry run prints the full body, a live run prints counts only (O-4)', () => {
@@ -950,7 +950,7 @@ test('runReport: a dry run prints the full body, a live run prints counts only (
   assert.deepEqual(dry.writesJson.writes, ONE_WRITE);
   for (const outcome of ['created', 'updated']) {
     const live = runReport({ dryRun: false, body, sync: SYNC, outcome, writes: ONE_WRITE });
-    assert.match(live.summary, /sync: added 2, filled 3, deferred 1, failed 0/);
+    assert.match(live.summary, /sync: added 2, filled 3, deferred 1 writes for 1 issues, failed 0/);
     assert.match(live.summary, new RegExp(`status update: ${outcome}`));
     assert.match(live.summary, /Needs the owner 1/);
     assert.doesNotMatch(live.summary, /Secret Title|#12|Wave 1/);
@@ -1155,7 +1155,7 @@ test('runSync in a dry run makes no mutation and reports what it would do', () =
     withRunner(fake, () => runSync({ env: DRY_ENV, outDir: dir }));
     assert.equal(fake.mutations().length, 0);
     const writes = readJson(dir, 'writes.json');
-    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 1, filled: 1, deferred: 0, failed: 0, unmatched: 0, errorClass: null });
+    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 1, filled: 1, deferred: 0, deferredIssues: 0, failed: 0, unmatched: 0, errorClass: null });
     assert.deepEqual(writes.writes, ['#6 would add', '#5 would fill Priority=should']);
   });
 });
@@ -1226,8 +1226,8 @@ test('the write budget counts attempts: adds first, the highest issue numbers ar
     assert.equal(live.mutations().length, MAX_PROJECT_WRITES);
     assert.ok(live.mutations().slice(0, 10).every((call) => queryOf(call).includes('addProjectV2ItemById')));
     const writes = readJson(dir, 'writes.json');
-    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 10, filled: 39, deferred: 11, failed: 0, unmatched: 0, errorClass: null });
-    assert.deepEqual(readJson(dir, 'sync-items.json').lines.at(-1), `deferred: ${Array.from({ length: 11 }, (_, i) => `#${140 + i}`).join(', ')}`);
+    assert.deepEqual(writes.sync, { complete: true, state: 'complete', added: 10, filled: 39, deferred: 11, deferredIssues: 11, failed: 0, unmatched: 0, errorClass: null });
+    assert.deepEqual(readJson(dir, 'sync-items.json').lines.at(-1), `deferred issues: ${Array.from({ length: 11 }, (_, i) => `#${140 + i}`).join(', ')}`);
   });
   const dry = makeRunner({ issues: [...fresh, ...known], items });
   inTmp((dir) => {
@@ -1266,7 +1266,7 @@ test('a partial sync leaves its counts with complete: false, and the status step
     assert.ok(existsSync(join(dir, 'sync-items.json')));
     writeCollected(dir, build([issue(1, ['needs-human-decision'])]));
     const status = withRunner(makeRunner({ items }), () => runStatusUpdate({ env: DRY_ENV, outDir: dir, now: new Date(win.weekEnd.getTime() + 6 * 3600000) }));
-    assert.match(status.summary, /sync: incomplete, would add 0, would fill 1, deferred 0, failed 1/);
+    assert.match(status.summary, /sync: incomplete, would add 0, would fill 1, deferred 0 writes for 0 issues, failed 1/);
     assert.deepEqual(readJson(dir, 'writes.json').sync, sync);
   });
 });
@@ -1468,7 +1468,7 @@ test('a live run puts its per-item fills only in the private status body', () =>
     const sent = makeRunner({ items: [projectItem(12, { Priority: 'should' })] });
     const result = withRunner(sent, () => runStatusUpdate({ env: ENV, outDir: dir, now: T(6) }));
     const body = statusInput(sent.mutations()[0]).body;
-    assert.match(body, /### Project writes\n- sync: added 0, filled 1, deferred 0, failed 0\n- #12 Priority=should/);
+    assert.match(body, /### Project writes\n- sync: added 0, filled 1, deferred 0 writes for 0 issues, failed 0\n- #12 Priority=should/);
     for (const name of ['report.md', 'writes.json']) assert.doesNotMatch(readFileSync(join(dir, name), 'utf8'), /Priority=should|#12/);
     assert.doesNotMatch(result.summary, /Priority=should|#12/);
     assert.deepEqual(UPLOAD_PATHS, ['report.md', 'writes.json']);
@@ -1675,7 +1675,7 @@ test('a failed live re-read counts as an attempt and as failed, and the deferral
     withRunner(makeRunner({ issues: many }), () => runSync({ env: DRY_ENV, outDir: dir }));
     const { sync, writes } = readJson(dir, 'writes.json');
     assert.deepEqual([sync.added, sync.filled, sync.deferred], [MAX_PROJECT_WRITES, 0, 156 - MAX_PROJECT_WRITES]);
-    assert.equal(writes.at(-1), `deferred: ${Array.from({ length: 52 }, (_, i) => `#${i + 1}`).join(', ')}`);
+    assert.equal(writes.at(-1), `deferred issues: ${Array.from({ length: 52 }, (_, i) => `#${i + 1}`).join(', ')}`);
   });
 });
 
@@ -1795,10 +1795,10 @@ test('#305 pull requests are listed by number', () => {
 });
 
 test('#305 a dry run says would add and would fill, a live run says added and filled', () => {
-  const sync = { state: 'complete', added: 36, filled: 13, deferred: 0, failed: 0, unmatched: 0 };
-  assert.equal(syncLine(sync), 'sync: added 36, filled 13, deferred 0, failed 0');
-  assert.equal(syncLine(sync, { dryRun: true }), 'sync: would add 36, would fill 13, deferred 0, failed 0');
-  assert.equal(syncLine(sync, { dryRun: 'true' }), 'sync: added 36, filled 13, deferred 0, failed 0');
+  const sync = { state: 'complete', added: 36, filled: 13, deferred: 0, deferredIssues: 0, failed: 0, unmatched: 0 };
+  assert.equal(syncLine(sync), 'sync: added 36, filled 13, deferred 0 writes for 0 issues, failed 0');
+  assert.equal(syncLine(sync, { dryRun: true }), 'sync: would add 36, would fill 13, deferred 0 writes for 0 issues, failed 0');
+  assert.equal(syncLine(sync, { dryRun: 'true' }), 'sync: added 36, filled 13, deferred 0 writes for 0 issues, failed 0');
   assert.match(sectionOf(render(build([]), {}, { sync, lines: [] }, { dryRun: true }), 'Project writes'), /^- sync: would add 36, would fill 13/);
   assert.match(sectionOf(render(build([]), {}, { sync, lines: [] }), 'Project writes'), /^- sync: added 36, filled 13/);
   assert.match(runReport({ dryRun: true, body: render(build([])), sync, outcome: 'dry run, nothing written', writes: [] }).summary, /^sync: would add 36, would fill 13/m);
@@ -2217,7 +2217,7 @@ test('#303 dry run end to end makes no Project mutation: sync with archived chec
 const LEGACY_WRITES = ['- sync: added 1, filled 2, deferred 0, failed 0', '- #4 Priority=should', '- #5 Effort=S'];
 const oldBody = (writes = LEGACY_WRITES) => [MARKER, 'Week of 2026-11-30', '', '### Risks', 'none', '', '### Project writes', ...writes, ''].join('\n');
 const writesOf = (body) => sectionOf(body, 'Project writes').split('\n');
-const withSync = (dir, lines, sync = { added: 0, filled: 1, deferred: 0, failed: 0, unmatched: 0, complete: true }) => {
+const withSync = (dir, lines, sync = { added: 0, filled: 1, deferred: 0, deferredIssues: 0, failed: 0, unmatched: 0, complete: true }) => {
   writeFileSync(join(dir, 'writes.json'), JSON.stringify({ sync }));
   writeFileSync(join(dir, 'sync-items.json'), JSON.stringify({ lines, added: [] }));
 };
@@ -2286,7 +2286,7 @@ test('renderStatusUpdate merges the old list with the new run: labelled in order
   const model = build([]);
   const body = render(model, {}, SECOND, { previous: parseProjectWrites(oldBody()) });
   assert.deepEqual(headingsOf(body), HEADINGS);
-  assert.deepEqual(writesOf(body), ['#### Run 1', ...LEGACY_WRITES, '#### Run 2', '- sync: added 0, filled 0, deferred 0, failed 0', '- #6 Wave=Wave 1']);
+  assert.deepEqual(writesOf(body), ['#### Run 1', ...LEGACY_WRITES, '#### Run 2', '- sync: added 0, filled 0, deferred 0 writes for 0 issues, failed 0', '- #6 Wave=Wave 1']);
   assert.equal(body.split('\n')[0], MARKER);
   assert.equal(body.split('\n')[1], 'Week of 2026-11-30');
   const third = render(model, {}, { sync: COMPLETE, lines: [] }, { previous: parseProjectWrites(body) });
@@ -2303,12 +2303,12 @@ test('#306 with #305: a dry run says would add and would fill in the new run of 
   const previous = parseProjectWrites(oldBody());
   const body = render(build([]), {}, { sync, lines: ['#6 would add'] }, { previous, dryRun: true });
   const lines = writesOf(body);
-  assert.ok(lines.includes('- sync: would add 2, would fill 3, deferred 0, failed 0'), lines.join('\n'));
+  assert.ok(lines.includes('- sync: would add 2, would fill 3, deferred 0 writes for 0 issues, failed 0'), lines.join('\n'));
   assert.ok(lines.includes('- sync: added 1, filled 2, deferred 0, failed 0'), 'the stored run keeps its own wording');
   const hidden = render(build([]), {}, { sync, lines: ['#6 would add'] }, { previous, dryRun: true, hideEarlier: true });
-  assert.ok(writesOf(hidden).includes('- sync: would add 2, would fill 3, deferred 0, failed 0'));
+  assert.ok(writesOf(hidden).includes('- sync: would add 2, would fill 3, deferred 0 writes for 0 issues, failed 0'));
   const live = render(build([]), {}, { sync, lines: [] }, { previous });
-  assert.ok(writesOf(live).includes('- sync: added 2, filled 3, deferred 0, failed 0'));
+  assert.ok(writesOf(live).includes('- sync: added 2, filled 3, deferred 0 writes for 0 issues, failed 0'));
 });
 
 test('#306 with #305: item counts of a merged multi-run body, with the blocked label still counted', () => {
@@ -2361,7 +2361,7 @@ test('status update: a second live run inside 24 hours keeps the first run\'s li
   const run = status({ pages: [[existing({ body: oldBody() })]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
   assert.equal(run.result.outcome, 'updated');
   const sent = statusInput(run.statusMutations[0]).body;
-  assert.deepEqual(writesOf(sent), ['#### Run 1', ...LEGACY_WRITES, '#### Run 2', '- sync: added 0, filled 1, deferred 0, failed 0', '- #6 Wave=Wave 1']);
+  assert.deepEqual(writesOf(sent), ['#### Run 1', ...LEGACY_WRITES, '#### Run 2', '- sync: added 0, filled 1, deferred 0 writes for 0 issues, failed 0', '- #6 Wave=Wave 1']);
   assert.equal(findThisWeeksUpdate([{ id: 'SU_9', body: sent, startDate: '2026-11-30' }], win)?.id, 'SU_9');
   assert.ok(sent.length <= MAX_BODY_CHARS);
 });
@@ -2390,7 +2390,7 @@ test('status update: a dry run shows the new run and the old counts, but not the
 
 test('status update: a first run, and a frozen update, are unchanged by the merge', () => {
   const first = status({ pages: [[]], now: T(6), prepare: (dir) => withSync(dir, ['#6 Wave=Wave 1']) });
-  assert.deepEqual(writesOf(statusInput(first.statusMutations[0]).body), ['- sync: added 0, filled 1, deferred 0, failed 0', '- #6 Wave=Wave 1']);
+  assert.deepEqual(writesOf(statusInput(first.statusMutations[0]).body), ['- sync: added 0, filled 1, deferred 0 writes for 0 issues, failed 0', '- #6 Wave=Wave 1']);
   const frozen = status({ pages: [[existing({ body: oldBody([...LEGACY_WRITES, 'stray']) })]], now: T(30) });
   assert.equal(frozen.error, null);
   assert.equal(frozen.result.outcome, 'update frozen');
@@ -2568,4 +2568,76 @@ test('#315 a live run keeps the check to a class and a count, never a line of th
   const run = runPlanning({ stored: existing({ body: oldBody() }) });
   assert.equal(run.status.result.outcome, 'updated');
   assert.doesNotMatch(`${run.status.result.summary}\n${run.report}\n${JSON.stringify(run.writes)}`, /#4 Priority|#5 Effort/);
+});
+
+// ---- #318: the deferred counters name their unit ----
+
+// 18 issues, each owing an add and two fills (54 writes). Adds come first: all 18 adds, then 31 fills in issue order, so
+// issues 1 to 15 are complete and issue 16 gets one of its two fills. Held back: its second fill, and both fills of 17 and 18.
+// That is 5 writes for 3 issues.
+const OWING = Array.from({ length: 18 }, (_, i) => rawIssue(i + 1, { labels: rawLabels('priority:should', 'effort:M') }));
+
+test('#318 sync: the deferred counters say how many writes are held back and for how many issues', () => {
+  for (const env of [ENV, DRY_ENV]) {
+    inTmp((dir) => {
+      withRunner(makeRunner({ issues: OWING }), () => runSync({ env, outDir: dir }));
+      const { sync } = readJson(dir, 'writes.json');
+      assert.deepEqual([sync.deferred, sync.deferredIssues], [5, 3], env.INPUT_DRY_RUN);
+      assert.equal(syncLine({ ...sync, state: 'complete' }, { dryRun: env === DRY_ENV }), env === DRY_ENV ? 'sync: would add 18, would fill 31, deferred 5 writes for 3 issues, failed 0' : 'sync: added 18, filled 31, deferred 5 writes for 3 issues, failed 0');
+    });
+  }
+});
+
+test('#318 sync: the deferred line lists issues, and a count of writes larger than the list is no contradiction', () => {
+  const many = Array.from({ length: 52 }, (_, i) => rawIssue(i + 1, { labels: rawLabels('priority:should', 'effort:M') }));
+  inTmp((dir) => {
+    withRunner(makeRunner({ issues: many }), () => runSync({ env: DRY_ENV, outDir: dir }));
+    const { sync, writes } = readJson(dir, 'writes.json');
+    assert.deepEqual([sync.deferred, sync.deferredIssues], [156 - MAX_PROJECT_WRITES, 52]);
+    assert.equal(writes.at(-1), `deferred issues: ${Array.from({ length: 52 }, (_, i) => `#${i + 1}`).join(', ')}`);
+  });
+});
+
+test('#318 syncLine and the risk line use the same two units', () => {
+  const sync = { state: 'complete', added: 36, filled: 13, deferred: 5, deferredIssues: 2, failed: 0, unmatched: 0 };
+  assert.equal(syncLine(sync), 'sync: added 36, filled 13, deferred 5 writes for 2 issues, failed 0');
+  const risks = sectionOf(render(build([]), {}, { sync, lines: [] }), 'Risks');
+  assert.match(risks, /^- Project sync deferred 5 writes for 2 issues \(budget of 49 reached\)$/m);
+});
+
+test('#318 the Project writes count counts the writes made: not the sync line and not the deferred issues line, old or new', () => {
+  const previous = parseProjectWrites(oldBody(['- sync: added 1, filled 1, deferred 3, failed 0', '- #4 Priority=should', '- #5 Effort=S', '- deferred: #7, #8']));
+  const sync = { state: 'complete', added: 0, filled: 1, deferred: 5, deferredIssues: 2, failed: 0, unmatched: 0 };
+  const body = render(build([]), {}, { sync, lines: ['#6 Wave=Wave 1', 'deferred issues: #9, #10'] }, { previous });
+  assert.equal(sectionCounts(body)['Project writes'], 3, 'two items of the stored run and one of this run');
+  assert.equal(sectionCounts('### Project writes\n- sync: a\n- #1 x\n- deferred issues: #2\n- deferred: #3\n')['Project writes'], 1);
+});
+
+test('#318 a stored list with the old and the new sync line parses, and the next run merges both', () => {
+  const stored = oldBody([
+    '#### Run 1',
+    '- sync: added 1, filled 2, deferred 3, failed 0',
+    '- #4 Priority=should',
+    '- deferred: #7, #8',
+    '#### Run 2',
+    '- sync: added 0, filled 1, deferred 5 writes for 2 issues, failed 0',
+    '- #6 Wave=Wave 1',
+    '- deferred issues: #9, #10',
+  ]);
+  const runs = parseProjectWrites(stored);
+  assert.deepEqual(runs.map((run) => run[0]), ['sync: added 1, filled 2, deferred 3, failed 0', 'sync: added 0, filled 1, deferred 5 writes for 2 issues, failed 0']);
+  const next = render(build([]), {}, { sync: { ...COMPLETE, deferredIssues: 0 }, lines: [] }, { previous: runs });
+  assert.equal(writesOf(next).filter((line) => line.startsWith('- sync: ')).length, 3);
+  assert.ok(writesOf(next).includes('- sync: added 0, filled 0, deferred 0 writes for 0 issues, failed 0'));
+  assert.ok(writesOf(next).includes('- deferred: #7, #8') && writesOf(next).includes('- deferred issues: #9, #10'));
+});
+
+test('#318 the status step writes the new wording of the sync line and the deferred line into the stored list', () => {
+  // 60 planned writes: the `deferred issues:` line exists and the sync line has two-digit counts.
+  const run = runPlanning({ stored: existing({ body: oldBody() }) });
+  assert.equal(run.sync.error, null);
+  assert.deepEqual([run.writes.sync.deferred, run.writes.sync.deferredIssues], [11, 11]);
+  const lines = writesOf(statusInput(run.fake.mutations().at(-1)).body);
+  assert.ok(lines.some((line) => /^- sync: .*deferred 11 writes for 11 issues/.test(line)), lines.join('\n'));
+  assert.ok(lines.some((line) => line.startsWith('- deferred issues: #')), lines.join('\n'));
 });

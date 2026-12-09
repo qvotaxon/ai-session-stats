@@ -603,7 +603,7 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...bullets('blocked label without a native blocker', facts.chains.blockedWithoutBlocker ?? [], ref),
     ...bullets(null, facts.epics, (item) => `epic #${item.issue}: ${item.reason}`),
     ...findings.risks.flatMap(findingLines),
-    ...(writes.sync?.deferred > 0 ? [`- Project sync deferred ${writes.sync.deferred} writes (budget of ${MAX_PROJECT_WRITES} reached)`] : []),
+    ...(writes.sync?.deferred > 0 ? [`- Project sync deferred ${deferredText(writes.sync)} (budget of ${MAX_PROJECT_WRITES} reached)`] : []),
   ]);
   section('Status drift', [
     ...bullets(null, facts.drift.status, (item) => `#${item.issue} expected ${safe(item.expected)}, is ${item.actual ? safe(item.actual) : 'empty'}`),
@@ -675,20 +675,27 @@ function projectWritesLines(writes, previous, hideEarlier, dryRun) {
   return [...shown, fresh].flatMap((run, index) => [`#### Run ${index + 1}`, ...run.map((line) => `- ${line}`)]);
 }
 
-// sync: null (no result), or { state: 'complete' | 'incomplete' | 'not available', added, filled, deferred, failed,
-// unmatched }. A missing or incomplete sync never reads as zero counts.
+// The deferred counters in both units: the writes the budget held back, and the issues those writes belong to. An
+// issue that owes an add and two fills is three writes and one issue.
+const deferredText = (sync) => `${sync.deferred} writes for ${sync.deferredIssues} issues`;
+
+// sync: null (no result), or { state: 'complete' | 'incomplete' | 'not available', added, filled, deferred,
+// deferredIssues, failed, unmatched }. A missing or incomplete sync never reads as zero counts. A stored list may still
+// hold the earlier wording `deferred N`; it is only ever read back as text.
 // A dry run (`dryRun === true`) adds and fills nothing, so it says "would add" and "would fill".
 export function syncLine(sync, { dryRun = false } = {}) {
   if (!sync || sync.state === 'not available') return 'sync: not available';
   const [added, filled] = dryRun === true ? ['would add', 'would fill'] : ['added', 'filled'];
-  const counts = `${added} ${sync.added}, ${filled} ${sync.filled}, deferred ${sync.deferred}, failed ${sync.failed}${sync.unmatched > 0 ? `, unmatched ${sync.unmatched}` : ''}`;
+  const counts = `${added} ${sync.added}, ${filled} ${sync.filled}, deferred ${deferredText(sync)}, failed ${sync.failed}${sync.unmatched > 0 ? `, unmatched ${sync.unmatched}` : ''}`;
   return sync.state === 'incomplete' ? `sync: incomplete, ${counts}` : `sync: ${counts}`;
 }
 
 // Items per section of a rendered body; "none" counts as 0. A bullet is one item, "and N more" is N items, and the
-// `sync:` line of the Project writes is a summary, not an item. A bullet label never starts with `#` or holds a colon (a
+// `sync:` line of the Project writes is a summary, not an item, and neither is its `deferred issues:` line (or the
+// earlier `deferred:` line): the Project writes count is the writes made. A bullet label never starts with `#` or holds a colon (a
 // new label must keep to this), so a title that ends in "and N more" is not mistaken for the cap line.
-const MORE_LINE = /^- (?:[^#:][^:]*: )?and ([0-9]+) more$/;
+const DEFERRED_LINE = /^- (?:deferred issues|deferred): /;
+const MORE_LINE =/^- (?:[^#:][^:]*: )?and ([0-9]+) more$/;
 export function sectionCounts(body) {
   const counts = {};
   let current = null;
@@ -697,7 +704,7 @@ export function sectionCounts(body) {
     if (heading) {
       current = heading[1];
       counts[current] = 0;
-    } else if (current && line.startsWith('- ') && !line.startsWith('- sync: ')) {
+    } else if (current && line.startsWith('- ') && !line.startsWith('- sync: ') && !(current === 'Project writes' && DEFERRED_LINE.test(line))) {
       const more = MORE_LINE.exec(line);
       counts[current] += more ? Number(more[1]) : 1;
     }
@@ -926,6 +933,9 @@ function hasArchivedItem({ token, project, nodeId }) {
   return items.nodes.some((item) => item?.isArchived === true && item.project?.id === project.id);
 }
 
+// The line that lists the issues behind the deferred writes, each once, ascending.
+const deferredIssuesLine = (issues) => `deferred issues: ${[...new Set(issues)].sort(byNumber).map((number) => `#${number}`).join(', ')}`;
+
 // One budget of MAX_PROJECT_WRITES attempts for adds and fills together, adds first, then fills in issue order. A
 // failed attempt counts. A fill is read live first, and skipped when the field has a value by now. In a dry run
 // nothing is sent and the same plan gives the same counts. `result` is filled in place, so a run that stops half way
@@ -1020,7 +1030,8 @@ function applySync({ plan, project, token, dryRun, result }) {
     }
   }
   result.deferred = deferred.length;
-  if (deferred.length > 0) result.lines.push(`deferred: ${[...new Set(deferred)].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
+  result.deferredIssues = new Set(deferred).size;
+  if (deferred.length > 0) result.lines.push(deferredIssuesLine(deferred));
 }
 
 // The most the Project writes list of a run can hold, as lines, from its plan. A live run makes at most
@@ -1034,8 +1045,8 @@ function worstCaseWrites(plan) {
   const planned = [...plan.adds.map((add) => ({ issue: add.issue, line: `#${add.issue} added` })), ...plan.fills.map((fill) => ({ issue: fill.issue, line: `#${fill.issue} ${fill.field}=${fill.option}` }))];
   // The lines stay raw, because projectWritesLines applies safe() to them (it is not idempotent): only the ranking uses safe().
   const lines = planned.map((entry) => entry.line).sort((a, b) => safe(b).length - safe(a).length).slice(0, MAX_PROJECT_WRITES);
-  if (planned.length > MAX_PROJECT_WRITES) lines.push(`deferred: ${[...new Set(planned.map((entry) => entry.issue))].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
-  const sync = { state: 'incomplete', added: Math.min(plan.adds.length, MAX_PROJECT_WRITES), filled: Math.min(plan.fills.length, MAX_PROJECT_WRITES), deferred: planned.length, failed: MAX_PROJECT_WRITES, unmatched: plan.unmatched };
+  if (planned.length > MAX_PROJECT_WRITES) lines.push(deferredIssuesLine(planned.map((entry) => entry.issue)));
+  const sync = { state: 'incomplete', added: Math.min(plan.adds.length, MAX_PROJECT_WRITES), filled: Math.min(plan.fills.length, MAX_PROJECT_WRITES), deferred: planned.length, deferredIssues: new Set(planned.map((entry) => entry.issue)).size, failed: MAX_PROJECT_WRITES, unmatched: plan.unmatched };
   return { sync, lines };
 }
 
@@ -1067,7 +1078,7 @@ const checkLine = (check) =>
 export function runSync({ env, outDir, now = new Date() }) {
   const config = readPlanningEnv(env);
   mkdirSync(outDir, { recursive: true });
-  const result = { added: 0, filled: 0, deferred: 0, failed: 0, unmatched: 0, errorClass: null, lines: [], addedNumbers: [] };
+  const result = { added: 0, filled: 0, deferred: 0, deferredIssues: 0, failed: 0, unmatched: 0, errorClass: null, lines: [], addedNumbers: [] };
   let complete = false;
   let check = null;
   try {
@@ -1083,13 +1094,13 @@ export function runSync({ env, outDir, now = new Date() }) {
     if (check?.state === 'failed') check.errorClass = result.errorClass;
     throw error;
   } finally {
-    const { added, filled, deferred, failed, unmatched, errorClass } = result;
-    const sync = { complete, state: complete ? 'complete' : 'incomplete', added, filled, deferred, failed, unmatched, errorClass };
+    const { added, filled, deferred, deferredIssues, failed, unmatched, errorClass } = result;
+    const sync = { complete, state: complete ? 'complete' : 'incomplete', added, filled, deferred, deferredIssues, failed, unmatched, errorClass };
     writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(check ? { validation: check } : {}), ...(config.dryRun ? { writes: result.lines, archivedCheck: result.archivedCheck } : {}) }, null, 2));
     writeFileSync(join(outDir, 'sync-items.json'), JSON.stringify({ lines: result.lines, added: result.addedNumbers }));
   }
   // The per-item lines are returned only for a dry run, where they may be printed.
-  return { state: 'complete', dryRun: config.dryRun, check, added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
+  return { state: 'complete', dryRun: config.dryRun, check, added: result.added, filled: result.filled, deferred: result.deferred, deferredIssues: result.deferredIssues, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
 }
 
 // ---- the status update ----
@@ -1213,7 +1224,7 @@ const readJsonOrNull = (path) => {
 // The sync's counts as writes.json holds them, or { state: 'not available' } for a missing or unreadable result.
 function syncFromWrites(prior) {
   const sync = prior?.sync;
-  const counts = ['added', 'filled', 'deferred', 'failed', 'unmatched'];
+  const counts = ['added', 'filled', 'deferred', 'deferredIssues', 'failed', 'unmatched'];
   if (!sync || !counts.every((key) => Number.isInteger(sync[key]))) return { state: 'not available' };
   return { state: sync.complete === true ? 'complete' : 'incomplete', ...Object.fromEntries(counts.map((key) => [key, sync[key]])) };
 }

@@ -651,7 +651,7 @@ test('planClosures: a null read refuses every completed closure and leaves a dup
 test('planClosures: an issue omitted from the candidate list is refused and one that was shown is accepted', () => {
   const big = guardData();
   big.candidates.issuesForDuplicates = poolOf(150).map((entry) => ({ ...entry, title: 't'.repeat(256) }));
-  const refused = plan(big, [closure(116)], stubReader(() => readsFor(big)));
+  const refused = plan(big, [closure(114)], stubReader(() => readsFor(big)));
   assert.equal(refused[0].action, 'rejected');
   assert.match(refused[0].reason, /left out of the candidate list/);
   assert.equal(plan(big, [closure(100)], stubReader(() => readsFor(big)))[0].action, 'close');
@@ -666,8 +666,13 @@ test('planClosures: the reader result decides, so replacing it with undefined fa
 
 test('apply decides only through planClosures', () => {
   const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
-  assert.match(source.slice(source.indexOf('function apply(')), /planClosures\(\{/);
-  assert.doesNotMatch(source.slice(source.indexOf('function apply(')), /decideClosures\(/);
+  const apply = source.slice(source.indexOf('function apply('));
+  assert.match(
+    apply,
+    /planClosures\(\{[^}]*readDiffs: \(candidates\) => readDiffs\(repository, candidates\)/,
+    'apply must call planClosures with the real reader: readDiffs: (candidates) => readDiffs(repository, candidates)',
+  );
+  assert.doesNotMatch(apply, /decideClosures\(/, 'apply must decide only through planClosures');
 });
 
 test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {

@@ -15,10 +15,10 @@ These rules apply to every change to the interface, for people and for every AI 
 
 - Use tokens through the Tailwind theme classes (`bg-card`, `text-muted-foreground`, `border-input`, `text-brand`). Never a raw colour value, and never a size, radius, shadow or duration outside the scales in `foundations.md` and `motion.md`.
 - Support both themes (`.dark` class) and both densities (`data-density`). Check every change in dark and light, compact and comfortable.
-- Text colour tokens meet WCAG AA 4.5:1 and UI boundaries 3:1 on the surfaces `foundations.md` lists. A new colour combination is measured before use and its ratio written down.
-- Every interactive element is reachable by keyboard and shows the focus ring; icon-only buttons have an `aria-label` and a tooltip; no meaning by colour alone.
+- Text colour tokens meet WCAG AA 4.5:1 and UI boundaries 3:1 on the surfaces `foundations.md` lists. Text and icons on a soft fill use the `-on-soft` tokens. A selected or active state has a 3:1 indicator and a second signal besides colour. A new colour combination is measured before use and its ratio written down.
+- Every interactive element is reachable by keyboard and shows the focus ring; icon-only buttons have an `aria-label` and a tooltip; no meaning by colour alone. A single-key shortcut is active only while its component has focus, or falls under the "Single-key shortcuts" setting ("Keyboard" in `patterns.md`).
 - Every animation is off under `prefers-reduced-motion: reduce`.
-- Metrics show their unit, basis and sample size, and "too little data" below the minimum in `docs/metrics.md` ("Honest metrics" in `patterns.md`).
+- Metrics show their unit, basis and sample size, and "too little data" below the minimum in `docs/metrics.md` ("Honest metrics" in `patterns.md`). That file comes with #68 and #251; until a metric is defined there, show its value with unit and sample size only, without a comparison, colour or label.
 - Destructive actions confirm inline with the consequence, and the API refuses what must never happen ("Destructive actions" in `patterns.md`).
 - No request to a third-party host at runtime: fonts, icons, scripts and styles are bundled. Adding a package (fonts, icons, a component library) needs the owner's approval first, as `AGENTS.md` says.
 - Examples, fixtures and screenshots use made-up data, never a real repository, client, employer, person or local path.

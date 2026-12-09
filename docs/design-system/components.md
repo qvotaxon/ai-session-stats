@@ -8,34 +8,47 @@ Every interactive component has a visible focus ring: 2 px `--ring` with a 2 px 
 
 | Variant | Look | Use |
 |---|---|---|
-| `outline` (default) | `--card` fill, 1 px `--border-strong` inset outline | Most actions |
+| `outline` | `--card` fill, 1 px `--border-strong` inset outline | The usual choice, for most actions |
 | `default` (primary) | `--primary` fill, `--primary-foreground` text, no outline | The one main action of a view, at most one per card or dialog |
+| `secondary` | Not used in the new design; existing uses move to `outline` | — |
+| `link` | `--brand` text, underline on hover | A navigation link that sits among buttons |
 | `ghost` | No fill, `--muted-foreground` text, `--muted` on hover | Toolbars, "All →" links in card headers, icon buttons |
-| `destructive` | Outline look with `--destructive` text | Delete and remove, only after inline confirmation |
+| `destructive` | Outline look with `--destructive` text (today a red fill; #264 changes it) | Delete and remove, only after inline confirmation |
 
-Sizes: `default` (control height), `sm` (24 px, 12 px text, for rows and card headers), `icon` (square, control height). Label in sentence case with a verb ("Remove worktree", not "Worktree removal").
+`defaultVariants` stays `variant: "default"`, so a `<Button>` without a variant is the primary button. Pass `variant="outline"` for ordinary actions.
+
+Sizes keep their names in `button.tsx`; #264 changes the heights:
+
+| Size | Today | Target | Use |
+|---|---|---|---|
+| `xs`, `icon-xs` | 24 px | 24 px, 12 px text | Actions in table rows and card headers |
+| `sm`, `icon-sm` | 32 px | 28 px | Dense toolbars, in both densities |
+| `default`, `icon` | 36 px | Control height: 28 px compact, 32 px comfortable | Forms, dialogs, page actions |
+| `lg`, `icon-lg` | 40 px | 36 px | Rare: the one action of an empty state |
+
+Label in sentence case with a verb ("Remove worktree", not "Worktree removal").
 
 States, in this order of a press:
 
 1. **Hover:** fill one step up (`--muted`).
 2. **Pressed:** scale to 0.965 for 120 ms.
 3. **Busy:** the icon slot shows a spinner and the label may change to a progressive verb ("Scanning…"); the button keeps its width, sets `aria-busy="true"` and ignores further clicks.
-4. **Done:** the icon becomes a check that draws itself, the button tints to `--success` on `--success-soft` (primary: `--success-fill`) with one soft pulse. Then either it returns to rest after about 1.3 s ("flash"), or it stays done with a new label such as "Restart to finish" ("stay").
-5. **Failed:** tint to `--destructive` on `--destructive-soft` and shake once; show the reason in a toast or next to the control.
+4. **Done:** the icon becomes a check that draws itself, the button tints to `--success-on-soft` on `--success-soft` (primary: white on `--success-fill`) with one soft pulse. Then either it returns to rest after about 1.3 s ("flash"), or it stays done with a new label such as "Restart to finish" ("stay").
+5. **Failed:** tint to `--destructive-on-soft` on `--destructive-soft` and shake once; show the reason inline next to the control, with a "Try again" action. A toast may announce the failure, but never carries the reason alone.
 
 Announce the result for screen readers through the toast or a polite live region, not through the animation.
 
 ## Segmented control — new, Radix `ToggleGroup`
 
-A track in `--muted` with a thumb in `--card` that slides to the chosen option (250 ms). Use for 2–5 mutually exclusive views or ranges (7d · 30d · 90d · All, Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
+A track in `--muted` with a thumb in `--card` and a 1 px `--input` outline that slides to the chosen option (250 ms). The selected label is `--foreground` at weight 500; the others are `--muted-foreground` at weight 400. The thumb outline gives the selected state its 3:1 against the track; the label change is the second signal. Use for 2–5 mutually exclusive views or ranges (7d · 30d · 90d · All, Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
 
 ## Filter chip — new, or `button.tsx` variant `chip`
 
-Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--brand` text on `--brand-soft`. Use for multi-select filters above a list. A chip may carry a count.
+Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--brand-on-soft` text on `--brand-soft`, a 1 px `--brand` outline and a check icon. Use for multi-select filters above a list. A chip may carry a count.
 
 ## Badge — `badge.tsx`
 
-Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500.
+Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500. Status variants use the `-on-soft` text token on the matching soft fill.
 
 | Variant | Use |
 |---|---|
@@ -49,7 +62,7 @@ A status badge always has text and, where it helps scanning, an icon. Never a co
 
 ## Card — `card.tsx`
 
-`--card` fill, 1 px `--border`, `--radius-lg`, no shadow. Header: 13 px title (600), an optional info button right after the title, a flexible gap, then a subtitle (`--subtle-foreground`, 12 px) or a `ghost` `sm` action such as "All →". Body padding 10–12 px. Tables inside a card go edge to edge.
+`--card` fill, 1 px `--border`, `--radius-lg`, no shadow. Header: 13 px title (600), an optional info button right after the title, a flexible gap, then a subtitle (`--subtle-foreground`, 12 px) or a `ghost` `xs` action such as "All →". Body padding 10–12 px. Tables inside a card go edge to edge.
 
 ## KPI tile — new
 
@@ -60,12 +73,12 @@ A small card with a label (12 px, `--muted-foreground`, optional icon or swatch)
 - Header: sticky, `--background` fill, 12 px weight 500, `--subtle-foreground`; sortable headers show an arrow on hover and when active.
 - Rows: density row height, 1 px `--border` between rows, `--hover` on hover, selected row `--selection` with a 2 px `--brand` bar on the left.
 - Cells: single line with ellipsis by default; numbers right-aligned and tabular; secondary values in `--muted-foreground`; ids, paths and commands in the monospace font at 11.5 px.
-- A row that opens a detail is fully clickable and keyboard reachable (J/K to move, Enter to open).
+- A row that opens a detail is fully clickable and keyboard reachable (J/K or the arrow keys to move while the table has focus, Enter to open).
 - Actions sit right-aligned in the last column; a refused action shows a `Lock` icon with the reason as text, not a disabled button without explanation.
 
 ## Tabs — `tabs.tsx`
 
-Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Use inside a detail panel (Timeline · Where time went · Findings and rating). Number keys 1–9 switch tabs where the page documents it.
+Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Use inside a detail panel (Timeline · Where time went · Findings and rating). Number keys 1–9 switch tabs while the tab list or its panel has focus.
 
 ## Switch — new, Radix `Switch`
 
@@ -85,11 +98,11 @@ Bottom right, one line, an icon and at most one action. Use to confirm a complet
 
 ## Alert banner — `alert.tsx`
 
-Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`). Use only for a state that affects the user now (personal licence, low disk space). It disappears when the state clears.
+Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. Use only for a state that affects the user now (personal licence, low disk space). It disappears when the state clears.
 
 ## Status chip in the top bar — new
 
-Shown only while a system status is at warning or critical, for example "98 GB free". Warning or destructive soft fill, icon plus text, links to the page that explains it. Never a permanent meter. It must look different from the allowance bars: text and an icon, not a bar. `aria-label` states the full meaning ("Disk warning: 98 GB free on the system disk. Open This machine.").
+Shown only while a system status is at warning or critical, for example "98 GB free". Warning or destructive soft fill with the `-on-soft` text token, icon plus text, links to the page that explains it. Never a permanent meter. It must look different from the allowance bars: text and an icon, not a bar. `aria-label` states the full meaning ("Disk warning: 98 GB free on the system disk. Open This machine.").
 
 ## Dialog — `alert-dialog.tsx` and Radix `Dialog`
 
@@ -97,7 +110,7 @@ Centered near the top (12 vh), `--card`, `--radius-xl`, `--shadow-overlay`, on t
 
 ## Info dialog — new
 
-Opened from the info button next to a metric or card title. Four fixed sections: **What it shows**, **How it is calculated** (with the formula in monospace where there is one), **Use it to** (a short list) and **Keep in mind** (caveats, privacy). The text comes from `docs/metrics.md` (#68, #251) so the docs and the UI say the same.
+Opened from the info button next to a metric or card title. Four fixed sections: **What it shows**, **How it is calculated** (with the formula in monospace where there is one), **Use it to** (a short list) and **Keep in mind** (caveats, privacy). The text comes from `docs/metrics.md` so the docs and the UI say the same. That file comes with #68 and #251; until a metric is defined there, it gets no info dialog and no comparison.
 
 ## Command palette — new, Radix `Dialog`
 
@@ -115,7 +128,7 @@ Shimmering blocks in the shape of the content that is loading (`--muted` to `--b
 
 ## Sidebar navigation — `components/layout`
 
-Brand at the top; groups with an 11 px label (You, Repositories, Harness); a system group at the bottom (This machine, Settings, Collapse). Items are 30 px high with an icon, a label and, on the right, either a shortcut hint or a count. The active item has a `--hover` pill with a `--border` outline that slides to it, and its icon turns `--brand`. Collapsed: icons only, labels in tooltips. A placeholder item for a section that is not built yet has a dashed outline and explains itself in a tooltip.
+Brand at the top; groups with an 11 px label (You, Repositories, Harness); a system group at the bottom (This machine, Settings, Collapse). Items are 30 px high with an icon, a label and, on the right, either a shortcut hint or a count. The active item has a `--hover` pill that slides to it, a 2 px `--brand` bar on its left edge, its label in `--foreground` at weight 500 and its icon in `--brand`; other items have `--muted-foreground` labels at weight 400. The bar gives the active state its 3:1; colour is never the only signal. Collapsed: icons only, labels in tooltips. A placeholder item for a section that is not built yet has a dashed outline and explains itself in a tooltip.
 
 ## Empty state
 

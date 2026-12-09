@@ -35,7 +35,7 @@ A list (table) on the left; the selected item's detail in a panel on the right, 
 Numbers in this app judge the user's own work, so they must be fair and never look more certain than they are.
 
 - **Unit and basis.** Every value has a unit ("tokens", "min", "GB", "per 10 prompts") and every comparison names its basis ("vs your median", "last 30 days").
-- **Sample size.** A comparison shows how many sessions, prompts or ratings it rests on. Below the minimum sample that `docs/metrics.md` defines for that metric, show "too little data" with what is missing, and no colour.
+- **Sample size.** A comparison shows how many sessions, prompts or ratings it rests on. Below the minimum sample that `docs/metrics.md` defines for that metric, show "too little data" with what is missing, and no colour. `docs/metrics.md` comes with #68 and #251; until a metric is defined there, show its value with unit and sample size only: no comparison, colour or label.
 - **Own baseline.** Compare with the user's own median or history, never with other people (ADR-0017), and never across providers unless the metric definition says the values are comparable.
 - **Stable labels.** A label such as a repository's friction level changes only after the change has held for the period the metric definition sets, so it does not flicker week to week.
 - **Say why.** A label states its main cause in words ("searches long before the first edit"), with the underlying signals one click away.
@@ -90,21 +90,25 @@ Use Recharts through `components/ui/chart.tsx`.
 
 ## Keyboard
 
-| Keys | Action |
-|---|---|
-| Ctrl+K | Command palette |
-| ? | Shortcut help |
-| G then H, S, W, A, R, P, M, `,` | Go to Home, Sessions, Working style, Recommendations, Reports, Repositories, This machine, Settings |
-| J / K or ↓ / ↑ | Next / previous item in a list |
-| Enter | Open the selected item |
-| Esc | Close the panel, dialog or palette |
-| 1–9 | Switch tabs in a detail panel |
-| N | Add a finding to the active session |
-| T | Toggle theme |
-| [ | Collapse the sidebar |
-| / | Focus the list's search field |
+Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only while its component has focus, or the user can turn it off.
 
-Shortcuts never fire while focus is in a text field. Every shortcut action is also reachable with the mouse and listed in the help.
+| Keys | Action | Kind |
+|---|---|---|
+| Ctrl+K | Command palette | With a modifier: always on |
+| Esc | Close the panel, dialog or palette | Not a character key: always on |
+| Enter | Open the selected item | Not a character key: always on |
+| J / K or ↓ / ↑ | Next / previous item | Only while the list has focus |
+| 1–9 | Switch tabs | Only while the tab list or its panel has focus |
+| ? | Shortcut help | Global single key |
+| G then H, S, W, A, R, P, M, `,` | Go to Home, Sessions, Working style, Recommendations, Reports, Repositories, This machine, Settings | Global single key |
+| N | Add a finding to the active session | Global single key |
+| T | Toggle theme | Global single key |
+| [ | Collapse the sidebar | Global single key |
+| / | Focus the list's search field | Global single key |
+
+- A setting **"Single-key shortcuts"** in Settings, on by default, turns all global single-key shortcuts off. The shortcut help lists it, and the help itself stays reachable through the command palette and the top-bar button.
+- Shortcuts never fire while focus is in a text field.
+- Every shortcut action is also reachable with the mouse and listed in the help.
 
 ## Privacy in the interface
 

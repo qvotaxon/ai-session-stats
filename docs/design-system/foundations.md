@@ -36,8 +36,9 @@ Teal is the one accent. It marks the active item, links, focus and the primary a
 
 | Token | Role | Dark | Light |
 |---|---|---|---|
-| `--brand` *new* | Accent as text, icon, link, active nav icon, focus ring, chart series 1 | `#2dd4bf` oklch(0.785 0.133 181.9) | `#0f766e` oklch(0.511 0.086 186.4) |
+| `--brand` *new* | Accent as text, icon, link, active nav icon and bar, focus ring | `#2dd4bf` oklch(0.785 0.133 181.9) | `#0f766e` oklch(0.511 0.086 186.4) |
 | `--brand-soft` *new* | Accent tint behind selected chips, info recaps | `--brand` at 12% | `--brand` at 10% |
+| `--brand-on-soft` *new* | Text and icons on `--brand-soft` | same as `--brand` | `#115e59` oklch(0.437 0.071 188.2) |
 | `--primary` | Fill of the primary button | `#14b8a6` oklch(0.704 0.123 182.5) | `#0f766e` oklch(0.511 0.086 186.4) |
 | `--primary-foreground` | Text on `--primary` | `#022c27` oklch(0.264 0.045 183.0) | `#ffffff` |
 | `--ring` | Focus ring | same as `--brand` | same as `--brand` |
@@ -45,7 +46,12 @@ Teal is the one accent. It marks the active item, links, focus and the primary a
 | `--success-fill` *new* | Fill of a button in its success state (white text) | `#15803d` | `#15803d` |
 | `--warning` *new* | Needs attention, some friction, stale | `#fbbf24` oklch(0.837 0.164 84.4) | `#b45309` oklch(0.555 0.146 49.0) |
 | `--destructive` | Error, hard going, critical, delete | `#f87171` oklch(0.711 0.166 22.2) | `#c81e1e` oklch(0.535 0.203 27.6) |
-| `--success-soft`, `--warning-soft`, `--destructive-soft` *new* | Badge and banner backgrounds | the colour at 12% | the colour at 8–10% |
+| `--success-soft`, `--warning-soft`, `--destructive-soft` *new* | Backgrounds of badges, banners, the status chip and the button Done and Failed states | the colour at 12% | the colour at 10% |
+| `--success-on-soft` *new* | Text and icons on `--success-soft` | same as `--success` | `#166534` oklch(0.448 0.108 151.3) |
+| `--warning-on-soft` *new* | Text and icons on `--warning-soft` | same as `--warning` | `#92400e` oklch(0.473 0.125 46.2) |
+| `--destructive-on-soft` *new* | Text and icons on `--destructive-soft` | same as `--destructive` | `#991b1b` oklch(0.444 0.161 26.9) |
+
+Soft fills use exactly these alphas. In light mode a status colour on its own soft fill measures only 4.0–4.5:1, so text and icons on a soft fill always use the matching `-on-soft` token, never the plain status colour.
 
 The current `--accent` variable is shadcn's hover surface, not the brand colour; keep it for that role (same value as `--hover` on an opaque surface) and use `--brand` for the teal.
 
@@ -90,7 +96,23 @@ Minimum ratio against `--background`, `--card` and `--muted`, measured with the 
 | `--provider-copilot` | 3 | 7.0 | 4.7 |
 | `--chart-1` … `--chart-5` | 3 | ≥ 6.5 | ≥ 3.4 |
 
-The design demo used lighter values for meta text, the light accent, light success and the Claude colour, which missed these ratios; the values above replace them. A soft status background slightly lowers the contrast of its status text (for example `--destructive` on `--destructive-soft` in light mode); keep status text inside badges at weight 500 and check new combinations before use.
+Text on a soft fill, measured over each of the three surfaces with the fill at its alpha (worst case):
+
+| Pair | Needs | Dark | Light |
+|---|---|---|---|
+| `--success-on-soft` on `--success-soft` | 4.5 | 8.0 | 5.7 |
+| `--warning-on-soft` on `--warning-soft` | 4.5 | 8.3 | 5.7 |
+| `--destructive-on-soft` on `--destructive-soft` | 4.5 | 5.4 | 6.5 |
+| `--brand-on-soft` on `--brand-soft` | 4.5 | 7.6 | 6.0 |
+
+Indicators of a selected state (SC 1.4.11):
+
+| Indicator | Against | Needs | Dark | Light |
+|---|---|---|---|---|
+| `--input` outline of the segmented thumb | `--muted` track | 3 | 3.1 | 3.1 |
+| `--brand` bar of the active nav item and selected row | `--sidebar`, `--card` | 3 | ≥ 9.5 | ≥ 5.0 |
+
+The design demo used lighter values for meta text, the light accent, light success and the Claude colour, which missed these ratios; the values above replace them. Any new colour pair is measured before use and added to these tables.
 
 ## Typography
 

@@ -617,11 +617,19 @@ export function renderStatusUpdate(model, facts, writes, { week, max = MAX_BODY_
     ...(findings.dropped > 0 ? [`- dropped upstream entries: ${findings.dropped}`] : []),
   ]);
   // The rollback record comes last and is reserved first, so the cap only ever cuts the sections above it.
-  const tail = [WRITES_HEADING, ...projectWritesLines(writes, previous, hideEarlier, dryRun), ''].join('\n');
-  const room = max - tail.length - 2;
-  if (room < lines[0].length + lines[1].length + 16) throw new PlanningError('the Project writes list does not fit in the status update', 'too-large');
+  const { tail, room } = projectWritesRoom({ week, writes, previous, hideEarlier, dryRun, max });
   const head = fit(lines, room).replace(/\n*$/, '\n');
   return `${head}\n${tail}`;
+}
+
+// The Project writes section of a body and the room left above it. Throws 'too-large' when the section alone, with the
+// marker, the week line and a minimum of the sections above, does not fit in max. The sync also calls it, before its
+// first write, with the largest list the run can add (see worstCaseWrites).
+function projectWritesRoom({ week, writes, previous, hideEarlier = false, dryRun = false, max = MAX_BODY_CHARS }) {
+  const tail = [WRITES_HEADING, ...projectWritesLines(writes, previous, hideEarlier, dryRun), ''].join('\n');
+  const room = max - tail.length - 2;
+  if (room < MARKER.length + `Week of ${week.startDate}`.length + 16) throw new PlanningError('the Project writes list does not fit in the status update', 'too-large');
+  return { tail, room };
 }
 
 // The Project writes list of a stored body, as runs of bullet text without the "- ". A first run's list has no run
@@ -700,12 +708,13 @@ export function sectionCounts(body) {
 // What a run writes to its step summary and artifact (Q10, O-4). Only a run that is a dry run for certain
 // (`dryRun === true`) shows per-item values and the body. Every other run, scheduled or manual, live or frozen, shows
 // counts only. The caller takes `dryRun` from resolveDryRun, never from the event name.
-export function runReport({ dryRun, body, sync, outcome, writes, statusPlan: plan = null }) {
+export function runReport({ dryRun, body, sync, outcome, writes, statusPlan: plan = null, check = null }) {
   const sections = sectionCounts(body);
   const counts = sync ?? { state: 'not available' };
   const head = [
     `sections: ${Object.entries(sections).map(([heading, count]) => `${heading} ${count}`).join(', ')}`,
     syncLine(counts, { dryRun }),
+    ...(check ? [checkLine(check)] : []),
     `status update: ${outcome}`,
   ];
   if (dryRun === true) {
@@ -1014,30 +1023,73 @@ function applySync({ plan, project, token, dryRun, result }) {
   if (deferred.length > 0) result.lines.push(`deferred: ${[...new Set(deferred)].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
 }
 
-// The `sync` command. Re-lists the issues live and reads the Project live: nothing comes from model.json. Results
-// are written in `finally`, with `complete: false` unless the run got to its end. The per-item lines go to
-// sync-items.json, which is never uploaded; writes.json carries counts only (and the lines in a dry run).
-export function runSync({ env, outDir }) {
+// The most the Project writes list of a run can hold, as lines, from its plan. A live run makes at most
+// MAX_PROJECT_WRITES attempts and each line comes from one planned add or fill, so the list holds at most that many
+// item lines: the bound takes the MAX_PROJECT_WRITES longest planned lines, longest by the length the renderer
+// measures (after safe()). The `deferred:` line exists only when more than MAX_PROJECT_WRITES writes are planned and
+// names at most every issue of the plan. The sync line gets the largest counts. A line the run would not repeat (an
+// earlier run already holds it) is counted anyway, so the bound is an upper bound of what the renderer sees and errs
+// towards stopping. A dry run's own lines are longer, but a dry run is never stored, so the bound is the live one.
+function worstCaseWrites(plan) {
+  const planned = [...plan.adds.map((add) => ({ issue: add.issue, line: `#${add.issue} added` })), ...plan.fills.map((fill) => ({ issue: fill.issue, line: `#${fill.issue} ${fill.field}=${fill.option}` }))];
+  // The lines stay raw, because projectWritesLines applies safe() to them (it is not idempotent): only the ranking uses safe().
+  const lines = planned.map((entry) => entry.line).sort((a, b) => safe(b).length - safe(a).length).slice(0, MAX_PROJECT_WRITES);
+  if (planned.length > MAX_PROJECT_WRITES) lines.push(`deferred: ${[...new Set(planned.map((entry) => entry.issue))].sort(byNumber).map((number) => `#${number}`).join(', ')}`);
+  const sync = { state: 'incomplete', added: Math.min(plan.adds.length, MAX_PROJECT_WRITES), filled: Math.min(plan.fills.length, MAX_PROJECT_WRITES), deferred: planned.length, failed: MAX_PROJECT_WRITES, unmatched: plan.unmatched };
+  return { sync, lines };
+}
+
+// Before the first Project write: read this week's stored status update and prove that the status step will be able
+// to replace it. A stored list that cannot be parsed, or one that cannot hold the largest list this run can add
+// within MAX_BODY_CHARS, throws (parse-failed, too-large, or the class of a failed read), and nothing has been written yet.
+// Only an update this run would replace is parsed; a create, a frozen update and a run outside the posting period
+// leave the stored body alone. The time only moves on, so an update that is none is still none when the status step
+// runs. `check` is filled in place, so a throw still leaves the decision.
+function checkStoredStatusUpdate({ token, projectId, window, now, plan, check }) {
+  const existing = findThisWeeksUpdate(readStatusUpdates({ token, projectId, window }), window);
+  check.decision = postingDecision({ now, window, existing });
+  const previous = check.decision === 'update' ? parseProjectWrites(existing.body) : [];
+  projectWritesRoom({ week: window, writes: worstCaseWrites(plan), previous });
+  check.runs = previous.length;
+  check.state = 'passed';
+}
+
+// The check as one report line: a class and a count, never a line of a stored list.
+const checkLine = (check) =>
+  check.state === 'passed'
+    ? `stored status update check: passed (${check.decision}${check.runs > 0 ? `, ${check.runs} earlier run${check.runs === 1 ? '' : 's'}` : ''})`
+    : `stored status update check: failed (${check.errorClass}), the sync made no Project write`;
+
+// The `sync` command. Re-lists the issues live and reads the Project live: nothing comes from model.json. The stored
+// status update is checked before the first write (checkStoredStatusUpdate); the week is the one that ended most
+// recently before `now`, as in `collect`. Results are written in `finally`, with `complete: false` unless the run got to its end. The per-item
+// lines go to sync-items.json, which is never uploaded; writes.json carries counts only (and the lines in a dry run).
+export function runSync({ env, outDir, now = new Date() }) {
   const config = readPlanningEnv(env);
   mkdirSync(outDir, { recursive: true });
   const result = { added: 0, filled: 0, deferred: 0, failed: 0, unmatched: 0, errorClass: null, lines: [], addedNumbers: [] };
   let complete = false;
+  let check = null;
   try {
     const project = readBacklogProject({ token: config.token, owner: config.owner, number: config.projectNumber, repository: config.repository });
     const issues = listOwnerIssues({ repository: config.repository, owner: config.owner });
-    applySync({ plan: planSync({ issues, project, owner: config.owner }), project, token: config.token, dryRun: config.dryRun, result });
+    const plan = planSync({ issues, project, owner: config.owner });
+    check = { state: 'failed' };
+    checkStoredStatusUpdate({ token: config.token, projectId: project.id, window: weekWindow(now), now, plan, check });
+    applySync({ plan, project, token: config.token, dryRun: config.dryRun, result });
     complete = true;
   } catch (error) {
     result.errorClass ??= error instanceof PlanningError ? error.errorClass : 'error';
+    if (check?.state === 'failed') check.errorClass = result.errorClass;
     throw error;
   } finally {
     const { added, filled, deferred, failed, unmatched, errorClass } = result;
     const sync = { complete, state: complete ? 'complete' : 'incomplete', added, filled, deferred, failed, unmatched, errorClass };
-    writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(config.dryRun ? { writes: result.lines, archivedCheck: result.archivedCheck } : {}) }, null, 2));
+    writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ sync, ...(check ? { validation: check } : {}), ...(config.dryRun ? { writes: result.lines, archivedCheck: result.archivedCheck } : {}) }, null, 2));
     writeFileSync(join(outDir, 'sync-items.json'), JSON.stringify({ lines: result.lines, added: result.addedNumbers }));
   }
   // The per-item lines are returned only for a dry run, where they may be printed.
-  return { state: 'complete', dryRun: config.dryRun, added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
+  return { state: 'complete', dryRun: config.dryRun, check, added: result.added, filled: result.filled, deferred: result.deferred, failed: result.failed, unmatched: result.unmatched, lines: config.dryRun ? result.lines : [], ...(config.dryRun ? { archivedCheck: result.archivedCheck } : {}) };
 }
 
 // ---- the status update ----
@@ -1177,7 +1229,11 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
   let report = null;
   let outcome = 'failed';
   let plan = null;
+  const check = prior.validation?.state === 'failed' || prior.validation?.state === 'passed' ? prior.validation : null;
   try {
+    // The sync stopped at its check of the stored update and wrote nothing: this step stops the same way, before any
+    // call, so the stored update stays as it is.
+    if (check?.state === 'failed') throw new PlanningError('the stored status update did not pass the check before the sync, so nothing is sent', typeof check.errorClass === 'string' ? check.errorClass : 'error');
     const collected = loadCollected(join(outDir, 'model.json'), config.owner);
     const project = readBacklogProject({ token: config.token, owner: config.owner, number: config.projectNumber, repository: config.repository });
     const synced = readJsonOrNull(join(outDir, 'sync-items.json')) ?? {};
@@ -1212,10 +1268,10 @@ export function runStatusUpdate({ env, outDir, now = new Date() }) {
         outcome = decision === 'frozen' ? 'update frozen' : decision;
       }
     }
-    report = runReport({ dryRun: config.dryRun, body: shown, sync, outcome, writes: lines, statusPlan: plan });
+    report = runReport({ dryRun: config.dryRun, body: shown, sync, outcome, writes: lines, statusPlan: plan, check });
     return { outcome, summary: report.summary, ...(plan ? { statusPlan: plan } : {}) };
   } finally {
-    writeFileSync(join(outDir, 'report.md'), report?.report ?? `${syncLine(sync, { dryRun: config.dryRun })}\nstatus update: ${outcome}`);
+    writeFileSync(join(outDir, 'report.md'), report?.report ?? [syncLine(sync, { dryRun: config.dryRun }), ...(check ? [checkLine(check)] : []), `status update: ${outcome}`].join('\n'));
     const base = report?.writesJson ?? { dryRun: config.dryRun };
     writeFileSync(join(outDir, 'writes.json'), JSON.stringify({ ...prior, ...base, sync: sync.state === 'not available' ? sync : prior.sync, status: outcome }, null, 2));
   }
@@ -1430,6 +1486,13 @@ export async function collect({ env, outDir, now = new Date(), api }) {
   return { week: window.startDate, issues: model.issues.length };
 }
 
+// The step summary of a sync that stopped at its check of the stored status update, from the validation that runSync
+// left in writes.json; null when the sync did not stop there. A class only, never a line of a stored list.
+export function failedCheckSummary(outDir) {
+  const check = readJsonOrNull(join(outDir, 'writes.json'))?.validation;
+  return check?.state === 'failed' && typeof check.errorClass === 'string' ? `## Weekly planning: Project sync\n${checkLine(check)}` : null;
+}
+
 function summarise(text) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   console.log(text);
@@ -1441,7 +1504,15 @@ async function main(command, outDir) {
     const result = await collect({ env: process.env, outDir });
     summarise(`## Weekly planning: collect\nweek of ${result.week}, ${result.issues} owner issues`);
   } else if (command === 'sync') {
-    const result = runSync({ env: process.env, outDir });
+    let result;
+    try {
+      result = runSync({ env: process.env, outDir });
+    } catch (error) {
+      // A throw writes no summary below, so the failed check is put in the step summary here.
+      const failed = failedCheckSummary(outDir);
+      if (failed) summarise(failed);
+      throw error;
+    }
     // Per-item lines exist only for a dry run.
     const { archivedCheck } = result;
     const listed = (numbers) => (numbers.length ? numbers.map((number) => `#${number}`).join(', ') : 'none');
@@ -1451,7 +1522,7 @@ async function main(command, outDir) {
           `archived check: ${archivedCheck.checked} would-add checked, would add but archived in the Project: ${listed(archivedCheck.wouldAddMatches)}, archived and left alone: ${listed(archivedCheck.leftAlone)}${archivedCheck.failed?.length ? `, check failed for: ${listed(archivedCheck.failed)}` : ''}`,
         ]
       : [];
-    summarise(['## Weekly planning: Project sync', syncLine(result, { dryRun: result.dryRun }), ...archived, ...result.lines.map((line) => `- ${line}`)].join('\n'));
+    summarise(['## Weekly planning: Project sync', checkLine(result.check), syncLine(result, { dryRun: result.dryRun }), ...archived, ...result.lines.map((line) => `- ${line}`)].join('\n'));
   } else if (command === 'status-update') {
     summarise(`## Weekly planning: status update\n${runStatusUpdate({ env: process.env, outDir }).summary}`);
   } else {

@@ -112,6 +112,14 @@ test('the sync and status steps pass the same four settings, and no issue number
   }
 });
 
+test('#315 the sync step runs before the status step in the same job, and no third step holds the Project token', () => {
+  const steps = stepsOf(jobBlock('project'));
+  const at = (id) => steps.findIndex((step) => stepId(step) === id);
+  assert.ok(at('sync') >= 0 && at('sync') < at('status'));
+  assert.equal(lines.filter((line) => line.includes('issue-planning.mjs sync')).length, 1, 'the check is part of the sync command, not a step of its own');
+  assert.equal(lines.filter((line) => line.includes(TOKEN)).length, 2);
+});
+
 test('every script step passes EVENT_NAME, INPUT_DRY_RUN and WEEKLY_PLANNING_DRY_RUN, and the old variable name exists nowhere', () => {
   const steps = scriptSteps();
   assert.equal(steps.length, 3);

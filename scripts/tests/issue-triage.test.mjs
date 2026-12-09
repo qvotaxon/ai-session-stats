@@ -877,12 +877,12 @@ test('#307 (c): a run without any request is not a failure', () => {
 // ---- the Project write cap (issue 307, d) ----
 
 // `count` owner issues that all miss their Project item; `failAdds` makes every add fail after the attempt.
-function capGh({ count, failAdds = false }) {
-  const base = fakeGh({ labels: ['priority:should'] });
+function capGh({ count, failAdds = false, labels = ['priority:should'], items = [] }) {
+  const base = fakeGh({ labels, items });
   const runner = (args) => {
     if (args.join(' ').includes('creator=')) {
       base.calls.push(args);
-      return Array.from({ length: count }, (_, i) => listLine(i + 100, ['priority:should'])).join('\n');
+      return Array.from({ length: count }, (_, i) => listLine(i + 100, labels)).join('\n');
     }
     if (failAdds && queryOf(args).includes('addProjectV2ItemById')) {
       base.calls.push(args);
@@ -962,6 +962,55 @@ test('#307 (d): a dry run counts the writes it would make, so it shows the cap',
   assert.equal(mutations(gh.calls).length, 0);
   assert.equal(project.writes.attempts, MAX_PROJECT_WRITES);
   assert.ok(project.writes.deferred > 0);
+});
+
+// Issue 318: the budget runs out in the middle of a list of adds that each owe two field fills. Issue 100 spends the
+// last two writes (its add and Priority); its Effort fill is held back. Issues 101 and 102 are held back whole: the add
+// and the two fills they would owe. Each issue is flagged once, but the writes held back are counted one by one.
+function mixedDeferred(env) {
+  const gh = capGh({ count: 3, labels: ['priority:should', 'effort:M'] });
+  return syncCapped(env, gh, 47);
+}
+
+test('#318: the deferred total counts every write held back, also the fills an unadded issue would owe', () => {
+  const project = mixedDeferred(live);
+  assert.equal(project.writes.attempts, MAX_PROJECT_WRITES);
+  assert.equal(project.writes.deferred, 1 + 3 + 3);
+  assert.equal(project.writes.attempts + project.writes.deferred, 47 + 3 * 3, 'spent plus held back is everything the run planned');
+});
+
+test('#318: the total of issues held back equals the per-item deferred flags', () => {
+  const project = mixedDeferred(live);
+  assert.deepEqual(project.results.filter((r) => r.deferred).map((r) => r.issue), [100, 101, 102]);
+  assert.equal(project.writes.deferredIssues, project.results.filter((r) => r.deferred).length);
+});
+
+test('#318: an issue that exists in the Project and loses both its fills is two writes but one issue', () => {
+  const item = { id: 'I9', content: { number: 100, repository: { nameWithOwner: 'o/r' } }, fieldValues: { nodes: [] } };
+  const project = syncCapped(live, capGh({ count: 1, labels: ['priority:should', 'effort:M'], items: [item] }), 49);
+  assert.deepEqual([project.writes.deferred, project.writes.deferredIssues], [2, 1]);
+  assert.deepEqual(project.results.map((r) => [r.issue, r.deferred]), [[100, true]]);
+});
+
+test('#318: a dry run counts the same, and a pass that holds nothing back reports zero', () => {
+  const dryRun = mixedDeferred(dry);
+  assert.deepEqual([dryRun.writes.deferred, dryRun.writes.deferredIssues], [7, 3]);
+  const none = syncCapped(live, capGh({ count: 3, labels: ['priority:should', 'effort:M'] }));
+  assert.deepEqual([none.writes.deferred, none.writes.deferredIssues], [0, 0]);
+});
+
+test('#318: the step summary names writes and issues, matching the result file', () => {
+  const gh = capGh({ count: 3, labels: ['priority:should', 'effort:M'] });
+  const summary = join(tempDir(), 'summary.md');
+  writeFileSync(summary, '');
+  run({ ...live, ISSUE_NUMBER: '', GITHUB_STEP_SUMMARY: summary }, () => {
+    setGhRunner(gh.runner);
+    const out = tempDir();
+    const spent = join(out, 'before.json');
+    writeFileSync(spent, JSON.stringify({ writes: { attempts: 47 } }));
+    syncProject(out, spent);
+  });
+  assert.match(readFileSync(summary, 'utf8'), /49 of 49 Project writes used in this run \(both passes\); 7 writes held back for 3 issues, they happen in the next run\./);
 });
 
 test('#307 (d): under the cap nothing is deferred', () => {

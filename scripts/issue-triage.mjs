@@ -540,7 +540,9 @@ export function syncProject(outDir, spentPath) {
   const expectedUrl = backlogProjectUrl(owner, number);
   mkdirSync(outDir, { recursive: true });
   const results = [];
-  const writes = { max: MAX_PROJECT_WRITES, attempts: 0, deferred: 0 };
+  // `deferred` counts the writes held back; `deferredIssues` counts the results flagged `deferred: true`, so one issue
+  // that loses several writes is one issue.
+  const writes = { max: MAX_PROJECT_WRITES, attempts: 0, deferred: 0, deferredIssues: 0 };
   let failed = false;
   if (spentPath) {
     try {
@@ -560,6 +562,10 @@ export function syncProject(outDir, spentPath) {
     writes.attempts += 1;
     return true;
   };
+  const hold = (result) => {
+    if (!result.deferred) writes.deferredIssues += 1;
+    result.deferred = true;
+  };
   try {
     const project = readProject(token, owner, Number(number), repository);
     // Gate 5: a Project that is not the backlog is never written.
@@ -570,7 +576,9 @@ export function syncProject(outDir, spentPath) {
       try {
         let item = project.items.get(issue.number);
         if (!item && !spend()) {
-          result.deferred = true;
+          hold(result);
+          // The fills this issue would owe are held back with its add. They are planned as if the new item had no values.
+          writes.deferred += planProjectFields({ current: {}, labels: issue.labels, fields: project.fields }).length;
           results.push(result);
           continue;
         }
@@ -587,7 +595,7 @@ export function syncProject(outDir, spentPath) {
         const planned = planProjectFields({ current: item?.values ?? {}, labels: issue.labels, fields: project.fields });
         for (const write of planned) {
           if (!spend()) {
-            result.deferred = true;
+            hold(result);
             continue;
           }
           if (!dryRun) {
@@ -609,7 +617,7 @@ export function syncProject(outDir, spentPath) {
     writeFileSync(join(outDir, 'project.json'), JSON.stringify({ dryRun, writes, results }, null, 2));
   }
   const lines = results.map((r) => `- ${r.issue ? `#${r.issue}` : 'run'}${r.added ? ' added' : ''}${r.wouldAdd ? ' would add' : ''}${r.set?.length ? ` ${dryRun ? 'would set' : 'set'} ${r.set.join(', ')}` : ''}${r.deferred ? ' deferred: the write budget of this run is spent' : ''}${r.error ? ` failed: ${r.error}` : ''}`);
-  const budget = `${writes.attempts} of ${writes.max} Project writes used in this run (both passes)${writes.deferred ? `, ${writes.deferred} deferred to the next run` : ''}${writes.note ? `; ${writes.note}` : ''}.`;
+  const budget = `${writes.attempts} of ${writes.max} Project writes used in this run (both passes)${writes.deferred ? `; ${writes.deferred} writes held back for ${writes.deferredIssues} issues, they happen in the next run` : ''}${writes.note ? `; ${writes.note}` : ''}.`;
   summarise(`## Issue triage: Project${dryRun ? ' (dry run)' : ''}\n${budget}\n\n${lines.length ? lines.join('\n') : '- nothing to sync'}\n`);
   if (failed) process.exitCode = 1;
 }

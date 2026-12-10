@@ -31,7 +31,7 @@ export const COLUMN_WIDTH: Record<string, number> = {
   hookCount: 64,
   guardCount: 64,
   subagentCount: 92,
-  latestReportStatus: 116,
+  latestReportStatus: 128,
 };
 export const TITLE_MIN_WIDTH = 200;
 

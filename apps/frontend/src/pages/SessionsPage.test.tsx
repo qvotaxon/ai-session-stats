@@ -196,7 +196,8 @@ describe("SessionsPage", () => {
         "data-state",
         "selected",
       );
-    });
+      // The first test to load the lazy detail route pays for its module graph, which is slow under a full run.
+    }, 20_000);
 
     it("hides the columns the panel repeats while it is open", async () => {
       renderApp("/sessions/a");

@@ -6,8 +6,10 @@ export const useElementWidth = (ref: RefObject<HTMLElement | null>, fallback: nu
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element || typeof ResizeObserver === "undefined") return;
-    // The observer reports the size once as soon as it starts observing.
-    const observer = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
+    // The observer reports the size once as soon as it starts observing. An element without layout (0 px) keeps the fallback.
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth > 0) setWidth(element.clientWidth);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, [ref, fallback]);

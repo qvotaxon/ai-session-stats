@@ -24,6 +24,10 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    // The production CSP allows fonts from 'self' only, which excludes data: URLs. Keep every font a file.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+  },
   server: {
     port: 5173,
     strictPort: true,

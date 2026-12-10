@@ -21,6 +21,7 @@ These rules apply to every change to the interface, for people and for every AI 
 - Metrics show their unit, basis and sample size, and "too little data" below the minimum in `docs/metrics.md` ("Honest metrics" in `patterns.md`). That file comes with #68 and #251; until a metric is defined there, show its value with unit and sample size only, without a comparison, colour or label.
 - Destructive actions confirm inline with the consequence, and the API refuses what must never happen ("Destructive actions" in `patterns.md`).
 - No request to a third-party host at runtime: fonts, icons, scripts and styles are bundled. Adding a package (fonts, icons, a component library) needs the owner's approval first, as `AGENTS.md` says.
+- A pull request that changes the UI includes screenshots, added by the agent itself, in light and dark always, and in compact and comfortable when sizes, spacing or controls change, as "Screenshots for UI changes" in `AGENTS.md` says.
 - Examples, fixtures and screenshots use made-up data, never a real repository, client, employer, person or local path.
 
 ## When the design system does not cover it

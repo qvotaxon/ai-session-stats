@@ -24,7 +24,7 @@ export const TerminalCard = () => {
         description='Where "Continue in CLI" opens a session. Options that are not installed on this machine are disabled. Your sessions are not changed.'
       >
         <Select value={terminal} onValueChange={(value) => setTerminal.mutate(value)} disabled={setTerminal.isPending}>
-          <SelectTrigger id="terminal" aria-describedby="terminal-description" className="w-56">
+          <SelectTrigger id="terminal" aria-describedby="terminal-description" className="w-72">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -1,21 +1,21 @@
-/// <reference types="node" />
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 
-const css = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8").replaceAll("\r\n", "\n");
+const css = readFileSync(join(import.meta.dirname, "index.css"), "utf8").replaceAll(/\/\*[\s\S]*?\*\//g, "");
 
 // The browser draws native parts (date picker button, scrollbars) from color-scheme, so it must follow the theme.
-const declarations = (selector: string) => {
-  const start = css.indexOf(`\n${selector} {`);
-  expect(start, `${selector} rule`).toBeGreaterThan(-1);
-  return css.slice(start, css.indexOf("}", start));
+// The last declaration for a selector wins, so a later rule that flips the value must fail the test.
+const colorScheme = (selector: string) => {
+  const rule = new RegExp(`(?:^|[};])\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`, "g");
+  const values = [...css.matchAll(rule)].flatMap((match) => [...match[1].matchAll(/color-scheme:\s*([a-z ]+);/g)]);
+  return values.at(-1)?.[1];
 };
 
 it("tells the browser the light theme is light", () => {
-  expect(declarations(":root")).toContain("color-scheme: light");
+  expect(colorScheme(":root")).toBe("light");
 });
 
 it("tells the browser the dark theme is dark", () => {
-  expect(declarations(".dark")).toContain("color-scheme: dark");
+  expect(colorScheme(".dark")).toBe("dark");
 });

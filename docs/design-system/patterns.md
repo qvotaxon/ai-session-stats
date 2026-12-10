@@ -26,7 +26,14 @@ Rules:
 - **Palette.** Pages and actions are filtered in the browser; sessions come from the existing sessions list (search term, newest first), so the palette adds no endpoint. Without a query it shows pages, the latest sessions and actions.
 - **Sidebar indicator.** One `--hover` pill slides to the active item (220 ms, `--ease`, off under reduced motion), also between the main group and Settings; the 2 px `--brand` bar sits on the active item itself.
 - **Collapse below 900 px.** The sidebar is forced to icons, so the collapse button, the `[` key and the palette action are not offered, and the stored choice is left alone.
-- **Not part of #364:** the page-enter animation (motion.md) and the Keyboard card in Settings (#366).
+- **Not part of #364:** the page-enter animation (motion.md).
+
+### How Settings and its child pages are built (#366)
+
+- **Settings** is cards of settings rows (see "Settings card and row" in [components.md](components.md)): Terminal, Keyboard, and About and diagnostics, which links to the two child pages. The Keyboard card holds the "Single-key shortcuts" switch, on the same stored preference as the switch in the shortcut help, so both stay in step and both confirm with a toast.
+- **Page header.** Every page starts with `components/layout/PageHeader.tsx`: the title (18 px, 600), one sentence, and the page actions on the right. Page titles are sentence case ("Application log").
+- **Changelog** is the bundled release history in one card. A release heading is card-title sized (13 px) so the page title stays the largest text.
+- **Application log** is a table of entries (Time, Level, Message), read from the text the log endpoint already returns: an entry starts at a line in Serilog's file layout (`<timestamp> [LVL] message`) and later lines, such as a stack trace, belong to it. Rows are one line with ellipsis and open the whole entry, wrapped, in a dialog; arrow keys move between rows and Enter opens one. Warning and error levels are badges with an icon and text. "Copy log" still copies the raw text.
 
 ## Page anatomy
 

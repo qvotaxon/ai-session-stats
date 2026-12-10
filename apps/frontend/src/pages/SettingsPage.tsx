@@ -1,23 +1,36 @@
 import { Link } from "@tanstack/react-router";
 import { FileText, History } from "lucide-react";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
-import { SettingsView } from "@/features/settings/components/SettingsView";
+import { KeyboardCard } from "@/features/settings/components/KeyboardCard";
+import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
+import { TerminalCard } from "@/features/settings/components/TerminalCard";
 
 const SettingsPage = () => (
-  <div className="space-y-6">
-    <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-    <SettingsView />
-    <div className="flex flex-wrap gap-2">
-      <Button variant="outline" asChild>
-        <Link to="/changelog">
-          <History className="size-4" aria-hidden /> Changelog
-        </Link>
-      </Button>
-      <Button variant="outline" asChild>
-        <Link to="/application-log">
-          <FileText className="size-4" aria-hidden /> Application log
-        </Link>
-      </Button>
+  <div className="space-y-3">
+    <PageHeader title="Settings" description="How the app is set up on this machine. A change saves at once." />
+    <div className="grid max-w-3xl gap-3">
+      <TerminalCard />
+      <KeyboardCard />
+      <SettingsCard title="About and diagnostics">
+        <SettingsRow title="Release history" description="What changed in each version, included with this build.">
+          <Button variant="outline" asChild>
+            <Link to="/changelog">
+              <History aria-hidden /> Changelog
+            </Link>
+          </Button>
+        </SettingsRow>
+        <SettingsRow
+          title="Diagnostics"
+          description="The backend log of the latest day. It may contain local paths, so review it before sharing."
+        >
+          <Button variant="outline" asChild>
+            <Link to="/application-log">
+              <FileText aria-hidden /> Application log
+            </Link>
+          </Button>
+        </SettingsRow>
+      </SettingsCard>
     </div>
   </div>
 );

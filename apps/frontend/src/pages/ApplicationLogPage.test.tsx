@@ -30,7 +30,7 @@ describe("Application Log", () => {
 
     await user.click(screen.getByRole("link", { name: "Application log" }));
 
-    expect(await screen.findByRole("heading", { name: "Application Log" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Application log", level: 1 })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/application-log");
     expect(await screen.findByLabelText("Application log contents")).toHaveTextContent("Session indexing failed");
   });
@@ -52,6 +52,53 @@ describe("Application Log", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Application log contents")).toHaveTextContent("settings file"));
     expect(screen.getByText(/Showing only the last 256 KiB/)).toBeInTheDocument();
+  });
+
+  it("lists entries on one line each and shows the whole entry, wrapped, in a detail view", async () => {
+    const user = userEvent.setup();
+    const longMessage = "Could not read the transcript ".repeat(12).trim();
+    getLog.mockResolvedValue({
+      fileName: "session-insights-20261112.log",
+      content: [
+        `2026-11-12 09:14:03.412 +01:00 [ERR] ${longMessage}`,
+        "System.IO.IOException: The file is in use.",
+        "   at Example.Read()",
+        "2026-11-12 09:14:04.001 +01:00 [INF] Indexing finished",
+      ].join("\n"),
+      truncated: false,
+    });
+    renderApp("/application-log");
+
+    const table = await screen.findByRole("table", { name: "Application log contents" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getByText("Error")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("2026-11-12 09:14:03")).toBeInTheDocument();
+    expect(within(rows[1]).getByText(longMessage)).toHaveClass("truncate");
+    expect(within(rows[1]).queryByText(/IOException/)).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText("Info")).toBeInTheDocument();
+
+    await user.click(rows[1]);
+
+    const dialog = await screen.findByRole("dialog", { name: "Log entry" });
+    expect(within(dialog).getByLabelText("Log entry text")).toHaveTextContent(/IOException: The file is in use\./);
+    expect(within(dialog).getByText("2026-11-12 09:14:03.412 +01:00")).toBeInTheDocument();
+  });
+
+  it("opens an entry from the keyboard and moves between rows with the arrow keys", async () => {
+    const user = userEvent.setup();
+    getLog.mockResolvedValue({ fileName: null, content: "[INF] First entry\n[WRN] Second entry", truncated: false });
+    renderApp("/application-log");
+    const rows = within(await screen.findByRole("table", { name: "Application log contents" })).getAllByRole("row");
+
+    rows[1].focus();
+    await user.keyboard("{ArrowDown}");
+    expect(rows[2]).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByRole("dialog", { name: "Log entry" })).toHaveTextContent("[WRN] Second entry");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log entry" })).not.toBeInTheDocument());
   });
 
   it("shows an empty state when no logs exist", async () => {

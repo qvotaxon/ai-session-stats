@@ -4,20 +4,20 @@
     "net10.0": {
       "Microsoft.AspNetCore.OpenApi": {
         "type": "Direct",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "pptFDPMWyPDDtt68s/HsvLYeHJ0WQtntjyve6ztp/5MrLOEzdZvafYIyWSeErtexIGaB8XGYCnnUK8T/Vn4MwQ==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "NPHf2gF36awdM8oW1bDNGTuHaDCSoI1ir51LTHdbHDq4pk3T4tEtKXc17cFFmvMnZQNZZ6ZHIYKGj9120ILTbA==",
         "dependencies": {
           "Microsoft.OpenApi": "[2.13.0, 3.0.0)"
         }
       },
       "Microsoft.Extensions.Hosting.WindowsServices": {
         "type": "Direct",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "QMbDnOMh6f5OPa2St7d6iIfZhoTG1Io/hTz5g9VVSZa59Bo4j8WQ13XTpFcryeJ/qtE7SGTPZQjuKHpLWWdR/g==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "R9p+JGIbFyalZe1UPtDk6T+cT0r7KIvnBsMi94xZNrIr0nj6txlKyr52aCL2zXBxHkskxhH4q4p9Hg7IUQSV5w==",
         "dependencies": {
-          "System.ServiceProcess.ServiceController": "10.0.15"
+          "System.ServiceProcess.ServiceController": "10.0.16"
         }
       },
       "Scalar.AspNetCore": {
@@ -232,8 +232,8 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "10.0.15",
-        "contentHash": "F76lv6rSZM/tooJREAFeq9RUPEyW48ubG4co8oPN1RBG/h/Ob7dUjQfLRhaApCWqwhAeIPxzAHIPrUkE2eatzg=="
+        "resolved": "10.0.16",
+        "contentHash": "EWa8OLhEQfLMfAfPlGvZZeahZCmNB4FMbXf75gpsZO1QX9w3V2v0sNujKkFB4Kh20qmhGCU0OeY4Vt4BqeMcMA=="
       },
       "System.Text.Encodings.Web": {
         "type": "Transitive",
@@ -323,8 +323,8 @@
     "net10.0/win-x64": {
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "10.0.15",
-        "contentHash": "F76lv6rSZM/tooJREAFeq9RUPEyW48ubG4co8oPN1RBG/h/Ob7dUjQfLRhaApCWqwhAeIPxzAHIPrUkE2eatzg=="
+        "resolved": "10.0.16",
+        "contentHash": "EWa8OLhEQfLMfAfPlGvZZeahZCmNB4FMbXf75gpsZO1QX9w3V2v0sNujKkFB4Kh20qmhGCU0OeY4Vt4BqeMcMA=="
       },
       "System.Text.Encodings.Web": {
         "type": "Transitive",

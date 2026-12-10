@@ -36,7 +36,7 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 
 - **Yes:** `feat` for something new, `fix` for a repair, `perf` for a speed-up. These trigger a release. The app includes everything that ships to users: the installer, the updater and bundled dependencies.
 - **No:** `ci`, `test`, `docs`, `build`, `refactor`, `style` or `chore`, even when the change repairs or adds something. A repaired pipeline or a new GitHub Action is `ci`; a repaired test is `test`.
-- Use `deps` or `revert` only if what users get changes; otherwise use `build`, `chore` or `ci`.
+- Use `deps` or `revert` only if what users get changes; otherwise use `build`, `chore` or `ci`. For example, a Dependabot update of test-only packages is retitled from `deps: ...` to `chore(deps): ...`.
 - Use `!` only for a change that breaks something for users.
 - A pull request that does both takes the type of the user-facing part. When in doubt, ask the owner.
 - Never use `[skip ci]` to avoid a release: the commit stays in the history, so the next release-please run still counts it.

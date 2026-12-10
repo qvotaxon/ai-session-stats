@@ -143,3 +143,20 @@ it("shows a failed analysis inline and runs it again with the same request", asy
   expect(vi.mocked(evolveApi.analyze)).toHaveBeenCalledTimes(2);
   expect(vi.mocked(evolveApi.analyze).mock.calls[1]?.[0]).toEqual(vi.mocked(evolveApi.analyze).mock.calls[0]?.[0]);
 });
+
+it("keeps keyboard focus on the Analyze button when Try again removes the error", async () => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.analyze)
+    .mockRejectedValueOnce(new Error("The CLI timed out."))
+    .mockResolvedValueOnce({ sessionsScanned: 1, requestsAnalyzed: 3, sampled: false, opportunities: [] });
+  renderApp(`/evolve?sessionId=${sessionId}`);
+  await screen.findByRole("heading", { name: "Evolve" });
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Analyze" }));
+  await screen.findByRole("alert");
+
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+
+  await screen.findByText(/Analyzed 3 requests/);
+  expect(screen.getByRole("button", { name: "Analyze again" })).toHaveFocus();
+});

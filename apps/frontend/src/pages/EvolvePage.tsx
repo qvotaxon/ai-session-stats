@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { CircleAlert, Lightbulb } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -108,6 +108,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
   const [cli, setCli] = useState<"claude" | "copilot">("copilot");
   const [consent, setConsent] = useState(false);
   const analysis = useMutation({ mutationFn: evolveApi.analyze });
+  const analyzeButton = useRef<HTMLButtonElement>(null);
   const start = from ? new Date(from) : undefined;
   const end = to ? new Date(to) : undefined;
   const invalidRange = start && end && start > end;
@@ -247,6 +248,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
             </fieldset>
             <div className="mt-3 space-y-2">
               <Button
+                ref={analyzeButton}
                 type="submit"
                 icon={<Lightbulb />}
                 state={analysis.isPending ? "busy" : analysis.isSuccess ? "done" : analysis.isError ? "failed" : "idle"}
@@ -259,6 +261,8 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   title="Could not analyze skill opportunities"
                   error={analysis.error}
                   onRetry={() => {
+                    // The alert and its button go away on retry: keep keyboard focus on the Analyze button.
+                    analyzeButton.current?.focus();
                     if (analysis.variables) analysis.mutate(analysis.variables);
                   }}
                 />

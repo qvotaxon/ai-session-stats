@@ -30,6 +30,17 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 3. The title is a plain Conventional Commit with no `[ai-session-stats]` prefix; do not take the msdc-harness `create-pr` skill's title.
 4. The body starts with `Refs #<n>`, then one checkbox per plan step and one status line; other required content may follow. No `Generated with` line or other agent footer. Tick boxes and update the status line as you go (`gh pr edit <n> --body-file <file>`).
 
+### Commit and pull request type
+
+**Choose the type by who notices the change, not by the kind of work.** Ask: would someone who installs or uses the app notice this? The type decides whether release-please makes a release; a scope does not change that, so `fix(ci):` releases too.
+
+- **Yes:** `feat` for something new, `fix` for a repair, `perf` for a speed-up. These trigger a release. The app includes everything that ships to users: the installer, the updater and bundled dependencies.
+- **No:** `ci`, `test`, `docs`, `build`, `refactor`, `style` or `chore`, even when the change repairs or adds something. A repaired pipeline or a new GitHub Action is `ci`; a repaired test is `test`.
+- Use `deps` or `revert` only if what users get changes; otherwise use `build`, `chore` or `ci`. For example, a Dependabot update of test-only packages is retitled from `deps: ...` to `chore(deps): ...`.
+- Use `!` only for a change that breaks something for users.
+- A pull request that does both takes the type of the user-facing part. When in doubt, ask the owner.
+- Never use `[skip ci]` to avoid a release: the commit stays in the history, so the next release-please run still counts it.
+
 ### Commits and pushes
 
 - Every push to a draft runs the full CI. Commit and push at meaningful checkpoints: a failing test written, a step green, a plan step done, or just before a risky refactor. Roughly every 15 to 30 minutes of real work, not every edit.

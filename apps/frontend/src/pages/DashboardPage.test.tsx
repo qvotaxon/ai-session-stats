@@ -214,6 +214,26 @@ describe("Home and harness", () => {
     expect(screen.getByRole("meter", { name: "7-day limit remaining" })).toHaveAttribute("aria-valuenow", "100");
   });
 
+  it("marks each provider with its provider colour token, not a chart or status colour", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [
+        makeSummary({ id: "s-1", source: "copilot", title: "Copilot session" }),
+        makeSummary({ id: "s-2", source: "claude", title: "Claude session" }),
+      ],
+    });
+    renderApp("/");
+    const copilotRow = (await screen.findByRole("link", { name: "Copilot session" })).closest("li")!;
+    const claudeRow = screen.getByRole("link", { name: "Claude session" }).closest("li")!;
+    const copilotBadge = within(copilotRow).getByText("Copilot").closest("[data-slot=badge]")!;
+    const claudeBadge = within(claudeRow).getByText("Claude").closest("[data-slot=badge]")!;
+    expect(copilotBadge.querySelector(".bg-provider-copilot")).not.toBeNull();
+    expect(claudeBadge.querySelector(".bg-provider-claude")).not.toBeNull();
+    for (const badge of [copilotBadge, claudeBadge]) {
+      expect(badge.outerHTML).not.toMatch(/chart-\d|success|warning|bg-primary/);
+    }
+  });
+
   it("shows the full session title in a tooltip on hover", async () => {
     const user = userEvent.setup();
     vi.mocked(overviewApi.get).mockResolvedValue({

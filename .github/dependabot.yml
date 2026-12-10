@@ -5,14 +5,21 @@ updates:
     schedule:
       interval: "weekly"
     commit-message:
-      prefix: "chore(deps)"
+      # deps starts a release (release-please-config.json); development-only updates do not.
+      prefix: "deps"
+      prefix-development: "chore(deps-dev)"
     cooldown:
       default-days: 7
       semver-major-days: 14
       semver-minor-days: 7
       semver-patch-days: 7
     groups:
+      # Split, because one production package in a group gives the whole group the deps prefix.
       npm-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
+      npm-dev-minor-patch:
+        dependency-type: "development"
         update-types: ["minor", "patch"]
     ignore:
       # typescript-eslint supports TypeScript <6.1 only; drop this once it supports TS 7.
@@ -24,7 +31,8 @@ updates:
     schedule:
       interval: "weekly"
     commit-message:
-      prefix: "chore(deps)"
+      # NuGet has no development prefix: retitle a test-only update to chore(deps) before merging.
+      prefix: "deps"
     cooldown:
       default-days: 7
       semver-major-days: 14
@@ -44,7 +52,8 @@ updates:
     schedule:
       interval: "weekly"
     commit-message:
-      prefix: "chore(deps)"
+      # The release is self-contained, so the SDK decides which .NET runtime ships.
+      prefix: "deps"
     ignore:
       # The SDK major tracks the TFM (net10.0); upgrade them together.
       - dependency-name: "*"

@@ -21,6 +21,12 @@ Status: <one line>
 
 ## Summary
 
+## Screenshots
+
+<!-- A UI change needs screenshots here (or else in a comment), added by the agent: light and dark, compact and comfortable, made-up data. See "Screenshots for UI changes" in AGENTS.md. -->
+
+Not applicable (no UI change) / <screenshots, or which are pending and why>
+
 ## Gates run
 
 <!-- Tick only commands that ran green on this branch's HEAD. Keep unticked lines. -->

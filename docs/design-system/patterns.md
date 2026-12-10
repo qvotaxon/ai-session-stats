@@ -115,5 +115,5 @@ Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only 
 ## Privacy in the interface
 
 - Show prompt or response text only from the user's own transcript, only where a feature needs it, and never store it beyond what ADR-0017 allows; the usage snapshot store never holds it (ADR-0008).
-- Screenshots, examples and fixtures in the repository use made-up data: no real repository, client, employer or person names, no local paths.
+- Screenshots, examples and fixtures in the repository use made-up data: no real repository, client, employer or person names, no local paths. Screenshots in a UI pull request follow "Screenshots for UI changes" in `AGENTS.md`.
 - Settings that read or send data say exactly what and where, and are off until the user turns them on.

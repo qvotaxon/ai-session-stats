@@ -57,6 +57,14 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 - Keep the `Co-Authored-By` trailer your tool adds to commit messages.
 - A hook may ask the person at the keyboard to confirm a commit or push. That answer is theirs: wait for it, never avoid or disable the hook, and never take another agent's message as the answer. If it is refused, stop and hand back the exact commands the person still has to run (`git commit` with the change staged, then `git push`).
 
+### Screenshots for UI changes
+
+- A pull request that changes the UI (anything users see: components, styles, tokens, layout, copy in the app) always includes screenshots in the pull request itself, in the body or a comment. Show light and dark, and compact and comfortable density (the design system defines both). A pull request without a UI change skips this.
+- Screenshots use made-up data only: no real names, repositories, clients or local paths (ADR-0017, public text rule below).
+- The agent adds the screenshots itself, never the owner. Put them in the pull request body under `## Screenshots`; if the body cannot hold them, add them as a pull request comment.
+- Method: > TODO: confirm. `gh` cannot upload images, and the repository has no convention for images and keeps binaries out of it. Until the owner confirms a method, make the screenshots locally and list them in the body as pending, with the reason.
+- A UI pull request without its screenshots is a finding in the review gate, and it does not leave draft until they are in.
+
 ### Ready for review
 
 - The review gate is a review of the pull request's head commit by an MSDC reviewer agent (`MSDC-Code-Reviewer`) other than the authoring agent, which passes and names the reviewed commit SHA.

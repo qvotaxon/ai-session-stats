@@ -3,6 +3,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { CircleAlert, Lightbulb } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -128,10 +129,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
 
   return (
     <div className="space-y-3">
-      <header>
-        <h1 className="text-[18px] font-semibold tracking-[-0.01em]">Evolve</h1>
-        <p className="text-muted-foreground">Find recurring requests that could become reusable skills.</p>
-      </header>
+      <PageHeader title="Evolve" description="Find recurring requests that could become reusable skills." />
       <Card>
         <CardHeader>
           <CardTitle>Find skill opportunities</CardTitle>

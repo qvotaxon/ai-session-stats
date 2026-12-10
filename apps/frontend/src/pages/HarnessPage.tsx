@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Plug } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
+import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
@@ -17,12 +18,10 @@ const HarnessPage = () => {
   const query = useOverview();
   return (
     <div className="space-y-3">
-      <header>
-        <h1 className="text-[18px] font-semibold tracking-[-0.01em]">MSDC harness</h1>
-        <p className="text-muted-foreground">
-          Compare observed versions and inspect the evidence behind potential regressions.
-        </p>
-      </header>
+      <PageHeader
+        title="MSDC harness"
+        description="Compare observed versions and inspect the evidence behind potential regressions."
+      />
       <HarnessInstallations />
       <Card>
         <CardHeader>

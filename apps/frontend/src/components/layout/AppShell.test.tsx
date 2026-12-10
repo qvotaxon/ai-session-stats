@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp as renderRoute } from "@/common/testSetup/renderHelpers";
 import { showToast } from "@/common/toast";
@@ -32,7 +32,24 @@ const openPalette = async (user: ReturnType<typeof userEvent.setup>) => {
   return screen.findByRole("dialog", { name: "Command palette" });
 };
 
+// The shell renders every route lazily; load the page modules once so a cold dynamic import is not
+// charged to the timeout of the first test that navigates (issue #398).
+const PRELOAD_TIMEOUT_MS = 60_000;
+
 describe("app shell", () => {
+  beforeAll(async () => {
+    await Promise.all([
+      import("../../pages/DashboardPage"),
+      import("../../pages/SessionsPage"),
+      import("../../pages/HarnessPage"),
+      import("../../pages/EvolvePage"),
+      import("../../pages/SessionDetailPage"),
+      import("../../pages/SettingsPage"),
+      import("../../pages/ApplicationLogPage"),
+      import("../../pages/ChangelogPage"),
+    ]);
+  }, PRELOAD_TIMEOUT_MS);
+
   beforeEach(() => {
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");

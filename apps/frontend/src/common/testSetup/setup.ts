@@ -1,4 +1,9 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+// The 1 s findBy/waitFor default is too tight for slow renders on a loaded machine (issue #398).
+const ASYNC_UTIL_TIMEOUT_MS = 5000;
+configure({ asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS });
 
 // Recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not provide.
 class ResizeObserverStub {

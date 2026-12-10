@@ -7,6 +7,13 @@
   "draft": true,
   "force-tag-creation": true,
   "prerelease": false,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance Improvements" },
+    { "type": "deps", "section": "Dependencies" },
+    { "type": "revert", "section": "Reverts" }
+  ],
   "packages": {
     ".": {
       "changelog-path": "CHANGELOG.md"

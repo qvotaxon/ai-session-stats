@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "@/common/testSetup/renderHelpers";
@@ -21,14 +21,15 @@ describe("Application Log", () => {
     vi.mocked(settingsApi.get).mockResolvedValue({ terminal: "cmd", terminals: [] });
   });
 
-  it("is linked only inside the Options menu and navigates to the log page", async () => {
+  it("is reachable from Settings only, as a child page, and navigates to the log page", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/settings");
     await screen.findByRole("heading", { name: "Settings", level: 1 });
-    expect(screen.queryByRole("link", { name: "Application Log" })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: /log/i }),
+    ).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Options" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Application Log" }));
+    await user.click(screen.getByRole("link", { name: "Application log" }));
 
     expect(await screen.findByRole("heading", { name: "Application Log" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/application-log");

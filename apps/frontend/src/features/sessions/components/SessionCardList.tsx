@@ -2,6 +2,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ReportStatusBadge } from "@/features/reports/components/ReportStatusBadge";
 import { formatInteger } from "@/lib/format";
 import type { SessionSummary } from "../schemas";
+import { handleListKeys } from "@/common/keyboard/keys";
 import { Duration, ModelsCell, SessionTitleLink, StartedAt, Tokens } from "./SessionCells";
 import { SourceBadge } from "./SourceBadge";
 
@@ -13,7 +14,7 @@ const Stat = ({ label, children }: { label: string; children: React.ReactNode })
 );
 
 export const SessionCardList = ({ sessions }: { sessions: SessionSummary[] }) => (
-  <ul className="space-y-3" aria-label="Sessions">
+  <ul className="space-y-3" aria-label="Sessions" onKeyDown={handleListKeys}>
     {sessions.map((session) => (
       <li key={session.id}>
         <Card className="py-4">

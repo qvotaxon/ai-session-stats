@@ -177,3 +177,41 @@
         font-variant-numeric: tabular-nums;
     }
 }
+
+/* Navigation progress line in the top bar (docs/design-system/motion.md). */
+@keyframes si-progress {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(300%);
+    }
+}
+
+.si-progress {
+    animation: si-progress 1s var(--ease) infinite;
+}
+
+/* The theme switch cross-fades through the View Transitions API. */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 200ms;
+}
+
+/* Reduced motion: every animation and transition is off, and the theme switches without a cross-fade. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
+    }
+}

@@ -1,82 +1,120 @@
-import { Link, Outlet } from "@tanstack/react-router";
-import { Activity, FileText, History, Settings } from "lucide-react";
-import { DEFAULT_SESSIONS_SEARCH } from "@/features/sessions/searchParams";
-import { ThemeToggle } from "@/common/theme/ThemeToggle";
-import { Button } from "@/components/ui/button";
+import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Keyboard, PanelLeftClose, PanelLeftOpen, Rows3, SunMoon, ToggleRight } from "lucide-react";
+import { useState } from "react";
+import { useGlobalShortcuts } from "@/common/keyboard/useGlobalShortcuts";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  useApplyDensity,
+  useDensity,
+  useSidebarCollapsed,
+  useSingleKeyShortcuts,
+} from "@/common/preferences/preferences";
+import { useTheme } from "@/common/theme/useTheme";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import { CommandPalette, type PaletteAction } from "./CommandPalette";
+import { ALL_NAV_ITEMS, resolveLocation } from "./navItems";
+import { ShortcutHelpDialog } from "./ShortcutHelpDialog";
+import { Sidebar } from "./Sidebar";
+import { TopBar } from "./TopBar";
 
-export const AppLayout = () => (
-  <div className="min-h-screen">
-    <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
-      <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2">
-        <Link
-          to="/"
-          className="flex items-center gap-2 font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+/** Below 900 px the sidebar collapses to icons (docs/design-system/foundations.md). */
+const NARROW_QUERY = "(max-width: 899px)";
+
+export const AppLayout = () => {
+  useApplyDensity();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { active, breadcrumb } = resolveLocation(pathname);
+
+  const { setTheme } = useTheme();
+  const { density, setDensity } = useDensity();
+  const { collapsed: storedCollapsed, setCollapsed } = useSidebarCollapsed();
+  const { enabled: singleKeyEnabled, setEnabled: setSingleKeyEnabled } = useSingleKeyShortcuts();
+  const narrow = useMediaQuery(NARROW_QUERY);
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // A dialog never stacks on another dialog: opening one closes the other.
+  const togglePalette = () => {
+    setHelpOpen(false);
+    setPaletteOpen((open) => !open);
+  };
+  const openHelp = () => {
+    setPaletteOpen(false);
+    setHelpOpen(true);
+  };
+  const toggleTheme = () => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+  const toggleSidebar = () => setCollapsed(!storedCollapsed);
+
+  useGlobalShortcuts({
+    singleKeyEnabled,
+    onTogglePalette: togglePalette,
+    onHelp: openHelp,
+    onToggleTheme: toggleTheme,
+    onToggleSidebar: toggleSidebar,
+    onFocusSearch: () => document.querySelector<HTMLElement>("[data-list-search]")?.focus(),
+    onGo: (key) => {
+      const item = ALL_NAV_ITEMS.find((candidate) => candidate.goKey === key);
+      if (item) void navigate(item.target);
+    },
+  });
+
+  const actions: PaletteAction[] = [
+    { id: "theme", label: "Toggle light and dark theme", hint: "T", icon: SunMoon, run: toggleTheme },
+    {
+      id: "density",
+      label: density === "compact" ? "Use comfortable density" : "Use compact density",
+      icon: Rows3,
+      run: () => setDensity(density === "compact" ? "comfortable" : "compact"),
+    },
+    {
+      id: "sidebar",
+      label: storedCollapsed ? "Expand the sidebar" : "Collapse the sidebar",
+      hint: "[",
+      icon: storedCollapsed ? PanelLeftOpen : PanelLeftClose,
+      run: toggleSidebar,
+    },
+    { id: "help", label: "Show keyboard shortcuts", hint: "?", icon: Keyboard, run: openHelp },
+    {
+      id: "single-key",
+      label: singleKeyEnabled ? "Turn single-key shortcuts off" : "Turn single-key shortcuts on",
+      icon: ToggleRight,
+      run: () => setSingleKeyEnabled(!singleKeyEnabled),
+    },
+  ];
+
+  return (
+    <TooltipProvider>
+      <div className="flex h-screen overflow-hidden">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-card focus:px-3 focus:py-1.5"
         >
-          <Activity className="size-5 text-primary" aria-hidden />
-          Session Insights
-        </Link>
-        <nav
-          aria-label="Main navigation"
-          className="order-last flex w-full items-center justify-center gap-1 sm:order-none sm:w-auto"
-        >
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/" activeProps={{ className: "bg-accent" }} activeOptions={{ exact: true }}>
-              Dashboard
-            </Link>
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/sessions" search={DEFAULT_SESSIONS_SEARCH} activeProps={{ className: "bg-accent" }}>
-              Sessions
-            </Link>
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/harness" activeProps={{ className: "bg-accent" }}>
-              Harness
-            </Link>
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link to="/evolve" search={{}} activeProps={{ className: "bg-accent" }}>
-              Evolve
-            </Link>
-          </Button>
-        </nav>
-        <div className="flex items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Options">
-                <Settings className="size-4" aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem asChild>
-                <Link to="/settings">
-                  <Settings className="size-4" aria-hidden /> Settings
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/application-log">
-                  <FileText className="size-4" aria-hidden /> Application Log
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/changelog">
-                  <History className="size-4" aria-hidden /> Changelog
-                </Link>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <ThemeToggle />
+          Skip to content
+        </a>
+        <Sidebar
+          activeId={active?.id}
+          collapsed={storedCollapsed || narrow}
+          onToggleCollapsed={toggleSidebar}
+          showShortcutHints={singleKeyEnabled}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar breadcrumb={breadcrumb} onOpenPalette={togglePalette} onOpenHelp={openHelp} />
+          <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
+            <div className="mx-auto max-w-[1680px] px-5 pt-4 pb-6">
+              <Outlet />
+            </div>
+          </main>
         </div>
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} actions={actions} />
+        <ShortcutHelpDialog
+          open={helpOpen}
+          onOpenChange={setHelpOpen}
+          singleKeyEnabled={singleKeyEnabled}
+          onSingleKeyChange={setSingleKeyEnabled}
+        />
       </div>
-    </header>
-    <main className="mx-auto max-w-7xl px-4 py-6">
-      <Outlet />
-    </main>
-  </div>
-);
+    </TooltipProvider>
+  );
+};

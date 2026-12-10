@@ -25,3 +25,24 @@ export const useSessionDetail = (id: string) =>
     queryFn: ({ signal }) => sessionsApi.get(id, signal),
     refetchInterval: LIVE_REFRESH_MS,
   });
+
+const PALETTE_SESSION_COUNT = 6;
+
+/** Latest sessions for the command palette, narrowed by the search term. Runs only while the palette is open. */
+export const usePaletteSessions = (term: string, enabled: boolean) =>
+  useQuery({
+    queryKey: [...sessionKeys.all, "palette", term] as const,
+    queryFn: ({ signal }) =>
+      sessionsApi.list(
+        {
+          page: 1,
+          pageSize: PALETTE_SESSION_COUNT,
+          source: undefined,
+          search: term,
+          sort: "lastActivityAt",
+          direction: "desc",
+        },
+        signal,
+      ),
+    enabled,
+  });

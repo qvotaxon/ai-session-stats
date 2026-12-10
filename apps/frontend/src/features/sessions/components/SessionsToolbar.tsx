@@ -42,6 +42,7 @@ export const SessionsToolbar = ({
         <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden />
         <Input
           type="search"
+          data-list-search
           value={draft}
           onChange={(event) => handleSearchInput(event.target.value)}
           placeholder="Search title, project or id…"

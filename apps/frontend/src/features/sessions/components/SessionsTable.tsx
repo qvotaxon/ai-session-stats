@@ -2,6 +2,7 @@ import { createColumnHelper, FlexRender, tableFeatures, useTable } from "@tansta
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
+import { handleListKeys } from "@/common/keyboard/keys";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ReportStatusBadge } from "@/features/reports/components/ReportStatusBadge";
 import { formatInteger } from "@/lib/format";
@@ -107,7 +108,8 @@ export const SessionsTable = ({ sessions, sort, direction, onSort }: SessionsTab
     columnId === sort ? (direction === "asc" ? "ascending" : "descending") : undefined;
 
   return (
-    <div className="rounded-lg border bg-card">
+    // J/K and the arrow keys move between rows only while focus is inside the table (SC 2.1.4).
+    <div className="rounded-lg border bg-card" onKeyDown={handleListKeys}>
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((group) => (

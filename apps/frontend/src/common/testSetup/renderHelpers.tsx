@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { ThemeProvider } from "@/common/theme/ThemeProvider";
 import { createTestRouter } from "@/routes/routes";
 
 export const createTestQueryClient = () =>
@@ -13,9 +14,11 @@ export const renderWithQuery = (ui: ReactElement) =>
 export const renderApp = (initialPath: string) => {
   const router = createTestRouter(initialPath);
   const view = render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <ThemeProvider>
+      <QueryClientProvider client={createTestQueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ThemeProvider>,
   );
   return { router, ...view };
 };

@@ -19,6 +19,8 @@ permissions:
   issues: read
   pull-requests: read
 engine: copilot
+# gh-aw 1.4 turns model routing on by default; keep the model choice as it was (ADR-0018) until the owner decides.
+model-routing: false
 timeout-minutes: 15
 max-turns: 20
 max-ai-credits: 100
@@ -40,7 +42,7 @@ jobs:
       has_candidates: ${{ steps.collect.outputs.has_candidates }}
       candidates: ${{ steps.collect.outputs.candidates }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts/issue-housekeeping.mjs
@@ -56,7 +58,7 @@ jobs:
           INACTIVE_WEEKS: ${{ inputs.inactive_weeks || vars.ISSUE_HOUSEKEEPING_INACTIVE_WEEKS }}
         run: node scripts/issue-housekeeping.mjs collect --out "$RUNNER_TEMP/housekeeping"
       - name: Keep the report for the weekly planning run
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: issue-housekeeping-report
           path: ${{ runner.temp }}/housekeeping/report.json
@@ -109,7 +111,7 @@ safe-outputs:
           type: string
           max-length: 4000
       steps:
-        - uses: actions/checkout@v7
+        - uses: actions/checkout@v7.0.1
           with:
             persist-credentials: false
             sparse-checkout: scripts/issue-housekeeping.mjs
@@ -125,7 +127,7 @@ safe-outputs:
           run: node scripts/issue-housekeeping.mjs apply --agent-output "$GH_AW_AGENT_OUTPUT" --out "$RUNNER_TEMP/housekeeping"
         - name: Keep the actions for the weekly planning run
           if: always()
-          uses: actions/upload-artifact@v7
+          uses: actions/upload-artifact@v7.0.2
           with:
             name: issue-housekeeping-actions
             path: ${{ runner.temp }}/housekeeping/actions.json

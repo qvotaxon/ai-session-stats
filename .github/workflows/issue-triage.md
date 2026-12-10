@@ -18,6 +18,8 @@ permissions:
   contents: read
   issues: read
 engine: copilot
+# gh-aw 1.4 turns model routing on by default; keep the model choice as it was (ADR-0018) until the owner decides.
+model-routing: false
 timeout-minutes: 15
 max-turns: 20
 max-ai-credits: 100
@@ -45,7 +47,7 @@ jobs:
       has_candidates: ${{ steps.collect.outputs.has_candidates }}
       candidates: ${{ steps.collect.outputs.candidates }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts/issue-triage.mjs
@@ -61,14 +63,14 @@ jobs:
           VAR_DRY_RUN: ${{ vars.ISSUE_TRIAGE_DRY_RUN }}
         run: node scripts/issue-triage.mjs collect --out "$RUNNER_TEMP/triage"
       - name: Keep the report for the weekly planning run
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: issue-triage-report
           path: ${{ runner.temp }}/triage/report.json
           retention-days: 14
           if-no-files-found: error
       - name: Keep the candidate list for the custom safe-output job
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: issue-triage-candidates
           path: ${{ runner.temp }}/triage/candidates.json
@@ -92,7 +94,7 @@ jobs:
       contents: read
       issues: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts/issue-triage.mjs
@@ -111,7 +113,7 @@ jobs:
         run: node scripts/issue-triage.mjs project --out "$RUNNER_TEMP/triage"
       - name: Keep the Project result for the weekly planning run
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: issue-triage-project-before-agent
           path: ${{ runner.temp }}/triage/project.json
@@ -166,7 +168,7 @@ safe-outputs:
           type: string
           max-length: 600
       steps:
-        - uses: actions/checkout@v7
+        - uses: actions/checkout@v7.0.1
           with:
             persist-credentials: false
             sparse-checkout: scripts/issue-triage.mjs
@@ -175,7 +177,7 @@ safe-outputs:
         # stop the next step: apply then reports the missing list and fails visibly.
         - name: Fetch the candidate list of the prepare job
           continue-on-error: true
-          uses: actions/download-artifact@v8
+          uses: actions/download-artifact@v8.0.2
           with:
             name: issue-triage-candidates
             path: ${{ runner.temp }}/candidates
@@ -190,7 +192,7 @@ safe-outputs:
           run: node scripts/issue-triage.mjs apply --agent-output "$GH_AW_AGENT_OUTPUT" --candidates "$RUNNER_TEMP/candidates/candidates.json" --out "$RUNNER_TEMP/triage"
         - name: Keep the actions for the weekly planning run
           if: always()
-          uses: actions/upload-artifact@v7
+          uses: actions/upload-artifact@v7.0.2
           with:
             name: issue-triage-actions
             path: ${{ runner.temp }}/triage/actions.json
@@ -200,7 +202,7 @@ safe-outputs:
         - name: Fetch the result of the first Project pass
           if: always()
           continue-on-error: true
-          uses: actions/download-artifact@v8
+          uses: actions/download-artifact@v8.0.2
           with:
             name: issue-triage-project-before-agent
             path: ${{ runner.temp }}/before
@@ -218,7 +220,7 @@ safe-outputs:
           run: node scripts/issue-triage.mjs project --out "$RUNNER_TEMP/triage" --spent-from "$RUNNER_TEMP/before/project.json"
         - name: Keep the Project result for the weekly planning run
           if: always()
-          uses: actions/upload-artifact@v7
+          uses: actions/upload-artifact@v7.0.2
           with:
             name: issue-triage-project
             path: ${{ runner.temp }}/triage/project.json

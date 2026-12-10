@@ -677,9 +677,18 @@ test('apply decides only through planClosures', () => {
 
 test('the candidates reach the agent job as one step environment variable, which is why the budget is in bytes', () => {
   const lock = readFileSync(new URL('../../.github/workflows/issue-housekeeping.lock.yml', import.meta.url), 'utf8');
-  const envLines = lock.split('\n').filter((line) => line.includes('${{ needs.prepare.outputs.candidates }}'));
-  assert.equal(envLines.length, 1);
-  assert.match(envLines[0], /^\s+GH_AW_DEFERRED_[0-9A-F]+: /);
+  // gh-aw 1.4 also resolves the candidates in the detection job, so count the variable per job, not per file.
+  const perJob = new Map();
+  let job = null;
+  for (const line of lock.split('\n')) {
+    const header = /^ {2}([a-z_0-9-]+):$/.exec(line);
+    if (header) job = header[1];
+    if (!line.includes('${{ needs.prepare.outputs.candidates }}')) continue;
+    assert.match(line, /^\s+GH_AW_DEFERRED_[0-9A-F]+: /);
+    perJob.set(job, (perJob.get(job) ?? 0) + 1);
+  }
+  assert.equal(perJob.get('agent'), 1, 'the agent job gets the candidates as exactly one step environment variable');
+  for (const [name, count] of perJob) assert.equal(count, 1, `the ${name} job must get the candidates only once`);
 });
 
 test('a duplicate closure needs an older original that is an issue by the owner', () => {

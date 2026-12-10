@@ -12,6 +12,9 @@ const EXPECTED = {
   'github-actions': { prefix: 'chore(ci)' },
 };
 
+// One production package gives a whole group the deps prefix, so the npm groups must stay split.
+const EXPECTED_NPM_GROUPS = ['development', 'production'];
+
 const entries = Object.fromEntries(
   read('.github/dependabot.yml')
     .split(/^  - package-ecosystem: /m)
@@ -20,6 +23,7 @@ const entries = Object.fromEntries(
       /^"([^"]+)"/.exec(block)[1],
       {
         prefix: /^ +prefix: "([^"]+)"$/m.exec(block)?.[1],
+        groups: /^    groups:\n((?: {6}.*\n)+)/m.exec(block)?.[1],
         development: /^ +prefix-development: "([^"]+)"$/m.exec(block)?.[1],
       },
     ]),
@@ -37,6 +41,13 @@ test('each Dependabot ecosystem has the expected prefix', () => {
     assert.equal(entries[ecosystem].prefix, prefix, ecosystem);
     assert.equal(entries[ecosystem].development, development, ecosystem);
   }
+});
+
+test('the npm groups keep production and development packages apart', () => {
+  const names = entries.npm.groups.match(/^ {6}[\w-]+:$/gm);
+  const types = [...entries.npm.groups.matchAll(/^ {8}dependency-type: "([^"]+)"$/gm)].map((match) => match[1]);
+  assert.equal(names.length, EXPECTED_NPM_GROUPS.length);
+  assert.deepEqual(types.sort(), EXPECTED_NPM_GROUPS);
 });
 
 // release-please's simple strategy ignores deps unless changelog-sections shows it.

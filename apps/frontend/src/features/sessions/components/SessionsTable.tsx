@@ -26,16 +26,16 @@ const NUMERIC_COLUMNS = new Set([
 ]);
 const COLUMN_WIDTH: Record<string, string> = {
   source: "w-24",
-  project: "w-36",
-  lastActivityAt: "w-28",
-  startedAt: "w-28",
+  project: "w-32",
+  lastActivityAt: "w-32",
+  startedAt: "w-32",
   durationSeconds: "w-24",
   models: "w-32",
-  totalTokens: "w-24",
-  toolCallCount: "w-20",
-  hookCount: "w-20",
-  guardCount: "w-20",
-  subagentCount: "w-24",
+  totalTokens: "w-20",
+  toolCallCount: "w-16",
+  hookCount: "w-16",
+  guardCount: "w-16",
+  subagentCount: "w-20",
   latestReportStatus: "w-28",
 };
 
@@ -210,7 +210,11 @@ export const SessionsTable = ({
   return (
     // J/K and the arrow keys move between rows only while focus is inside the table (SC 2.1.4).
     <TabStopContext value={{ tabStopId, onFocusRow: setFocusedId }}>
-      <table aria-label="Sessions" className="w-full table-fixed" onKeyDown={handleListKeys}>
+      <table
+        aria-label="Sessions"
+        className={cn("w-full table-fixed", !panelOpen && "min-w-[1360px]")}
+        onKeyDown={handleListKeys}
+      >
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="h-8 hover:bg-transparent">

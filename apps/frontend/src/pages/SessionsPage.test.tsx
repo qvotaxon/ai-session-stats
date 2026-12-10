@@ -41,6 +41,46 @@ describe("SessionsPage", () => {
     expect(within(table).getByText("Claude")).toBeInTheDocument();
   });
 
+  it("renders every column header in order with one cell per header in each row", async () => {
+    renderApp("/sessions");
+    const table = await screen.findByRole("table");
+    const headers = within(table).getAllByRole("columnheader");
+    expect(headers.map((h) => h.textContent?.trim())).toEqual([
+      "Source",
+      "Title",
+      "Project",
+      "Last active",
+      "Started",
+      "Duration",
+      "Models",
+      "Tokens",
+      "Tools",
+      "Hooks",
+      "Guards",
+      "Subagents",
+      "Report",
+    ]);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(within(row).getAllByRole("cell")).toHaveLength(headers.length);
+  });
+
+  it("marks only the active sort column with aria-sort and moves it when another column is sorted", async () => {
+    const user = userEvent.setup();
+    renderApp("/sessions?sort=totalTokens&direction=asc");
+    const table = await screen.findByRole("table");
+    const sorted = () =>
+      within(table)
+        .getAllByRole("columnheader")
+        .filter((h) => h.hasAttribute("aria-sort"))
+        .map((h) => [h.textContent?.trim(), h.getAttribute("aria-sort")]);
+    expect(sorted()).toEqual([["Tokens", "ascending"]]);
+
+    await user.click(screen.getByRole("button", { name: "Sort by Duration" }));
+
+    await waitFor(() => expect(sorted()).toEqual([["Duration", "descending"]]));
+  });
+
   it("moves to the next page and keeps it in the URL", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/sessions");

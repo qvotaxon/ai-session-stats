@@ -24,9 +24,7 @@ const ChangelogPage = () => (
       }
     />
     <Card className="max-w-3xl gap-0 rounded-lg py-0 shadow-none">
-      <MarkdownView className={`p-3 text-[13px] ${RELEASE_HEADINGS}`}>
-        {changelog.replace(/^# Changelog\r?\n+/, "")}
-      </MarkdownView>
+      <MarkdownView className={`p-3 ${RELEASE_HEADINGS}`}>{changelog.replace(/^# Changelog\r?\n+/, "")}</MarkdownView>
     </Card>
   </div>
 );

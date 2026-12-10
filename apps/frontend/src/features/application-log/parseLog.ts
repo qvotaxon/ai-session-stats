@@ -52,5 +52,5 @@ export const parseLog = (content: string): LogEntry[] => {
   }
   flush();
 
-  return entries.map((entry) => ({ ...entry, text: entry.text.replace(/\s+$/, "") }));
+  return entries.map((entry) => ({ ...entry, text: entry.text.trimEnd() }));
 };

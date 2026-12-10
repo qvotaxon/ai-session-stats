@@ -84,6 +84,23 @@ describe("Settings", () => {
     expect(router.state.location.pathname).toBe("/settings");
   });
 
+  it("keeps both switches named and described while the shortcut help is open on this page", async () => {
+    const user = userEvent.setup();
+    renderApp("/settings");
+    await screen.findByRole("switch", { name: "Single-key shortcuts" });
+    await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+
+    // The page is hidden from the accessibility tree while the dialog is open.
+    const switches = screen.getAllByRole("switch", { hidden: true });
+    expect(switches).toHaveLength(2);
+    expect(new Set(switches.map((toggle) => toggle.id)).size).toBe(2);
+    for (const toggle of switches) {
+      expect(toggle).toHaveAccessibleName("Single-key shortcuts");
+      expect(toggle).toHaveAccessibleDescription(/Ctrl\+K and Esc stay on/);
+    }
+  });
+
   it("keeps the Keyboard card when the terminal settings cannot load", async () => {
     vi.mocked(settingsApi.get).mockRejectedValue(new Error("Settings unavailable"));
     renderApp("/settings");

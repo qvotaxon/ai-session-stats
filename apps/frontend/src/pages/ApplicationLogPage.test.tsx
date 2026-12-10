@@ -89,16 +89,41 @@ describe("Application Log", () => {
     const user = userEvent.setup();
     getLog.mockResolvedValue({ fileName: null, content: "[INF] First entry\n[WRN] Second entry", truncated: false });
     renderApp("/application-log");
-    const rows = within(await screen.findByRole("table", { name: "Application log contents" })).getAllByRole("row");
+    const table = await screen.findByRole("table", { name: "Application log contents" });
 
-    rows[1].focus();
+    // Each row's message is a button; only one is in the tab order, and the arrow keys move between rows.
+    const [first, second] = within(table).getAllByRole("button");
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(second).toHaveAttribute("tabindex", "-1");
+    first.focus();
     await user.keyboard("{ArrowDown}");
-    expect(rows[2]).toHaveFocus();
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute("tabindex", "0");
     await user.keyboard("{Enter}");
 
     expect(await screen.findByRole("dialog", { name: "Log entry" })).toHaveTextContent("[WRN] Second entry");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log entry" })).not.toBeInTheDocument());
+  });
+
+  it("returns focus to the entry's button after Esc and after the Close button", async () => {
+    const user = userEvent.setup();
+    getLog.mockResolvedValue({ fileName: null, content: "[INF] First entry\n[WRN] Second entry", truncated: false });
+    renderApp("/application-log");
+    const table = await screen.findByRole("table", { name: "Application log contents" });
+    const second = within(table).getByRole("button", { name: "Second entry" });
+    expect(second).toHaveAttribute("aria-haspopup", "dialog");
+
+    await user.click(second);
+    await screen.findByRole("dialog", { name: "Log entry" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(second).toHaveFocus());
+
+    await user.click(within(table).getByRole("button", { name: "First entry" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Log entry" })).getByRole("button", { name: "Close" }),
+    );
+    await waitFor(() => expect(within(table).getByRole("button", { name: "First entry" })).toHaveFocus());
   });
 
   it("shows an empty state when no logs exist", async () => {

@@ -25,7 +25,9 @@ const ApplicationLogPage = () => {
       await navigator.clipboard.writeText(content ?? "");
       setCopyStatus("Log copied.");
     } catch {
-      setCopyStatus("Could not copy the log. Select and copy the text below instead.");
+      setCopyStatus(
+        "Could not copy the log. The browser refused access to the clipboard. Open an entry and copy its text from there, or try again.",
+      );
     }
   };
 
@@ -52,11 +54,7 @@ const ApplicationLogPage = () => {
           </>
         }
       />
-      {copyStatus && (
-        <p role="status" className="text-[13px]">
-          {copyStatus}
-        </p>
-      )}
+      {copyStatus && <p role="status">{copyStatus}</p>}
       {query.isPending && <Skeleton className="h-64 w-full" role="status" aria-label="Loading application log" />}
       {query.isError && (
         <QueryErrorAlert
@@ -81,7 +79,7 @@ const ApplicationLogPage = () => {
           ) : (
             <div className="flex flex-col items-center gap-1 rounded-lg border bg-card p-8 text-center">
               <FileText className="size-5 text-subtle-foreground" aria-hidden />
-              <p className="text-[13px] font-semibold">No application log entries available.</p>
+              <p className="font-semibold">No application log entries available.</p>
               <p className="text-xs text-muted-foreground">Entries appear here once the backend writes to its log.</p>
             </div>
           )}

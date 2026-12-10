@@ -1,5 +1,6 @@
 import { ChevronDown, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
+import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -105,12 +106,9 @@ export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) 
       )}
 
       {failure && (
-        <p role="alert" className="flex w-full flex-wrap items-center gap-2 text-destructive-on-soft">
-          <span>Could not open the terminal: {failure.message}</span>
-          <Button type="button" variant="outline" size="xs" onClick={start}>
-            Try again
-          </Button>
-        </p>
+        <div className="w-full">
+          <QueryErrorAlert title="Could not open the terminal" error={failure} onRetry={start} />
+        </div>
       )}
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

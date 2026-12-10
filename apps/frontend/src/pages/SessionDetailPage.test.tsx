@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDetail } from "@/common/testSetup/fixtures";
@@ -87,10 +87,7 @@ describe("SessionDetailPage", () => {
     expect(screen.getByText("0.26.0")).toBeInTheDocument();
     expect(screen.getByText("0.26.1")).toBeInTheDocument();
     expect(screen.getByText("Unknown version")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Close the panel" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("/sessions"),
-    );
+    expect(screen.getByRole("button", { name: "Close the panel" })).toBeInTheDocument();
   });
 
   it("labels contract evidence as the version line printed by the plugin", async () => {
@@ -189,9 +186,10 @@ describe("SessionDetailPage", () => {
 
   it("shows a friendly not-found page on 404", async () => {
     get.mockRejectedValue(new ApiError("nope", 404, "Not Found", null));
-    renderApp("/sessions/missing");
+    const { router } = renderApp("/sessions/missing");
 
     expect(await screen.findByRole("heading", { name: "Session not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to sessions" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back to sessions" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sessions"));
   });
 });

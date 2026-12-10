@@ -1,22 +1,27 @@
-import { Link, Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { Inbox, Maximize2, Minimize2, X } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { hasModifier, isTextEntry } from "@/common/keyboard/keys";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSessionsList } from "@/features/sessions/hooks/useSessions";
 import { PaginationBar } from "@/features/sessions/components/PaginationBar";
 import { SessionsSkeleton } from "@/features/sessions/components/SessionsSkeleton";
 import { SessionsTable } from "@/features/sessions/components/SessionsTable";
 import { SessionsToolbar } from "@/features/sessions/components/SessionsToolbar";
 import { SummaryStrip } from "@/features/sessions/components/SummaryStrip";
+import { recallScroll, rememberScroll } from "@/features/sessions/scrollMemory";
+import { SessionPanelContext } from "@/features/sessions/sessionPanelContext";
 import type { SessionsSearch } from "@/features/sessions/searchParams";
 import type { SortField } from "@/features/sessions/schemas";
 import { cn } from "@/lib/utils";
+import { useElementWidth } from "@/lib/useElementWidth";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 
-/** List scroll position per filter set, so coming back to the page lands where the user was. */
-const scrollMemory = new Map<string, number>();
+/** Without a measurement (tests) the list counts as wide, so every column shows. */
+const UNMEASURED_WIDTH = 2000;
 
 /** Esc belongs to an open dialog, menu or list popup first. */
 const inOverlay = (target: EventTarget | null) =>
@@ -24,12 +29,15 @@ const inOverlay = (target: EventTarget | null) =>
 
 const SessionsPage = () => {
   const search = useSearch({ from: "/sessions" });
-  const navigate = useNavigate({ from: "/sessions" });
+  const navigate = useNavigate();
   const { sessionId } = useParams({ strict: false });
   const open = sessionId !== undefined;
   const [widened, setWidened] = useState(false);
   const wide = open && widened;
   const listRef = useRef<HTMLDivElement>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
+  const listWidth = useElementWidth(columnRef, UNMEASURED_WIDTH);
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
   const query = useSessionsList({
     page: search.page,
@@ -40,11 +48,15 @@ const SessionsPage = () => {
     direction: search.direction,
   });
 
+  // A change to the list (sort, filter, page, search) stays on the current route, so an open session stays open
+  // even when the new filter no longer lists it: the panel follows the URL, not the list.
   const update = useCallback(
     (patch: Partial<SessionsSearch>) => {
-      void navigate({ search: (prev) => ({ ...prev, ...patch }) });
+      void (sessionId === undefined
+        ? navigate({ to: "/sessions", search: (prev) => ({ ...prev, ...patch }) })
+        : navigate({ to: "/sessions/$sessionId", params: { sessionId }, search: (prev) => ({ ...prev, ...patch }) }));
     },
-    [navigate],
+    [navigate, sessionId],
   );
 
   const handleSort = useCallback(
@@ -61,28 +73,37 @@ const SessionsPage = () => {
   const scrollKey = JSON.stringify(search);
   const loaded = query.data !== undefined;
   useLayoutEffect(() => {
-    if (loaded && listRef.current) listRef.current.scrollTop = scrollMemory.get(scrollKey) ?? 0;
+    if (loaded && listRef.current) listRef.current.scrollTop = recallScroll(scrollKey);
     // Restore once per filter set, not on every refresh of the same list.
   }, [loaded, scrollKey]);
 
+  const focusRow = useCallback((id: string | undefined) => {
+    listRef.current?.querySelector<HTMLElement>(`[data-session-id="${id}"] [data-list-item]`)?.focus();
+  }, []);
+
+  // Opening with the mouse leaves focus outside the list, where Esc and J/K do nothing: put it on the row's link.
   const openSession = useCallback(
-    (id: string) => {
-      void navigate({ to: "/sessions/$sessionId", params: { sessionId: id }, search: (prev) => prev });
+    async (id: string) => {
+      await navigate({ to: "/sessions/$sessionId", params: { sessionId: id }, search: (prev) => prev });
+      focusRow(id);
     },
-    [navigate],
+    [navigate, focusRow],
   );
 
   const closePanel = useCallback(async () => {
     const closing = sessionId;
     setWidened(false);
     await navigate({ to: "/sessions", search: (prev) => prev });
-    // Focus goes back to the row that was open, so the keyboard user keeps their place.
-    listRef.current?.querySelector<HTMLElement>(`[data-session-id="${closing}"] [data-list-item]`)?.focus();
-  }, [navigate, sessionId]);
+    // Focus goes back to the row that was open, so the keyboard user keeps their place (WCAG 2.4.3).
+    focusRow(closing);
+  }, [navigate, sessionId, focusRow]);
+  const panel = useMemo(() => ({ close: () => void closePanel() }), [closePanel]);
 
   // Esc narrows a wide panel, then closes it. It is not a character key, so it is always on.
   const handleEscape = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" || event.defaultPrevented || hasModifier(event) || !open) return;
+    // Not `defaultPrevented`: a row tooltip that has focus dismisses itself on Esc and marks the event, and the
+    // panel should still close on that same press. Overlays with focus inside are skipped below.
+    if (event.key !== "Escape" || hasModifier(event) || !open) return;
     if (isTextEntry(event.target) || inOverlay(event.target)) return;
     event.preventDefault();
     if (wide) setWidened(false);
@@ -113,7 +134,7 @@ const SessionsPage = () => {
           open && (wide ? "lg:grid-cols-[minmax(0,1fr)_60%]" : "lg:grid-cols-[minmax(0,1fr)_minmax(24rem,36rem)]"),
         )}
       >
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+        <div ref={columnRef} className="flex min-h-0 min-w-0 flex-col gap-3">
           {query.isPending ? (
             <SessionsSkeleton />
           ) : query.isError ? (
@@ -128,7 +149,7 @@ const SessionsPage = () => {
             <>
               <div
                 ref={listRef}
-                onScroll={(event) => scrollMemory.set(scrollKey, event.currentTarget.scrollTop)}
+                onScroll={(event) => rememberScroll(scrollKey, event.currentTarget.scrollTop)}
                 aria-busy={query.isPlaceholderData}
                 className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card"
               >
@@ -140,6 +161,7 @@ const SessionsPage = () => {
                   selectedId={sessionId}
                   onOpen={openSession}
                   onWiden={() => setWidened((value) => !value)}
+                  listWidth={listWidth}
                 />
               </div>
               <PaginationBar
@@ -157,31 +179,39 @@ const SessionsPage = () => {
           <aside
             aria-label="Session detail"
             data-width={wide ? "wide" : "narrow"}
-            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-card"
+            className={cn(
+              "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-card",
+              !reducedMotion && "si-panel-in",
+            )}
           >
             <div className="flex shrink-0 items-center justify-end gap-1 border-b px-2 py-1">
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={wide ? "Narrow the panel" : "Widen the panel"}
-                aria-pressed={wide}
-                onClick={() => setWidened((value) => !value)}
-              >
-                {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-              </Button>
-              <Button asChild variant="ghost" size="icon-xs">
-                <Link
-                  to="/sessions"
-                  search={(prev) => prev}
-                  aria-label="Close the panel"
-                  onClick={() => setWidened(false)}
-                >
-                  <X aria-hidden />
-                </Link>
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={wide ? "Narrow the panel" : "Widen the panel"}
+                    aria-pressed={wide}
+                    onClick={() => setWidened((value) => !value)}
+                  >
+                    {wide ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{wide ? "Narrow the panel" : "Widen the panel"}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant="ghost" size="icon-xs" aria-label="Close the panel" onClick={panel.close}>
+                    <X aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Close the panel (Esc)</TooltipContent>
+              </Tooltip>
             </div>
             <div className="@container min-h-0 flex-1 overflow-auto">
-              <Outlet />
+              <SessionPanelContext value={panel}>
+                <Outlet />
+              </SessionPanelContext>
             </div>
           </aside>
         )}

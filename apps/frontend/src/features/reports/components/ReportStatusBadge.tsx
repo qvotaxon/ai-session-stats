@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleSlash, Clock, Loader2 } from "lucide-react";
+import { CircleCheck, CircleSlash, Clock, Loader2, OctagonAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ReportStatus } from "@/features/sessions/schemas";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,7 @@ const STATUS: Record<ReportStatus, { label: string; variant: BadgeVariant; icon:
   queued: { label: "Queued", variant: "neutral", icon: Clock },
   running: { label: "Running", variant: "brand", icon: Loader2 },
   succeeded: { label: "Report ready", variant: "success", icon: CircleCheck },
-  failed: { label: "Failed", variant: "destructive", icon: CircleAlert },
+  failed: { label: "Failed", variant: "destructive", icon: OctagonAlert },
   cancelled: { label: "Cancelled", variant: "neutral", icon: CircleSlash },
 };
 

@@ -69,7 +69,7 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
         <ProviderLabel source={session.source} />
         {session.latestReportStatus && <ReportStatusBadge status={session.latestReportStatus} />}
       </div>
-      <h2 className="text-[15px] leading-snug font-semibold break-words">{session.title || session.id}</h2>
+      <h2 className="text-[13px] leading-snug font-semibold break-words">{session.title || session.id}</h2>
       <p className="text-muted-foreground">
         {session.project ?? "No project"} · started {formatDateTime(session.startedAt)}
         {session.endedAt ? ` · ended ${formatDateTime(session.endedAt)}` : ""} ·{" "}

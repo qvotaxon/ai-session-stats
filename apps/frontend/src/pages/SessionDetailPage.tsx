@@ -1,4 +1,4 @@
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { SearchX } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
@@ -6,11 +6,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { isApiError } from "@/infrastructure/api";
 import { SessionDetailView } from "@/features/sessions/components/SessionDetailView";
 import { useSessionDetail } from "@/features/sessions/hooks/useSessions";
+import { useSessionPanel } from "@/features/sessions/sessionPanelContext";
 
 /** The content of the side panel on the sessions page (the list route renders this route as its child). */
 const SessionDetailPage = () => {
   const { sessionId } = useParams({ from: "/sessions/$sessionId" });
   const query = useSessionDetail(sessionId);
+  const { close } = useSessionPanel();
 
   if (query.isPending) {
     return (
@@ -30,10 +32,8 @@ const SessionDetailPage = () => {
         <p className="max-w-sm text-xs text-muted-foreground">
           This session does not exist, or it is no longer available.
         </p>
-        <Button asChild variant="outline" className="mt-1">
-          <Link to="/sessions" search={(prev) => prev}>
-            Back to sessions
-          </Link>
+        <Button variant="outline" className="mt-1" onClick={close}>
+          Back to sessions
         </Button>
       </div>
     ) : (

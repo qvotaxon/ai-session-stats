@@ -4,18 +4,18 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { createContext, useContext, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { handleListKeys } from "@/common/keyboard/keys";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ReportStatusBadge } from "@/features/reports/components/ReportStatusBadge";
 import { formatDateTime, formatInteger, formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { SessionSummary, SortDirection, SortField } from "../schemas";
-import { Duration, ModelsCell, ProviderLabel, Tokens } from "./SessionCells";
+import { Duration, ProviderLabel, Tokens } from "./SessionCells";
+import { COLUMN_WIDTH, visibleColumnIds } from "./sessionColumns";
 
 // Sorting is server-side and driven by the parent, so the table needs no features beyond the core.
 const features = tableFeatures({});
 const columnHelper = createColumnHelper<typeof features, SessionSummary>();
 
-/** The columns that stay while the detail panel is open; the panel repeats the rest. */
-const PANEL_COLUMNS = new Set(["source", "title", "lastActivityAt", "totalTokens"]);
 const NUMERIC_COLUMNS = new Set([
   "durationSeconds",
   "totalTokens",
@@ -24,20 +24,10 @@ const NUMERIC_COLUMNS = new Set([
   "guardCount",
   "subagentCount",
 ]);
-const COLUMN_WIDTH: Record<string, string> = {
-  source: "w-24",
-  project: "w-32",
-  lastActivityAt: "w-32",
-  startedAt: "w-32",
-  durationSeconds: "w-24",
-  models: "w-32",
-  totalTokens: "w-20",
-  toolCallCount: "w-16",
-  hookCount: "w-16",
-  guardCount: "w-16",
-  subagentCount: "w-20",
-  latestReportStatus: "w-28",
-};
+
+/** The documented focus ring: 2 px `--ring` with a 2 px gap in the surface colour (components.md). */
+const RING =
+  "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
 interface SortableHeaderProps {
   label: string;
@@ -58,7 +48,8 @@ const SortableHeader = ({ label, field, sort, direction, onSort, alignEnd }: Sor
       onClick={() => onSort(field)}
       aria-label={`Sort by ${label}`}
       className={cn(
-        "group/sort inline-flex h-6 items-center gap-1 rounded-sm text-xs font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        "group/sort inline-flex h-6 items-center gap-1 rounded-sm text-xs font-medium hover:text-foreground",
+        RING,
         alignEnd && "flex-row-reverse",
         active && "text-foreground",
       )}
@@ -75,6 +66,16 @@ const SortableHeader = ({ label, field, sort, direction, onSort, alignEnd }: Sor
   );
 };
 
+/** Single-line text that shows its full value in a tooltip, on hover and on keyboard focus of its row link. */
+const Truncated = ({ text, full = text, className }: { text: string; full?: string; className?: string }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <span className={cn("block truncate", className)}>{text}</span>
+    </TooltipTrigger>
+    <TooltipContent>{full}</TooltipContent>
+  </Tooltip>
+);
+
 /** Which row link is in the tab order. Context, so a change re-renders the cells without remounting them (and losing focus). */
 const TabStopContext = createContext<{ tabStopId: string | undefined; onFocusRow: (id: string) => void }>({
   tabStopId: undefined,
@@ -83,18 +84,24 @@ const TabStopContext = createContext<{ tabStopId: string | undefined; onFocusRow
 
 const TitleLink = ({ session }: { session: SessionSummary }) => {
   const { tabStopId, onFocusRow } = useContext(TabStopContext);
+  const text = session.title || session.id;
   return (
-    <Link
-      to="/sessions/$sessionId"
-      params={{ sessionId: session.id }}
-      search={(prev) => prev}
-      data-list-item
-      tabIndex={session.id === tabStopId ? 0 : -1}
-      onFocus={() => onFocusRow(session.id)}
-      className="block truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {session.title || session.id}
-    </Link>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Link
+          to="/sessions/$sessionId"
+          params={{ sessionId: session.id }}
+          search={(prev) => prev}
+          data-list-item
+          tabIndex={session.id === tabStopId ? 0 : -1}
+          onFocus={() => onFocusRow(session.id)}
+          className={cn("block truncate rounded-sm font-medium", RING)}
+        >
+          {text}
+        </Link>
+      </TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
   );
 };
 
@@ -104,6 +111,11 @@ const RelativeTime = ({ iso }: { iso: string }) => (
   </time>
 );
 
+const modelsText = (models: string[]) => {
+  const [first, ...rest] = models;
+  return first === undefined ? "–" : rest.length > 0 ? `${first} +${rest.length}` : first;
+};
+
 interface SessionsTableProps {
   sessions: SessionSummary[];
   sort: SortField;
@@ -111,9 +123,11 @@ interface SessionsTableProps {
   onSort: (field: SortField) => void;
   /** The session open in the detail panel, if any. */
   selectedId?: string;
-  onOpen: (id: string) => void;
+  onOpen: (id: string) => void | Promise<void>;
   /** Enter on the row that is already open widens the panel. */
   onWiden: () => void;
+  /** Width of the list in px: the columns that do not fit are left out, so the table never scrolls sideways. */
+  listWidth: number;
 }
 
 export const SessionsTable = ({
@@ -124,8 +138,8 @@ export const SessionsTable = ({
   selectedId,
   onOpen,
   onWiden,
+  listWidth,
 }: SessionsTableProps) => {
-  const panelOpen = selectedId !== undefined;
   const [focusedId, setFocusedId] = useState<string | null>(null);
   // One row link is in the tab order: the one with focus, else the open one, else the first.
   const tabStopId = [focusedId, selectedId].find((id) => sessions.some((s) => s.id === id)) ?? sessions[0]?.id;
@@ -143,13 +157,10 @@ export const SessionsTable = ({
     );
     return columnHelper.columns([
       columnHelper.accessor("source", { header: "Source", cell: (c) => <ProviderLabel source={c.getValue()} /> }),
-      columnHelper.accessor("title", {
-        header: "Title",
-        cell: (c) => <TitleLink session={c.row.original} />,
-      }),
+      columnHelper.accessor("title", { header: "Title", cell: (c) => <TitleLink session={c.row.original} /> }),
       columnHelper.accessor("project", {
         header: "Project",
-        cell: (c) => <span className="block truncate text-muted-foreground">{c.getValue() ?? "–"}</span>,
+        cell: (c) => <Truncated text={c.getValue() ?? "–"} className="text-muted-foreground" />,
       }),
       columnHelper.accessor((row) => row.lastActivityAt ?? row.startedAt, {
         id: "lastActivityAt",
@@ -164,7 +175,12 @@ export const SessionsTable = ({
         header: header("Duration", "durationSeconds"),
         cell: (c) => <Duration seconds={c.getValue()} />,
       }),
-      columnHelper.accessor("models", { header: "Models", cell: (c) => <ModelsCell models={c.getValue()} /> }),
+      columnHelper.accessor("models", {
+        header: "Models",
+        cell: (c) => (
+          <Truncated text={modelsText(c.getValue())} full={c.getValue().join(", ") || "No model recorded"} />
+        ),
+      }),
       columnHelper.accessor("totalTokens", {
         header: header("Tokens", "totalTokens"),
         cell: (c) => <Tokens value={c.getValue()} />,
@@ -192,9 +208,12 @@ export const SessionsTable = ({
 
   const ariaSort = (columnId: string): "ascending" | "descending" | undefined =>
     columnId === sort ? (direction === "asc" ? "ascending" : "descending") : undefined;
-  const visible = (columnId: string) => !panelOpen || PANEL_COLUMNS.has(columnId);
+  const shown = visibleColumnIds(listWidth, selectedId !== undefined);
+  const visible = (columnId: string) => shown.includes(columnId);
 
   const handleRowClick = (event: MouseEvent<HTMLTableRowElement>, id: string) => {
+    // Keyboard keys (Esc, J/K) work only while focus is in the list, so a click puts focus on the row's link.
+    event.currentTarget.querySelector<HTMLElement>("[data-list-item]")?.focus();
     // The title link navigates on its own, and a modified click is the browser's.
     if ((event.target as HTMLElement).closest("a")) return;
     onOpen(id);
@@ -208,13 +227,9 @@ export const SessionsTable = ({
   };
 
   return (
-    // J/K and the arrow keys move between rows only while focus is inside the table (SC 2.1.4).
     <TabStopContext value={{ tabStopId, onFocusRow: setFocusedId }}>
-      <table
-        aria-label="Sessions"
-        className={cn("w-full table-fixed", !panelOpen && "min-w-[1360px]")}
-        onKeyDown={handleListKeys}
-      >
+      {/* J/K and the arrow keys move between rows only while focus is inside the table (SC 2.1.4). */}
+      <table aria-label="Sessions" className="w-full table-fixed" onKeyDown={handleListKeys}>
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="h-8 hover:bg-transparent">
@@ -224,11 +239,8 @@ export const SessionsTable = ({
                   <TableHead
                     key={h.id}
                     aria-sort={ariaSort(h.column.id)}
-                    className={cn(
-                      "sticky top-0 z-10 bg-background",
-                      NUMERIC_COLUMNS.has(h.column.id) && "text-right",
-                      COLUMN_WIDTH[h.column.id],
-                    )}
+                    style={{ width: COLUMN_WIDTH[h.column.id] }}
+                    className={cn("sticky top-0 z-10 bg-background", NUMERIC_COLUMNS.has(h.column.id) && "text-right")}
                   >
                     <FlexRender header={h} />
                   </TableHead>
@@ -255,7 +267,7 @@ export const SessionsTable = ({
                     <TableCell
                       key={cell.id}
                       className={cn(
-                        "truncate py-0",
+                        "py-0",
                         NUMERIC_COLUMNS.has(cell.column.id) && "text-right tabular-nums",
                         (cell.column.id === "lastActivityAt" || cell.column.id === "startedAt") &&
                           "text-muted-foreground",

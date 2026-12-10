@@ -52,14 +52,28 @@ export const SessionsToolbar = ({
   children,
 }: SessionsToolbarProps) => {
   const [draft, setDraft] = useState(search);
+  const [composing, setComposing] = useState(false);
+  // The value this box last put in the URL: its echo must not overwrite what the user is typing meanwhile.
+  const [sent, setSent] = useState<string | null>(null);
+  const [seen, setSeen] = useState(search);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // A search that changes from outside (Back, Forward) shows in the box; our own echo and IME composition do not.
+  if (search !== seen) {
+    setSeen(search);
+    if (search === sent) setSent(null);
+    else if (!composing) setDraft(search);
+  }
+
   const handleSearchInput = (value: string) => {
     setDraft(value);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => onSearchChange(value), SEARCH_DEBOUNCE_MS);
+    timer.current = setTimeout(() => {
+      setSent(value);
+      onSearchChange(value);
+    }, SEARCH_DEBOUNCE_MS);
   };
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -73,6 +87,8 @@ export const SessionsToolbar = ({
           data-list-search
           value={draft}
           onChange={(event) => handleSearchInput(event.target.value)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
           placeholder="Search title, project or id…"
           aria-label="Search sessions"
           className="pl-8"

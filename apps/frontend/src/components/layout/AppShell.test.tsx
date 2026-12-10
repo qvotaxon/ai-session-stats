@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp as renderRoute } from "@/common/testSetup/renderHelpers";
 import { showToast } from "@/common/toast";
@@ -31,13 +31,6 @@ const openPalette = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.keyboard("{Control>}k{/Control}");
   return screen.findByRole("dialog", { name: "Command palette" });
 };
-
-// The routes load their pages lazily. Importing them once up front keeps the first render of each page from racing
-// the 1 s default of findBy* on a loaded machine.
-beforeAll(
-  () => Promise.all([import("@/pages/ChangelogPage"), import("@/pages/SessionsPage"), import("@/pages/SettingsPage")]),
-  30_000,
-);
 
 describe("app shell", () => {
   beforeEach(() => {

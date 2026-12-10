@@ -1,4 +1,4 @@
-import { flexRender, getCoreRowModel, useReactTable, createColumnHelper } from "@tanstack/react-table";
+import { createColumnHelper, FlexRender, tableFeatures, useTable } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,9 @@ import type { SessionSummary, SortDirection, SortField } from "../schemas";
 import { Duration, ModelsCell, SessionTitleLink, StartedAt, Tokens } from "./SessionCells";
 import { SourceBadge } from "./SourceBadge";
 
-const columnHelper = createColumnHelper<SessionSummary>();
+// Sorting is server-side and driven by the parent, so the table needs no features beyond the core.
+const features = tableFeatures({});
+const columnHelper = createColumnHelper<typeof features, SessionSummary>();
 
 interface SortableHeaderProps {
   label: string;
@@ -48,7 +50,7 @@ export const SessionsTable = ({ sessions, sort, direction, onSort }: SessionsTab
     const header = (label: string, field: SortField) => () => (
       <SortableHeader label={label} field={field} sort={sort} direction={direction} onSort={onSort} />
     );
-    return [
+    return columnHelper.columns([
       columnHelper.accessor("source", { header: "Source", cell: (c) => <SourceBadge source={c.getValue()} /> }),
       columnHelper.accessor("title", {
         header: "Title",
@@ -91,17 +93,16 @@ export const SessionsTable = ({ sessions, sort, direction, onSort }: SessionsTab
         header: "Report",
         cell: (c) => <ReportStatusBadge status={c.getValue()} />,
       }),
-    ];
+    ]);
   }, [sort, direction, onSort]);
 
   // TanStack Table returns unstable function references, so the React Compiler cannot memoize it safely.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data: sessions,
     columns,
-    getCoreRowModel: getCoreRowModel(),
     getRowId: (row) => row.id,
-    manualSorting: true,
   });
 
   const ariaSort = (columnId: string): "ascending" | "descending" | "none" | undefined =>
@@ -115,7 +116,7 @@ export const SessionsTable = ({ sessions, sort, direction, onSort }: SessionsTab
             <TableRow key={group.id}>
               {group.headers.map((h) => (
                 <TableHead key={h.id} aria-sort={ariaSort(h.column.id)} className="whitespace-nowrap">
-                  {flexRender(h.column.columnDef.header, h.getContext())}
+                  <FlexRender header={h} />
                 </TableHead>
               ))}
             </TableRow>
@@ -124,9 +125,9 @@ export const SessionsTable = ({ sessions, sort, direction, onSort }: SessionsTab
         <TableBody>
           {table.getRowModel().rows.map((row) => (
             <TableRow key={row.id}>
-              {row.getVisibleCells().map((cell) => (
+              {row.getAllCells().map((cell) => (
                 <TableCell key={cell.id} className="align-top">
-                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  <FlexRender cell={cell} />
                 </TableCell>
               ))}
             </TableRow>

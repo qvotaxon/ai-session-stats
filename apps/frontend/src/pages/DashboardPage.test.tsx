@@ -268,6 +268,19 @@ describe("Home and harness", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Fix the scheduler so retries back off");
   });
 
+  it("shows the full project name too when the link takes keyboard focus", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [
+        makeSummary({ title: "Fix the scheduler", project: "basket-api-with-a-very-long-repository-name" }),
+      ],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Fix the scheduler" });
+    act(() => link.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("basket-api-with-a-very-long-repository-name");
+  });
+
   it("shows unknown attribution and supporting sessions without treating missing metrics as zero failure rates", async () => {
     const user = userEvent.setup();
     renderApp("/harness");
@@ -297,7 +310,7 @@ describe("Home and harness", () => {
     expect(await screen.findByText("0.26.1 (user)")).toBeInTheDocument();
   });
 
-  it("shows the all-history hook failure total on the Harness page, not on Home", async () => {
+  it("shows the all-history hook failure total on the Harness page", async () => {
     renderApp("/harness");
     expect(await screen.findByText(/3 hook failures of 50 hook runs/)).toBeInTheDocument();
   });

@@ -4,7 +4,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 const COUNT_UP_MS = 600;
 
 /**
- * Counts a key value up from 0 to `target` once, on first render (docs/design-system/motion.md, "Count-up").
+ * Counts a key value up from 0 to `target` once per mount, on the first render of the component using it (docs/design-system/motion.md, "Count-up").
  * A later change of `target`, such as a refresh, shows the new value without counting again. Under reduced motion
  * the final value is shown at once. `settled` is true when `value` is the final value.
  */

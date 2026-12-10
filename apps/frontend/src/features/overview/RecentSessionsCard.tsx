@@ -52,7 +52,12 @@ export const RecentSessionsCard = ({ sessions }: { sessions: SessionSummary[] })
                       {session.title || session.id}
                     </Link>
                   </TooltipTrigger>
-                  <TooltipContent>{session.title || session.id}</TooltipContent>
+                  {/* The link is the focusable element of the row, so its tooltip also carries the project that
+                      the (non-focusable) project label truncates. */}
+                  <TooltipContent>
+                    <p>{session.title || session.id}</p>
+                    <p className="opacity-80">{session.project ?? "No project"}</p>
+                  </TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>

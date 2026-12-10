@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 interface KpiTileProps {
   label: string;
-  /** The key value. It counts up once on first load. */
+  /** The key value. It counts up each time the tile mounts, not when the value refreshes. */
   value: number;
   format: (value: number) => string;
   /** One line of context: the unit and basis, a sample size, or a comparison the metric definition allows. */

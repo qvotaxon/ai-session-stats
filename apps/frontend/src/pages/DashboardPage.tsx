@@ -15,7 +15,7 @@ const KpiSkeleton = () => (
     {[0, 1, 2, 3].map((tile) => (
       <div key={tile} className="space-y-2 rounded-lg border bg-card px-3 py-2.5">
         <Skeleton className="h-3 w-2/3" />
-        <Skeleton className="h-[26px] w-1/3" />
+        <Skeleton className="h-[27px] w-1/3" />
         <Skeleton className="h-3 w-3/4" />
       </div>
     ))}

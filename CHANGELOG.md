@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.4](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.3...v1.8.4) (2026-12-10)
+
+
+### Dependencies
+
+* Bump System.Text.Json from 11.0.0 to 11.0.1 ([#359](https://github.com/qvotaxon/ai-session-stats/issues/359)) ([c8f3b57](https://github.com/qvotaxon/ai-session-stats/commit/c8f3b57f6a105cdb20594400347a27ae8d10ba6a))
+* bump the .NET SDK pin to 10.0.405 and ASP.NET Core packages to 10.0.16 ([#377](https://github.com/qvotaxon/ai-session-stats/issues/377)) ([af80c57](https://github.com/qvotaxon/ai-session-stats/commit/af80c576fe4abea22a9033b16264aef62090b596))
+* migrate SessionsTable to @tanstack/react-table 9 ([#386](https://github.com/qvotaxon/ai-session-stats/issues/386)) ([a4930db](https://github.com/qvotaxon/ai-session-stats/commit/a4930db795a55ef344d0d4cecdf077d7e408a8eb))
+
 ## [1.8.3](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.2...v1.8.3) (2026-12-07)
 
 

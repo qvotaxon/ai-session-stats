@@ -42,9 +42,10 @@ const evolveRoute = createRoute({
   component: lazyRouteComponent(() => import("../pages/EvolvePage")),
 });
 
+// A child of the list route: the list stays mounted (focus, scroll, filters) and this renders in its side panel.
 const sessionDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/sessions/$sessionId",
+  getParentRoute: () => sessionsRoute,
+  path: "$sessionId",
   component: lazyRouteComponent(() => import("../pages/SessionDetailPage")),
 });
 
@@ -68,10 +69,9 @@ const changelogRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  sessionsRoute,
+  sessionsRoute.addChildren([sessionDetailRoute]),
   harnessRoute,
   evolveRoute,
-  sessionDetailRoute,
   settingsRoute,
   applicationLogRoute,
   changelogRoute,

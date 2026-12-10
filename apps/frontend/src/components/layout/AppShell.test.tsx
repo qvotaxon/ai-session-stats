@@ -489,7 +489,7 @@ describe("app shell", () => {
     it("leave a focused select trigger to its own typeahead", async () => {
       const user = userEvent.setup();
       await renderApp("/sessions");
-      const trigger = await screen.findByRole("combobox", { name: "Filter by source" });
+      const trigger = await screen.findByRole("combobox", { name: "Rows per page" });
       trigger.focus();
 
       await user.keyboard("t");

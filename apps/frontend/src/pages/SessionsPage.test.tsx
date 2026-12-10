@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeSummary } from "@/common/testSetup/fixtures";
+import { makeDetail, makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
 import type { SessionsQuery } from "@/features/sessions/schemas";
@@ -9,6 +9,7 @@ import type { SessionsQuery } from "@/features/sessions/schemas";
 vi.mock("@/features/sessions/api/sessionsApi", () => ({ sessionsApi: { list: vi.fn(), get: vi.fn() } }));
 
 const list = vi.mocked(sessionsApi.list);
+const get = vi.mocked(sessionsApi.get);
 
 const pageOf = (query: SessionsQuery) => ({
   items:
@@ -28,12 +29,18 @@ describe("SessionsPage", () => {
   beforeEach(() => {
     list.mockReset();
     list.mockImplementation((query) => Promise.resolve(pageOf(query)));
+    get.mockReset();
+    get.mockImplementation((id) => Promise.resolve(makeDetail({ id, title: `${id} detail title` })));
   });
 
   it("renders one table row per session with formatted values", async () => {
     renderApp("/sessions");
     const table = await screen.findByRole("table");
-    expect(within(table).getByRole("link", { name: "Alpha session" })).toHaveAttribute("href", "/sessions/a");
+    // The link carries the list's current filters, so closing the panel or going back keeps them.
+    expect(within(table).getByRole("link", { name: "Alpha session" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/sessions\/a(\?|$)/),
+    );
     expect(within(table).getByRole("link", { name: "Beta session" })).toBeInTheDocument();
     expect(within(table).getAllByText("1.2M")).toHaveLength(2);
     expect(within(table).getAllByText("3m 12s")).toHaveLength(2);
@@ -143,5 +150,108 @@ describe("SessionsPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
+  describe("master-detail", () => {
+    const columnNames = () =>
+      within(screen.getByRole("table"))
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent?.trim());
+
+    it("opens the detail in a side panel when a row is clicked, keeping the list and its filters", async () => {
+      const user = userEvent.setup();
+      const { router } = renderApp("/sessions?source=claude&sort=totalTokens&direction=asc");
+      await screen.findByRole("table");
+
+      await user.click(screen.getByRole("link", { name: "Alpha session" }));
+
+      expect(await screen.findByRole("heading", { name: "a detail title" })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe("/sessions/a");
+      expect(router.state.location.search).toMatchObject({ source: "claude", sort: "totalTokens", direction: "asc" });
+      expect(screen.getByRole("table")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Alpha session" }).closest("tr")).toHaveAttribute(
+        "data-state",
+        "selected",
+      );
+    });
+
+    it("hides the columns the panel repeats while it is open", async () => {
+      renderApp("/sessions/a");
+      await screen.findByRole("heading", { name: "a detail title" });
+      const names = columnNames();
+      expect(names).toEqual(expect.arrayContaining(["Title", "Last active", "Tokens"]));
+      expect(names).not.toContain("Hooks");
+      expect(names).not.toContain("Guards");
+      expect(names).not.toContain("Models");
+    });
+
+    it("deep-links /sessions/$sessionId into the open panel", async () => {
+      renderApp("/sessions/b");
+
+      expect(await screen.findByRole("heading", { name: "b detail title" })).toBeInTheDocument();
+      expect(await screen.findByRole("table")).toBeInTheDocument();
+    });
+
+    it("moves focus between rows with J, K and the arrow keys while the table has focus", async () => {
+      const user = userEvent.setup();
+      renderApp("/sessions");
+      const alpha = await screen.findByRole("link", { name: "Alpha session" });
+      const beta = screen.getByRole("link", { name: "Beta session" });
+
+      alpha.focus();
+      await user.keyboard("j");
+      expect(beta).toHaveFocus();
+      await user.keyboard("k");
+      expect(alpha).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(beta).toHaveFocus();
+    });
+
+    it("opens the focused row with Enter, widens it with a second Enter, and narrows then closes with Esc", async () => {
+      const user = userEvent.setup();
+      const { router } = renderApp("/sessions?source=claude");
+      await screen.findByRole("table");
+      const link = screen.getByRole("link", { name: "Beta session" });
+
+      link.focus();
+      await user.keyboard("{Enter}");
+      expect(await screen.findByRole("heading", { name: "b detail title" })).toBeInTheDocument();
+      expect(screen.getByRole("complementary", { name: "Session detail" })).toHaveAttribute("data-width", "narrow");
+
+      screen.getByRole("link", { name: "Beta session" }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("complementary", { name: "Session detail" })).toHaveAttribute("data-width", "wide");
+
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("complementary", { name: "Session detail" })).toHaveAttribute("data-width", "narrow");
+
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions"));
+      expect(router.state.location.search).toMatchObject({ source: "claude" });
+      expect(screen.queryByRole("complementary", { name: "Session detail" })).not.toBeInTheDocument();
+    });
+
+    it("switches tabs with the number keys while the tab list has focus", async () => {
+      const user = userEvent.setup();
+      renderApp("/sessions/a");
+      const tabs = await screen.findAllByRole("tab");
+      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+
+      tabs[0]?.focus();
+      await user.keyboard("2");
+
+      await waitFor(() => expect(tabs[1]).toHaveAttribute("aria-selected", "true"));
+    });
+
+    it("shows the detail error inline with Try again, and leaves the list working", async () => {
+      const user = userEvent.setup();
+      get.mockRejectedValueOnce(new Error("detail backend down"));
+      renderApp("/sessions/a");
+
+      expect(await screen.findByText("detail backend down")).toBeInTheDocument();
+      expect(screen.getByRole("table")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("heading", { name: "a detail title" })).toBeInTheDocument();
+    });
   });
 });

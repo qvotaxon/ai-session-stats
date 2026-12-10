@@ -91,6 +91,27 @@ describe("ContinueButton", () => {
     expect(settings.setTerminal).toHaveBeenCalledWith("cmd");
   });
 
+  it("shows a busy state without disabling, then a failure inline with Try again", async () => {
+    const user = userEvent.setup();
+    let reject: (error: Error) => void = () => undefined;
+    api.start.mockImplementationOnce(() => new Promise<void>((_, fail) => (reject = fail)));
+    api.start.mockResolvedValueOnce();
+    renderButton();
+
+    await user.click(screen.getByRole("button", { name: /Continue in CLI/ }));
+    const busy = screen.getByRole("button", { name: /Continue in CLI/ });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy).toBeEnabled();
+
+    reject(new Error("terminal is missing"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("terminal is missing");
+    expect(screen.getByRole("button", { name: /Continue in CLI/ })).toHaveAttribute("data-state", "failed");
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.start).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
   it("is disabled when the working folder is gone", () => {
     renderButton(false);
     expect(screen.getByRole("button", { name: /Continue in CLI/ })).toBeDisabled();

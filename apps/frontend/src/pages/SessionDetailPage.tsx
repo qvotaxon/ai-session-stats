@@ -1,29 +1,45 @@
-import { useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
+import { SearchX } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
-import { NotFound } from "@/components/layout/NotFound";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isApiError } from "@/infrastructure/api";
 import { SessionDetailView } from "@/features/sessions/components/SessionDetailView";
 import { useSessionDetail } from "@/features/sessions/hooks/useSessions";
 
+/** The content of the side panel on the sessions page (the list route renders this route as its child). */
 const SessionDetailPage = () => {
   const { sessionId } = useParams({ from: "/sessions/$sessionId" });
   const query = useSessionDetail(sessionId);
 
   if (query.isPending) {
     return (
-      <div className="space-y-4" role="status" aria-label="Loading session">
-        <Skeleton className="h-10 w-2/3" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-64 w-full" />
+      <div className="space-y-3 p-3" role="status" aria-label="Loading session">
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="h-3 w-1/2" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-40 w-full" />
       </div>
     );
   }
   if (query.isError) {
     return isApiError(query.error, 404) ? (
-      <NotFound title="Session not found" message="This session does not exist, or it is no longer available." />
+      <div className="flex flex-col items-center gap-2 p-8 text-center">
+        <SearchX className="size-5 text-subtle-foreground" aria-hidden />
+        <h2 className="font-semibold">Session not found</h2>
+        <p className="max-w-sm text-xs text-muted-foreground">
+          This session does not exist, or it is no longer available.
+        </p>
+        <Button asChild variant="outline" className="mt-1">
+          <Link to="/sessions" search={(prev) => prev}>
+            Back to sessions
+          </Link>
+        </Button>
+      </div>
     ) : (
-      <QueryErrorAlert title="Could not load the session" error={query.error} onRetry={() => void query.refetch()} />
+      <div className="p-3">
+        <QueryErrorAlert title="Could not load the session" error={query.error} onRetry={() => void query.refetch()} />
+      </div>
     );
   }
   return <SessionDetailView session={query.data} />;

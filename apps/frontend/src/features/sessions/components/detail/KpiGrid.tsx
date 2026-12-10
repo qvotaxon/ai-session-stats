@@ -20,7 +20,7 @@ export const KpiGrid = ({ session }: { session: SessionDetail }) => {
   const apiTimeNotRecorded = api.totalApiDurationMs === 0 && api.requestCount > 0;
 
   return (
-    <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4" aria-label="Key metrics">
+    <dl className="grid grid-cols-2 gap-3 @xl:grid-cols-3 @4xl:grid-cols-4" aria-label="Key metrics">
       <Kpi
         label="Total tokens"
         value={<span title={formatInteger(tokens.total)}>{formatCompact(tokens.total)}</span>}

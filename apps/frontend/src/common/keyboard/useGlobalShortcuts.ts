@@ -37,7 +37,11 @@ export const useGlobalShortcuts = (handlers: GlobalShortcutHandlers) => {
   const handle = useEffectEvent((event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
       // A dialog never stacks on another dialog (docs/design-system/components.md).
-      if (otherDialogOpen()) return;
+      if (otherDialogOpen()) {
+        // Keep the browser's own Ctrl+K from taking over either.
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       handlers.onTogglePalette();
       return;

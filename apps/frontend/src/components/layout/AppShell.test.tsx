@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
@@ -115,6 +115,42 @@ describe("app shell", () => {
     await user.keyboard("gs");
     await waitFor(() => expect(pill).toHaveAttribute("data-active-id", "sessions"));
     expect(pill.style.transform).toMatch(/^translateY\(/);
+  });
+
+  it("moves the pill without sliding when the layout changes under it", async () => {
+    const callbacks: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      await renderApp("/changelog");
+      const pill = screen.getByTestId("nav-pill");
+      const settings = within(screen.getByRole("navigation", { name: "System" })).getByRole("link", {
+        name: /Settings/,
+      });
+      expect(callbacks.length).toBeGreaterThan(0);
+
+      // The pinned system block moves, for example when the window height changes.
+      vi.spyOn(settings, "getBoundingClientRect").mockReturnValue({ top: 240 } as DOMRect);
+      act(() => callbacks.forEach((callback) => callback()));
+      expect(pill.style.transform).toBe("translateY(240px)");
+      expect(pill.style.transition).toBe("");
+
+      // The main navigation scrolling re-measures too.
+      vi.spyOn(settings, "getBoundingClientRect").mockReturnValue({ top: 180 } as DOMRect);
+      fireEvent.scroll(screen.getByRole("navigation", { name: "Main navigation" }));
+      expect(pill.style.transform).toBe("translateY(180px)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   describe("below 900 px", () => {

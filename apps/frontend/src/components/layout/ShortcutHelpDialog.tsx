@@ -7,6 +7,8 @@ interface ShortcutHelpDialogProps {
   onOpenChange: (open: boolean) => void;
   singleKeyEnabled: boolean;
   onSingleKeyChange: (enabled: boolean) => void;
+  /** Below 900 px the sidebar is forced to icons, so its collapse key is not listed. */
+  narrow: boolean;
 }
 
 export const ShortcutHelpDialog = ({
@@ -14,6 +16,7 @@ export const ShortcutHelpDialog = ({
   onOpenChange,
   singleKeyEnabled,
   onSingleKeyChange,
+  narrow,
 }: ShortcutHelpDialogProps) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent>
@@ -49,7 +52,7 @@ export const ShortcutHelpDialog = ({
           </tr>
         </thead>
         <tbody>
-          {SHORTCUT_ROWS.map((row) => {
+          {SHORTCUT_ROWS.filter((row) => !(narrow && row.keys[0] === "[")).map((row) => {
             const inactive = row.when === "single-key" && !singleKeyEnabled;
             return (
               <tr key={row.action} className={inactive ? "text-subtle-foreground" : undefined}>

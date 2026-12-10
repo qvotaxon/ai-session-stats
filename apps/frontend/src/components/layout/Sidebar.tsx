@@ -56,36 +56,57 @@ const NavLink = ({ item, active, collapsed, showHint }: NavLinkProps) => {
 };
 
 /**
- * The `--hover` pill behind the active item. It slides to the item (220 ms, `--ease`; off under reduced motion) by
- * moving to the item vertical position, so it also crosses from the main group to the system group.
+ * The `--hover` pill behind the active item. A route change slides it to the new item (220 ms, `--ease`; off under
+ * reduced motion), also from the main group to the system group. Any other re-measure (a resize that moves the
+ * pinned system block, the collapse button appearing, the main navigation scrolling) moves it without a slide.
  */
-const usePill = (asideRef: RefObject<HTMLElement | null>, activeId: string | undefined, collapsed: boolean) => {
+const usePill = (
+  asideRef: RefObject<HTMLElement | null>,
+  activeId: string | undefined,
+  collapsed: boolean,
+  narrow: boolean,
+) => {
   const pillRef = useRef<HTMLDivElement>(null);
-  const placed = useRef(false);
+  const placedFor = useRef<string | undefined | null>(null);
 
   useLayoutEffect(() => {
     const aside = asideRef.current;
     const pill = pillRef.current;
     if (!aside || !pill) return;
-    const link = activeId ? aside.querySelector<HTMLElement>(`[data-nav-id="${activeId}"]`) : null;
-    if (!link) {
-      pill.style.opacity = "0";
-      pill.dataset.activeId = "";
-      return;
-    }
-    const top = link.getBoundingClientRect().top - aside.getBoundingClientRect().top;
+
+    const measure = (slide: boolean) => {
+      const link = activeId ? aside.querySelector<HTMLElement>(`[data-nav-id="${activeId}"]`) : null;
+      if (!link) {
+        pill.style.opacity = "0";
+        pill.dataset.activeId = "";
+        return;
+      }
+      const top = link.getBoundingClientRect().top - aside.getBoundingClientRect().top;
+      if (!slide) pill.style.transition = "none";
+      pill.style.height = `${link.offsetHeight}px`;
+      pill.style.transform = `translateY(${top}px)`;
+      pill.style.opacity = "1";
+      pill.dataset.activeId = activeId ?? "";
+      if (!slide) {
+        void pill.offsetHeight;
+        pill.style.transition = "";
+      }
+    };
+
     // The first placement must not slide in from the top.
-    if (!placed.current) pill.style.transition = "none";
-    pill.style.height = `${link.offsetHeight}px`;
-    pill.style.transform = `translateY(${top}px)`;
-    pill.style.opacity = "1";
-    pill.dataset.activeId = activeId ?? "";
-    if (!placed.current) {
-      void pill.offsetHeight;
-      pill.style.transition = "";
-      placed.current = true;
-    }
-  }, [asideRef, activeId, collapsed]);
+    measure(placedFor.current !== null && placedFor.current !== activeId);
+    placedFor.current = activeId;
+
+    const remeasure = () => measure(false);
+    const mainNav = aside.querySelector<HTMLElement>('nav[aria-label="Main navigation"]');
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(remeasure) : undefined;
+    observer?.observe(aside);
+    mainNav?.addEventListener("scroll", remeasure, { passive: true });
+    return () => {
+      observer?.disconnect();
+      mainNav?.removeEventListener("scroll", remeasure);
+    };
+  }, [asideRef, activeId, collapsed, narrow]);
 
   return pillRef;
 };
@@ -102,7 +123,7 @@ interface SidebarProps {
 
 export const Sidebar = ({ activeId, collapsed, onToggleCollapsed, showShortcutHints, narrow }: SidebarProps) => {
   const asideRef = useRef<HTMLElement>(null);
-  const pillRef = usePill(asideRef, activeId, collapsed);
+  const pillRef = usePill(asideRef, activeId, collapsed, narrow);
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const collapseLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (

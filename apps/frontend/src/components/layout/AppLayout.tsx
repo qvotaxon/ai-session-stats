@@ -130,6 +130,7 @@ export const AppLayout = () => {
           onOpenChange={setHelpOpen}
           singleKeyEnabled={singleKeyEnabled}
           onSingleKeyChange={changeSingleKey}
+          narrow={narrow}
         />
       </div>
     </>

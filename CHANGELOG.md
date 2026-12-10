@@ -3,9 +3,7 @@
 ## [1.8.3](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.2...v1.8.3) (2026-12-07)
 
 
-### Bug Fixes
-
-* stop the triage workflow from writing Project Status ([#296](https://github.com/qvotaxon/ai-session-stats/issues/296)) ([40aca21](https://github.com/qvotaxon/ai-session-stats/commit/40aca2179c86531f338ee58e995085b2bf4b5069))
+No user-facing changes.
 
 ## [1.8.2](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.1...v1.8.2) (2026-12-05)
 
@@ -14,14 +12,12 @@
 
 * bind a verified update to the requested release ([#273](https://github.com/qvotaxon/ai-session-stats/issues/273)) ([eadebb7](https://github.com/qvotaxon/ai-session-stats/commit/eadebb7922bc618ea256498c39df4ea20742f6c1))
 * bind the updater's provenance check to the release tag's commit and to main ([#231](https://github.com/qvotaxon/ai-session-stats/issues/231)) ([116ee41](https://github.com/qvotaxon/ai-session-stats/commit/116ee414ee7761de9baa2cf071c0029697ba4dea))
-* let the update-flow tests resolve the release tag ([#277](https://github.com/qvotaxon/ai-session-stats/issues/277)) ([deabc67](https://github.com/qvotaxon/ai-session-stats/commit/deabc6731403e7b3dd570e827ca94974aa464a2f))
 
 ## [1.8.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.0...v1.8.1) (2026-12-04)
 
 
 ### Bug Fixes
 
-* let Dependabot update the pnpm lockfile from the workspace root ([#193](https://github.com/qvotaxon/ai-session-stats/issues/193)) ([b58f391](https://github.com/qvotaxon/ai-session-stats/commit/b58f3917f9cd14a174a77f69171050298576d37c))
 * refuse the Evolve run unless its working folder is empty ([#228](https://github.com/qvotaxon/ai-session-stats/issues/228)) ([6570c58](https://github.com/qvotaxon/ai-session-stats/commit/6570c58b29c563e6cff5d1a98792f8139ee7bfd9))
 * run Copilot reports in a fresh, locked-down session ([#168](https://github.com/qvotaxon/ai-session-stats/issues/168)) ([87889c9](https://github.com/qvotaxon/ai-session-stats/commit/87889c9c6a78424550cc13b90bfee980b3a7192e))
 * send the skill analysis digest as pure ASCII ([#219](https://github.com/qvotaxon/ai-session-stats/issues/219)) ([11f2110](https://github.com/qvotaxon/ai-session-stats/commit/11f2110f2ec720c72f48615991ebf9c8a96c2462))
@@ -38,7 +34,6 @@
 
 * clean up temporary Copilot marketplace caches ([#171](https://github.com/qvotaxon/ai-session-stats/issues/171)) ([6b6dca3](https://github.com/qvotaxon/ai-session-stats/commit/6b6dca39b5ea8a33e89ab2fbe95e19f2c50d8d01))
 * lock down Claude report runs like Evolve ([#167](https://github.com/qvotaxon/ai-session-stats/issues/167)) ([8e3451a](https://github.com/qvotaxon/ai-session-stats/commit/8e3451a36bde09e5fe6d81be984dab27d034b498))
-* point Dependabot npm updates at apps/frontend ([#175](https://github.com/qvotaxon/ai-session-stats/issues/175)) ([e1730ce](https://github.com/qvotaxon/ai-session-stats/commit/e1730ce371cc43eb74ad7424ece7233a95688ef7))
 * stop serving the API token in the SPA index page ([#177](https://github.com/qvotaxon/ai-session-stats/issues/177)) ([d572865](https://github.com/qvotaxon/ai-session-stats/commit/d57286510050b7e31342213ffcee720948353de0))
 
 ## [1.7.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.6.0...v1.7.0) (2026-11-29)
@@ -93,7 +88,6 @@
 * **evolve:** remove false "uses no AI models" claim from page heading ([#96](https://github.com/qvotaxon/ai-session-stats/issues/96)) ([d255f0d](https://github.com/qvotaxon/ai-session-stats/commit/d255f0d25b8ddaa48f02b36aa4213ade78bebb96)), closes [#49](https://github.com/qvotaxon/ai-session-stats/issues/49)
 * **evolve:** say where Evolve's AI requests go ([#123](https://github.com/qvotaxon/ai-session-stats/issues/123)) ([4200305](https://github.com/qvotaxon/ai-session-stats/commit/4200305e953de4a8ee577d49343a74b78c140689))
 * keep each host's Serilog logger instead of the static one ([#89](https://github.com/qvotaxon/ai-session-stats/issues/89)) ([2c9aae8](https://github.com/qvotaxon/ai-session-stats/commit/2c9aae86a8d85ccaca600f2cd2058449d7f3e9ca)), closes [#87](https://github.com/qvotaxon/ai-session-stats/issues/87)
-* make the Evolve handler test independent of random session ids ([#92](https://github.com/qvotaxon/ai-session-stats/issues/92)) ([56560cc](https://github.com/qvotaxon/ai-session-stats/commit/56560cc6c586a1fb71c7b5f071f37dfc47db3a7c)), closes [#88](https://github.com/qvotaxon/ai-session-stats/issues/88)
 * refresh Claude allowance when statusline file already exists ([#37](https://github.com/qvotaxon/ai-session-stats/issues/37)) ([67fcc0a](https://github.com/qvotaxon/ai-session-stats/commit/67fcc0a1b72479010e305a63870375b6448a9c63))
 * **reports:** say where report requests go ([#129](https://github.com/qvotaxon/ai-session-stats/issues/129)) ([0cc271b](https://github.com/qvotaxon/ai-session-stats/commit/0cc271bd7a2c008307c46181bf1b54bbf0670723))
 
@@ -127,7 +121,6 @@
 ### Bug Fixes
 
 * detect Claude harness versions in JSON-escaped hook output ([#26](https://github.com/qvotaxon/ai-session-stats/issues/26)) ([16bb2b2](https://github.com/qvotaxon/ai-session-stats/commit/16bb2b2750ec5dc61e2be96c239cbb87772fc139))
-* gate release publication behind owner approval ([#24](https://github.com/qvotaxon/ai-session-stats/issues/24)) ([76cc541](https://github.com/qvotaxon/ai-session-stats/commit/76cc541a85c5e368fd4b8443293fcbbe3ccd125f))
 
 ## [1.1.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.6...v1.1.0) (2026-11-12)
 
@@ -144,9 +137,7 @@
 ## [1.0.6](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.5...v1.0.6) (2026-11-11)
 
 
-### Bug Fixes
-
-* trigger patch release to verify the longer update health wait ([#15](https://github.com/qvotaxon/ai-session-stats/issues/15)) ([df9546e](https://github.com/qvotaxon/ai-session-stats/commit/df9546e68d43ed314ddf488159d4da727f2d7e4a))
+No user-facing changes.
 
 ## [1.0.5](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.4...v1.0.5) (2026-11-11)
 
@@ -179,9 +170,7 @@
 ## [1.0.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.0...v1.0.1) (2026-11-10)
 
 
-### Bug Fixes
-
-* trigger patch release to verify tray updates ([2aeef93](https://github.com/qvotaxon/ai-session-stats/commit/2aeef93b80e4c1bcd53970508588d437f6c40588))
+No user-facing changes.
 
 ## 1.0.0 (2026-11-10)
 

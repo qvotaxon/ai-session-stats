@@ -136,7 +136,7 @@ test('exactly the expected set of jobs references the environment', () => {
 // ADR-0018 (issue 391): gh-aw 1.4 gives the compiler-managed activation and conclusion jobs `id-token: write`,
 // and no other job; the owner accepted that (the ADR amendment is tracked in issue 389). Where it appears is
 // listed per job, so a later gh-aw version that spreads it fails here. A line outside `jobs:` (a workflow-level
-// permission) is reported as TOP_LEVEL.
+// permission, in block or flow form) is reported as TOP_LEVEL.
 const ID_TOKEN_JOBS = ['activation', 'conclusion'];
 const TOP_LEVEL = '<workflow level>';
 const WORKFLOWS = ['issue-triage', 'issue-housekeeping', 'issue-external-blockers'];
@@ -149,12 +149,13 @@ function idTokenWriters(text) {
     if (/^[^\s#]/.test(line)) {
       inJobs = line.trimEnd() === 'jobs:';
       current = TOP_LEVEL;
-      continue;
+    } else {
+      const header = inJobs ? /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line) : null;
+      if (header) current = header[1];
     }
-    const header = inJobs ? /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line) : null;
-    if (header) current = header[1];
-    // Not inside a comment; quotes and the flow form `permissions: { id-token: write }` count too.
-    if (/^[^#]*\bid-token:\s*["']?write\b/.test(line)) writers.push(current);
+    // Not inside a comment. The flow form `permissions: { id-token: write }` and `permissions: write-all` count
+    // too, also on a line at column 0 (a workflow-level permission).
+    if (/^[^#]*(\bid-token:\s*["']?write\b|\bpermissions:\s*["']?write-all\b)/.test(line)) writers.push(current);
   }
   return writers;
 }
@@ -179,8 +180,11 @@ test('the id-token parser reports the job of each id-token write', () => {
     '    permissions:',
     '      # id-token: write',
     '      id-token: read',
+    '  all:',
+    '    permissions: write-all',
+    'permissions: { id-token: write }',
   ].join('\n');
-  assert.deepEqual(idTokenWriters(sample), [TOP_LEVEL, 'activation', 'detection', 'safe_outputs']);
+  assert.deepEqual(idTokenWriters(sample), [TOP_LEVEL, 'activation', 'detection', 'safe_outputs', 'all', TOP_LEVEL]);
 });
 
 for (const name of WORKFLOWS) {

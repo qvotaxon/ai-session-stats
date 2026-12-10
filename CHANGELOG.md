@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.4...v1.9.0) (2026-12-10)
+
+
+### Features
+
+* apply the design-system tokens and bundle the fonts ([#393](https://github.com/qvotaxon/ai-session-stats/issues/393)) ([ee9c280](https://github.com/qvotaxon/ai-session-stats/commit/ee9c2804d16e258308bc7f60d83c27003edf75fb))
+
 ## [1.8.4](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.3...v1.8.4) (2026-12-10)
 
 

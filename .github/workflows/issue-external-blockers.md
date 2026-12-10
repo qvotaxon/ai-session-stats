@@ -16,6 +16,8 @@ permissions:
   issues: read
   actions: read
 engine: copilot
+# gh-aw 1.4 turns model routing on by default; keep the model choice as it was (ADR-0018) until the owner decides.
+model-routing: false
 timeout-minutes: 15
 max-turns: 15
 max-ai-credits: 100

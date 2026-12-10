@@ -96,8 +96,6 @@ export const SessionsTable = ({ sessions, sort, direction, onSort }: SessionsTab
     ]);
   }, [sort, direction, onSort]);
 
-  // TanStack Table returns unstable function references, so the React Compiler cannot memoize it safely.
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useTable({
     features,
     data: sessions,

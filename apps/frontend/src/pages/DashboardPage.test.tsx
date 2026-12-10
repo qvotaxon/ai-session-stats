@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
@@ -38,6 +38,19 @@ const overview = (): Overview => ({
       sessionIds: ["s-1"],
     },
   ],
+});
+
+const updateState = (overrides: Partial<Awaited<ReturnType<typeof overviewApi.updates>>[number]> = {}) => ({
+  source: "claude" as const,
+  status: "checked" as const,
+  latestVersion: "0.27.0" as string | null,
+  available: false,
+  checkedAt: "2026-11-12T10:00:00Z",
+  completedAt: null,
+  completionStatus: null,
+  completionError: null,
+  error: null,
+  ...overrides,
 });
 
 describe("Home and harness", () => {
@@ -134,19 +147,7 @@ describe("Home and harness", () => {
   });
 
   it("announces an available plugin update in a banner that links to the Harness page", async () => {
-    vi.mocked(overviewApi.updates).mockResolvedValue([
-      {
-        source: "claude",
-        status: "checked",
-        latestVersion: "0.27.0",
-        available: true,
-        checkedAt: "2026-11-12T10:00:00Z",
-        completedAt: null,
-        completionStatus: null,
-        completionError: null,
-        error: null,
-      },
-    ]);
+    vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true })]);
     renderApp("/");
     const banner = await screen.findByRole("status", { name: "Plugin updates" });
     expect(within(banner).getByText("An MSDC harness update is available")).toBeInTheDocument();
@@ -158,6 +159,93 @@ describe("Home and harness", () => {
     renderApp("/");
     await screen.findByRole("link", { name: "Fix the scheduler" });
     expect(screen.queryByRole("status", { name: "Plugin updates" })).not.toBeInTheDocument();
+  });
+
+  it("shows no banner when the plugins are checked and up to date", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: false })]);
+    renderApp("/");
+    await screen.findByRole("link", { name: "Fix the scheduler" });
+    await waitFor(() => expect(overviewApi.updates).toHaveBeenCalled());
+    expect(screen.queryByRole("status", { name: "Plugin updates" })).not.toBeInTheDocument();
+  });
+
+  it("removes the banner once the update is no longer available", async () => {
+    vi.mocked(overviewApi.updates)
+      .mockResolvedValueOnce([updateState({ available: true })])
+      .mockResolvedValue([updateState({ available: false })]);
+    renderApp("/");
+    expect(await screen.findByRole("status", { name: "Plugin updates" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Plugin updates" })).not.toBeInTheDocument(), {
+      timeout: 6000,
+    });
+  });
+
+  it("counts the updates in the banner and names each plugin", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([
+      updateState({ available: true }),
+      updateState({ source: "copilot", latestVersion: "1.2.0", available: true }),
+    ]);
+    renderApp("/");
+    const banner = await screen.findByRole("status", { name: "Plugin updates" });
+    expect(within(banner).getByText("2 MSDC harness updates are available")).toBeInTheDocument();
+    expect(within(banner).getByText(/Claude 0\.27\.0, Copilot 1\.2\.0/)).toBeInTheDocument();
+  });
+
+  it("leaves the version out of the banner when the latest version is not known", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true, latestVersion: null })]);
+    renderApp("/");
+    const banner = await screen.findByRole("status", { name: "Plugin updates" });
+    expect(banner).not.toHaveTextContent("null");
+    expect(within(banner).getByText(/^Claude\. Restart the CLI after updating\.$/)).toBeInTheDocument();
+  });
+
+  it("never shows a remaining share outside 0 to 100%", async () => {
+    vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
+      status: "available",
+      updatedAt: "2026-11-12T10:00:00Z",
+      fiveHour: { usedPercentage: 105, resetsAt: null },
+      sevenDay: { usedPercentage: -3, resetsAt: null },
+      message: null,
+    });
+    renderApp("/");
+    expect(await screen.findByText("0% remaining")).toBeInTheDocument();
+    expect(screen.getByText("100% remaining")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "5-hour limit remaining" })).toHaveAttribute("aria-valuenow", "0");
+    expect(screen.getByRole("meter", { name: "7-day limit remaining" })).toHaveAttribute("aria-valuenow", "100");
+  });
+
+  it("shows the full session title in a tooltip on hover", async () => {
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off" })],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Fix the scheduler so retries back off" });
+    await user.hover(link);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Fix the scheduler so retries back off");
+  });
+
+  it("shows the full project name in a tooltip on hover", async () => {
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ project: "checkout-service" })],
+    });
+    renderApp("/");
+    await user.hover(await screen.findByText("checkout-service"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("checkout-service");
+  });
+
+  it("shows the full session title in a tooltip when the link takes keyboard focus", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off" })],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Fix the scheduler so retries back off" });
+    act(() => link.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Fix the scheduler so retries back off");
   });
 
   it("shows unknown attribution and supporting sessions without treating missing metrics as zero failure rates", async () => {
@@ -184,7 +272,33 @@ describe("Home and harness", () => {
     expect(screen.getByText(/Local Claude and Copilot sessions will appear here/)).toBeInTheDocument();
   });
 
-  it("shows inventory errors on the Harness page independently of the overview", async () => {
+  it("shows the installed plugin version on the Harness page", async () => {
+    renderApp("/harness");
+    expect(await screen.findByText("0.26.1 (user)")).toBeInTheDocument();
+  });
+
+  it("shows the all-history hook failure total on the Harness page, not on Home", async () => {
+    renderApp("/harness");
+    expect(await screen.findByText(/3 hook failures of 50 hook runs/)).toBeInTheDocument();
+  });
+
+  it("reads the hook total correctly for one failure, one run and for no runs", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 1, hookFailures: 1 });
+    const first = renderApp("/harness");
+    expect(await screen.findByText(/1 hook failure of 1 hook run\b/)).toBeInTheDocument();
+    first.unmount();
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 0, hookFailures: 0 });
+    renderApp("/harness");
+    expect(await screen.findByText(/No hook runs recorded/)).toBeInTheDocument();
+  });
+
+  it("does not show the hook total on Home", async () => {
+    renderApp("/");
+    await screen.findByRole("link", { name: "Fix the scheduler" });
+    expect(screen.queryByText(/hook failures/)).not.toBeInTheDocument();
+  });
+
+  it("shows inventory errors next to the version evidence on the Harness page", async () => {
     vi.mocked(overviewApi.installations).mockResolvedValue([
       {
         source: "copilot",
@@ -196,6 +310,8 @@ describe("Home and harness", () => {
     ]);
     renderApp("/harness");
     expect(await screen.findByRole("alert")).toHaveTextContent("Plugin listing timed out.");
+    expect(await screen.findByText(/Session evidence: 2 \/ 110/)).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
   });
 
   it("surfaces overview failures and supports retry", async () => {

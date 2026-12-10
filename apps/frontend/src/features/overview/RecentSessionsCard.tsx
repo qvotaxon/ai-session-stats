@@ -2,10 +2,15 @@ import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
 import type { SessionSummary } from "@/features/sessions/schemas";
 import { DEFAULT_SESSIONS_SEARCH } from "@/features/sessions/searchParams";
 import { formatCompact, formatDateTime, formatInteger, formatRelative } from "@/lib/format";
+
+/** The documented focus ring (components.md): 2 px `--ring` with a 2 px gap in the surface colour. */
+const FOCUS_RING = "rounded-sm outline-none focus-visible:shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--ring)]";
 
 export const RecentSessionsCard = ({ sessions }: { sessions: SessionSummary[] }) => (
   <Card>
@@ -37,16 +42,26 @@ export const RecentSessionsCard = ({ sessions }: { sessions: SessionSummary[] })
                 className="flex min-h-(--row-height) items-center gap-2 border-b px-3 last:border-b-0 hover:bg-hover"
               >
                 <SourceBadge source={session.source} dense />
-                <Link
-                  to="/sessions/$sessionId"
-                  params={{ sessionId: session.id }}
-                  className="min-w-0 truncate font-medium hover:underline"
-                >
-                  {session.title || session.id}
-                </Link>
-                <span className="min-w-0 truncate text-xs text-muted-foreground">
-                  {session.project ?? "No project"}
-                </span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Link
+                      to="/sessions/$sessionId"
+                      params={{ sessionId: session.id }}
+                      className={cn("min-w-0 truncate font-medium hover:underline", FOCUS_RING)}
+                    >
+                      {session.title || session.id}
+                    </Link>
+                  </TooltipTrigger>
+                  <TooltipContent>{session.title || session.id}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="min-w-0 max-w-[30%] shrink-[5] truncate text-xs text-muted-foreground">
+                      {session.project ?? "No project"}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{session.project ?? "No project"}</TooltipContent>
+                </Tooltip>
                 <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                   {formatCompact(session.totalTokens)} lifetime tokens · {formatInteger(session.toolCallCount)} tool
                   calls ·{" "}

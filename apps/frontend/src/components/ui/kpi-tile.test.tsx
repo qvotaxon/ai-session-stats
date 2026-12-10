@@ -25,7 +25,9 @@ describe("KpiTile", () => {
 
   it("shows the final value at once under reduced motion", () => {
     prefersReducedMotion(true);
-    renderTile(110);
+    const { container } = renderTile(110);
+    expect(container.querySelector("[aria-hidden]")).toBeNull();
+    expect(container.querySelector(".sr-only")).toBeNull();
     expect(screen.getByText("110 sessions")).toBeInTheDocument();
     expect(screen.getByText("all indexed history")).toBeInTheDocument();
   });

@@ -12,8 +12,8 @@ export const PluginUpdateBanner = () => {
   const available = (updates.data ?? []).filter((state) => state.available);
   if (available.length === 0) return null;
   return (
-    <Alert role="status" aria-label="Plugin updates" className="flex items-center gap-3">
-      <Info className="shrink-0 text-brand" aria-hidden />
+    <Alert variant="info" role="status" aria-label="Plugin updates" className="flex items-center gap-3">
+      <Info aria-hidden />
       <div className="min-w-0 flex-1 space-y-0.5">
         <AlertTitle>
           {available.length === 1
@@ -22,8 +22,10 @@ export const PluginUpdateBanner = () => {
         </AlertTitle>
         <AlertDescription>
           <p>
-            {available.map((state) => `${SOURCE_NAMES[state.source]} ${state.latestVersion}`).join(", ")}. Restart the
-            CLI after updating.
+            {available
+              .map((state) => [SOURCE_NAMES[state.source], state.latestVersion].filter(Boolean).join(" "))
+              .join(", ")}
+            . Restart the CLI after updating.
           </p>
         </AlertDescription>
       </div>

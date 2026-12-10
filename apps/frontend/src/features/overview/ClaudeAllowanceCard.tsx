@@ -18,7 +18,7 @@ const useClaudeAllowance = () =>
   });
 
 const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWindowValue }) => {
-  const remaining = 100 - value.usedPercentage;
+  const remaining = Math.min(100, Math.max(0, 100 - value.usedPercentage));
   const text = `${formatPercent(remaining / 100)} remaining`;
   return (
     <div className="space-y-1.5">
@@ -38,11 +38,18 @@ const AllowanceSkeleton = () => (
   <div role="status" aria-label="Loading Claude allowance" className="space-y-4">
     {[0, 1].map((row) => (
       <div key={row} className="space-y-1.5">
-        <Skeleton className="h-4 w-1/2" />
+        <div className="flex h-[19px] items-center">
+          <Skeleton className="h-3.5 w-1/2" />
+        </div>
         <Skeleton className="h-2 w-full rounded-full" />
-        <Skeleton className="h-3 w-1/3" />
+        <div className="flex h-4 items-center">
+          <Skeleton className="h-3 w-1/3" />
+        </div>
       </div>
     ))}
+    <div className="flex h-4 items-center">
+      <Skeleton className="h-3 w-2/5" />
+    </div>
   </div>
 );
 

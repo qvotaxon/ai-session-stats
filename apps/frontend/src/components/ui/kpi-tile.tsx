@@ -25,7 +25,7 @@ export const KpiTile = ({ label, value, format, context, icon, className }: KpiT
         {icon}
         {label}
       </dt>
-      <dd className="mt-1 text-[22px] leading-tight font-semibold tabular-nums">
+      <dd className="mt-1 text-[22px] leading-tight font-semibold tracking-[-0.02em] tabular-nums">
         {settled ? (
           format(value)
         ) : (

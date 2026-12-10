@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestQueryClient } from "@/common/testSetup/renderHelpers";
 import { showToast } from "@/common/toast";
@@ -9,6 +10,7 @@ import { HarnessInstallations } from "./HarnessInstallations";
 vi.mock("@/common/toast", () => ({ showToast: vi.fn() }));
 vi.spyOn(overviewApi, "installations");
 vi.spyOn(overviewApi, "updates");
+vi.spyOn(overviewApi, "update");
 
 describe("Harness installation completion notifications", () => {
   beforeEach(() => {
@@ -91,5 +93,44 @@ describe("Harness installation completion notifications", () => {
       expect(showToast).toHaveBeenCalledWith("info", "copilot MSDC harness update available", "Version 2.0.0");
     });
     view.unmount();
+  });
+
+  it("marks only the source that is updating as busy and holds the other update button", async () => {
+    const user = userEvent.setup();
+    const inventory = (source: "claude" | "copilot") => ({
+      source,
+      status: "installed" as const,
+      checkedAt: "2026-11-18T10:00:00Z",
+      installations: [{ version: "1.0.0", enabled: true, scope: "user" }],
+      error: null,
+    });
+    const available = (source: "claude" | "copilot") => ({
+      source,
+      status: "checked" as const,
+      latestVersion: "2.0.0",
+      available: true,
+      checkedAt: "2026-11-18T10:00:00Z",
+      completedAt: null,
+      error: null,
+      completionStatus: null,
+      completionError: null,
+    });
+    vi.mocked(overviewApi.installations).mockResolvedValue([inventory("claude"), inventory("copilot")]);
+    vi.mocked(overviewApi.updates).mockResolvedValue([available("claude"), available("copilot")]);
+    vi.mocked(overviewApi.update).mockReturnValue(new Promise(() => {}));
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <HarnessInstallations />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Update claude to 2.0.0" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update claude to 2.0.0" })).toHaveAttribute("aria-busy", "true"),
+    );
+    const other = screen.getByRole("button", { name: "Update copilot to 2.0.0" });
+    expect(other).toBeDisabled();
+    expect(other).not.toHaveAttribute("aria-busy");
   });
 });

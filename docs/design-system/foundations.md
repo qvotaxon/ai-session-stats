@@ -44,6 +44,7 @@ Teal is the one accent. It marks the active item, links, focus and the primary a
 | `--ring` | Focus ring | same as `--brand` | same as `--brand` |
 | `--success` *new* | OK, smooth, improved | `#4ade80` oklch(0.800 0.182 151.7) | `#15803d` oklch(0.527 0.137 150.1) |
 | `--success-fill` *new* | Fill of a button in its success state (white text) | `#15803d` | `#15803d` |
+| `--success-fill-foreground` *new* | Text and icons on `--success-fill` | `#ffffff` | `#ffffff` |
 | `--warning` *new* | Needs attention, some friction, stale | `#fbbf24` oklch(0.837 0.164 84.4) | `#b45309` oklch(0.555 0.146 49.0) |
 | `--destructive` | Error, hard going, critical, delete | `#f87171` oklch(0.711 0.166 22.2) | `#c81e1e` oklch(0.535 0.203 27.6) |
 | `--success-soft`, `--warning-soft`, `--destructive-soft` *new* | Backgrounds of badges, banners, the status chip and the button Done and Failed states | the colour at 12% | the colour at 10% |

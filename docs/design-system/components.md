@@ -38,6 +38,8 @@ States, in this order of a press:
 
 Announce the result for screen readers through the toast or a polite live region, not through the animation.
 
+In `button.tsx` (#368) the state is the `state` prop: `idle` (default), `busy`, `done` or `failed`. The `icon` prop is the icon at rest; busy, done and failed replace it. A busy button is not `disabled`, so it keeps keyboard focus and its normal look (a disabled button drops focus and fades to 50% opacity): it sets `aria-busy` and ignores clicks. Done and failed only tint the button (the keyframes `si-draw`, `si-pulse` and `si-shake` are in `index.css`, with the class `si-check` for the drawn check; all are off under reduced motion); the page decides when the button returns to rest, and shows the failure reason inline with a "Try again" action (`QueryErrorAlert` with `onRetry`).
+
 ## Segmented control — new, Radix `ToggleGroup`
 
 A track in `--muted` with a thumb in `--card` and a 1 px `--input` outline that slides to the chosen option (250 ms). The selected label is `--foreground` at weight 500; the others are `--muted-foreground` at weight 400. The thumb outline gives the selected state its 3:1 against the track; the label change is the second signal. Use for 2–5 mutually exclusive views or ranges (7d · 30d · 90d · All, Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
@@ -48,7 +50,7 @@ Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--b
 
 ## Badge — `badge.tsx`
 
-Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500. Status variants use the `-on-soft` text token on the matching soft fill.
+Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table and by the level badge in the Application log table). Status variants use the `-on-soft` text token on the matching soft fill.
 
 | Variant | Use |
 |---|---|
@@ -62,7 +64,7 @@ A status badge always has text and, where it helps scanning, an icon. Never a co
 
 ## Card — `card.tsx`
 
-`--card` fill, 1 px `--border`, `--radius-lg`, no shadow. Header: 13 px title (600), an optional info button right after the title, a flexible gap, then a subtitle (`--subtle-foreground`, 12 px) or a `ghost` `xs` action such as "All →". Body padding 10–12 px. Tables inside a card go edge to edge.
+`--card` fill, 1 px `--border`, `--radius-lg`, no shadow. Header: 13 px title (600), an optional info button right after the title, a flexible gap, then a subtitle (`--subtle-foreground`, 12 px) or a `ghost` `xs` action such as "All →". Body padding 10–12 px. Tables inside a card go edge to edge. `card.tsx` has this anatomy since #368: 12 px gap and padding, `--radius-lg`, no shadow, 13 px title.
 
 ## KPI tile — new
 
@@ -70,7 +72,7 @@ A small card with a label (12 px, `--muted-foreground`, optional icon or swatch)
 
 ## Table — `table.tsx` with TanStack Table
 
-- Header: sticky, `--background` fill, 12 px weight 500, `--subtle-foreground`; sortable headers show an arrow on hover and when active.
+- Header: sticky, `--background` fill, 12 px weight 500, `--subtle-foreground`; sortable headers show an arrow on hover and when active. `table.tsx` sets the row height from `--row-height`, the 12 px header and the `--hover` and `--selection` row states since #368; sticky headers and sorting are not built yet.
 - Rows: density row height, 1 px `--border` between rows, `--hover` on hover, selected row `--selection` with a 2 px `--brand` bar on the left.
 - Cells: single line with ellipsis by default; numbers right-aligned and tabular; secondary values in `--muted-foreground`; ids, paths and commands in the monospace font at 11.5 px.
 - A row that opens a detail is fully clickable and keyboard reachable (J/K or the arrow keys to move while the table has focus, Enter to open).
@@ -86,9 +88,7 @@ Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Us
 
 ## Input and select — `input.tsx`, `select.tsx`
 
-Control height, `--input` boundary, `--card` fill, `--ring` on focus. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.
-
-Both use `--control-height` (28 px compact, 32 px comfortable) and the `--card` fill in both themes, so the dark theme has no separate input fill. A `sm` select is `--control-height-sm` (24 px).
+Both use `--control-height` (28 px compact, 32 px comfortable; a `sm` select is `--control-height-sm`, 24 px), a 1 px `--input` boundary, the `--card` fill in both themes (so the dark theme has no separate input fill), no shadow, the density's base font size (`--font-size-base`) and `--ring` on focus. A native `select` is styled the same way in the page that uses it until `select.tsx` replaces it there. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.
 
 ## Settings card and row — `features/settings/components/SettingsCard.tsx`
 
@@ -106,7 +106,7 @@ Bottom right, one line, an icon and at most one action. Use to confirm a complet
 
 ## Alert banner — `alert.tsx`
 
-Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. Use only for a state that affects the user now (personal licence, low disk space). It disappears when the state clears.
+Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. `alert.tsx` has the `destructive` look since #368; `warning` is added when a page needs it. Use only for a state that affects the user now (personal licence, low disk space). It disappears when the state clears.
 
 ## Status chip in the top bar — new
 

@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { showToast } from "@/common/toast";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
 import { formatDateTime } from "@/lib/format";
 import { useCheckHarnessUpdates, useHarnessInstallations, useHarnessUpdates, useUpdateHarness } from "./api";
@@ -34,6 +34,8 @@ export const HarnessInstallations = () => {
       }
     }
   }, [updates.data, client]);
+  const checking =
+    check.isPending || updates.data?.some((state) => state.status === "checking" || state.status === "pending");
   return (
     <Card>
       <CardHeader>
@@ -41,16 +43,11 @@ export const HarnessInstallations = () => {
         <CardDescription>
           Installed now does not mean loaded by a past or open session. Restart the CLI after updating.
         </CardDescription>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={
-            check.isPending || updates.data?.some((state) => state.status === "checking" || state.status === "pending")
-          }
-          onClick={() => check.mutate()}
-        >
-          Check for plugin updates
-        </Button>
+        <CardAction>
+          <Button variant="outline" size="sm" state={checking ? "busy" : "idle"} onClick={() => check.mutate()}>
+            Check for plugin updates
+          </Button>
+        </CardAction>
       </CardHeader>
       <CardContent>
         {updates.isError && (
@@ -61,7 +58,7 @@ export const HarnessInstallations = () => {
           />
         )}
         {query.isPending ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground">
             Checking local CLIs...
           </p>
         ) : query.isError ? (
@@ -71,14 +68,14 @@ export const HarnessInstallations = () => {
             onRetry={() => void query.refetch()}
           />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {query.data.map((inventory) => (
               <div key={inventory.source} className="space-y-2 rounded-md border p-3">
                 <SourceBadge source={inventory.source} />
                 {updates.data
                   ?.filter((state) => state.source === inventory.source)
                   .map((state) => (
-                    <div key={state.source} className="space-y-2 text-sm">
+                    <div key={state.source} className="space-y-2">
                       {state.status === "checking" || state.status === "pending" ? (
                         <p role="status">Checking for updates...</p>
                       ) : null}
@@ -88,7 +85,12 @@ export const HarnessInstallations = () => {
                         <p role="status">Updated to {state.latestVersion}. Restart the CLI.</p>
                       ) : null}
                       {state.available && state.status !== "updating" ? (
-                        <Button size="sm" disabled={update.isPending} onClick={() => update.mutate(state.source)}>
+                        <Button
+                          size="sm"
+                          state={update.isPending && update.variables === state.source ? "busy" : "idle"}
+                          disabled={update.isPending && update.variables !== state.source}
+                          onClick={() => update.mutate(state.source)}
+                        >
                           Update {state.source} to {state.latestVersion}
                         </Button>
                       ) : null}
@@ -96,7 +98,10 @@ export const HarnessInstallations = () => {
                   ))}
                 {inventory.status === "installed" ? (
                   inventory.installations.map((plugin, index) => (
-                    <p key={`${plugin.version}-${plugin.scope}-${index}`} className="text-sm font-medium">
+                    <p
+                      key={`${plugin.version}-${plugin.scope}-${index}`}
+                      className="font-mono text-[11.5px] font-medium"
+                    >
                       {plugin.version}
                       {plugin.scope ? ` (${plugin.scope})` : ""}
                       {plugin.enabled === false
@@ -107,11 +112,11 @@ export const HarnessInstallations = () => {
                     </p>
                   ))
                 ) : (
-                  <p className="text-sm" role={inventory.status === "error" ? "alert" : undefined}>
+                  <p role={inventory.status === "error" ? "alert" : undefined}>
                     {inventory.status === "notInstalled" ? "Not installed in this inventory scope." : inventory.error}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">Checked {formatDateTime(inventory.checkedAt)}</p>
+                <p className="text-xs text-subtle-foreground">Checked {formatDateTime(inventory.checkedAt)}</p>
               </div>
             ))}
           </div>

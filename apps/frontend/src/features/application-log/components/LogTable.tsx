@@ -15,28 +15,25 @@ const LEVEL_LABEL: Record<LogLevel, string> = {
   fatal: "Fatal",
 };
 
-// Badges inside a dense table row are 18 px high (docs/design-system/components.md, "Badge").
-const DENSE_BADGE = "h-[18px] py-0 text-[11.5px]";
-
 const LevelBadge = ({ level, dense = false }: { level: LogLevel | null; dense?: boolean }) => {
-  const size = dense ? DENSE_BADGE : undefined;
+  const size = dense ? "dense" : "default";
   if (!level) return <span className="text-subtle-foreground">—</span>;
   if (level === "warning") {
     return (
-      <Badge variant="warning" className={size}>
+      <Badge variant="warning" size={size}>
         <TriangleAlert aria-hidden /> {LEVEL_LABEL[level]}
       </Badge>
     );
   }
   if (level === "error" || level === "fatal") {
     return (
-      <Badge variant="destructive" className={size}>
+      <Badge variant="destructive" size={size}>
         <OctagonAlert aria-hidden /> {LEVEL_LABEL[level]}
       </Badge>
     );
   }
   return (
-    <Badge variant="neutral" className={size}>
+    <Badge variant="neutral" size={size}>
       {LEVEL_LABEL[level]}
     </Badge>
   );

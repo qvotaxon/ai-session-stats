@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { showToast } from "@/common/toast";
 import { useLocalPreference } from "@/lib/localPreference";
 
 export const DENSITY_KEY = "si-density";
@@ -37,4 +38,14 @@ export const useSidebarCollapsed = () => {
 export const useSingleKeyShortcuts = () => {
   const [state, setState] = useLocalPreference(SINGLE_KEY_SHORTCUTS_KEY, "on", SWITCH_STATES);
   return { enabled: state === "on", setEnabled: (next: boolean) => setState(next ? "on" : "off") };
+};
+
+/** The preference for a switch that saves at once: `change` stores the choice and confirms it with a toast. */
+export const useSingleKeyShortcutsSwitch = () => {
+  const { enabled, setEnabled } = useSingleKeyShortcuts();
+  const change = (next: boolean) => {
+    setEnabled(next);
+    showToast("success", `Single-key shortcuts turned ${next ? "on" : "off"}.`);
+  };
+  return { enabled, change };
 };

@@ -1,14 +1,14 @@
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSetTerminal, useSettings } from "../hooks/useSettings";
+import { SettingsCard, SettingsRow } from "./SettingsCard";
 
-export const SettingsView = () => {
+export const TerminalCard = () => {
   const query = useSettings();
   const setTerminal = useSetTerminal();
 
-  if (query.isPending) return <Skeleton className="h-40 w-full" role="status" aria-label="Loading settings" />;
+  if (query.isPending) return <Skeleton className="h-20 w-full" role="status" aria-label="Loading settings" />;
   if (query.isError) {
     return (
       <QueryErrorAlert title="Could not load the settings" error={query.error} onRetry={() => void query.refetch()} />
@@ -17,16 +17,14 @@ export const SettingsView = () => {
 
   const { terminal, terminals } = query.data;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Terminal</CardTitle>
-        <CardDescription>
-          Where "Continue in CLI" opens a session. Options that are not installed on this machine are disabled.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+    <SettingsCard title="Terminal">
+      <SettingsRow
+        controlId="terminal"
+        title="Terminal for Continue in CLI"
+        description='Where "Continue in CLI" opens a session. Options that are not installed on this machine are disabled. Your sessions are not changed.'
+      >
         <Select value={terminal} onValueChange={(value) => setTerminal.mutate(value)} disabled={setTerminal.isPending}>
-          <SelectTrigger className="w-full max-w-sm" aria-label="Terminal">
+          <SelectTrigger id="terminal" aria-describedby="terminal-description" className="w-72">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -37,7 +35,7 @@ export const SettingsView = () => {
             ))}
           </SelectContent>
         </Select>
-      </CardContent>
-    </Card>
+      </SettingsRow>
+    </SettingsCard>
   );
 };

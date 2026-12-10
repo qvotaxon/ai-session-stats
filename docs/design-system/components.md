@@ -88,6 +88,14 @@ Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Us
 
 Control height, `--input` boundary, `--card` fill, `--ring` on focus. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.
 
+Both use `--control-height` (28 px compact, 32 px comfortable) and the `--card` fill in both themes, so the dark theme has no separate input fill. A `sm` select is `--control-height-sm` (24 px).
+
+## Settings card and row — `features/settings/components/SettingsCard.tsx`
+
+A settings page is a stack of cards (no wider than 768 px), each a titled group of rows. The card is `--card` with a 1 px `--border`, `--radius-lg`, no shadow and no body padding; its title is an `h2` at 13 px (600) over a 1 px `--border` line. A row is separated from the next by a 1 px `--border` line and has 10 px vertical and 12 px horizontal padding: on the left the title (the density's base size, 13 px compact and 14 px comfortable, weight 500; a `label` for the control) and the description (12 px, `--muted-foreground`, at most about 36 em wide, `aria-describedby` of the control), on the right the control (switch, select, or an `outline` button that links to a child page). The title names the thing; the description says what changes and what does not.
+
+A row saves at once and confirms with a toast, as the switch above says. A text or numeric input in a row validates inline under the field; the select and the switch cannot be invalid. A card whose data fails to load shows the alert in its place and leaves the other cards working.
+
 ## Tooltip — `tooltip.tsx`
 
 For icon-only buttons, truncated text and short explanations of a state. Appears after a short delay, never holds essential information that is not reachable otherwise, and never holds actions. Chart tooltips: see [patterns.md](patterns.md#data-visualisation).

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { SHORTCUT_ROWS, WHEN_LABEL } from "@/common/keyboard/shortcuts";
@@ -10,6 +11,30 @@ interface ShortcutHelpDialogProps {
   /** Below 900 px the sidebar is forced to icons, so its collapse key is not listed. */
   narrow: boolean;
 }
+
+const SingleKeyRow = ({
+  checked,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  onCheckedChange: (enabled: boolean) => void;
+}) => {
+  // Unique per mount: the Settings page has a switch for the same preference.
+  const id = useId();
+  return (
+    <div className="flex items-start justify-between gap-4 border-y px-4 py-3">
+      <div>
+        <label htmlFor={id} className="text-sm font-medium">
+          Single-key shortcuts
+        </label>
+        <p id={`${id}-description`} className="text-xs text-muted-foreground">
+          Turns off every shortcut that is a single key, so typing never triggers one. Ctrl+K and Esc stay on.
+        </p>
+      </div>
+      <Switch id={id} aria-describedby={`${id}-description`} checked={checked} onCheckedChange={onCheckedChange} />
+    </div>
+  );
+};
 
 export const ShortcutHelpDialog = ({
   open,
@@ -26,22 +51,7 @@ export const ShortcutHelpDialog = ({
           Every action is also available with the mouse and from the command palette.
         </DialogDescription>
       </div>
-      <div className="flex items-start justify-between gap-4 border-y px-4 py-3">
-        <div>
-          <label htmlFor="single-key-shortcuts" className="text-sm font-medium">
-            Single-key shortcuts
-          </label>
-          <p id="single-key-shortcuts-description" className="text-xs text-muted-foreground">
-            Turns off every shortcut that is a single key, so typing never triggers one. Ctrl+K and Esc stay on.
-          </p>
-        </div>
-        <Switch
-          id="single-key-shortcuts"
-          aria-describedby="single-key-shortcuts-description"
-          checked={singleKeyEnabled}
-          onCheckedChange={onSingleKeyChange}
-        />
-      </div>
+      <SingleKeyRow checked={singleKeyEnabled} onCheckedChange={onSingleKeyChange} />
       <table className="my-2 w-full text-[13px]">
         <caption className="sr-only">Keyboard shortcuts</caption>
         <thead className="sr-only">

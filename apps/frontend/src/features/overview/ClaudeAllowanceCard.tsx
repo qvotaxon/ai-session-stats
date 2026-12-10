@@ -1,6 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { Gauge, TriangleAlert } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Meter } from "@/components/ui/meter";
+import { Skeleton } from "@/components/ui/skeleton";
 import { overviewApi, type ClaudeAllowance } from "@/features/overview/api";
 import { formatDateTime, formatPercent } from "@/lib/format";
 
@@ -13,26 +17,39 @@ const useClaudeAllowance = () =>
     refetchInterval: 15_000,
   });
 
-const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWindowValue }) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between gap-2">
-      <span>{label}</span>
-      <span className="tabular-nums">{formatPercent((100 - value.usedPercentage) / 100)} remaining</span>
+const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWindowValue }) => {
+  const remaining = 100 - value.usedPercentage;
+  const text = `${formatPercent(remaining / 100)} remaining`;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium">{label}</span>
+        <span className="tabular-nums">{text}</span>
+      </div>
+      <Meter value={remaining} label={`${label} remaining`} valueText={text} />
+      <p className="text-xs text-muted-foreground">
+        {value.resetsAt ? `Resets ${formatDateTime(value.resetsAt)}` : "Reset time not available"}
+      </p>
     </div>
-    <progress
-      className="h-2 w-full accent-primary"
-      aria-label={`${label} remaining`}
-      max={100}
-      value={100 - value.usedPercentage}
-    />
-    <p className="text-xs text-muted-foreground">
-      {value.resetsAt ? `Resets ${formatDateTime(value.resetsAt)}` : "Reset time unavailable"}
-    </p>
+  );
+};
+
+const AllowanceSkeleton = () => (
+  <div role="status" aria-label="Loading Claude allowance" className="space-y-4">
+    {[0, 1].map((row) => (
+      <div key={row} className="space-y-1.5">
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-2 w-full rounded-full" />
+        <Skeleton className="h-3 w-1/3" />
+      </div>
+    ))}
   </div>
 );
 
 export const ClaudeAllowanceCard = () => {
   const query = useClaudeAllowance();
+  const data = query.data;
+  const hasWindows = Boolean(data?.fiveHour ?? data?.sevenDay);
 
   return (
     <Card>
@@ -40,9 +57,9 @@ export const ClaudeAllowanceCard = () => {
         <CardTitle>Claude allowance</CardTitle>
         <CardDescription>Subscription usage limits reported by Claude Code</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 text-sm">
+      <CardContent className="space-y-4">
         {query.isPending ? (
-          <p role="status">Loading Claude allowance...</p>
+          <AllowanceSkeleton />
         ) : query.isError ? (
           <QueryErrorAlert
             title="Could not load Claude allowance"
@@ -51,19 +68,29 @@ export const ClaudeAllowanceCard = () => {
           />
         ) : (
           <>
-            {query.data.fiveHour && <AllowanceWindow label="5-hour limit" value={query.data.fiveHour} />}
-            {query.data.sevenDay && <AllowanceWindow label="7-day limit" value={query.data.sevenDay} />}
-            {query.data.message && <p className="text-muted-foreground">{query.data.message}</p>}
-            {query.data.updatedAt && (
-              <p className="text-xs text-muted-foreground">
-                Last updated {formatDateTime(query.data.updatedAt)}
-                {query.data.status === "stale" ? " · stale" : ""}
+            {data?.fiveHour && <AllowanceWindow label="5-hour limit" value={data.fiveHour} />}
+            {data?.sevenDay && <AllowanceWindow label="7-day limit" value={data.sevenDay} />}
+            {data && !hasWindows && (
+              <div className="flex flex-col items-center gap-1 py-4 text-center">
+                <Gauge className="size-5 text-subtle-foreground" aria-hidden />
+                <p className="font-semibold">
+                  {data.status === "available" ? "No subscription limits reported" : "Allowance not available"}
+                </p>
+                {data.message && <p className="text-muted-foreground">{data.message}</p>}
+              </div>
+            )}
+            {data && hasWindows && data.message && <p className="text-muted-foreground">{data.message}</p>}
+            {data?.updatedAt && (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                Last updated {formatDateTime(data.updatedAt)}
+                {data.status === "stale" && (
+                  <Badge variant="warning" size="dense">
+                    <TriangleAlert aria-hidden />
+                    Stale
+                  </Badge>
+                )}
               </p>
             )}
-            {query.data.status === "available" &&
-              !query.data.message &&
-              !query.data.fiveHour &&
-              !query.data.sevenDay && <p className="text-muted-foreground">No subscription limits were reported.</p>}
           </>
         )}
       </CardContent>

@@ -132,3 +132,52 @@ test('exactly the expected set of jobs references the environment', () => {
     [...READERS, ...ENVIRONMENT_ONLY].sort(),
   );
 });
+
+// ADR-0018 (amendment, issue 389): gh-aw 1.4 gives the compiler-managed activation and conclusion jobs
+// `id-token: write`, and no other job. Where it appears is listed per job, so a later gh-aw version that spreads
+// it fails here. A line outside `jobs:` (a workflow-level permission) is reported as TOP_LEVEL.
+const ID_TOKEN_JOBS = ['activation', 'conclusion'];
+const TOP_LEVEL = '<workflow level>';
+const WORKFLOWS = ['issue-triage', 'issue-housekeeping', 'issue-external-blockers'];
+
+function idTokenWriters(text) {
+  const writers = [];
+  let inJobs = false;
+  let current = TOP_LEVEL;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^[^\s#]/.test(line)) {
+      inJobs = line.trimEnd() === 'jobs:';
+      current = TOP_LEVEL;
+      continue;
+    }
+    const header = inJobs ? /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line) : null;
+    if (header) current = header[1];
+    if (/^\s+id-token:\s*write\b/.test(line)) writers.push(current);
+  }
+  return writers;
+}
+
+test('the id-token parser reports the job of each id-token write', () => {
+  const sample = [
+    'permissions:',
+    '  id-token: write',
+    'jobs:',
+    '  activation:',
+    '    permissions:',
+    '      id-token: write # note',
+    '  agent:',
+    '    permissions:',
+    '      id-token: none',
+    '  detection:',
+    '    permissions:',
+    '      id-token: write',
+  ].join('\n');
+  assert.deepEqual(idTokenWriters(sample), [TOP_LEVEL, 'activation', 'detection']);
+});
+
+for (const name of WORKFLOWS) {
+  test(`${name}: id-token write is on the activation and conclusion jobs only`, () => {
+    const text = readFileSync(new URL(`../../.github/workflows/${name}.lock.yml`, import.meta.url), 'utf8');
+    assert.deepEqual(idTokenWriters(text).sort(), [...ID_TOKEN_JOBS].sort());
+  });
+}

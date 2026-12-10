@@ -6,10 +6,9 @@ import {
   useApplyDensity,
   useDensity,
   useSidebarCollapsed,
-  useSingleKeyShortcuts,
+  useSingleKeyShortcutsSwitch,
 } from "@/common/preferences/preferences";
 import { useTheme } from "@/common/theme/useTheme";
-import { showToast } from "@/common/toast";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CommandPalette, type PaletteAction } from "./CommandPalette";
 import { ALL_NAV_ITEMS, resolveLocation } from "./navItems";
@@ -29,7 +28,7 @@ export const AppLayout = () => {
   const { setTheme } = useTheme();
   const { density, setDensity } = useDensity();
   const { collapsed: storedCollapsed, setCollapsed } = useSidebarCollapsed();
-  const { enabled: singleKeyEnabled, setEnabled: setSingleKeyEnabled } = useSingleKeyShortcuts();
+  const { enabled: singleKeyEnabled, change: changeSingleKey } = useSingleKeyShortcutsSwitch();
   const narrow = useMediaQuery(NARROW_QUERY);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -48,10 +47,6 @@ export const AppLayout = () => {
   // Below 900 px the sidebar is forced to icons: nothing may rewrite the stored choice meanwhile.
   const toggleSidebar = () => {
     if (!narrow) setCollapsed(!storedCollapsed);
-  };
-  const changeSingleKey = (enabled: boolean) => {
-    setSingleKeyEnabled(enabled);
-    showToast("success", `Single-key shortcuts turned ${enabled ? "on" : "off"}.`);
   };
 
   useGlobalShortcuts({

@@ -50,7 +50,7 @@ Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--b
 
 ## Badge — `badge.tsx`
 
-Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table). Status variants use the `-on-soft` text token on the matching soft fill.
+Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table and by the level badge in the Application log table). Status variants use the `-on-soft` text token on the matching soft fill.
 
 | Variant | Use |
 |---|---|
@@ -88,7 +88,13 @@ Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Us
 
 ## Input and select — `input.tsx`, `select.tsx`
 
-Control height, `--input` boundary, `--card` fill, `--ring` on focus. `input.tsx` follows this since #368. A native `select` is styled the same way in the page that uses it until `select.tsx` replaces it there. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.
+Both use `--control-height` (28 px compact, 32 px comfortable; a `sm` select is `--control-height-sm`, 24 px), a 1 px `--input` boundary, the `--card` fill in both themes (so the dark theme has no separate input fill), no shadow, the density's base font size (`--font-size-base`) and `--ring` on focus. A native `select` is styled the same way in the page that uses it until `select.tsx` replaces it there. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.
+
+## Settings card and row — `features/settings/components/SettingsCard.tsx`
+
+A settings page is a stack of cards (no wider than 768 px), each a titled group of rows. The card is `--card` with a 1 px `--border`, `--radius-lg`, no shadow and no body padding; its title is an `h2` at 13 px (600) over a 1 px `--border` line. A row is separated from the next by a 1 px `--border` line and has 10 px vertical and 12 px horizontal padding: on the left the title (the density's base size, 13 px compact and 14 px comfortable, weight 500; a `label` for the control) and the description (12 px, `--muted-foreground`, at most about 36 em wide, `aria-describedby` of the control), on the right the control (switch, select, or an `outline` button that links to a child page). The title names the thing; the description says what changes and what does not.
+
+A row saves at once and confirms with a toast, as the switch above says. A text or numeric input in a row validates inline under the field; the select and the switch cannot be invalid. A card whose data fails to load shows the alert in its place and leaves the other cards working.
 
 ## Tooltip — `tooltip.tsx`
 

@@ -1,10 +1,19 @@
 # Instructions for AI agents
 
-These instructions are for every AI agent that works in this repository: Claude Code (which loads this file through `CLAUDE.md`), and GitHub Copilot's cloud agent, CLI, code review and VS Code chat. Other Copilot IDE chats get the ADR rules from `.github/instructions/adr.instructions.md` when they work on a file in `docs/adr/`, and otherwise through the pointer in `.github/copilot-instructions.md`. They need no plugin. Where a plugin skill says something different, this file and the files it names win. People are welcome to read them too.
+These instructions are for every AI agent that works in this repository: Claude Code (which loads this file through `CLAUDE.md`), and GitHub Copilot's cloud agent, CLI, code review and VS Code chat. Other Copilot IDE chats get the ADR rules from `.github/instructions/adr.instructions.md` when they work on a file in `docs/adr/`, the design-system rules from `.github/instructions/design-system.instructions.md` when they work on a file in `apps/frontend/` or `docs/design-system/`, and otherwise both through the pointer in `.github/copilot-instructions.md`. They need no plugin. Where a plugin skill says something different, this file and the files it names win. People are welcome to read them too.
 
 ## Architecture Decision Records
 
 ADRs in `docs/adr/` use the Alexandrian template, always. Before you create, convert or edit any file in `docs/adr/`, read `.github/instructions/adr.instructions.md` (the rules, including how to pick the next number) and `docs/adr/template.md` (the template). Never rewrite an existing decision.
+
+## Design system
+
+Anything a user sees follows the design system in `docs/design-system/`. Before you design, build, change or review a page, component, style, chart, state, label or user-facing message (in practice: any change under `apps/frontend/`, and any issue, plan or review about the interface), read `docs/design-system/README.md` and the files it names for the task. The rules in `.github/instructions/design-system.instructions.md` apply as well.
+
+- Use the tokens and the components in `apps/frontend/src/components/ui`; never hard-code a colour, size, radius, shadow or duration in a page. A missing token, variant or pattern is added to the design system and to `components/ui` in the same pull request, with its reason.
+- A deliberate deviation needs the owner's agreement in the issue or pull request, and is then written down in `docs/design-system/`.
+- Metrics follow "Honest metrics" in `docs/design-system/patterns.md`; destructive actions follow "Destructive actions" there.
+- The app makes no request to a third-party host at runtime: no fonts, icons, scripts or styles from a CDN.
 
 ## Hard rules: privacy and scope
 

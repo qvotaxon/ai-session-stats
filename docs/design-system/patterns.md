@@ -1,0 +1,119 @@
+# Patterns
+
+## App shell and navigation
+
+The sidebar is grouped by who the insight is for:
+
+| Group | Pages | Question it answers |
+|---|---|---|
+| You | Home, Sessions, Working style, Recommendations, Reports | How do I work with AI agents, and how can I work better? |
+| Repositories | Overview, and a detail page per repository | Where does a repository get in the way of the agent? |
+| Harness | To be designed | How does the shared agent configuration perform? |
+| System (bottom) | This machine, Settings | What does the app and the agents' work leave on this machine, and how is the app set up? |
+
+Rules:
+
+- **No orphan routes.** Every page has a sidebar item, or a parent that has one. A detail page highlights its parent in the sidebar and shows a breadcrumb ("Repositories / name"). The top bar may link to a page, but it is never the only way there.
+- **The top bar is for context and system status,** not navigation: the page title or breadcrumb, a time range where the page uses one, the search and command palette, density and theme toggles, the shortcut help, and the status chip when a system status needs attention.
+- **Pages keep their state.** Going back restores the previous page's filters, selection and scroll position. The URL holds the route and, where useful, the selection, so a link (for example from a Windows notification) opens the right view.
+
+## Page anatomy
+
+1. **Header:** the page title (one per page) with one plain sentence on what the page is for; page actions on the right ("Scan again").
+2. **Banners:** only for a state that affects the user now (see [Status and warnings](#status-and-warnings)).
+3. **Summary:** KPI tiles or a composition bar where the page has headline figures.
+4. **Content:** cards in a grid. Lists that open details use master-detail.
+
+Home shows only what needs the user now (agents waiting, sessions to rate, deviations, warnings), not a copy of the other pages.
+
+## Master-detail
+
+A list (table) on the left; the selected item's detail in a panel on the right, with tabs. The list stays visible and keyboard driven while the panel is open: J/K or the arrow keys move the selection, Enter opens or widens the panel, Esc narrows or closes it. When the panel is open, columns that the panel repeats hide from the table.
+
+## Honest metrics
+
+Numbers in this app judge the user's own work, so they must be fair and never look more certain than they are.
+
+- **Unit and basis.** Every value has a unit ("tokens", "min", "GB", "per 10 prompts") and every comparison names its basis ("vs your median", "last 30 days").
+- **Sample size.** A comparison shows how many sessions, prompts or ratings it rests on. Below the minimum sample that `docs/metrics.md` defines for that metric, show "too little data" with what is missing, and no colour. `docs/metrics.md` comes with #68 and #251; until a metric is defined there, show its value with unit and sample size only: no comparison, colour or label.
+- **Own baseline.** Compare with the user's own median or history, never with other people (ADR-0017), and never across providers unless the metric definition says the values are comparable.
+- **Stable labels.** A label such as a repository's friction level changes only after the change has held for the period the metric definition sets, so it does not flicker week to week.
+- **Say why.** A label states its main cause in words ("searches long before the first edit"), with the underlying signals one click away.
+- **Colour is never the only signal.** Pair every status colour with text, and with an icon or shape where it helps scanning. Charts get a legend or direct labels.
+- **Ratings are the user's.** Unrated sessions are left out of comparisons, never counted as good.
+
+## Status and warnings
+
+| Level | Colour token | Icon | Typical use |
+|---|---|---|---|
+| Neutral | `--muted-foreground` | — | Default, unknown, not rated |
+| Good | `--success` | `CircleCheck` | Active, smooth, improved, up to date |
+| Attention | `--warning` | `TriangleAlert` | Stale, some friction, below the warning threshold |
+| Bad | `--destructive` | `OctagonAlert` | Hard going, failed, leftover, critical |
+| Info | `--brand` | `Info` | Explanations, recaps |
+
+These tokens are for text and icons on a plain surface. On a soft fill, such as a badge or banner, use the matching `-on-soft` token ([foundations.md](foundations.md#accent-and-status)).
+
+System status escalates in steps and disappears when it clears:
+
+1. Fine: nothing is shown outside its own page.
+2. Warning: a status chip in the top bar and a banner on Home, both linking to the page that explains it.
+3. Critical: the same in the destructive colour, plus a Windows notification (one per incident, with snooze), also when the browser is closed.
+
+Thresholds are user settings with documented defaults, shown on the page they govern.
+
+## Destructive actions
+
+- **Inline confirmation** in the row or card where the action is: "Delete permanently? 184 GB, too large for the Recycle Bin. **Yes** · **No**". Focus moves to the confirm button; Esc or No restores the row. Use a dialog only when there is no row to confirm in.
+- **Say what happens,** with the size or count, and say when it cannot be undone. Offer Undo in a toast only when it really works.
+- **Refuse what must never happen** in the API, not only in the UI, and show the reason in place of the action: a `Lock` icon with "A session is running here" or "3 unpushed commits".
+- **Report failures precisely:** which file or process blocked it and what to do ("in use by node.exe; close the dev server and try again"), with a "Try again" action.
+
+## Gated features
+
+Features that send data to an AI service are gated by licence and consent (#244, #258). When a gate blocks:
+
+- show the feature and say why it is blocked ("Copilot CLI is signed in with a personal plan"), with a link to the setting;
+- keep everything that does not need the gate working (indexing, local metrics);
+- never fall back silently to another provider or account.
+
+A consent setting says in its description what is read or sent, to where, and what is never read ("only sizes, never contents").
+
+## Data visualisation
+
+Use Recharts through `components/ui/chart.tsx`.
+
+- **Choose by question:** a line or area for a trend over time; horizontal bars for a ranking or a breakdown by category; one stacked bar for parts of a whole; a timeline with markers for events within a session; a range strip for a value against a median and spread. No pie or donut charts, no 3D, no dual axes.
+- **Series:** at most five, coloured with `--chart-1` to `--chart-5` in that order; the user's own value is `--chart-1`; providers use their provider colours; medians and baselines are `--chart-5`, dashed.
+- **Axes and grid:** subtle (`--chart-grid`, `--subtle-foreground` labels at 11 px), no chart border, tabular numbers, units in the axis label or tooltip.
+- **Tooltip:** follows the pointer, one row per series with its colour, label and value, and the date or category as the heading. Every value in a tooltip is also reachable without hovering (a table, the legend or the info dialog).
+- **Annotations:** mark events that explain a change (a compaction, a harness version, the date a recommendation was applied) with a thin vertical line and a short label.
+- **Loading:** a skeleton in the chart's shape; draw-in animation once, off under reduced motion.
+
+## Keyboard
+
+Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only while its component has focus, or the user can turn it off.
+
+| Keys | Action | Kind |
+|---|---|---|
+| Ctrl+K | Command palette | With a modifier: always on |
+| Esc | Close the panel, dialog or palette | Not a character key: always on |
+| Enter | Open the selected item | Not a character key: always on |
+| J / K or ↓ / ↑ | Next / previous item | Only while the list has focus |
+| 1–9 | Switch tabs | Only while the tab list or its panel has focus |
+| ? | Shortcut help | Global single key |
+| G then H, S, W, A, R, P, M, `,` | Go to Home, Sessions, Working style, Recommendations, Reports, Repositories, This machine, Settings | Global single key |
+| N | Add a finding to the active session | Global single key |
+| T | Toggle theme | Global single key |
+| [ | Collapse the sidebar | Global single key |
+| / | Focus the list's search field | Global single key |
+
+- A setting **"Single-key shortcuts"** in Settings, on by default, turns all global single-key shortcuts off. The shortcut help lists it, and the help itself stays reachable through the command palette and the top-bar button.
+- Shortcuts never fire while focus is in a text field.
+- Every shortcut action is also reachable with the mouse and listed in the help.
+
+## Privacy in the interface
+
+- Show prompt or response text only from the user's own transcript, only where a feature needs it, and never store it beyond what ADR-0017 allows; the usage snapshot store never holds it (ADR-0008).
+- Screenshots, examples and fixtures in the repository use made-up data: no real repository, client, employer or person names, no local paths.
+- Settings that read or send data say exactly what and where, and are off until the user turns them on.

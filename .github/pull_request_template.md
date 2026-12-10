@@ -23,7 +23,7 @@ Status: <one line>
 
 ## Screenshots
 
-<!-- A UI change needs screenshots here (or else in a comment), added by the agent: light and dark, compact and comfortable, made-up data. See "Screenshots for UI changes" in AGENTS.md. -->
+<!-- A UI change needs screenshots here (or else in a comment), added by the agent: light and dark always, compact and comfortable when sizes, spacing or controls change, made-up data. See "Screenshots for UI changes" in AGENTS.md. -->
 
 Not applicable (no UI change) / <screenshots, or which are pending and why>
 

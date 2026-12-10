@@ -126,6 +126,24 @@ describe("Application Log", () => {
     await waitFor(() => expect(within(table).getByRole("button", { name: "First entry" })).toHaveFocus());
   });
 
+  it("keeps one entry in the tab order when a refresh returns fewer entries", async () => {
+    const user = userEvent.setup();
+    getLog.mockResolvedValue({
+      fileName: null,
+      content: "[INF] First entry\n[INF] Second entry\n[INF] Third entry",
+      truncated: false,
+    });
+    renderApp("/application-log");
+    const table = await screen.findByRole("table", { name: "Application log contents" });
+    within(table).getByRole("button", { name: "Third entry" }).focus();
+
+    getLog.mockResolvedValue({ fileName: null, content: "[INF] Only entry", truncated: false });
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    const only = await within(table).findByRole("button", { name: "Only entry" });
+    expect(only).toHaveAttribute("tabindex", "0");
+  });
+
   it("shows an empty state when no logs exist", async () => {
     getLog.mockResolvedValue({ fileName: null, content: "", truncated: false });
     renderApp("/application-log");

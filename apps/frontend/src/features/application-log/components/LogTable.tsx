@@ -55,6 +55,8 @@ const rowButton = (row: Element | null) => row?.querySelector<HTMLButtonElement>
 export const LogTable = ({ entries }: { entries: LogEntry[] }) => {
   const [selected, setSelected] = useState<LogEntry | null>(null);
   const [active, setActive] = useState(0);
+  // A refresh can return fewer entries than the active index: clamp it so one button always stays in the tab order.
+  const tabStop = Math.min(active, entries.length - 1);
   const opener = useRef<HTMLButtonElement | null>(null);
 
   const open = (entry: LogEntry, row: Element) => {
@@ -108,7 +110,7 @@ export const LogTable = ({ entries }: { entries: LogEntry[] }) => {
                     type="button"
                     data-log-entry
                     aria-haspopup="dialog"
-                    tabIndex={index === active ? 0 : -1}
+                    tabIndex={index === tabStop ? 0 : -1}
                     onFocus={() => setActive(index)}
                     className="block w-full truncate rounded-sm text-left font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

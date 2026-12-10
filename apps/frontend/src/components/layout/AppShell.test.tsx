@@ -136,6 +136,11 @@ describe("app shell", () => {
       const user = userEvent.setup();
       await renderApp("/changelog");
       const pill = screen.getByTestId("nav-pill");
+      // jsdom measures every link at 0, which hides the difference between the starting and the destination item.
+      // Give the destination (Sessions) a position of its own, as in a real layout.
+      const sessionsLink = within(nav()).getByRole("link", { name: /Sessions/ });
+      vi.spyOn(sessionsLink, "getBoundingClientRect").mockReturnValue({ top: 120 } as DOMRect);
+      Object.defineProperty(sessionsLink, "offsetHeight", { configurable: true, value: 30 });
       // Record every write to the pill's transition.
       const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(pill.style), "transition");
       const writes: string[] = [];
@@ -155,6 +160,8 @@ describe("app shell", () => {
       });
 
       expect(writes).not.toContain("none");
+      expect(pill.style.transform).toBe("translateY(120px)");
+      expect(pill.style.height).toBe("30px");
     } finally {
       vi.unstubAllGlobals();
     }

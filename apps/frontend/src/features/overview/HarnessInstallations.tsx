@@ -87,7 +87,8 @@ export const HarnessInstallations = () => {
                       {state.available && state.status !== "updating" ? (
                         <Button
                           size="sm"
-                          state={update.isPending ? "busy" : "idle"}
+                          state={update.isPending && update.variables === state.source ? "busy" : "idle"}
+                          disabled={update.isPending && update.variables !== state.source}
                           onClick={() => update.mutate(state.source)}
                         >
                           Update {state.source} to {state.latestVersion}

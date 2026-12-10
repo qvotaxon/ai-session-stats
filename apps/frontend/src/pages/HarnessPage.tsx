@@ -77,9 +77,11 @@ const HarnessPage = () => {
                       {query.data.harnessVersions.map((version) => (
                         <TableRow key={`${version.source}-${version.version}-${version.cliVersion}`}>
                           <TableCell>
-                            <SourceBadge source={version.source} />
-                            <div className="mt-1 text-xs text-muted-foreground">
-                              {version.cliVersion ?? "CLI version unknown"}
+                            <div className="flex items-center gap-2">
+                              <SourceBadge source={version.source} dense />
+                              <span className="text-xs text-muted-foreground">
+                                {version.cliVersion ?? "CLI version unknown"}
+                              </span>
                             </div>
                           </TableCell>
                           <TableCell className="font-mono text-[11.5px] font-medium">{version.version}</TableCell>

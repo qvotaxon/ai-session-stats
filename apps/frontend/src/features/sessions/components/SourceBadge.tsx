@@ -8,8 +8,13 @@ const STYLE: Record<SessionSource, string> = {
   claude: "bg-chart-3/20 text-chart-3",
 };
 
-export const SourceBadge = ({ source }: { source: SessionSource }) => (
-  <Badge variant="outline" className={cn("border-transparent font-medium", STYLE[source])}>
+/** `dense` is the 18 px badge for table rows (docs/design-system/components.md). */
+export const SourceBadge = ({ source, dense = false }: { source: SessionSource; dense?: boolean }) => (
+  <Badge
+    variant="outline"
+    size={dense ? "dense" : "default"}
+    className={cn("border-transparent font-medium", STYLE[source])}
+  >
     {LABEL[source]}
   </Badge>
 );

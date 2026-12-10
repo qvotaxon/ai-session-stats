@@ -40,7 +40,7 @@ type ButtonState = "idle" | "busy" | "done" | "failed";
 
 const doneClass = (variant: string) =>
   variant === "default"
-    ? "bg-success-fill text-white hover:bg-success-fill"
+    ? "bg-success-fill text-success-fill-foreground hover:bg-success-fill"
     : "border-transparent bg-success-soft text-success-on-soft hover:bg-success-soft";
 
 const stateClass = (state: ButtonState, variant: string) =>

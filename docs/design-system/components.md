@@ -38,7 +38,7 @@ States, in this order of a press:
 
 Announce the result for screen readers through the toast or a polite live region, not through the animation.
 
-In `button.tsx` (#368) the state is the `state` prop: `idle` (default), `busy`, `done` or `failed`. The `icon` prop is the icon at rest; busy, done and failed replace it. A busy button is not `disabled`, so it keeps its width and focus: it sets `aria-busy` and ignores clicks. Done and failed only tint the button (the keyframes `si-pulse`, `si-check` and `si-shake` are in `index.css`, off under reduced motion); the page decides when the button returns to rest, and shows the failure reason inline with a "Try again" action (`QueryErrorAlert` with `onRetry`).
+In `button.tsx` (#368) the state is the `state` prop: `idle` (default), `busy`, `done` or `failed`. The `icon` prop is the icon at rest; busy, done and failed replace it. A busy button is not `disabled`, so it keeps keyboard focus and its normal look (a disabled button drops focus and fades to 50% opacity): it sets `aria-busy` and ignores clicks. Done and failed only tint the button (the keyframes `si-draw`, `si-pulse` and `si-shake` are in `index.css`, with the class `si-check` for the drawn check; all are off under reduced motion); the page decides when the button returns to rest, and shows the failure reason inline with a "Try again" action (`QueryErrorAlert` with `onRetry`).
 
 ## Segmented control — new, Radix `ToggleGroup`
 
@@ -50,7 +50,7 @@ Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--b
 
 ## Badge — `badge.tsx`
 
-Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has these since #368). Status variants use the `-on-soft` text token on the matching soft fill.
+Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table). Status variants use the `-on-soft` text token on the matching soft fill.
 
 | Variant | Use |
 |---|---|

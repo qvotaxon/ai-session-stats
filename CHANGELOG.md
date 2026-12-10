@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.9.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.4...v1.9.0) (2026-12-10)
+
+
+### Features
+
+* add the app shell with grouped sidebar, command palette and shortcuts ([#395](https://github.com/qvotaxon/ai-session-stats/issues/395)) ([0580559](https://github.com/qvotaxon/ai-session-stats/commit/0580559e9a7b415861da7f1c24b30eb6c68ebd83))
+* apply the design-system tokens and bundle the fonts ([#393](https://github.com/qvotaxon/ai-session-stats/issues/393)) ([ee9c280](https://github.com/qvotaxon/ai-session-stats/commit/ee9c2804d16e258308bc7f60d83c27003edf75fb))
+* restyle Settings, Changelog and Application log in the new design ([#396](https://github.com/qvotaxon/ai-session-stats/issues/396)) ([a781e0b](https://github.com/qvotaxon/ai-session-stats/commit/a781e0bd222c6752a3443a499cb54b084476f7bb))
+
 ## [1.8.4](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.3...v1.8.4) (2026-12-10)
 
 

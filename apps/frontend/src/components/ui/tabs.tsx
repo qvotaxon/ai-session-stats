@@ -1,11 +1,21 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import { handleTabNumberKeys } from "@/common/keyboard/keys";
 import { cn } from "@/lib/utils";
 import { Tabs as TabsPrimitive } from "radix-ui";
 
-function Tabs({ className, orientation = "horizontal", ...props }: React.ComponentProps<typeof TabsPrimitive.Root>) {
+function Tabs({
+  className,
+  orientation = "horizontal",
+  onKeyDown,
+  ...props
+}: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return (
     <TabsPrimitive.Root
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        handleTabNumberKeys(event);
+      }}
       data-slot="tabs"
       data-orientation={orientation}
       orientation={orientation}

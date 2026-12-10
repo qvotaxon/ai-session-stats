@@ -6,6 +6,7 @@ export const SessionTitleLink = ({ session }: { session: SessionSummary }) => (
   <Link
     to="/sessions/$sessionId"
     params={{ sessionId: session.id }}
+    data-list-item
     className="line-clamp-2 font-medium break-words underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
   >
     {session.title || session.id}

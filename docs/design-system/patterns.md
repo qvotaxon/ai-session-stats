@@ -17,6 +17,17 @@ Rules:
 - **The top bar is for context and system status,** not navigation: the page title or breadcrumb, a time range where the page uses one, the search and command palette, density and theme toggles, the shortcut help, and the status chip when a system status needs attention.
 - **Pages keep their state.** Going back restores the previous page's filters, selection and scroll position. The URL holds the route and, where useful, the selection, so a link (for example from a Windows notification) opens the right view.
 
+### How the shell is built (#364)
+
+- **Only existing pages get a sidebar item and a go-to key.** A group with no page yet (Repositories) is left out until its issue lands, so there are no dead links. Today the go-to keys are G then H (Home), S (Sessions) and `,` (Settings). Evolve and Harness have no go-to key until the table below assigns one.
+- **Evolve sits under You** until #262 decides its place. The existing Harness page sits under Harness.
+- **Child pages.** Changelog and Application log are children of Settings: reached from the Settings page and the command palette, shown with a "Settings / Changelog" breadcrumb, with Settings highlighted. They are not sidebar items.
+- **Local choices** are stored in `localStorage`: `si-theme`, `si-density`, `si-sidebar` (collapsed or expanded) and `si-single-key-shortcuts` (on or off). Below 900 px wide the sidebar shows icons only, whatever is stored.
+- **Palette.** Pages and actions are filtered in the browser; sessions come from the existing sessions list (search term, newest first), so the palette adds no endpoint. Without a query it shows pages, the latest sessions and actions.
+- **Sidebar indicator.** One `--hover` pill slides to the active item (220 ms, `--ease`, off under reduced motion), also between the main group and Settings; the 2 px `--brand` bar sits on the active item itself.
+- **Collapse below 900 px.** The sidebar is forced to icons, so the collapse button, the `[` key and the palette action are not offered, and the stored choice is left alone.
+- **Not part of #364:** the page-enter animation (motion.md) and the Keyboard card in Settings (#366).
+
 ## Page anatomy
 
 1. **Header:** the page title (one per page) with one plain sentence on what the page is for; page actions on the right ("Scan again").

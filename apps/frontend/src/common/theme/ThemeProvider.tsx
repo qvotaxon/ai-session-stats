@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { ThemeContext, type Theme } from "./themeContext";
 
 const STORAGE_KEY = "si-theme";
@@ -17,16 +18,31 @@ const applyTheme = (theme: Theme) => {
   document.documentElement.classList.toggle("dark", dark);
 };
 
+/** Cross-fades through the View Transitions API where supported, and switches instantly under reduced motion. */
+const withCrossFade = (update: () => void) => {
+  const reducedMotion =
+    typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (typeof document.startViewTransition !== "function" || reducedMotion) {
+    update();
+    return;
+  }
+  document.startViewTransition(update);
+};
+
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [theme, setThemeState] = useState<Theme>(readStoredTheme);
 
   const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Storage unavailable (private mode): the choice simply lasts for this page view.
     }
+    withCrossFade(() => {
+      // The new look must be in the DOM when the callback returns, or the transition captures the old one.
+      flushSync(() => setThemeState(next));
+      applyTheme(next);
+    });
   }, []);
 
   useEffect(() => {

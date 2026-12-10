@@ -7,6 +7,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTheme } from "./useTheme";
 import type { Theme } from "./themeContext";
 
@@ -16,12 +17,17 @@ export const ThemeToggle = () => {
   const { theme, setTheme } = useTheme();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" aria-label="Change theme">
-          <Sun className="size-4 scale-100 dark:scale-0" aria-hidden />
-          <Moon className="absolute size-4 scale-0 dark:scale-100" aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon" aria-label="Change theme">
+              <Sun className="size-4 scale-100 dark:scale-0" aria-hidden />
+              <Moon className="absolute size-4 scale-0 dark:scale-100" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Theme</TooltipContent>
+      </Tooltip>
       <DropdownMenuContent align="end">
         <DropdownMenuRadioGroup value={theme} onValueChange={(value) => isTheme(value) && setTheme(value)}>
           <DropdownMenuRadioItem value="light">

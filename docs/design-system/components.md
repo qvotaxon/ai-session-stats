@@ -82,7 +82,7 @@ Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Us
 
 ## Switch — new, Radix `Switch`
 
-34 × 20 px; off: `--input` outline; on: `--primary` fill. Always in a settings row with a title (weight 500) and a one- or two-sentence description that says exactly what changes and what does not. Changing a switch saves at once and confirms with a toast.
+34 × 20 px, with a hit area of at least 24 px high (SC 2.5.8); off: `--input` outline; on: `--primary` fill. Always in a settings row with a title (weight 500) and a one- or two-sentence description that says exactly what changes and what does not. Changing a switch saves at once and confirms with a toast.
 
 ## Input and select — `input.tsx`, `select.tsx`
 
@@ -94,7 +94,7 @@ For icon-only buttons, truncated text and short explanations of a state. Appears
 
 ## Toast — `sonner.tsx`
 
-Bottom right, one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; longer when it carries an action. Never use a toast for an error the user must act on; show that inline.
+Bottom right, one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; 8 s when it carries an action. The timer pauses while the toast has hover or focus, and the toast is announced through a polite live region. Never use a toast for an error the user must act on; show that inline.
 
 ## Alert banner — `alert.tsx`
 

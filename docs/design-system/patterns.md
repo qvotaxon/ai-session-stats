@@ -52,6 +52,8 @@ Numbers in this app judge the user's own work, so they must be fair and never lo
 | Bad | `--destructive` | `OctagonAlert` | Hard going, failed, leftover, critical |
 | Info | `--brand` | `Info` | Explanations, recaps |
 
+These tokens are for text and icons on a plain surface. On a soft fill, such as a badge or banner, use the matching `-on-soft` token ([foundations.md](foundations.md#accent-and-status)).
+
 System status escalates in steps and disappears when it clears:
 
 1. Fine: nothing is shown outside its own page.
@@ -112,6 +114,6 @@ Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only 
 
 ## Privacy in the interface
 
-- Show prompt or response text only from the user's own transcript, only where a feature needs it, and never store it beyond what ADR-0008 and its successor allow.
+- Show prompt or response text only from the user's own transcript, only where a feature needs it, and never store it beyond what ADR-0017 allows; the usage snapshot store never holds it (ADR-0008).
 - Screenshots, examples and fixtures in the repository use made-up data: no real repository, client, employer or person names, no local paths.
 - Settings that read or send data say exactly what and where, and are off until the user turns them on.

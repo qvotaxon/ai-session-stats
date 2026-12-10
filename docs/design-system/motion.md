@@ -32,7 +32,7 @@ Nothing that blocks the user lasts longer than 250 ms.
 | Row exit | A row removed by an action | Fade out and slide 8 px right, then the list closes the gap |
 | New item | A row or item that just arrived | Its background fades from `--brand-soft` to transparent |
 | Theme switch | Light/dark toggle | A cross-fade through the View Transitions API where supported |
-| Live state | "Waiting on you" indicator | A slow pulse in `--warning` (1.8 s); the only looping animation besides loaders |
+| Live state | "Waiting on you" indicator | A slow pulse in `--warning`: two cycles of 1.8 s, then a static indicator (SC 2.2.2). Only loaders loop without end |
 
 Use the keyframes from `tw-animate-css` (already a dependency) where one fits, and add the rest once in `index.css`, not per component.
 

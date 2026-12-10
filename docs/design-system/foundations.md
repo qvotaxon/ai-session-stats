@@ -26,7 +26,7 @@ Neutrals are zinc with a faint cool tint. Surfaces step up in lightness in dark 
 
 | Token | Role | Dark | Light |
 |---|---|---|---|
-| `--foreground` | Primary text, values | `#f4f4f5` oklch(0.967 0 0) | `#18181b` oklch(0.210 0.006 285.9) |
+| `--foreground`, `--card-foreground`, `--popover-foreground`, `--secondary-foreground`, `--accent-foreground` | Primary text, values; the other four keep their names and take the same value | `#f4f4f5` oklch(0.967 0 0) | `#18181b` oklch(0.210 0.006 285.9) |
 | `--muted-foreground` | Secondary text, labels, inactive navigation | `#a1a1aa` oklch(0.712 0.013 286.1) | `#52525b` oklch(0.442 0.015 285.8) |
 | `--subtle-foreground` *new* | Meta text: timestamps, table headers, hints, shortcut keys | `#85858e` oklch(0.620 0.013 286.0) | `#6b6b74` oklch(0.531 0.014 285.9) |
 
@@ -57,7 +57,7 @@ The current `--accent` variable is shadcn's hover surface, not the brand colour;
 
 ### Providers
 
-Claude and Copilot each have a colour, used only as a small dot, a series colour or an icon tint, always next to the provider's name or in a legend. Never use a provider's logo.
+Claude and Copilot each have a colour, used only as a small dot, a series colour or an icon tint, always next to the provider's name or in a legend. Never use a provider's logo. The Claude colour is close to `--warning`, so neither colour may carry its meaning alone: a warning always has its icon and text, and one chart never uses both colours as series.
 
 | Token | Dark | Light |
 |---|---|---|
@@ -102,7 +102,7 @@ Text on a soft fill, measured over each of the three surfaces with the fill at i
 |---|---|---|---|
 | `--success-on-soft` on `--success-soft` | 4.5 | 8.0 | 5.7 |
 | `--warning-on-soft` on `--warning-soft` | 4.5 | 8.3 | 5.7 |
-| `--destructive-on-soft` on `--destructive-soft` | 4.5 | 5.4 | 6.5 |
+| `--destructive-on-soft` on `--destructive-soft` | 4.5 | 5.4 | 6.4 |
 | `--brand-on-soft` on `--brand-soft` | 4.5 | 7.6 | 6.0 |
 
 Indicators of a selected state (SC 1.4.11):
@@ -116,7 +116,7 @@ The design demo used lighter values for meta text, the light accent, light succe
 
 ## Typography
 
-- **Families:** `"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif` for the interface, with tabular figures and the alternates `cv11` and `ss01`; `"JetBrains Mono Variable", ui-monospace, Consolas, monospace` for code, paths, commands, file names, ids and formulas. The family names are the ones that `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` register; both packages are bundled with the app (see the decision in the [README](README.md#status-and-open-decisions)).
+- **Families:** `"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif` for the interface, with tabular figures (`tnum`); `"JetBrains Mono Variable", ui-monospace, Consolas, monospace` for code, paths, commands, file names, ids and formulas. The family names are the ones that `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` register; both packages are bundled with the app (see the decision in the [README](README.md#status-and-open-decisions)).
 - **Numbers:** always tabular (`font-variant-numeric: tabular-nums`) and right-aligned in tables.
 - **Weights:** 400 body, 500 labels, buttons and emphasis, 600 headings and key values. No other weights.
 
@@ -141,6 +141,8 @@ The base unit is 4 px. Common steps: 4, 6, 8, 10, 12, 16, 20, 24.
 | Table row height | 32 px | 40 px |
 | Control height (button, input, segmented) | 28 px | 32 px |
 | Small control height | 24 px | 24 px |
+
+Every pointer target is at least 24 × 24 px (SC 2.5.8). A control that looks smaller, such as the switch, gets a larger hit area. Links inside a sentence are exempt.
 
 Density is a user setting stored locally, applied as `data-density="compact"` or `"comfortable"` on the root element, which switches these variables.
 

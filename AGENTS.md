@@ -37,7 +37,7 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 1. Make a first commit and push it. An empty one is fine: `git commit --allow-empty -m "chore: start work on #<n>" -m "<your Co-Authored-By trailer>"`, then `git push -u origin HEAD`.
 2. Open a draft: `gh pr create --draft --base main --title "<type>: <summary>" --body-file <file>`. Never open a second pull request, also not after a stop.
 3. The title is a plain Conventional Commit with no `[ai-session-stats]` prefix; do not take the msdc-harness `create-pr` skill's title.
-4. The body starts with `Refs #<n>`, then one checkbox per plan step and one status line; other required content may follow. No `Generated with` line or other agent footer. Tick boxes and update the status line as you go (`gh pr edit <n> --body-file <file>`).
+4. The body starts with `Refs #<n>`, then one checkbox per plan step and one status line; other required content may follow. **The body is required to follow `.github/pull_request_template.md`**: start from that file and keep every section and every gate line (tick only gates that ran green on the branch's head commit; leave the rest unticked), keep the `Owner follow-up` line, and keep the `- [ ] Privacy (ADR-0017):` line and tick it (as not applicable, with a short reason, when the change touches no session data). CI's `pr-privacy` check fails a body without that line ticked, and a body you rewrite with `gh pr edit` must still contain all of it. No `Generated with` line or other agent footer. Tick boxes and update the status line as you go (`gh pr edit <n> --body-file <file>`).
 
 ### Commit and pull request type
 

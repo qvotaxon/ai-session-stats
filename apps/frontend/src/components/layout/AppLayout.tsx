@@ -9,7 +9,7 @@ import {
   useSingleKeyShortcuts,
 } from "@/common/preferences/preferences";
 import { useTheme } from "@/common/theme/useTheme";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { showToast } from "@/common/toast";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CommandPalette, type PaletteAction } from "./CommandPalette";
 import { ALL_NAV_ITEMS, resolveLocation } from "./navItems";
@@ -45,7 +45,14 @@ export const AppLayout = () => {
     setHelpOpen(true);
   };
   const toggleTheme = () => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
-  const toggleSidebar = () => setCollapsed(!storedCollapsed);
+  // Below 900 px the sidebar is forced to icons: nothing may rewrite the stored choice meanwhile.
+  const toggleSidebar = () => {
+    if (!narrow) setCollapsed(!storedCollapsed);
+  };
+  const changeSingleKey = (enabled: boolean) => {
+    setSingleKeyEnabled(enabled);
+    showToast("success", `Single-key shortcuts turned ${enabled ? "on" : "off"}.`);
+  };
 
   useGlobalShortcuts({
     singleKeyEnabled,
@@ -61,31 +68,35 @@ export const AppLayout = () => {
   });
 
   const actions: PaletteAction[] = [
-    { id: "theme", label: "Toggle light and dark theme", hint: "T", icon: SunMoon, run: toggleTheme },
+    { id: "theme", label: "Toggle light and dark theme", shortcut: "T", icon: SunMoon, run: toggleTheme },
     {
       id: "density",
       label: density === "compact" ? "Use comfortable density" : "Use compact density",
       icon: Rows3,
       run: () => setDensity(density === "compact" ? "comfortable" : "compact"),
     },
-    {
-      id: "sidebar",
-      label: storedCollapsed ? "Expand the sidebar" : "Collapse the sidebar",
-      hint: "[",
-      icon: storedCollapsed ? PanelLeftOpen : PanelLeftClose,
-      run: toggleSidebar,
-    },
-    { id: "help", label: "Show keyboard shortcuts", hint: "?", icon: Keyboard, run: openHelp },
+    ...(narrow
+      ? []
+      : [
+          {
+            id: "sidebar",
+            label: storedCollapsed ? "Expand the sidebar" : "Collapse the sidebar",
+            shortcut: "[",
+            icon: storedCollapsed ? PanelLeftOpen : PanelLeftClose,
+            run: toggleSidebar,
+          },
+        ]),
+    { id: "help", label: "Show keyboard shortcuts", shortcut: "?", icon: Keyboard, run: openHelp },
     {
       id: "single-key",
       label: singleKeyEnabled ? "Turn single-key shortcuts off" : "Turn single-key shortcuts on",
       icon: ToggleRight,
-      run: () => setSingleKeyEnabled(!singleKeyEnabled),
+      run: () => changeSingleKey(!singleKeyEnabled),
     },
   ];
 
   return (
-    <TooltipProvider>
+    <>
       <div className="flex h-screen overflow-hidden">
         <a
           href="#main-content"
@@ -98,6 +109,7 @@ export const AppLayout = () => {
           collapsed={storedCollapsed || narrow}
           onToggleCollapsed={toggleSidebar}
           showShortcutHints={singleKeyEnabled}
+          narrow={narrow}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar breadcrumb={breadcrumb} onOpenPalette={togglePalette} onOpenHelp={openHelp} />
@@ -107,14 +119,19 @@ export const AppLayout = () => {
             </div>
           </main>
         </div>
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} actions={actions} />
+        <CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          actions={actions}
+          showShortcuts={singleKeyEnabled}
+        />
         <ShortcutHelpDialog
           open={helpOpen}
           onOpenChange={setHelpOpen}
           singleKeyEnabled={singleKeyEnabled}
-          onSingleKeyChange={setSingleKeyEnabled}
+          onSingleKeyChange={changeSingleKey}
         />
       </div>
-    </TooltipProvider>
+    </>
   );
 };

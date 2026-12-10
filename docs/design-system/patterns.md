@@ -24,7 +24,9 @@ Rules:
 - **Child pages.** Changelog and Application log are children of Settings: reached from the Settings page and the command palette, shown with a "Settings / Changelog" breadcrumb, with Settings highlighted. They are not sidebar items.
 - **Local choices** are stored in `localStorage`: `si-theme`, `si-density`, `si-sidebar` (collapsed or expanded) and `si-single-key-shortcuts` (on or off). Below 900 px wide the sidebar shows icons only, whatever is stored.
 - **Palette.** Pages and actions are filtered in the browser; sessions come from the existing sessions list (search term, newest first), so the palette adds no endpoint. Without a query it shows pages, the latest sessions and actions.
-- **Sidebar indicator.** The active item shows the `--hover` pill and the 2 px `--brand` bar at once; the pill does not slide to the new item yet.
+- **Sidebar indicator.** One `--hover` pill slides to the active item (220 ms, `--ease`, off under reduced motion), also between the main group and Settings; the 2 px `--brand` bar sits on the active item itself.
+- **Collapse below 900 px.** The sidebar is forced to icons, so the collapse button, the `[` key and the palette action are not offered, and the stored choice is left alone.
+- **Not part of #364:** the page-enter animation (motion.md) and the Keyboard card in Settings (#366).
 
 ## Page anatomy
 

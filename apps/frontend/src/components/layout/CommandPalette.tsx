@@ -9,8 +9,8 @@ import { ALL_NAV_ITEMS, CHILD_PAGES } from "./navItems";
 export interface PaletteAction {
   id: string;
   label: string;
-  /** Shown on the right, for example the shortcut. */
-  hint?: string;
+  /** The key that runs the action, shown on the right while single-key shortcuts are on. */
+  shortcut?: string;
   icon: LucideIcon;
   run: () => void;
 }
@@ -21,7 +21,10 @@ interface Entry {
   id: string;
   group: GroupName;
   label: string;
+  /** Context shown on the right. */
   hint?: string;
+  /** Shown on the right only while single-key shortcuts are on. */
+  shortcut?: string;
   icon?: LucideIcon;
   /** Provider dot colour class, for sessions. */
   dot?: string;
@@ -44,10 +47,11 @@ const matches = (label: string, query: string) => label.toLowerCase().includes(q
 
 interface PaletteBodyProps {
   actions: PaletteAction[];
+  showShortcuts: boolean;
   close: () => void;
 }
 
-const PaletteBody = ({ actions, close }: PaletteBodyProps) => {
+const PaletteBody = ({ actions, showShortcuts, close }: PaletteBodyProps) => {
   const navigate = useNavigate();
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -63,7 +67,7 @@ const PaletteBody = ({ actions, close }: PaletteBodyProps) => {
         id: `page-${item.id}`,
         group: "Pages" as const,
         label: item.label,
-        hint: item.goKey ? `G ${item.goKey.toUpperCase()}` : undefined,
+        shortcut: item.goKey ? `G ${item.goKey.toUpperCase()}` : undefined,
         icon: item.icon,
         run: () => void navigate(item.target),
       })),
@@ -180,7 +184,9 @@ const PaletteBody = ({ actions, close }: PaletteBodyProps) => {
                       {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
                       {entry.dot && <span className={cn("ml-1 size-2 shrink-0 rounded-full", entry.dot)} aria-hidden />}
                       <span className="flex-1 truncate">{entry.label}</span>
-                      {entry.hint && <span className="text-[11px] text-subtle-foreground">{entry.hint}</span>}
+                      {(entry.hint ?? (showShortcuts ? entry.shortcut : undefined)) && (
+                        <span className="text-[11px] text-subtle-foreground">{entry.hint ?? entry.shortcut}</span>
+                      )}
                     </li>
                   );
                 })}
@@ -197,17 +203,18 @@ interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   actions: PaletteAction[];
+  showShortcuts: boolean;
 }
 
 /** Ctrl+K command palette on a Radix Dialog: pages, sessions and actions, driven by the arrow keys, Enter and Esc. */
-export const CommandPalette = ({ open, onOpenChange, actions }: CommandPaletteProps) => (
+export const CommandPalette = ({ open, onOpenChange, actions, showShortcuts }: CommandPaletteProps) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-w-xl overflow-hidden">
+    <DialogContent data-command-palette className="max-w-xl overflow-hidden">
       <DialogTitle className="sr-only">Command palette</DialogTitle>
       <DialogDescription className="sr-only">
         Type to search, use the arrow keys to choose, Enter to open and Esc to close.
       </DialogDescription>
-      <PaletteBody actions={actions} close={() => onOpenChange(false)} />
+      <PaletteBody actions={actions} showShortcuts={showShortcuts} close={() => onOpenChange(false)} />
     </DialogContent>
   </Dialog>
 );

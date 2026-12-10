@@ -25,9 +25,8 @@ describe("Application Log", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/settings");
     await screen.findByRole("heading", { name: "Settings", level: 1 });
-    expect(
-      within(screen.getByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: /log/i }),
-    ).toBeNull();
+    // Neither the main nor the system navigation (the whole sidebar) links the log.
+    expect(within(screen.getByRole("complementary")).queryByRole("link", { name: /log/i })).toBeNull();
 
     await user.click(screen.getByRole("link", { name: "Application log" }));
 

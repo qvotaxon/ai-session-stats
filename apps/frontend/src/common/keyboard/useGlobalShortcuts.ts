@@ -19,6 +19,14 @@ export interface GlobalShortcutHandlers {
 const inOverlay = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 
+/** True while a dialog other than the palette is open: the palette dialog is marked, so it may close itself. */
+const otherDialogOpen = () =>
+  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !== null;
+
+/** A Radix Select trigger keeps its typeahead keys. */
+const onSelectTrigger = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[role="combobox"]') !== null;
+
 /**
  * Global keyboard shortcuts of docs/design-system/patterns.md. Ctrl+K always works. Every single-key shortcut obeys
  * the preference, never fires in a text field and does not fire while an overlay has focus.
@@ -28,12 +36,14 @@ export const useGlobalShortcuts = (handlers: GlobalShortcutHandlers) => {
 
   const handle = useEffectEvent((event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      // A dialog never stacks on another dialog (docs/design-system/components.md).
+      if (otherDialogOpen()) return;
       event.preventDefault();
       handlers.onTogglePalette();
       return;
     }
     if (!handlers.singleKeyEnabled || event.defaultPrevented || event.repeat || hasModifier(event)) return;
-    if (isTextEntry(event.target) || inOverlay(event.target)) return;
+    if (isTextEntry(event.target) || onSelectTrigger(event.target) || inOverlay(event.target)) return;
 
     if (goPending.current !== undefined) {
       window.clearTimeout(goPending.current);

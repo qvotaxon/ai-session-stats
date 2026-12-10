@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Activity, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { NAV_GROUPS, SYSTEM_ITEMS, type NavItem } from "./navItems";
@@ -32,13 +32,14 @@ const NavLink = ({ item, active, collapsed, showHint }: NavLinkProps) => {
     <CollapsedTip collapsed={collapsed} label={item.label}>
       <Link
         {...item.target}
+        data-nav-id={item.id}
         aria-label={collapsed ? item.label : undefined}
         aria-current={active ? "page" : undefined}
         className={cn(
           "relative flex h-[30px] items-center gap-2 rounded-md px-2 text-[13px] transition-colors duration-[120ms] hover:bg-hover hover:text-foreground",
           RING,
           active
-            ? "bg-hover font-medium text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-brand"
+            ? "font-medium text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-brand"
             : "text-muted-foreground",
         )}
       >
@@ -54,24 +55,70 @@ const NavLink = ({ item, active, collapsed, showHint }: NavLinkProps) => {
   );
 };
 
+/**
+ * The `--hover` pill behind the active item. It slides to the item (220 ms, `--ease`; off under reduced motion) by
+ * moving to the item vertical position, so it also crosses from the main group to the system group.
+ */
+const usePill = (asideRef: RefObject<HTMLElement | null>, activeId: string | undefined, collapsed: boolean) => {
+  const pillRef = useRef<HTMLDivElement>(null);
+  const placed = useRef(false);
+
+  useLayoutEffect(() => {
+    const aside = asideRef.current;
+    const pill = pillRef.current;
+    if (!aside || !pill) return;
+    const link = activeId ? aside.querySelector<HTMLElement>(`[data-nav-id="${activeId}"]`) : null;
+    if (!link) {
+      pill.style.opacity = "0";
+      pill.dataset.activeId = "";
+      return;
+    }
+    const top = link.getBoundingClientRect().top - aside.getBoundingClientRect().top;
+    // The first placement must not slide in from the top.
+    if (!placed.current) pill.style.transition = "none";
+    pill.style.height = `${link.offsetHeight}px`;
+    pill.style.transform = `translateY(${top}px)`;
+    pill.style.opacity = "1";
+    pill.dataset.activeId = activeId ?? "";
+    if (!placed.current) {
+      void pill.offsetHeight;
+      pill.style.transition = "";
+      placed.current = true;
+    }
+  }, [asideRef, activeId, collapsed]);
+
+  return pillRef;
+};
+
 interface SidebarProps {
   activeId: string | undefined;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   /** Shortcut hints are shown only while global single-key shortcuts are on. */
   showShortcutHints: boolean;
+  /** Below 900 px the sidebar is forced to icons, so the collapse control is not offered. */
+  narrow: boolean;
 }
 
-export const Sidebar = ({ activeId, collapsed, onToggleCollapsed, showShortcutHints }: SidebarProps) => {
+export const Sidebar = ({ activeId, collapsed, onToggleCollapsed, showShortcutHints, narrow }: SidebarProps) => {
+  const asideRef = useRef<HTMLElement>(null);
+  const pillRef = usePill(asideRef, activeId, collapsed);
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const collapseLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
     <aside
+      ref={asideRef}
       className={cn(
-        "flex shrink-0 flex-col border-r bg-sidebar transition-[width] duration-[250ms] ease-(--ease)",
+        "relative flex shrink-0 flex-col border-r bg-sidebar transition-[width] duration-[250ms] ease-(--ease)",
         collapsed ? "w-14" : "w-56",
       )}
     >
+      <div
+        ref={pillRef}
+        data-testid="nav-pill"
+        aria-hidden
+        className="pointer-events-none absolute inset-x-2 top-0 rounded-md bg-hover opacity-0 transition-[transform,height,opacity] duration-[220ms] ease-(--ease) motion-reduce:transition-none"
+      />
       <div className="flex h-12 shrink-0 items-center px-2">
         <Link
           to="/"
@@ -118,25 +165,27 @@ export const Sidebar = ({ activeId, collapsed, onToggleCollapsed, showShortcutHi
             />
           ))}
         </nav>
-        <CollapsedTip collapsed={collapsed} label={collapseLabel}>
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            aria-label={collapseLabel}
-            className={cn(
-              "flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors duration-[120ms] hover:bg-hover hover:text-foreground",
-              RING,
-            )}
-          >
-            <CollapseIcon className="size-4 shrink-0" aria-hidden />
-            {!collapsed && <span className="flex-1 truncate text-left">Collapse</span>}
-            {!collapsed && showShortcutHints && (
-              <kbd className="font-mono text-[11px] font-normal text-subtle-foreground" aria-hidden>
-                [
-              </kbd>
-            )}
-          </button>
-        </CollapsedTip>
+        {!narrow && (
+          <CollapsedTip collapsed={collapsed} label={collapseLabel}>
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              aria-label={collapseLabel}
+              className={cn(
+                "flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors duration-[120ms] hover:bg-hover hover:text-foreground",
+                RING,
+              )}
+            >
+              <CollapseIcon className="size-4 shrink-0" aria-hidden />
+              {!collapsed && <span className="flex-1 truncate text-left">Collapse</span>}
+              {!collapsed && showShortcutHints && (
+                <kbd className="font-mono text-[11px] font-normal text-subtle-foreground" aria-hidden>
+                  [
+                </kbd>
+              )}
+            </button>
+          </CollapsedTip>
+        )}
       </div>
     </aside>
   );

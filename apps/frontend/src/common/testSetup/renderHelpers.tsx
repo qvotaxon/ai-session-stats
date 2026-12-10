@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ThemeProvider } from "@/common/theme/ThemeProvider";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { createTestRouter } from "@/routes/routes";
 
 export const createTestQueryClient = () =>
@@ -16,7 +17,9 @@ export const renderApp = (initialPath: string) => {
   const view = render(
     <ThemeProvider>
       <QueryClientProvider client={createTestQueryClient()}>
-        <RouterProvider router={router} />
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>,
   );

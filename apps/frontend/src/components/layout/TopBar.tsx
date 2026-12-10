@@ -24,8 +24,8 @@ export const TopBar = ({ breadcrumb, onOpenPalette, onOpenHelp, statusChip }: To
           const last = index === breadcrumb.length - 1;
           return (
             <Fragment key={part.label}>
-              {index > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle-foreground" aria-hidden />}
-              <li className="truncate">
+              <li className="flex items-center gap-1 truncate">
+                {index > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle-foreground" aria-hidden />}
                 {last || !part.target ? (
                   <span aria-current={last ? "page" : undefined} className="font-semibold text-foreground">
                     {part.label}

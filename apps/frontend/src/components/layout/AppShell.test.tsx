@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp as renderRoute } from "@/common/testSetup/renderHelpers";
+import { showToast } from "@/common/toast";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
 import { settingsApi } from "@/features/settings/api/settingsApi";
 
 vi.mock("@/features/sessions/api/sessionsApi", () => ({ sessionsApi: { list: vi.fn(), get: vi.fn() } }));
+vi.mock("@/common/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/features/settings/api/settingsApi", () => ({ settingsApi: { get: vi.fn() } }));
 vi.mock("../../../../../CHANGELOG.md?raw", () => ({ default: "# Changelog\n\n## [1.0.0] (2026-01-01)\n" }));
 
@@ -69,7 +71,7 @@ describe("app shell", () => {
       expect(
         within(screen.getByRole("navigation", { name: "System" })).getByRole("link", { name: /Settings/ }),
       ).toHaveAttribute("href", "/settings");
-      expect(within(nav()).queryByRole("link", { name: /Changelog|log/i })).toBeNull();
+      expect(within(screen.getByRole("complementary")).queryByRole("link", { name: /Changelog|log/i })).toBeNull();
     });
 
     it("marks the active item and keeps Settings highlighted on its child pages", async () => {
@@ -103,6 +105,46 @@ describe("app shell", () => {
     });
   });
 
+  it("slides the pill to the active item, and turns the slide off under reduced motion", async () => {
+    const user = userEvent.setup();
+    await renderApp("/changelog");
+    const pill = screen.getByTestId("nav-pill");
+    expect(pill).toHaveAttribute("data-active-id", "settings");
+    expect(pill).toHaveClass("transition-[transform,height,opacity]", "motion-reduce:transition-none");
+
+    await user.keyboard("gs");
+    await waitFor(() => expect(pill).toHaveAttribute("data-active-id", "sessions"));
+    expect(pill.style.transform).toMatch(/^translateY\(/);
+  });
+
+  describe("below 900 px", () => {
+    const narrowViewport = () =>
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (query) =>
+          ({
+            matches: query.includes("899"),
+            media: query,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          }) as unknown as MediaQueryList,
+      );
+
+    it("forces icons and offers no collapse control, key or action, so the stored choice is not rewritten", async () => {
+      const matchMedia = narrowViewport();
+      const user = userEvent.setup();
+      await renderApp("/changelog");
+
+      expect(within(nav()).queryByText("Evolve")).toBeNull();
+      expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
+      await user.keyboard("[[");
+      expect(window.localStorage.getItem("si-sidebar")).toBeNull();
+
+      const dialog = await openPalette(user);
+      expect(within(dialog).queryByRole("option", { name: /sidebar/i })).toBeNull();
+      matchMedia.mockRestore();
+    });
+  });
+
   describe("top bar", () => {
     it("holds the search, theme, density and shortcut help controls", async () => {
       await renderApp("/changelog");
@@ -110,6 +152,12 @@ describe("app shell", () => {
       expect(screen.getByRole("button", { name: "Change theme" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Change density" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+    });
+
+    it("keeps only list items inside the breadcrumb list", async () => {
+      await renderApp("/changelog");
+      const list = within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("list");
+      expect(Array.from(list.children).map((child) => child.tagName)).toEqual(["LI", "LI"]);
     });
 
     it("applies the stored density and changes it from the density menu", async () => {
@@ -175,6 +223,39 @@ describe("app shell", () => {
       await user.click(await within(dialog).findByRole("option", { name: /Beta session/ }));
 
       await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/b"));
+    });
+
+    it("does not stack the palette on another dialog, but toggles itself closed", async () => {
+      const user = userEvent.setup();
+      await renderApp("/changelog");
+      await user.keyboard("?");
+      await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
+
+      await user.keyboard("{Control>}k{/Control}");
+      expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+      expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      await openPalette(user);
+      await user.keyboard("{Control>}k{/Control}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("shows shortcut hints only while single-key shortcuts are on", async () => {
+      const user = userEvent.setup();
+      const { unmount } = await renderApp("/changelog");
+      const dialog = await openPalette(user);
+      expect(within(dialog).getByText("G H")).toBeInTheDocument();
+      expect(within(dialog).getAllByText("Settings", { selector: "span" }).length).toBeGreaterThan(0);
+      unmount();
+
+      window.localStorage.setItem("si-single-key-shortcuts", "off");
+      await renderApp("/changelog");
+      const offDialog = await openPalette(user);
+      expect(within(offDialog).queryByText("G H")).toBeNull();
+      // Context that is not a shortcut stays.
+      expect(within(offDialog).getAllByText("Settings", { selector: "span" }).length).toBeGreaterThan(0);
     });
 
     it("opens from the search button and runs an action", async () => {
@@ -286,6 +367,25 @@ describe("app shell", () => {
       await user.keyboard("{Escape}");
       await user.keyboard("t");
       await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
+    });
+
+    it("confirms the switch with a toast", async () => {
+      const user = userEvent.setup();
+      await renderApp("/changelog");
+      await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+      await user.click(await screen.findByRole("switch", { name: "Single-key shortcuts" }));
+
+      expect(vi.mocked(showToast)).toHaveBeenCalledWith("success", "Single-key shortcuts turned off.");
+    });
+
+    it("leave a focused select trigger to its own typeahead", async () => {
+      const user = userEvent.setup();
+      await renderApp("/sessions");
+      const trigger = await screen.findByRole("combobox", { name: "Filter by source" });
+      trigger.focus();
+
+      await user.keyboard("t");
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
     });
 
     it("are all listed in the help dialog", async () => {

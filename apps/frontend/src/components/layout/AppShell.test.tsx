@@ -117,15 +117,63 @@ describe("app shell", () => {
     expect(pill.style.transform).toMatch(/^translateY\(/);
   });
 
+  it("slides on a route change: the observer's first callback must not cancel the slide", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        callback: () => void;
+        constructor(callback: () => void) {
+          this.callback = callback;
+        }
+        observe() {
+          queueMicrotask(this.callback);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const user = userEvent.setup();
+      await renderApp("/changelog");
+      const pill = screen.getByTestId("nav-pill");
+      // Record every write to the pill's transition.
+      const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(pill.style), "transition");
+      const writes: string[] = [];
+      Object.defineProperty(pill.style, "transition", {
+        configurable: true,
+        get: () => descriptor?.get?.call(pill.style) as string,
+        set: (value: string) => {
+          writes.push(value);
+          descriptor?.set?.call(pill.style, value);
+        },
+      });
+
+      await user.keyboard("gs");
+      await waitFor(() => expect(pill).toHaveAttribute("data-active-id", "sessions"));
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(writes).not.toContain("none");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("moves the pill without sliding when the layout changes under it", async () => {
     const callbacks: Array<() => void> = [];
     vi.stubGlobal(
       "ResizeObserver",
       class {
+        callback: () => void;
         constructor(callback: () => void) {
+          this.callback = callback;
           callbacks.push(callback);
         }
-        observe() {}
+        observe() {
+          // Browsers deliver one initial callback for a newly observed element.
+          queueMicrotask(this.callback);
+        }
         unobserve() {}
         disconnect() {}
       },

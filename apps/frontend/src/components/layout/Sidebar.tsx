@@ -68,6 +68,8 @@ const usePill = (
 ) => {
   const pillRef = useRef<HTMLDivElement>(null);
   const placedFor = useRef<string | undefined | null>(null);
+  // The last applied target: a re-measure that finds the same target must not cancel a running slide.
+  const applied = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     const aside = asideRef.current;
@@ -79,9 +81,13 @@ const usePill = (
       if (!link) {
         pill.style.opacity = "0";
         pill.dataset.activeId = "";
+        applied.current = null;
         return;
       }
       const top = link.getBoundingClientRect().top - aside.getBoundingClientRect().top;
+      const target = `${top}/${link.offsetHeight}`;
+      if (!slide && target === applied.current) return;
+      applied.current = target;
       if (!slide) pill.style.transition = "none";
       pill.style.height = `${link.offsetHeight}px`;
       pill.style.transform = `translateY(${top}px)`;

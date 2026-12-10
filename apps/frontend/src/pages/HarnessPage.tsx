@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { Plug } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,13 +16,13 @@ const rate = (failed: number, total: number) =>
 const HarnessPage = () => {
   const query = useOverview();
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">MSDC harness</h1>
-        <p className="text-sm text-muted-foreground">
+    <div className="space-y-3">
+      <header>
+        <h1 className="text-[18px] font-semibold tracking-[-0.01em]">MSDC harness</h1>
+        <p className="text-muted-foreground">
           Compare observed versions and inspect the evidence behind potential regressions.
         </p>
-      </div>
+      </header>
       <HarnessInstallations />
       <Card>
         <CardHeader>
@@ -30,9 +31,11 @@ const HarnessPage = () => {
             All indexed history. Rows are separated by provider, harness version, and recorded CLI version.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-3">
           {query.isPending ? (
-            <p role="status">Loading harness evidence...</p>
+            <p role="status" className="text-xs text-muted-foreground">
+              Loading harness evidence...
+            </p>
           ) : query.isError ? (
             <QueryErrorAlert
               title="Could not load harness evidence"
@@ -41,7 +44,7 @@ const HarnessPage = () => {
             />
           ) : (
             <>
-              <p className="text-sm">
+              <p>
                 Session evidence: {formatInteger(query.data.sessionsWithVersionEvidence)} /{" "}
                 {formatInteger(query.data.totalSessions)}. Health-event attribution:{" "}
                 {formatInteger(query.data.attributedHealthEvents)} / {formatInteger(query.data.totalHealthEvents)}.{" "}
@@ -49,65 +52,71 @@ const HarnessPage = () => {
                 remain unattributed.
               </p>
               {query.data.harnessVersions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No harness-version evidence found. Unknown does not mean the harness was absent.
-                </p>
+                <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed p-6 text-center">
+                  <Plug className="size-5 text-subtle-foreground" aria-hidden />
+                  <p className="font-semibold">No harness versions recorded</p>
+                  <p className="text-muted-foreground">
+                    No harness-version evidence found. Unknown does not mean the harness was absent.
+                  </p>
+                </div>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Provider / CLI</TableHead>
-                      <TableHead>Harness</TableHead>
-                      <TableHead>Sessions</TableHead>
-                      <TableHead>Evidence records</TableHead>
-                      <TableHead>Tool failures</TableHead>
-                      <TableHead>Hook failures</TableHead>
-                      <TableHead>Supporting sessions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {query.data.harnessVersions.map((version) => (
-                      <TableRow key={`${version.source}-${version.version}-${version.cliVersion}`}>
-                        <TableCell>
-                          <SourceBadge source={version.source} />
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {version.cliVersion ?? "CLI version unknown"}
-                          </div>
-                        </TableCell>
-                        <TableCell className="font-medium">{version.version}</TableCell>
-                        <TableCell>{formatInteger(version.sessions)}</TableCell>
-                        <TableCell>
-                          {version.activations > 0
-                            ? `${version.activations} indirect activation records`
-                            : `${version.directInvocations} direct invocation records`}
-                        </TableCell>
-                        <TableCell>{rate(version.toolFailures, version.toolCalls)}</TableCell>
-                        <TableCell>{rate(version.hookFailures, version.hooks)}</TableCell>
-                        <TableCell>
-                          <details>
-                            <summary className="cursor-pointer">View sessions</summary>
-                            <div className="space-y-1 py-2">
-                              {version.sessionIds.map((id) => (
-                                <Link
-                                  key={id}
-                                  to="/sessions/$sessionId"
-                                  params={{ sessionId: id }}
-                                  className="block text-xs underline"
-                                >
-                                  {id}
-                                </Link>
-                              ))}
-                            </div>
-                          </details>
-                        </TableCell>
+                <div className="-mx-3 border-y">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Provider / CLI</TableHead>
+                        <TableHead>Harness</TableHead>
+                        <TableHead className="text-right">Sessions</TableHead>
+                        <TableHead>Evidence records</TableHead>
+                        <TableHead className="text-right">Tool failures</TableHead>
+                        <TableHead className="text-right">Hook failures</TableHead>
+                        <TableHead>Supporting sessions</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {query.data.harnessVersions.map((version) => (
+                        <TableRow key={`${version.source}-${version.version}-${version.cliVersion}`}>
+                          <TableCell>
+                            <SourceBadge source={version.source} />
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {version.cliVersion ?? "CLI version unknown"}
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-[11.5px] font-medium">{version.version}</TableCell>
+                          <TableCell className="text-right">{formatInteger(version.sessions)}</TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {version.activations > 0
+                              ? `${version.activations} indirect activation records`
+                              : `${version.directInvocations} direct invocation records`}
+                          </TableCell>
+                          <TableCell className="text-right">{rate(version.toolFailures, version.toolCalls)}</TableCell>
+                          <TableCell className="text-right">{rate(version.hookFailures, version.hooks)}</TableCell>
+                          <TableCell>
+                            <details>
+                              <summary className="cursor-pointer text-brand">View sessions</summary>
+                              <div className="space-y-1 py-2">
+                                {version.sessionIds.map((id) => (
+                                  <Link
+                                    key={id}
+                                    to="/sessions/$sessionId"
+                                    params={{ sessionId: id }}
+                                    className="block font-mono text-[11.5px] text-brand underline-offset-2 hover:underline"
+                                  >
+                                    {id}
+                                  </Link>
+                                ))}
+                              </div>
+                            </details>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               )}
             </>
           )}
-          <div className="space-y-2 text-sm text-muted-foreground">
+          <div className="space-y-2 text-xs text-muted-foreground">
             <p>
               Claude attribution is inferred from version-bearing SessionStart hook paths until the next recorded
               start/resume. A missing or ambiguous version resets attribution to unknown. Subagent activity is not

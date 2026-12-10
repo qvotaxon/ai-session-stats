@@ -124,3 +124,22 @@ it("says the CLI's configured provider receives the requests, for both CLIs", as
   expect(screen.queryByText(/only GitHub/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/never leaves your device/i)).not.toBeInTheDocument();
 });
+
+it("shows a failed analysis inline and runs it again with the same request", async () => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.analyze)
+    .mockRejectedValueOnce(new Error("The CLI timed out."))
+    .mockResolvedValueOnce({ sessionsScanned: 1, requestsAnalyzed: 3, sampled: false, opportunities: [] });
+  renderApp(`/evolve?sessionId=${sessionId}`);
+  await screen.findByRole("heading", { name: "Evolve" });
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Analyze" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The CLI timed out.");
+  expect(screen.getByRole("button", { name: "Analyze" })).toHaveAttribute("data-state", "failed");
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await screen.findByText(/Analyzed 3 requests/)).toBeInTheDocument();
+  expect(vi.mocked(evolveApi.analyze)).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(evolveApi.analyze).mock.calls[1]?.[0]).toEqual(vi.mocked(evolveApi.analyze).mock.calls[0]?.[0]);
+});

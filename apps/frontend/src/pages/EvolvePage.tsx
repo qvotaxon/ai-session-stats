@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
-import { Lightbulb } from "lucide-react";
+import { CircleAlert, Lightbulb } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,9 @@ import { evolveApi } from "@/features/evolve/evolveApi";
 import { PaginationBar } from "@/features/sessions/components/PaginationBar";
 import { useSessionsList } from "@/features/sessions/hooks/useSessions";
 
-const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs";
+const selectClass =
+  "h-(--control-height) w-full rounded-md border border-input bg-card px-2 text-[length:var(--font-size-base)] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50";
+const labelClass = "block space-y-1 text-xs font-medium";
 
 const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) => void }) => {
   const [search, setSearch] = useState("");
@@ -19,7 +21,7 @@ const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
 
   return (
     <div className="space-y-2">
-      <label className="block space-y-1 text-sm font-medium">
+      <label className={labelClass}>
         Search sessions
         <Input
           placeholder="Title, project, or session ID"
@@ -30,7 +32,7 @@ const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
           }}
         />
       </label>
-      <label className="block space-y-1 text-sm font-medium">
+      <label className={labelClass}>
         Session
         <select className={selectClass} value={id} onChange={(event) => onChange(event.target.value)}>
           <option value="">Select a session</option>
@@ -43,7 +45,7 @@ const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
         </select>
       </label>
       {query.isPending && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Loading sessions…
         </p>
       )}
@@ -64,7 +66,7 @@ const ProjectPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
   }
   return (
     <div className="space-y-2">
-      <label className="block space-y-1 text-sm font-medium">
+      <label className={labelClass}>
         Project
         <select className={selectClass} value={id} onChange={(event) => onChange(event.target.value)}>
           <option value="">Select a project</option>
@@ -78,7 +80,7 @@ const ProjectPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
         </select>
       </label>
       {query.isPending && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Loading projects…
         </p>
       )}
@@ -86,7 +88,7 @@ const ProjectPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
         <QueryErrorAlert title="Could not load projects" error={query.error} onRetry={() => void query.refetch()} />
       )}
       {query.data?.length === 0 && (
-        <p className="text-sm text-muted-foreground">No sessions have a recorded project folder.</p>
+        <p className="text-xs text-muted-foreground">No sessions have a recorded project folder.</p>
       )}
     </div>
   );
@@ -124,10 +126,10 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Evolve</h1>
-        <p className="text-sm text-muted-foreground">Find recurring requests that could become reusable skills.</p>
+        <h1 className="text-[18px] font-semibold tracking-[-0.01em]">Evolve</h1>
+        <p className="text-muted-foreground">Find recurring requests that could become reusable skills.</p>
       </header>
       <Card>
         <CardHeader>
@@ -138,8 +140,8 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
         </CardHeader>
         <CardContent>
           <form onSubmit={submit}>
-            <fieldset disabled={analysis.isPending} className="space-y-4">
-              <label className="block space-y-1 text-sm font-medium">
+            <fieldset disabled={analysis.isPending} className="space-y-3">
+              <label className={labelClass}>
                 Scope
                 <select
                   className={selectClass}
@@ -170,7 +172,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   }}
                 />
               )}
-              <label className="block space-y-1 text-sm font-medium">
+              <label className={labelClass}>
                 Local CLI
                 <select
                   className={selectClass}
@@ -186,7 +188,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 </select>
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-sm font-medium">
+                <label className={labelClass}>
                   From (optional)
                   <Input
                     type="datetime-local"
@@ -197,7 +199,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                     }}
                   />
                 </label>
-                <label className="space-y-1 text-sm font-medium">
+                <label className={labelClass}>
                   To (optional)
                   <Input
                     type="datetime-local"
@@ -209,10 +211,10 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   />
                 </label>
               </div>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Times are local and filter individual requests, not session start dates.
               </p>
-              <label className="flex items-start gap-2 text-sm">
+              <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
                   checked={consent}
@@ -220,7 +222,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                     setConsent(event.target.checked);
                     analysis.reset();
                   }}
-                  className="mt-1"
+                  className="mt-1 accent-primary"
                   aria-describedby="evolve-provider-remark"
                 />
                 <span>
@@ -230,40 +232,60 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   directly.
                 </span>
               </label>
-              <p id="evolve-provider-remark" className="text-sm text-muted-foreground">
+              <p id="evolve-provider-remark" className="text-xs text-muted-foreground">
                 Where the requests go depends on how the {cli === "claude" ? "Claude Code" : "GitHub Copilot"} CLI is
                 configured. By default it sends them to{" "}
                 {cli === "claude" ? "Anthropic's service" : "GitHub's Copilot service"}, but you or your organization
                 can configure it to use another AI provider. Session Insights does not check that configuration.
               </p>
               {invalidRange && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="flex items-center gap-1 text-xs text-destructive">
+                  <CircleAlert className="size-3.5" aria-hidden />
                   The start time must be on or before the end time.
                 </p>
               )}
-              <Button type="submit" disabled={!scopeId || !consent || invalidRange || analysis.isPending}>
-                <Lightbulb className="size-4" aria-hidden /> {analysis.isPending ? "Analyzing…" : "Analyze"}
-              </Button>
             </fieldset>
+            <div className="mt-3 space-y-2">
+              <Button
+                type="submit"
+                icon={<Lightbulb />}
+                state={analysis.isPending ? "busy" : analysis.isSuccess ? "done" : analysis.isError ? "failed" : "idle"}
+                disabled={!scopeId || !consent || invalidRange}
+              >
+                {analysis.isPending ? "Analyzing…" : analysis.isSuccess ? "Analyze again" : "Analyze"}
+              </Button>
+              {analysis.isError && (
+                <QueryErrorAlert
+                  title="Could not analyze skill opportunities"
+                  error={analysis.error}
+                  onRetry={() => {
+                    if (analysis.variables) analysis.mutate(analysis.variables);
+                  }}
+                />
+              )}
+            </div>
           </form>
         </CardContent>
       </Card>
-      {analysis.isError && <QueryErrorAlert title="Could not analyze skill opportunities" error={analysis.error} />}
       {analysis.data && (
         <section className="space-y-3" aria-labelledby="evolve-results">
-          <h2 id="evolve-results" className="text-lg font-semibold">
+          <h2 id="evolve-results" className="text-[13px] font-semibold">
             Skill opportunities
           </h2>
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-xs text-muted-foreground">
             Analyzed {analysis.data.requestsAnalyzed} requests from {analysis.data.sessionsScanned}{" "}
             {analysis.data.sessionsScanned === 1 ? "session" : "sessions"} using the local CLI.
             {analysis.data.sampled ? " The most recent requests were sampled." : ""}
           </p>
           {analysis.data.opportunities.length === 0 && (
-            <p className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-              No repeated task patterns were strong enough to turn into a skill. Try a wider range or analyze a whole
-              project.
-            </p>
+            <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed p-6 text-center">
+              <Lightbulb className="size-5 text-subtle-foreground" aria-hidden />
+              <p className="font-semibold">No skill opportunities found</p>
+              <p className="text-muted-foreground">
+                No repeated task patterns were strong enough to turn into a skill. Try a wider range or analyze a whole
+                project.
+              </p>
+            </div>
           )}
           {analysis.data.opportunities.map((opportunity) => (
             <Card key={opportunity.id}>
@@ -274,21 +296,21 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   {opportunity.sessionCount === 1 ? "session" : "sessions"}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3 text-sm">
+              <CardContent className="space-y-3">
                 <p>{opportunity.outline}</p>
                 <div>
-                  <h3 className="font-medium">Suggested skill</h3>
-                  <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-md border bg-muted p-3 font-mono text-xs">
+                  <h3 className="text-xs font-medium text-subtle-foreground">Suggested skill</h3>
+                  <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-md border bg-muted p-3 font-mono text-[11.5px]">
                     {opportunity.instructions}
                   </pre>
                 </div>
                 <div>
-                  <h3 className="font-medium">Supporting sessions</h3>
-                  <ul className="list-disc space-y-1 pl-5">
+                  <h3 className="text-xs font-medium text-subtle-foreground">Supporting sessions</h3>
+                  <ul className="mt-1 list-disc space-y-1 pl-5">
                     {opportunity.evidence.map((entry) => (
                       <li key={entry.sessionId}>
                         <Link
-                          className="break-words underline"
+                          className="break-words text-brand underline-offset-2 hover:underline"
                           to="/sessions/$sessionId"
                           params={{ sessionId: entry.sessionId }}
                         >
@@ -299,7 +321,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                     ))}
                   </ul>
                   {opportunity.sessionCount > opportunity.evidence.length && (
-                    <p className="mt-1 text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       Showing the top {opportunity.evidence.length} supporting sessions.
                     </p>
                   )}

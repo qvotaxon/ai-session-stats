@@ -192,6 +192,49 @@
     animation: si-progress 1s var(--ease) infinite;
 }
 
+/* Button states: done draws its check and pulses once, failed shakes once (docs/design-system/motion.md). */
+@keyframes si-draw {
+    from {
+        stroke-dashoffset: 24;
+    }
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes si-pulse {
+    0% {
+        box-shadow: 0 0 0 0 color-mix(in oklab, var(--success) 45%, transparent);
+    }
+    100% {
+        box-shadow: 0 0 0 6px transparent;
+    }
+}
+
+@keyframes si-shake {
+    20%,
+    60% {
+        transform: translateX(-3px);
+    }
+    40%,
+    80% {
+        transform: translateX(3px);
+    }
+}
+
+.si-check path {
+    stroke-dasharray: 24;
+    animation: si-draw 300ms var(--ease) both;
+}
+
+.si-pulse {
+    animation: si-pulse 700ms ease-out 1;
+}
+
+.si-shake {
+    animation: si-shake 350ms ease-in-out 1;
+}
+
 /* The theme switch cross-fades through the View Transitions API. */
 ::view-transition-old(root),
 ::view-transition-new(root) {

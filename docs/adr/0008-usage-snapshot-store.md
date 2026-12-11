@@ -240,7 +240,7 @@ transcripts.
 
 ## Amendment 2026-12-11: record kinds beyond metric contributions are stored as ADR-0021 decides (#248)
 
-ADR-0021 amends this record and does not supersede it. The monthly JSON-lines files decided above stay the store for metric contributions, and ADR-0021 adds per-prompt contributions to them. User-entered, derived and machine records go in a SQLite database, which ADR-0021 proposes and whose packages the owner approved for that design on 2026-12-11 (they are added only when ADR-0021 is implemented). The "Never stored" list above is updated by ADR-0021 (repository names and file or folder names only after consent). This ADR's status is unchanged.
+ADR-0021 amends this record and does not supersede it. The monthly JSON-lines files decided above stay the store for metric contributions, and ADR-0021 adds per-prompt contributions to them. User-entered, derived and machine records go in a SQLite database, which ADR-0021 decides and whose packages the owner approved for that design on 2026-12-11 (they are added only when ADR-0021 is implemented). The "Never stored" list above is updated by ADR-0021 (repository names and file or folder names only after consent). This ADR's status is unchanged.
 
 Two changes to the files decided above, both proposed in ADR-0021 and in effect now that ADR-0021 is accepted:
 

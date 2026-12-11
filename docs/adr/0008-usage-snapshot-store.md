@@ -240,4 +240,11 @@ transcripts.
 
 ## Amendment 2026-12-11: record kinds beyond metric contributions are stored as ADR-0021 decides (#248)
 
-ADR-0021 amends this record and does not supersede it. The monthly JSON-lines files decided above stay the store for metric contributions, and ADR-0021 adds per-prompt contributions to them. User-entered, derived and machine records go in a SQLite database, which ADR-0021 proposes and which needs the owner's approval of the package. The "Never stored" list above is updated by ADR-0021 (repository names and file or folder names only after consent). This ADR's status is unchanged.
+ADR-0021 amends this record and does not supersede it. The monthly JSON-lines files decided above stay the store for metric contributions, and ADR-0021 adds per-prompt contributions to them. User-entered, derived and machine records go in a SQLite database, which ADR-0021 proposes and which needs the owner's approval of the packages. The "Never stored" list above is updated by ADR-0021 (repository names and file or folder names only after consent). This ADR's status is unchanged.
+
+Two changes to the files decided above, both proposed in ADR-0021 and taking effect only if it is accepted:
+
+- Retention. The per-prompt rows ADR-0021 adds to the month files are removed after a retention period (proposed: 12 months). The statement above that no time-based auto-deletion is added then holds only for the metric contribution rows, which stay until cleared.
+- Settings delete. Besides the clear action above, which deletes the whole `snapshots/` directory, Settings can delete the rows of one record kind. That rewrites the month files without those rows, using the same temp-and-replace write.
+
+The original text, status and decision above are otherwise untouched.

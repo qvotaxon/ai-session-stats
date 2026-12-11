@@ -6,7 +6,7 @@ Proposed (2026-12-11). Becomes Accepted only when the owner accepts it; it also 
 
 ## Prologue (Summary)
 
-In the context of the developer-insights epic (#247), which must store per-prompt records, mutable user-entered data, derived records that refer to each other and machine records next to the metric contributions of ADR-0008, facing crash safety for a Scheduled Task that can be killed mid-write, transactional updates across related records, schema evolution, and the privacy limits of ADR-0017, we decided for a hybrid in which ADR-0008's monthly JSON-lines files keep the immutable metric records (now including per-prompt records) and one SQLite database through `Microsoft.Data.Sqlite` holds the user-entered, derived and machine records, with free text encrypted per field for the Windows user, every record kind carrying a stated retention and a Settings action that deletes it, to achieve atomic updates, versioned migrations and a deletable, minimal footprint of personal data without changing the part of ADR-0008 that already fits, accepting one new package with a native asset (owner approval pending), two stores to explain and to delete together, and a database that is not human-readable.
+In the context of the developer-insights epic (#247), which must store per-prompt records, mutable user-entered data, derived records that refer to each other and machine records next to the metric contributions of ADR-0008, facing crash safety for a Scheduled Task that can be killed mid-write, transactional updates across related records, schema evolution, and the privacy limits of ADR-0017, we decided for a hybrid in which ADR-0008's monthly JSON-lines files keep the immutable metric records (now including per-prompt records) and one SQLite database through `Microsoft.Data.Sqlite` holds the user-entered, derived and machine records, with free text encrypted per field for the Windows user, every record kind carrying a stated retention and a Settings action that deletes it, to achieve atomic updates, versioned migrations and a deletable, minimal footprint of personal data without changing the part of ADR-0008 that already fits, accepting two new packages whose approval is pending (`Microsoft.Data.Sqlite`, which brings the `SQLitePCLRaw.bundle_e_sqlite3` native bundle by default, and `System.Security.Cryptography.ProtectedData` for DPAPI), a lawful basis that is still an owner decision, two stores to explain and to delete together, and a database that is not human-readable.
 
 ## Discussion (Context)
 
@@ -23,7 +23,7 @@ Hard rules that bind every option (ADR-0017): full GDPR (AVG) compliance and own
 
 Criteria: crash safety, transactional updates across related records, schema evolution, the query needs of the epic (group by prompt, session, repository, week, task type and later harness version), size after one year, backup and uninstall behaviour, inspectability, and package approval.
 
-Non-goals: this ADR implements nothing (#69 and #252 do), adds no package, and decides no lawful basis for a specific later feature beyond the rules below.
+Non-goals: this ADR implements nothing (#69 and #252 do), adds no package, and decides no lawful basis; it names the open question (see the ADR-0017 item below).
 
 ### Storage options
 
@@ -52,12 +52,12 @@ Non-goals: this ADR implements nothing (#69 and #252 do), adds no package, and d
 #### 3. Hybrid: SQLite for user-entered, derived and machine data, JSON-lines for metric contributions
 
 - Takes the transactional and migration properties where the epic needs them and keeps ADR-0008 where it already fits.
-- Costs the package of option 2 and two stores to explain, back up and delete together.
+- Costs the package of option 2 (plus the DPAPI package of the privacy decision) and two stores to explain, back up and delete together.
 - Chosen. See the decision.
 
 #### Where a record lives when it fits both
 
-Per-prompt records are immutable measurements read from transcripts (context size, timing, flags), re-derivable while the transcript exists, and keyed by source identity. They are metric contributions, so they go in the JSON-lines files (a new contribution kind with its own identity), not in the database. Derived records that refer to them hold the prompt's identity, not a foreign key; that reference is checked in code, and a derived record whose source row is gone is rebuilt or dropped, never kept as an orphan.
+Per-prompt records are immutable measurements read from transcripts (context size, timing, flags), re-derivable while the transcript exists, and keyed by source identity. They are stored like metric contributions, in the JSON-lines files, as a separate kind with its own identity and its own retention, not in the database. Derived records that refer to them hold the prompt's identity, not a foreign key; that reference is checked in code, and a derived record whose source row is gone is rebuilt or dropped, never kept as an orphan.
 
 ### Privacy options
 
@@ -66,7 +66,7 @@ Each question below has options considered and the reason the others lost.
 - **Repository display names after transcripts are pruned.** (a) A local map from repository hash to display name, kept in the database with consent. (b) Names are lost with the transcripts and pages show the hash. (c) Names derived live only while the source exists. (b) and (c) lost because a trend page that shows an opaque hash for last quarter's work is not usable, and (a) can be switched off and deleted. A repository name can still be personal or confidential (a customer name), hence consent and deletion.
 - **Repository-relative file paths and the file and folder names on the This machine page.** (a) Stored with consent. (b) Never stored, shown only while the source exists. (c) Stored always. (c) lost on minimisation. (a) alone lost because the default must not keep names. The choice is (b) by default and (a) when the user gives a separate consent; absolute paths are never stored in either case.
 - **Free text the user writes (findings, end-of-session reports).** (a) Stored as is under the user-only access of the data root. (b) Encrypted per field with DPAPI, current-user scope. (c) Not stored, shown once. (c) lost because the epic's purpose is to keep them. (a) lost because the file is readable by anything that runs as the user and by any copy of the file, including a backup taken to another machine, and the text can hold secrets or customer information (#354). (b) is chosen. DPAPI does not stop other processes of the same Windows user, and an encrypted field cannot be searched in SQL; both are accepted.
-- **Retention and "delete my data".** (a) Keep everything forever, as ADR-0008 does for metrics. (b) A stated retention per kind plus a Settings action per kind and for all. (a) lost for everything except the metric contributions ADR-0008 already covers, because storage limitation applies to the new kinds, which are more granular.
+- **Retention and "delete my data".** (a) Keep everything forever, as ADR-0008 does for metrics. (b) A stated retention per kind plus a Settings action per kind and for all. (a) lost for everything except the per-session metric contribution rows ADR-0008 already covers (their keep-forever default stays), because storage limitation applies to the new kinds, which are more granular.
 
 ## Solution (Decision)
 
@@ -82,15 +82,15 @@ What we will do:
 | Kind | Store | Identity | Mutability | Retention (proposed) |
 |---|---|---|---|---|
 | Metric contribution (ADR-0008) | JSON-lines | source, session id, contribution id | revised only as ADR-0008 says | keep until cleared (ADR-0008) |
-| Per-prompt | JSON-lines | source, session id, prompt id (source-provided) | immutable; revised only by a trustworthy re-read | 12 months, then removed; the per-session contributions stay > TODO: confirm |
+| Per-prompt (stored like contributions, a separate kind) | JSON-lines | source, session id, prompt id (source-provided) | immutable; revised only by a trustworthy re-read | 12 months, then removed; the metric contribution rows stay > TODO: confirm. This time-based removal and the per-kind delete are changes to ADR-0008, recorded in its amendment |
 | Per-session | JSON-lines | source, session id | derived from contributions at read time | follows the contributions |
 | Repository | database | salted repository hash (the ADR-0008 salt) | display name editable and removable | until the user removes it or withdraws the consent; a repository with no record left in any kind is removed |
 | User-entered (ratings, findings, reports, recommendation states, dismissed items, thresholds) | database | generated opaque id | mutable | until the user deletes it; free text encrypted per field |
 | Consent | database | consent kind | mutable; keeps the date given and withdrawn | until the data root is deleted; withdrawing deletes what it covered |
 | Derived (classification labels, layered reports, effect measurements) | database | opaque id plus the identities of the records it derives from | rebuilt when its sources change | removed with its sources; never outlives them |
-| Machine: disk scan results | database | scan id | replaced by the next scan | latest scan only |
-| Machine: alert incidents and snooze state | database | incident id | snooze mutable | 90 days after the incident ends > TODO: confirm |
-| Machine: cleanup audit log | database | append-only entry id | immutable; only retention removes | 12 months > TODO: confirm |
+| Machine: disk scan results | database | scan id | replaced by the next scan | latest scan only. Without the file-and-folder consent: sizes, counts and category totals, no names. With it: names too |
+| Machine: alert incidents and snooze state | database | incident id | snooze mutable | 90 days after the incident ends > TODO: confirm. Holds the alert kind, times, the measured value, the threshold and the snooze state; never file or folder names |
+| Machine: cleanup audit log | database | entry id | not edited by the app; changed only by the user's Settings delete, by withdrawing the file-and-folder consent (which clears the names in its entries, not the entries) and by retention | 12 months > TODO: confirm. Without the consent: action kind, time, item count, bytes freed and outcome, no names. With it: names too |
 
 5. **Back-fill of per-prompt records**, on first run and whenever the transcripts change: the same rule as ADR-0008. Identity is the source's own stable prompt id; never a line offset, mutable attribution or a hash of prompt text. Only transcripts still present are read; a prompt whose identity or completeness cannot be established is not back-filled and the coverage limit is shown, not hidden. Back-fill is idempotent: a re-run after a crash adds nothing twice. It never reads or overwrites user-entered records. After a back-fill, derived records are rebuilt from their sources.
 6. **Privacy, by kind.**
@@ -99,11 +99,11 @@ What we will do:
    - Settings gets, per record kind and for all kinds together, **delete** (removes the database rows and the JSON-lines rows of that kind) and **export** (the user's own records as readable JSON, for access and portability, since the database itself is not human-readable). Deleting everything removes `snapshots/`, `insights.db` with its `-wal` and `-shm` files, and the salt. The uninstaller still removes the whole data root.
    - Retention in the table is enforced by a purge at start-up and once a day while the server runs; the purge is itself written to no log that holds record content.
 7. **Never stored (updates the list in ADR-0008).** Still never: prompt or response text, tool arguments or tool output, file contents, session recaps, message content, usernames, machine identifiers, git remote URLs, absolute file paths, and Claude or Copilot credentials or balances. Changed: repository display names and repository-relative or machine file and folder names may be stored, only after the matching consent above, and the text the user writes in the app is stored encrypted as the one kind of free text. ADR-0008's rule against project names and file paths is replaced by this consent rule for the data it covers.
-8. **ADR-0017.** Only the running user's own session data is read, derived and stored; no kind holds another person's data, and nothing leaves the machine. Lawful basis is the user's own use of their own data on their own account; the consents above cover the optional names. Data minimisation is the default of the "never stored" list, purpose limitation is the per-kind table, storage limitation is the retention column, transparency is the Settings view of what each kind holds, and access, deletion and portability are the export and delete actions.
+8. **ADR-0017.** Only the running user's own session data is read, derived and stored; no kind holds another person's data, and nothing leaves the machine. The lawful basis under Art. 6(1) GDPR is **not settled by this ADR**: > TODO: confirm. The owner chooses it per record kind. The consents above are a design for the optional names only, not a conclusion about the basis for the rest. Free text the user writes can name third parties or hold customer information (the case ADR-0017 names), which the user's own account does not make lawful; how that is handled is an owner decision (see Follow-ups). Data minimisation is the default of the "never stored" list, purpose limitation is the per-kind table, storage limitation is the retention column, transparency is the Settings view of what each kind holds, and access, deletion and portability are the export and delete actions.
 
 What we will not do:
 
-- Add the package in this pull request or before the owner approves it. If the owner refuses it, this ADR falls back to option 1 with a temp-and-replace write for every JSON store, and the multi-record updates of the epic need a new decision.
+- Add either package in this pull request or before the owner approves it. If the owner refuses it, this ADR falls back to option 1 with a temp-and-replace write for every JSON store, and the multi-record updates of the epic need a new decision.
 - Store user-entered or derived data in the JSON-lines files, or per-prompt data in the database.
 - Move a record between months; ADR-0008's open item on a cross-month recovery protocol stays open and is not decided here.
 - Store anything on the "never stored" list, or read any other person's data.
@@ -113,20 +113,20 @@ What we will not do:
 Positive:
 
 - Related, mutable records change atomically and migrate by version; a kill mid-write leaves the last committed state.
-- The part of ADR-0008 that already fits (immutable, re-derivable contributions, readable files, corruption confined to a month) is unchanged.
+- ADR-0008's decision for metric contributions (immutable, re-derivable rows, readable files, corruption confined to a month) is kept; only the retention and delete behaviour of the month files changes, as the amendment to ADR-0008 records.
 - Every record kind has an identity, mutability, retention and a delete and export action, so the GDPR rights are testable per kind.
 - Names and free text, the likeliest personal or confidential data, are optional, consented or encrypted, and deletable.
 
 Negative:
 
-- One new package and a native asset in a self-contained `win-x64` publish. Owner: the repository owner decides on approval. Trigger: before #252 starts.
+- Two new packages: `Microsoft.Data.Sqlite`, which brings the `SQLitePCLRaw.bundle_e_sqlite3` native bundle by default (Microsoft Learn, "Custom SQLite versions"), and `System.Security.Cryptography.ProtectedData` (Microsoft Learn, "How to use data protection": on .NET the sample needs that NuGet package). Both ship in the self-contained `win-x64` publish. Owner: the repository owner decides on approval. Trigger: before #252 starts.
 - Two stores to keep consistent and to delete together; derived records reference per-prompt rows by identity, not by a foreign key.
 - The database is not human-readable and its `-wal` and `-shm` files must travel with it. The export action is the inspectability substitute.
 - DPAPI encryption ties free text to the Windows user and profile: it is lost on a profile change, and it is not searchable. Backup is not decided: > TODO: confirm whether the app offers a backup, and how it treats the encrypted fields.
-- Whether `System.Security.Cryptography.ProtectedData` needs a further package is unchecked: > TODO: confirm. If it does, that needs approval too.
+- DPAPI needs the `System.Security.Cryptography.ProtectedData` package: Microsoft Learn shows it as required on .NET, and the backend projects reference only `Microsoft.AspNetCore.App`. The `Microsoft.WindowsDesktop.App` framework is not referenced. Not yet checked: > TODO: confirm that the package is not already in the dependency graph.
 
 Follow-ups:
 
-- Owner decisions needed to accept: the package; the retention numbers marked above; encryption of free text (and whether the owner prefers as-is plus the user-only ACL); consent default for names; and the open ADR-0008 items (salt recoverability, cross-month move). Owner: the repository owner. Trigger: before #252 starts.
+- Owner decisions needed to accept: the two packages (`Microsoft.Data.Sqlite` with its native bundle, and `System.Security.Cryptography.ProtectedData`); the lawful basis under Art. 6(1) GDPR per record kind, and how free text that names third parties or holds customer information is handled (> TODO: confirm); the retention numbers marked above; encryption of free text (and whether the owner prefers as-is plus the user-only ACL); consent default for names; and the open ADR-0008 items (salt recoverability, cross-month move). Owner: the repository owner. Trigger: before #252 starts.
 - Measure the `win-x64` publish size with the package and the data size after a representative year. Owner: whoever implements #252. Trigger: first draft of #252.
 - Revisit this ADR if a shared or multi-user deployment is ever wanted; ADR-0017 rules it out until a new ADR says otherwise.

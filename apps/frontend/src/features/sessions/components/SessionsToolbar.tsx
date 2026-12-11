@@ -52,13 +52,14 @@ export const SessionsToolbar = ({
   children,
 }: SessionsToolbarProps) => {
   const [draft, setDraft] = useState(search);
-  // The box follows the URL whenever the URL changes from outside the user's own edit. Not while they are typing (their
-  // pending edit wins), not for the echo of a value this box sent (`sent`, oldest first, in flight), and not during
-  // IME composition: that change waits in `deferred` and shows when the composition ends.
-  const [typing, setTyping] = useState(false);
+  // The box follows the URL whenever it changes from outside (Back, Forward, a link): that drops a pending edit and
+  // cancels its debounce, so the user's Back is never undone. Two exceptions: the echo of a value this box sent
+  // (`sent`, oldest first, in flight) is ignored, and during IME composition the outside change waits in `deferred`
+  // and shows when the composition ends.
   const [composing, setComposing] = useState(false);
   const [deferred, setDeferred] = useState<string | null>(null);
   const [sent, setSent] = useState<string[]>([]);
+  const [outside, setOutside] = useState(0);
   const [seen, setSeen] = useState(search);
   const latest = useRef(search);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -67,21 +68,23 @@ export const SessionsToolbar = ({
     latest.current = search;
   }, [search]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => clearTimeout(timer.current), [outside]);
 
   if (search !== seen) {
     setSeen(search);
     const echo = sent.indexOf(search);
     if (echo >= 0) setSent(sent.slice(echo + 1));
-    else if (composing) setDeferred(search);
-    else if (!typing) setDraft(search);
+    else {
+      setOutside(outside + 1);
+      if (composing) setDeferred(search);
+      else setDraft(search);
+    }
   }
 
   const handleSearchInput = (value: string) => {
     setDraft(value);
-    setTyping(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      setTyping(false);
       // Sending what the URL already holds changes nothing and would leave a stale entry in `sent`.
       if (value === latest.current) return;
       setSent((queue) => [...queue, value]);
@@ -93,7 +96,6 @@ export const SessionsToolbar = ({
     setComposing(false);
     if (deferred === null) return;
     clearTimeout(timer.current);
-    setTyping(false);
     setDraft(deferred);
     setDeferred(null);
   };

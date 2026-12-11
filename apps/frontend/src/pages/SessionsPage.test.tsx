@@ -163,6 +163,26 @@ describe("SessionsPage", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
+  it("shows the search from the URL in the box after Back during typing, and keeps it there", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/sessions");
+    const box = await screen.findByRole("searchbox", { name: "Search sessions" });
+
+    await user.type(box, "zeta");
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "zeta" }));
+    // The echo of our own change must not rewrite what is typed meanwhile.
+    await user.type(box, "x");
+    expect(box).toHaveValue("zetax");
+
+    router.history.back();
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "" }));
+    await waitFor(() => expect(box).toHaveValue(""));
+    // The pending edit must not come back after the debounce time.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(router.state.location.search).toMatchObject({ search: "" });
+    expect(box).toHaveValue("");
+  });
+
   it("shows the search from the URL in the box after Back, without fighting the typing", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/sessions");

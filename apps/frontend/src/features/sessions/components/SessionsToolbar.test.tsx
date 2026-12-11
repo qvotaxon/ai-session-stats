@@ -63,13 +63,16 @@ describe("SessionsToolbar search box", () => {
     expect(box).toHaveValue("zeta");
   });
 
-  it("lets the user's pending edit win over a change from outside", async () => {
-    const { box, type, urlBecomes } = setup();
+  it("replaces a pending edit by a change from outside and cancels its debounce", async () => {
+    const { box, type, urlBecomes, debounce, onSearchChange } = setup();
 
     type("x");
     urlBecomes("other");
 
-    expect(box).toHaveValue("x");
+    expect(box).toHaveValue("other");
+    await debounce();
+    expect(onSearchChange).not.toHaveBeenCalled();
+    expect(box).toHaveValue("other");
   });
 
   it("shows a change from outside after IME composition ends, not during it", () => {

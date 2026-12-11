@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-11). Becomes Accepted only when the owner accepts it. On 2026-12-11 the owner answered the open decisions in the session; they are recorded below as the owner's decisions, not as verified facts or legal conclusions.
+Proposed (2026-12-11). Becomes Accepted only when the owner accepts it; no privacy review or legal check was done, see item 8 of the decision.
 
 ## Prologue (Summary)
 
@@ -133,7 +133,7 @@ Negative:
 
 Follow-ups:
 
-- Decided by the owner on 2026-12-11 and recorded above, no longer open: approval of both packages for this design, DPAPI `CurrentUser` encryption of free text, the retention numbers, consent opt-in with default off (for now), and the lawful basis (consent for the optional data, legitimate interest for the core metrics). Not decided by anyone with privacy expertise: no privacy review or legal check was done.
+- Decided by the owner on 2026-12-11 and recorded above (the owner's answers in the session, not verified facts or legal conclusions): approval of both packages for this design, DPAPI `CurrentUser` encryption of free text, the retention numbers, and consent opt-in with default off (for now). The lawful basis is chosen by the owner (consent for the optional data, legitimate interest for the core metrics); reliance on legitimate interest is pending follow-up (1) below. Not decided by anyone with privacy expertise: no privacy review or legal check was done.
 - Still open: (1) confirm the draft legitimate-interest assessment, and who the controller is. Owner: the repository owner. Trigger: before the ADR is accepted. (2) Third-party or customer data typed into free text. Owner: the repository owner. Trigger: before #252 builds the free-text entry. (3) Whether the app offers a backup and how it treats encrypted fields. Owner: the repository owner. Trigger: before #252 builds export or backup. (4) ADR-0008's open items, salt recoverability and moves across months. Owner: the repository owner. Trigger: before #69 or #252 starts. (5) A test in #252 that a deleted name cannot be found in `insights.db` or its `-wal` after `secure_delete`, a checkpoint and `VACUUM`, and that the `VACUUM` cost is acceptable. Owner: whoever implements #252. Trigger: the delete feature.
 - Measure the `win-x64` publish size with both packages and the data size after a representative year. Owner: whoever implements #252. Trigger: first draft of #252.
 - Revisit this ADR if a shared or multi-user deployment is ever wanted; ADR-0017 rules it out until a new ADR says otherwise.

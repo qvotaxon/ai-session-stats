@@ -2,14 +2,14 @@ import { Activity, Database, Hash, Wrench } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card";
-import { KpiTile } from "@/components/ui/kpi-tile";
+import { KpiTile, KpiTileSkeleton } from "@/components/ui/kpi-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { useOverview } from "@/features/overview/api";
 import {
-  failurePercent,
+  failureRateText,
   hasEnoughSample,
   MIN_SAMPLE,
   TOOL_FAILURE_WARNING_FROM_PERCENT,
@@ -20,17 +20,13 @@ import { formatCompact, formatDateTime, formatInteger } from "@/lib/format";
 
 const toolFailureContext = (failures: number, calls: number) =>
   hasEnoughSample(calls)
-    ? `${failurePercent(failures, calls)}% of ${formatInteger(calls)} tool calls, all history`
+    ? `${failureRateText(failures, calls)} of ${formatInteger(calls)} tool calls, all history`
     : `of ${formatInteger(calls)} tool calls, all history. Too little data for a rate: it needs ${MIN_SAMPLE} calls`;
 
 const KpiSkeleton = () => (
   <div role="status" aria-label="Loading key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
     {[0, 1, 2, 3].map((tile) => (
-      <div key={tile} className="space-y-2 rounded-lg border bg-card px-3 py-2.5">
-        <Skeleton className="h-3 w-2/3" />
-        <Skeleton className="h-[26px] w-1/3" />
-        <Skeleton className="h-3 w-3/4" />
-      </div>
+      <KpiTileSkeleton key={tile} />
     ))}
   </div>
 );

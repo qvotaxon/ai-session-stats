@@ -201,6 +201,10 @@ describe("Home and harness", () => {
     [91, "9% remaining", "Very low", "destructive"],
     [90, "10% remaining", "Very low", "destructive"],
     [89, "11% remaining", "Low", "warning"],
+    [75.05, "25% remaining", "Low", "warning"],
+    [74.95, "25.1% remaining", null, "default"],
+    [90.05, "10% remaining", "Very low", "destructive"],
+    [89.95, "10.1% remaining", "Low", "warning"],
   ] as const)(
     "colours an allowance with %s%% used only as the thresholds say, and says it in text",
     async (used, text, badge, tone) => {
@@ -432,7 +436,7 @@ describe("Home and harness", () => {
     const user = userEvent.setup();
     renderApp("/harness");
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("1 / 10 (10.0%)")).toBeInTheDocument();
+    expect(within(table).getByText("1 / 10 (10%)")).toBeInTheDocument();
     expect(within(table).getByText("Not attributed")).toBeInTheDocument();
     expect(screen.getByText(/440 tool\/hook events remain unattributed/)).toBeInTheDocument();
     await user.click(within(table).getByText("View sessions"));
@@ -465,7 +469,7 @@ describe("Home and harness", () => {
   it("marks the hook total with a warning from 2% and 100 runs, and says why when it is too small", async () => {
     vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 100, hookFailures: 2 });
     const first = renderApp("/harness");
-    expect(await screen.findByText(/2 hook failures of 100 hook runs \(2\.0%\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 hook failures of 100 hook runs \(2%\)/)).toBeInTheDocument();
     expect(screen.getByText("Warning: 2% or more").closest("[data-slot=badge]")).toHaveAttribute(
       "data-variant",
       "warning",
@@ -502,9 +506,54 @@ describe("Home and harness", () => {
     const table = await screen.findByRole("table");
     const warned = within(table).getByText("11 / 204 (5.4%)").closest("[data-slot=badge]")!;
     expect(warned).toHaveAttribute("data-variant", "warning");
-    expect(within(table).getByText("0 / 123 (0.0%)").closest("[data-slot=badge]")).toBeNull();
-    expect(within(table).getByText("9 / 10 (90.0%)").closest("[data-slot=badge]")).toBeNull();
+    expect(within(table).getByText("0 / 123 (0%)").closest("[data-slot=badge]")).toBeNull();
+    expect(within(table).getByText("9 / 10 (90%)").closest("[data-slot=badge]")).toBeNull();
     expect(within(table).getByText("50 / 99 (50.5%)").closest("[data-slot=badge]")).toBeNull();
+  });
+
+  it("judges the hook column by the hook rule and the tool column by the tool rule", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      harnessVersions: [
+        {
+          ...overview().harnessVersions[0]!,
+          toolCalls: 400,
+          toolFailures: 16, // 4%: below the tool threshold, above the hook threshold
+          hooks: 400,
+          hookFailures: 12, // 3%: above the hook threshold, below the tool threshold
+        },
+      ],
+    });
+    renderApp("/harness");
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("16 / 400 (4%)").closest("[data-slot=badge]")).toBeNull();
+    expect(within(table).getByText("12 / 400 (3%)").closest("[data-slot=badge]")).toHaveAttribute(
+      "data-variant",
+      "warning",
+    );
+  });
+
+  it("shows the same text and decision at a midpoint on Home and on Harness: 4.95% is 5% and warns", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      toolCalls: 2000,
+      toolFailures: 99,
+      hooks: 2000,
+      hookFailures: 39,
+      harnessVersions: [
+        { ...overview().harnessVersions[0]!, toolCalls: 2000, toolFailures: 99, hooks: 2000, hookFailures: 39 },
+      ],
+    });
+    const home = renderApp("/");
+    const tile = (await screen.findByText("Tool failures")).parentElement!;
+    expect(within(tile).getByText(/^5% of 2,000 tool calls/)).toBeInTheDocument();
+    expect(within(tile).getByText("Warning: 5% or more")).toBeInTheDocument();
+    home.unmount();
+    renderApp("/harness");
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("99 / 2,000 (5%)").closest("[data-slot=badge]")).not.toBeNull();
+    expect(within(table).getByText("39 / 2,000 (2%)").closest("[data-slot=badge]")).not.toBeNull();
+    expect(screen.getByText(/39 hook failures of 2,000 hook runs \(2%\)/)).toBeInTheDocument();
   });
 
   it("reads the hook total correctly for one failure, one run and for no runs", async () => {

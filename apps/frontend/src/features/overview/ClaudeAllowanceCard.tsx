@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { overviewApi, type ClaudeAllowance } from "@/features/overview/api";
-import { allowanceLevel, roundToTenth } from "@/features/overview/metricThresholds";
+import { allowanceLevel, formatTenths, remainingTenths } from "@/features/overview/metricThresholds";
 import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
 import { formatDateTime } from "@/lib/format";
 
@@ -22,8 +22,8 @@ const useClaudeAllowance = () =>
   });
 
 const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWindowValue }) => {
-  const remaining = Math.min(100, Math.max(0, 100 - value.usedPercentage));
-  const text = `${roundToTenth(remaining)}% remaining`;
+  const remaining = remainingTenths(value.usedPercentage);
+  const text = `${formatTenths(remaining)} remaining`;
   const level = allowanceLevel(remaining);
   return (
     <div className="space-y-1.5">
@@ -35,7 +35,7 @@ const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWind
         </span>
       </div>
       <Meter
-        value={remaining}
+        value={remaining / 10}
         label={`${label} remaining`}
         valueText={level === "none" ? text : `${text}, ${STATUS_TEXT[level].toLowerCase()}`}
         tone={level === "none" ? "default" : level}

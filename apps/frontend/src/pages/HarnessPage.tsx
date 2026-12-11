@@ -8,6 +8,7 @@ import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
 import { useOverview } from "@/features/overview/api";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
 import {
+  failureRateText,
   hasEnoughSample,
   HOOK_FAILURE_WARNING_FROM_PERCENT,
   hookFailureLevel,
@@ -22,19 +23,24 @@ import { formatInteger } from "@/lib/format";
 const rate = (failed: number, total: number) =>
   total === 0
     ? "Not attributed"
-    : `${formatInteger(failed)} / ${formatInteger(total)} (${((100 * failed) / total).toFixed(1)}%)`;
+    : `${formatInteger(failed)} / ${formatInteger(total)} (${failureRateText(failed, total)})`;
 
 const hookTotal = (failures: number, runs: number) =>
   runs === 0
     ? "No hook runs recorded"
     : `${formatInteger(failures)} hook ${failures === 1 ? "failure" : "failures"} of ${formatInteger(runs)} hook ${
         runs === 1 ? "run" : "runs"
-      } (${((100 * failures) / runs).toFixed(1)}%)`;
+      } (${failureRateText(failures, runs)})`;
 
 /** A failure rate as text; past its threshold (docs/metrics.md) it is a warning badge with the same text. */
 const RateCell = ({ failures, total, level }: { failures: number; total: number; level: ThresholdLevel }) =>
   level === "warning" ? (
-    <ThresholdBadge level={level} label={rate(failures, total)} srPrefix="Warning: " />
+    <ThresholdBadge
+      level={level}
+      label={rate(failures, total)}
+      srPrefix="Warning: "
+      className="text-[length:inherit]"
+    />
   ) : (
     rate(failures, total)
   );

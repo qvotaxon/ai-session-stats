@@ -420,7 +420,8 @@ events (`previousMode`, `newMode` of `interactive`, `plan` or `autopilot`),
   A true plan rejection with feedback is therefore **not tested**, not shown
   to be unavailable.
 - Time to answer is `exit_plan_mode` start to `human_response.recorded`:
-  10 s (approval) and 581 s (exit without running).
+  10.4 s (approval, first session) and 581 s (exit without running, second
+  session), both timestamps taken from the file.
 
 **Subagents.** `subagent.started.data.toolCallId` equals a
 `tool.execution_start.data.toolCallId` for all 342 subagents. Child events have
@@ -505,8 +506,8 @@ Copilot CLI, in file order:
 | Step | Evidence in the file | Time |
 | --- | --- | --- |
 | Switch to plan mode | `session.mode_changed` `interactive` to `plan`; `session.mode_notice_delivered`; `user.message` with `agentMode == "plan"`, `delivery == "idle"` | |
-| Plan approved | `exit_plan_mode` tool call (arguments `summary`, `recommendedAction`); 11 s later `human_response.recorded` (`responseKind: exit_plan_mode`, `approved: true`, `selectedAction: autopilot`, `autoApproveEdits: true`) and `session.mode_changed` `plan` to `autopilot`; the run then finished with `session.task_complete` | 11 s |
-| Mode switching | five `session.mode_changed` events within 3 s (`interactive`, `plan`, `autopilot`, `interactive`, `plan`) | |
+| Plan approved | `exit_plan_mode` tool call (arguments `summary`, `recommendedAction`); 10.4 s after the call started, `human_response.recorded` (`responseKind: exit_plan_mode`, `approved: true`, `selectedAction: autopilot`, `autoApproveEdits: true`) and `session.mode_changed` `plan` to `autopilot`; the run then finished with `session.task_complete` | 10.4 s, from `exit_plan_mode` start to `human_response.recorded` |
+| Mode switching | five `session.mode_changed` events within 3.4 s (`interactive`, `plan`, `autopilot`, `interactive`, `plan`) | |
 | Prompt 2 in plan mode | `user.message` with `agentMode == "plan"`; no `exit_plan_mode` call follows | |
 | Permission refused | `permission.requested` (`kind: shell`, `agentMode: plan`); `permission.completed` `decisionSource: human_response`, `result.kind == "denied-interactively-by-user"`; the tool result has `error.code == "rejected"`; then an `abort` with `reason == "user_initiated"` | 2 s |
 | `/compact` | `session.compaction_start` and `session.compaction_complete` with `trigger == "manual"`, `outcome == "applied"`, 39,629 to 35,691 tokens; about 10 s apart | 10 s |
@@ -544,8 +545,10 @@ Copilot CLI, in file order:
   1.0.124 for both. Why the first records the earlier version was not
   determined (a session that began before an update is one candidate).
 
-What this does not prove: one session per CLI shows what is recorded, not that
-it is recorded the same way every time. Whether a Claude plan rejection with
+What this does not prove: a single session shows what is recorded, not that it
+is recorded the same way every time. Claude plan approval, rejection and manual
+compaction each come from one Claude session; Copilot plan mode comes from two
+sessions and Copilot manual compaction from one of them. Whether a Claude plan rejection with
 typed feedback differs from one without was not tested.
 
 ## Field map (abridged, structure only)
@@ -660,8 +663,9 @@ Copilot, plan mode and manual compaction (synthetic):
   `exit_only`; a refusal has to be read from `selectedAction`.
 - **Copilot: a "suggest changes" plan answer.** Not tested, so whether it is
   recorded, and how, is unknown.
-- **Plan mode or manual compaction on a larger sample.** Each was seen in one
-  session per CLI only.
+- **Plan mode or manual compaction on a larger sample.** Claude: one session
+  for both. Copilot: two sessions for plan mode and one session for manual
+  compaction.
 - **Claude and Copilot: a correction or a clarifying question that is plain
   text.** Needs text classification, which is out of scope (a separate issue).
 - **Claude: per-tool execution duration.** Only `Glob` records it.

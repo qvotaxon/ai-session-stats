@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.9.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.4...v1.9.0) (2026-12-11)
+
+
+### Features
+
+* add the app shell with grouped sidebar, command palette and shortcuts ([#395](https://github.com/qvotaxon/ai-session-stats/issues/395)) ([0580559](https://github.com/qvotaxon/ai-session-stats/commit/0580559e9a7b415861da7f1c24b30eb6c68ebd83))
+* apply the design-system tokens and bundle the fonts ([#393](https://github.com/qvotaxon/ai-session-stats/issues/393)) ([ee9c280](https://github.com/qvotaxon/ai-session-stats/commit/ee9c2804d16e258308bc7f60d83c27003edf75fb))
+* restyle Settings, Changelog and Application log in the new design ([#396](https://github.com/qvotaxon/ai-session-stats/issues/396)) ([a781e0b](https://github.com/qvotaxon/ai-session-stats/commit/a781e0bd222c6752a3443a499cb54b084476f7bb))
+* restyle the Evolve and Harness pages to the design system ([#397](https://github.com/qvotaxon/ai-session-stats/issues/397)) ([3c9fbb8](https://github.com/qvotaxon/ai-session-stats/commit/3c9fbb8a78143977f7e45d9538a3882a6623a49e))
+* restyle the home page ([#402](https://github.com/qvotaxon/ai-session-stats/issues/402)) ([6f77d1d](https://github.com/qvotaxon/ai-session-stats/commit/6f77d1d1c3b0e72c959454982d7d27d95411a555))
+* restyle the sessions list and session detail ([#401](https://github.com/qvotaxon/ai-session-stats/issues/401)) ([dc53fde](https://github.com/qvotaxon/ai-session-stats/commit/dc53fde0308ea2ecac5b1444e15904512cab0fa3))
+
+
+### Bug Fixes
+
+* align menu item sizes and make native controls dark ([#403](https://github.com/qvotaxon/ai-session-stats/issues/403)) ([a4e38e7](https://github.com/qvotaxon/ai-session-stats/commit/a4e38e7297c63ae3b7cfa28f4d6fb9fbf098acd9))
+* **frontend:** follow-ups from the Session Insights restyle ([#407](https://github.com/qvotaxon/ai-session-stats/issues/407)) ([b8b1a14](https://github.com/qvotaxon/ai-session-stats/commit/b8b1a149780694c6061fcf24d07e62c3e6dcd9f1))
+
 ## [1.8.4](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.3...v1.8.4) (2026-12-10)
 
 

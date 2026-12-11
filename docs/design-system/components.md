@@ -2,7 +2,7 @@
 
 Each component lists its variants, states and the file in `apps/frontend/src/components/ui` that implements it. "New" means the component does not exist yet; build it there on the Radix primitives from the `radix-ui` package, which is already a dependency, with variants through `class-variance-authority`. Adding any other package needs the owner's approval first (`AGENTS.md`).
 
-Every interactive component has a visible focus ring: 2 px `--ring` with a 2 px gap in the surface colour (`box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring)`), shown on `:focus-visible` only.
+Every interactive component has a visible focus ring: a solid 2 px `--ring` outline with a 2 px gap that shows the surface (`outline: 2px solid var(--ring); outline-offset: 2px`), shown on `:focus-visible` only, so a mouse click draws nothing. It is one rule in `index.css` (`:focus-visible` in the base layer), so a new component gets it without a class and must not set `outline-none` or a weaker ring of its own (no `ring-ring/50`). Items that fill a menu or a list (menu items, select options) draw it inside, at `outline-offset: -2px`, because there is no room outside. Where a component draws the same ring with `ring-2 ring-ring ring-offset-2` (the sidebar, chips, table links), the result is the same: solid, never transparent. The ring meets 3:1 against every surface in both themes (WCAG 2.2 SC 1.4.11); the numbers are in [foundations.md](foundations.md#focus-ring), and `focus-ring-contrast.test.ts` fails if a token change drops one below 3:1. The ring is the same in compact and comfortable; only the control height changes.
 
 ## Button — `button.tsx`
 
@@ -112,7 +112,7 @@ For icon-only buttons, truncated text and short explanations of a state. Appears
 
 ## Toast — `sonner.tsx`
 
-Bottom right, one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; 8 s when it carries an action. The timer pauses while the toast has hover or focus, and the toast is announced through a polite live region. Never use a toast for an error the user must act on; show that inline.
+Bottom right (`<Toaster position="bottom-right">` in `App.tsx`; so it never covers the top bar or the page header buttons), one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; 8 s when it carries an action. The timer pauses while the toast has hover or focus, and the toast is announced through a polite live region. Never use a toast for an error the user must act on; show that inline.
 
 ## Alert banner — `alert.tsx`
 

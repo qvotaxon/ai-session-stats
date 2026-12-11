@@ -19,7 +19,7 @@ export const App = () => (
           </Suspense>
         </StartupGate>
       </TooltipProvider>
-      <Toaster position="top-right" richColors closeButton />
+      <Toaster position="bottom-right" richColors closeButton />
     </ErrorBoundary>
   </ThemeProvider>
 );

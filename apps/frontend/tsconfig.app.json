@@ -27,5 +27,10 @@
     "noUncheckedSideEffectImports": true
   },
   "include": ["src"],
-  "exclude": ["src/theme-color-scheme.test.ts"]
+  "exclude": [
+    "src/theme-color-scheme.test.ts",
+    "src/focus-ring-contrast.test.ts",
+    "src/designSystemSource.test.ts",
+    "src/common/theme/themeInit.test.tsx"
+  ]
 }

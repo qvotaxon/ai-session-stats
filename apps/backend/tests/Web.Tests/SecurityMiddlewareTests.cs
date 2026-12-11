@@ -36,6 +36,7 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         Directory.CreateDirectory(Path.Combine(root, "claude"));
         Directory.CreateDirectory(Path.Combine(root, "static"));
         File.WriteAllText(Path.Combine(root, "static", "index.html"), "<html><head></head><body>spa</body></html>");
+        File.WriteAllText(Path.Combine(root, "static", "theme-init.js"), "(function () { window.localStorage.getItem('si-theme'); })();");
     }
 
     public string Token => Services.GetRequiredService<IApiTokenProvider>().Token;
@@ -118,6 +119,25 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
             response.Headers.GetValues("X-Content-Type-Options").Single().ShouldBe("nosniff", path);
             response.Headers.GetValues("X-Frame-Options").Single().ShouldBe("DENY", path);
         }
+    }
+
+    [Fact]
+    public async Task The_theme_script_is_served_as_a_same_origin_script_and_the_csp_still_blocks_inline_scripts()
+    {
+        // index.html loads /theme-init.js before the app bundle, so the dark theme is set before first paint.
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/theme-init.js", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBeOneOf("text/javascript", "application/javascript");
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("si-theme");
+        response.Headers.GetValues("X-Content-Type-Options").Single().ShouldBe("nosniff");
+        var csp = response.Headers.GetValues("Content-Security-Policy").Single();
+        csp.ShouldContain("default-src 'self'");
+        csp.ShouldNotContain("script-src");
+        csp.ShouldNotContain("unsafe-eval");
+        csp.Split(';').Select(directive => directive.Trim()).Where(directive => !directive.StartsWith("style-src", StringComparison.Ordinal))
+            .ShouldAllBe(directive => !directive.Contains("unsafe-inline", StringComparison.Ordinal));
     }
 
     [Fact]

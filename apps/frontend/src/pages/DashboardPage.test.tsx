@@ -305,16 +305,25 @@ describe("Home and harness", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("basket-api-with-a-very-long-repository-name");
   });
 
-  it("opens no tooltip on a row where nothing is truncated, on hover or on focus", async () => {
+  it("opens no tooltip on hover over a row where nothing is truncated", async () => {
     const user = userEvent.setup();
     vi.mocked(overviewApi.get).mockResolvedValue({
       ...overview(),
       recentSessions: [makeSummary({ title: "Tidy the discount rules", project: null })],
     });
     renderApp("/");
+    await user.hover(await screen.findByRole("link", { name: "Tidy the discount rules" }));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("opens no tooltip on keyboard focus on a row where nothing is truncated", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Tidy the discount rules", project: null })],
+    });
+    renderApp("/");
     const link = await screen.findByRole("link", { name: "Tidy the discount rules" });
-    await user.hover(link);
-    await user.hover(screen.getByText("No project"));
     act(() => link.focus());
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();

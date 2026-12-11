@@ -1,6 +1,6 @@
 # Investigation: prompt-level signals in Claude Code and Copilot CLI transcripts
 
-- Status: Complete
+- Status: Findings recorded, with open gaps listed under "What could not be determined"
 - Date: 2026-12-11
 - Issue: qvotaxon/ai-session-stats#249
 - Epic: qvotaxon/ai-session-stats#247
@@ -25,21 +25,28 @@ quoted, and the sample lines further down are synthetic.
 
 | Item | Value |
 | --- | --- |
-| Claude Code transcripts | 160 main transcripts and 1,691 subagent transcripts, about 246,000 lines in total. The lines span 2026-10-28 to 2026-12-11. |
-| Claude Code versions seen in the `version` field | 2.1.302, 2.1.322, 2.1.332, 2.1.334, 2.1.335. The CLI used for the live checks was 2.1.334. |
-| Copilot CLI session state | 101 sessions (`events.jsonl`), about 189,000 events. |
-| Copilot CLI versions seen in `session.start` | 1.0.92 to 1.0.121, including `unstable` builds and `0.0.0`. The CLI used for the live checks was 1.0.121. |
-| Live runs | Three short `claude -p` runs in an empty throw-away repository, to produce plan-mode, `ExitPlanMode` and `/compact` examples (see Q2). Their transcripts were read for structure only and are not part of this repository. |
+| Claude Code transcripts, first pass | 160 main transcripts and 1,691 subagent transcripts (1,851 files in all), about 246,000 lines. Unless a count says otherwise, counts come from this pass. |
+| Claude Code transcripts, recount | A second pass (after the interactive sessions below were added) covered 163 main and 1,697 subagent files (1,860). It was used for the prompt-chain, ordering and `permissionDecision` counts, which say so. The lines span 2026-10-28 to 2026-12-11. |
+| Claude Code versions seen in the `version` field | 2.1.302, 2.1.322, 2.1.332, 2.1.334, 2.1.335. The CLI installed for the live checks reported 2.1.334. Version 2.1.335 is in the history (one main transcript, 449 conversation lines) although it is newer than the installed CLI; why was not determined. |
+| Copilot CLI session state | 101 sessions (`events.jsonl`), about 189,000 events, from the first pass; the interactive session below is separate. |
+| Copilot CLI versions seen in `session.start` | 1.0.92 to 1.0.121, including `unstable` builds and `0.0.0`. The CLI installed for the live checks reported 1.0.121 at the first pass and 1.0.124 later. |
+| Headless live runs | Three short `claude -p` runs in an empty throw-away repository (plan mode, `ExitPlanMode`, `/compact`). Their transcripts were read for structure only. |
+| Interactive live sessions | One Claude Code 2.1.334 session and one Copilot CLI session, run by the owner in a throw-away repository with invented prompts, to cover plan approval, plan rejection and manual compaction. Described in "Owner-run interactive sessions" below. |
 
 Limits that apply to every answer:
 
-- **The "indexed history" is only what is still on disk.** Claude deletes
-  transcripts after `cleanupPeriodDays` (default 30, see #66), so the oldest
-  Claude version available is 2.1.302. The 2.0.77 format described in #66 could
-  not be re-tested, and nothing here claims that it behaves like 2.1.x.
+- **The "indexed history" is only what is still on disk.** The oldest Claude
+  version found is 2.1.302, and the oldest conversation line is dated
+  2026-10-28 (44 days before the run). The cause of the cut-off is not
+  verified. `cleanupPeriodDays` is not set in the local settings, so the 30-day
+  default from #66 would apply; the oldest main transcript file was last
+  modified 2026-11-12, which fits a cleanup by last-modified time, but that was
+  not confirmed (a long-running session can hold lines older than 30 days).
+  The 2.0.77 format described in #66 could not be re-tested, and nothing here
+  claims that it behaves like 2.1.x.
 - **One user, one machine.** Counts show what occurs, not how often it occurs
-  for other people. The sample has no plan-mode use and no manual compaction
-  (see Q2).
+  for other people. Plan mode and manual compaction do not occur in the
+  six-week history; they are covered by the interactive sessions only.
 - **Both formats are internal.** Neither CLI documents its on-disk schema, so
   every field below is observed, not promised.
 
@@ -72,14 +79,15 @@ bookkeeping and mostly carry no `uuid` and sometimes no `timestamp`.
 4. The content is not an interrupt marker (see Q2).
 5. `origin.kind == "human"`.
 
-Evidence for the `origin` rule, over the 160 main transcripts (counts are
-lines):
+Evidence for the `origin` rule, first pass, over the 160 main transcripts
+(counts are lines; the rows for prompts, in the first three lines, add up to
+2,980 + 72 + 49 + 7 = 3,108 prompt rows):
 
 | Kind of `user` line | `origin.kind` | `promptSource` | Lines |
 | --- | --- | --- | --- |
 | Typed prompt | `human` | `typed` | 2,980 |
 | Prompt typed while the agent was busy | `human` | `queued` | 72 |
-| Prompt from a headless run | `human` or absent | `sdk` | 49 + 7 |
+| Prompt from a headless run | `human` (49) or absent (7) | `sdk` | 49 + 7 |
 | Message from another agent | `peer` | `system` | 2,073 (all `isMeta`) |
 | Background task finished | `task-notification` | `system` | 1,251 |
 | Compaction summary | absent | absent | 68 |
@@ -112,9 +120,13 @@ sharing `message.id` and `requestId`.
 - The first request of a prompt is the first `assistant` line that follows the
   prompt line in the same `parentUuid` chain. Walking `parentUuid` from the
   first following main-file `assistant` line back to the prompt line succeeded
-  for 4,233 of 4,327 prompts (97.8%). The other 94 prompts have a broken chain
-  (not investigated further), so a reader must fall back to "next assistant line
-  in time order" and count the fallbacks.
+  for 3,060 of 3,128 human prompts (97.8%) in the recount. Those 3,128 are
+  3,118 prompt rows with `origin.kind == "human"` plus 10 headless rows with
+  `promptSource == "sdk"` and no `origin`; the table above counts fewer because
+  it is from the first pass. The other 68 prompts have a broken chain (not
+  investigated further), so a reader must fall back to "next assistant line in
+  time order" and count the fallbacks. (A first-pass walk that included
+  task-notification rows gave 4,233 of 4,327; do not compare it with this.)
 - The context size of that request is
   `usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens`.
   These three fields were identical on every block line of the same `message.id`
@@ -125,34 +137,41 @@ sharing `message.id` and `requestId`.
 - A matching `api-request` line exists: `assistant.requestRef == api-request.id`
   held for 20,332 of 21,377 assistant lines (95.1%). The `api-request`
   `timestamp` is when the request was sent. The difference to the first
-  assistant line was a median of 3.6 s and a 90th percentile of 10.6 s
-  (4,115 prompts), so it can serve as a time-to-first-response measure.
-- Time from prompt line to first assistant line has a median of 5.0 s but a
-  90th percentile of 229 s and a maximum of about 13 days. The long values are
-  prompts that were queued or resumed after a break, so do not use the plain
-  difference as "agent latency" without that filter.
+  assistant line was a median of 3.6 s and a 90th percentile of 10.7 s
+  (2,987 of the 3,128 human prompts have a matching `api-request` row), so it
+  can serve as a time-to-first-response measure.
+- Time from the human prompt line to the first assistant line has a median of
+  3.8 s and a 90th percentile of 11.8 s (3,128 prompts). A first-pass figure of
+  229 s at the 90th percentile and about 13 days at the maximum came from also
+  counting task-notification rows and was wrong for human prompts; use the
+  human-prompt filter above.
 
 ### Q2. How are compaction, interruption, `AskUserQuestion` and plan mode recorded?
 
-**Compaction (observed, automatic only).** 74 compactions occurred (68 in main
+**Compaction (observed; automatic in the history, manual in one interactive
+session).** In the first-pass history 74 compactions occurred (68 in main
 transcripts, 6 in subagents). Each is the sequence `system` row with
 `subtype == "compact_boundary"`, then a `user` row with `isCompactSummary ==
 true` and `isVisibleInTranscriptOnly == true`, then fresh `attachment` rows.
 The `compact_boundary` row carries `compactMetadata` with `trigger`,
 `preTokens`, `postTokens`, `durationMs`, `cumulativeDroppedTokens` and, in
-most rows, `preservedSegment` and `preservedMessages`. Every observed trigger
-is `auto`. **A manual `/compact` was not observed.** An attempt to run it
-through `claude -p --continue "/compact"` wrote no `compact_boundary` row; the
-text was treated as an ordinary prompt, so manual compaction could not be
-tested without an interactive session. Whether a manual compaction records
-`trigger: "manual"` is therefore unverified.
+most rows, `preservedSegment` and `preservedMessages`. All 74 history
+compactions have `trigger == "auto"`. A headless attempt
+(`claude -p --continue "/compact"`) wrote no `compact_boundary` row; the text
+was treated as an ordinary prompt. In the interactive session a manual
+`/compact` did write one: `trigger == "manual"`, with the same sequence
+(slash-command wrapper row, `compact_boundary`, `isCompactSummary` row), see
+"Owner-run interactive sessions". So `trigger` separates automatic from manual
+compaction in 2.1.334. Compaction was not seen on the newest version in the
+history (2.1.335; its single transcript has 449 conversation lines and none).
 
 **User interruption (observed).** An interrupt is a `user` row whose content is
 a text block starting with a fixed CLI marker, `[Request interrupted by user]`
 (43 rows) or `[Request interrupted by user for tool use]` (9 rows). It has no
-`origin`. `interruptedMessageId` is set on 45 `user` rows in main transcripts
-(the interrupted message), so it is not on every interrupt row; the marker text
-is the reliable test, the id is an extra link. `isAbortedMidStream` on an
+`origin`. `interruptedMessageId` is set on 45 of the 52 interrupt rows in main
+transcripts (2.1.302: 32 of 33, 2.1.334: 13 of 17, 2.1.335: 0 of 2), so it is
+not on every interrupt row and was absent on both interrupt rows of the newest
+version; the marker text is the reliable test, the id is an extra link. `isAbortedMidStream` on an
 `assistant` row (16 rows) is a second, rarer signal. For `Bash` results,
 `toolUseResult.interrupted` was `false` on all 25,160 results, so it does not
 mark an interruption.
@@ -167,10 +186,12 @@ the `tool_result` row is the time the user took to answer: median 269 s,
 assistant text, without the tool, has no marker and cannot be detected from
 structure.
 
-**Plan mode (tested on 2.1.334, rejection only).** The local history contains
-no plan-mode use at all (no `plan_mode` attachment, no `ExitPlanMode` call, no
-`permissionMode` other than `auto`), so this was tested with two `claude -p
---permission-mode plan` runs. What was recorded:
+**Plan mode (headless non-approval, then interactive approval and rejection).**
+The six-week history contains no plan-mode use at all (no `plan_mode`
+attachment, no `ExitPlanMode` call, no `permissionMode` other than `auto`). It
+was first tested with two headless `claude -p --permission-mode plan` runs,
+which only show a **non-approval** (nobody can answer in `-p`), not a user
+rejection. What those runs recorded:
 
 - The prompt `user` row has `permissionMode == "plan"`.
 - An `attachment` row with `attachment.type == "plan_mode"` (keys
@@ -183,24 +204,32 @@ no plan-mode use at all (no `plan_mode` attachment, no `ExitPlanMode` call, no
   `planFilePath`, `planExists`) and its `permissionMode` is back to the normal
   mode.
 
-**What this does not show:** how an *interactive* approval or rejection is
-recorded. `-p` cannot approve. The approval record (a `permissionDecision`
-with a `source` of `user_temporary`, or a different `toolUseResult`) is
-therefore unverified; `plan_mode_exit` and the `permissionMode` change are the
-only signals confirmed, and they say that plan mode ended, not whether the user
-approved the plan.
+**Interactive approval and rejection.** The owner-run session (below) shows
+both, and they are distinguishable on the `ExitPlanMode` `tool_result` row:
+
+| | `permissionDecision` | `is_error` | `toolUseResult` | Follow-up row |
+| --- | --- | --- | --- | --- |
+| Approved | `accept`, `source: user_temporary`, `grantScope: session` | false | object with `plan`, `isAgent`, `filePath` | `plan_mode_exit` attachment, then an `auto_mode` attachment on the first approval |
+| Rejected | `reject`, `source: user_reject` | true | string | the model carries on in plan mode |
+| Headless non-approval | absent | true | string | `plan_mode_exit` on the next prompt |
+
+So a rejection and a headless non-approval share `is_error` and the string
+result; only the presence of `permissionDecision` with `user_reject` says a
+human rejected. This is one session, so the shapes are observed, not proven
+stable.
 
 ### Q3. Subagent transcripts: timestamps, ordering and the link to the starting tool call
 
 - **Timestamps are present on every conversation line** (`user`, `assistant`,
   `attachment`, `system`). The 35,795 subagent lines without one are the 35,787
   `api-request-blob` lines and 8 `fork-context-ref` lines.
-- **Order is not guaranteed.** Only 827 of 1,691 subagent files have
-  non-decreasing timestamps. The same holds for main transcripts: 1,019 of 1,851
-  files contain at least one conversation line with a timestamp earlier than a
-  line before it, mostly `attachment` rows (1,477 cases), then `assistant` (393)
-  and `user` (162). Half of the backwards steps are under 0.4 s, but the 90th
-  percentile is about 46 minutes, so some are replayed or resumed lines. Read
+- **Order is not guaranteed.** In the recount (conversation lines only),
+  866 of 1,697 subagent files and 158 of 163 main files contain at least one
+  line with a timestamp earlier than a line before it (1,024 of 1,860 files).
+  In the first pass, over all 1,851 files, the backwards steps were mostly
+  `attachment` rows (1,477 cases), then `assistant` (393) and `user` (162). Half
+  of the backwards steps are under 0.4 s, but the 90th percentile is about 46
+  minutes, so some are replayed or resumed lines. Read
   lines by `parentUuid`, or sort by `timestamp`, and never rely on file order
   for durations.
 - **The link to the starting call.** In the main transcript, the `Agent` tool
@@ -224,15 +253,22 @@ approved the plan.
 
 **Not from the transcript alone.** What exists:
 
-- Every tool `user` row carries `permissionDecision: { decision, source, ... }`.
-  Observed `source` values: `config` (6,856), `user_temporary` (182), `hook`
-  (18), `user_reject` (1). `source == "user_temporary"` or `"user_reject"`
+- Nearly every tool result row carries `permissionDecision: { decision, source,
+  ... }`: in the recount, 7,164 of 7,204 main-transcript tool-result rows
+  (99.4%) and 52,645 of 53,504 subagent rows (98.4%). The 40 main-transcript
+  rows without it are all error results (`is_error == true`: `Edit` 15, `Bash`
+  13, `Write` 4, `Skill` 2, and one each for `Agent`, `AskUserQuestion`,
+  `ExitPlanMode`, `Monitor`, `Read` and an MCP tool), which fits a call that was
+  refused or failed before a decision was recorded; that reading was not
+  verified. The `source` values on the 7,164 rows: `config` (6,959),
+  `user_temporary` (185), `hook` (18), `user_reject` (2), which add up.
+  `source == "user_temporary"` or `"user_reject"`
   means a human was asked, so the *fact* of a prompt is recorded. Extra keys:
   `reasonType` (`classifier`, `mode`, `other`, `hook`, `rule`,
   `subcommandResults`), `grantScope` (`once`), `reasonCode`.
 - There is no timestamp for "prompt shown" or "answered". The only available
   value is `tool_result.timestamp - tool_use.timestamp`, which holds waiting
-  time plus execution time together. Measured on `Bash` calls: median 1.8 s when
+  time plus execution time together. Measured in the first pass on `Bash` calls: median 1.8 s when
   `source == "config"`, median 31 s when `source == "user_temporary"` (129
   calls). For other tools: 0.2 s against 132 s (53 calls).
 - Execution time is not recorded separately. `toolUseResult.durationMs` exists
@@ -245,22 +281,35 @@ approved the plan.
 So an upper bound for the blocked time of a human-approved call is available
 (the whole difference), but a split is not.
 
-**Which source would give it.** #78 names two candidates from the Claude
-documentation: a `PermissionRequest` hook (fires when a prompt is about to
-show, so it gives the start) and the OpenTelemetry `tool_decision` event. Neither was
-tested here and neither is in the transcript. Without a prompt-end timestamp a
-`PermissionRequest` start time also cannot give the end. That belongs to #78.
+**Which source would give it.** #78 names two candidates, taken from the
+Claude documentation and not tested here:
+
+- A `PermissionRequest` hook fires when a prompt is about to show (per #78), so
+  it would give the **start** of the wait. It sees the request, not the answer,
+  so it cannot give the end.
+- The OpenTelemetry `tool_decision` event carries the decision (accept or
+  reject) and its `source`. If its timestamp is the moment the decision was
+  made, it would give the **end** of the wait; together with the hook that
+  bounds the blocked time. Whether the event is stamped at decision time was
+  not checked, so this is a reasoned candidate only, not a known fact.
+
+Neither source is in the transcript, and no hook attachment for a permission
+request exists in the history. Choosing between them belongs to #78.
 
 ### Q6 (Claude). Stability across the versions seen
 
-Observed over 2.1.302 to 2.1.335 (about six weeks, so a narrow window):
+Observed over 2.1.302 to 2.1.335 (44 days, so a narrow window). Version
+samples differ a lot in size: 2.1.302 has 34,779 conversation lines in 115
+files and 2.1.334 has 24,136 in 50 files, but 2.1.322 has 29 lines in 1 file,
+2.1.332 has 98 in 1 file and 2.1.335 has 449 in 1 file. A signal "seen in every
+version" in the small three is weak evidence. These are recount figures.
 
 | Signal | Stable across all 5 versions | Note |
 | --- | --- | --- |
-| `origin.kind`, `promptSource`, `promptId`, `turnOrigin`, `turnPosition` | yes | present in every version, including the two small samples (2.1.322: 29 lines, 2.1.332: 98 lines) |
-| `permissionDecision` on tool results | yes | |
-| `compact_boundary` and `isCompactSummary` | seen in 2.1.302 and 2.1.334 | no compaction in the other three versions' small samples; not tested there |
-| `interruptedMessageId` | seen in 2.1.302 and 2.1.334 | not in 2.1.322, 2.1.332, 2.1.335 samples; may be a sample effect |
+| `origin.kind`, `promptSource`, `promptId`, `turnOrigin`, `turnPosition` | yes | present in every version, including the three small samples |
+| `permissionDecision` on tool results | yes, where a decision exists | on 99% or more of tool-result rows per version (2.1.302: 4,343 of 4,365; 2.1.334: 2,732 of 2,750; 2.1.322: 2 of 2; 2.1.332: 21 of 21; 2.1.335: 66 of 66); the missing rows are error results |
+| `compact_boundary` and `isCompactSummary` | seen in 2.1.302 and 2.1.334 only | none in 2.1.322, 2.1.332 or 2.1.335, including the newest; those samples are small, so "absent" is not shown |
+| `interruptedMessageId` | not stable | on 32 of 33 interrupt rows in 2.1.302, 13 of 17 in 2.1.334, 0 of 2 in 2.1.335 (newest); use the marker text |
 | `sentAtMs`, `turnPromptId` | no: 2.1.332 and later only | absent in 2.1.302 and 2.1.322 |
 | `assistant` usage fields | yes | consistent with #66 |
 
@@ -285,7 +334,8 @@ events as a chain (188,757 of 188,840 parents resolve; 83 do not).
 `source` set to an agent id, `system` or `memory`: 365 rows, which are prompts
 sent to subagents or injected context. `data.delivery` says how the prompt
 arrived: `idle` (1,169, a normal prompt), `steering` (39, typed while the agent
-worked) or `queued` (24). Old rows have no `delivery`.
+worked) or `queued` (24); that is 1,169 + 39 + 24 = 1,232, so every human
+prompt row has `delivery`. 124 of the 365 non-human rows lack it.
 
 **Context size at a prompt.** Not on the prompt row. The nearest source is the
 first `session.usage_record` after the prompt (without `parentToolCallId`):
@@ -323,10 +373,12 @@ determined.
 
 **Compaction.** `session.compaction_start` (1,579) and
 `session.compaction_complete` (1,576). The only `trigger` observed is
-`threshold`. The complete event has `preCompactionTokens`,
-`postCompactionTokens`, `tokensRemoved`, `success`, `summaryContent` and, from
-newer versions, `outcome` (`applied` 619, `cancelled` 4). A manual compaction
-was not observed (not tested interactively).
+`threshold` in the 101-session history. The complete event has
+`preCompactionTokens`, `postCompactionTokens`, `tokensRemoved`, `success`,
+`summaryContent` and, from newer versions, `outcome` (`applied` 619,
+`cancelled` 4). In the owner-run interactive session a manual `/compact` wrote
+`trigger == "manual"` on both events, so the same `trigger` field separates
+manual from automatic compaction.
 
 **Clarifying questions.** The `ask_user` tool (239 calls). Its answer is a
 `human_response.recorded` event (`requestId`, `toolCallId`, `actor`,
@@ -335,10 +387,16 @@ is `tool.execution_start` to `tool.execution_complete` of that call: median
 79 s, 90th percentile 586 s. Of 239 calls only 158 have a recorded human
 response; the other 81 were not explained.
 
-**Plan mode.** Not observed. There is no plan-related tool among the 20,906 tool
-starts and `user.message.data.agentMode` is only ever `interactive` (46 rows).
-Plan mode was not tested: the non-interactive mode cannot ask the user, and no
-interactive session was driven for this investigation. **Undetermined.**
+**Plan mode.** The 101-session history has none: there is no plan-related tool
+among its 20,906 tool starts and `user.message.data.agentMode` is only ever
+`interactive` (46 rows). Copilot CLI 1.0.124 does have a plan mode, and the
+owner-run interactive session records it (below): `session.mode_changed`
+events (`previousMode`, `newMode` of `interactive`, `plan` or `autopilot`),
+`user.message` with `agentMode == "plan"`, an `exit_plan_mode` tool call, and a
+`human_response.recorded` event whose `response` has `responseKind ==
+"exit_plan_mode"`, `approved`, `selectedAction`. A plan **approval** is
+therefore visible. A plan **rejection** is not visible in that session (see
+below).
 
 **Subagents.** `subagent.started.data.toolCallId` equals a
 `tool.execution_start.data.toolCallId` for all 342 subagents. Child events have
@@ -383,11 +441,71 @@ Field presence changes a lot between 1.0.92 and 1.0.121:
 | `session.compaction_start`, `abort` | whole range; `outcome` on compaction only in newer builds |
 | `model.*` events with `ttftMs` and `responseUsage` | 1.0.94 to 1.0.105 only |
 | `external_tool.*` | up to 1.0.108 |
-| `data.delivery` on `user.message` | absent on 124 rows (older sessions) |
+| `data.delivery` on `user.message` | present on all 1,232 human prompt rows; absent on 124 of the 365 non-human rows |
 | `decisionSource` | absent on 8 of 239 completions |
 
 Needs a version guard: all of the above. The `usage_record` event is the most
 consistent token source (10,797 events across the range).
+
+## Owner-run interactive sessions
+
+To close the gaps the headless runs could not, the owner ran one session per
+CLI in a throw-away repository with invented prompts (Claude Code 2.1.334 and
+Copilot CLI 1.0.124, started about 14:20 local time on 2026-12-11).
+
+**Owner-reported (not read from the files):** in both CLIs, the steps were, in
+order: approve a plan, reject a plan, run `/compact`, exit. The owner reported
+nothing else, such as a missing command or a notice that appeared.
+
+**Read from the files (structure only; times are the files' UTC times):** one
+Claude transcript and one Copilot `events.jsonl` were found by the throw-away
+repository and the start time. Nothing about prompt text was recorded.
+
+Claude Code, in file order:
+
+| Step | Evidence in the file | Time to answer |
+| --- | --- | --- |
+| Prompt 1 in plan mode | `user` row `permissionMode == "plan"`, `origin.kind == "human"`, `promptSource == "typed"`; `plan_mode` attachment | |
+| Plan approved | `ExitPlanMode` `tool_use`; result `accept` / `user_temporary` / `grantScope: session`, `toolUseResult` has `plan`, `isAgent`, `filePath`; then `plan_mode_exit` and `auto_mode` attachments; the model then wrote and ran a command | 9 s |
+| Prompt 2 in plan mode | `plan_mode_reentry` then `plan_mode` attachments | |
+| Plan rejected | `ExitPlanMode` result `reject` / `user_reject`, `is_error == true`, string `toolUseResult` | 14 s |
+| Question after the rejection | `AskUserQuestion` call; result `accept` / `user_temporary` / `once` with `questions`, `answers`, `annotations` | 9 s |
+| Plan approved again | a second `ExitPlanMode` call, result `accept` / `user_temporary` / `grantScope: session`, then `plan_mode_exit` | 8 s |
+| `/compact` | a `user` row holding the `/compact` slash-command wrapper, a `system` `compact_boundary` row with `trigger == "manual"`, `preTokens` 66,874, `postTokens` 19,170, `durationMs` 12,757, then an `isCompactSummary` row | boundary 13 s after the command row |
+
+Copilot CLI, in file order:
+
+| Step | Evidence in the file | Time |
+| --- | --- | --- |
+| Switch to plan mode | `session.mode_changed` `interactive` to `plan`; `session.mode_notice_delivered`; `user.message` with `agentMode == "plan"`, `delivery == "idle"` | |
+| Plan approved | `exit_plan_mode` tool call (arguments `summary`, `recommendedAction`); 11 s later `human_response.recorded` (`responseKind: exit_plan_mode`, `approved: true`, `selectedAction: autopilot`, `autoApproveEdits: true`) and `session.mode_changed` `plan` to `autopilot`; the run then finished with `session.task_complete` | 11 s |
+| Mode switching | five `session.mode_changed` events within 3 s (`interactive`, `plan`, `autopilot`, `interactive`, `plan`) | |
+| Prompt 2 in plan mode | `user.message` with `agentMode == "plan"`; no `exit_plan_mode` call follows | |
+| Permission refused | `permission.requested` (`kind: shell`, `agentMode: plan`); `permission.completed` `decisionSource: human_response`, `result.kind == "denied-interactively-by-user"`; the tool result has `error.code == "rejected"`; then an `abort` with `reason == "user_initiated"` | 2 s |
+| `/compact` | `session.compaction_start` and `session.compaction_complete` with `trigger == "manual"`, `outcome == "applied"`, 39,629 to 35,691 tokens; about 10 s apart | 10 s |
+| Exit | `session.shutdown`, `shutdownType == "routine"` | |
+
+**Cross-check with the owner-reported order.**
+
+- Claude Code: the file agrees on the order approve, reject, `/compact`, with
+  two additions the owner did not mention: a question answered through
+  `AskUserQuestion` after the rejection and a **second approval** before
+  `/compact`. So the file shows approve, reject, question, approve, compact. I
+  cannot tell from structure whether the owner counted the second approval as
+  part of the rejection step, or ran an extra one.
+- Copilot CLI: the file agrees on approve, then `/compact`, then exit. It does
+  **not** show a plan rejection. The only human refusal is a **shell
+  permission** request in plan mode, followed by an `abort`; no second
+  `exit_plan_mode` call exists. Whether the owner meant that refusal as the
+  "reject a plan" step, or rejected a plan in a way that writes no event, could
+  not be determined. Treat Copilot plan rejection as **not visible**.
+- The Copilot `session.start` event records `copilotVersion` 1.0.121 while the
+  owner reported 1.0.124 and the installed CLI reports 1.0.124. The reason was
+  not determined (for example, a session that began under the earlier version).
+
+What this does not prove: one session per CLI shows what is recorded, not that
+it is recorded the same way every time. Whether a Claude plan rejection with
+typed feedback differs from one without was not tested.
 
 ## Field map (abridged, structure only)
 
@@ -432,6 +550,21 @@ Claude, compaction and interrupt:
  "message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}
 ```
 
+Claude, manual compaction and the two plan decisions (synthetic):
+
+```json
+{"type":"system","subtype":"compact_boundary","timestamp":"2026-01-01T11:00:00.000Z",
+ "compactMetadata":{"trigger":"manual","preTokens":60000,"postTokens":20000,"durationMs":12000}}
+{"type":"user","timestamp":"2026-01-01T10:50:00.000Z",
+ "permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"session"},
+ "message":{"content":[{"type":"tool_result","tool_use_id":"toolu-3","is_error":false}]},
+ "toolUseResult":{"plan":"<text removed>","isAgent":false,"filePath":"<path removed>"}}
+{"type":"user","timestamp":"2026-01-01T10:55:00.000Z",
+ "permissionDecision":{"decision":"reject","source":"user_reject"},
+ "message":{"content":[{"type":"tool_result","tool_use_id":"toolu-4","is_error":true}]},
+ "toolUseResult":"<text removed>"}
+```
+
 Claude, subagent link (main file result, then subagent file):
 
 ```json
@@ -452,29 +585,39 @@ Copilot, human prompt, usage record and permission pair:
 {"type":"abort","id":"e-5","data":{"reason":"user_initiated"}}
 ```
 
+Copilot, plan mode and manual compaction (synthetic):
+
+```json
+{"type":"session.mode_changed","id":"e-6","data":{"previousMode":"interactive","newMode":"plan"}}
+{"type":"human_response.recorded","id":"e-7","data":{"requestId":"r-2","toolCallId":"tc-2","actor":"human_response",
+ "response":{"responseKind":"exit_plan_mode","approved":true,"selectedAction":"autopilot","autoApproveEdits":true}}}
+{"type":"session.mode_changed","id":"e-8","data":{"previousMode":"plan","newMode":"autopilot"}}
+{"type":"session.compaction_complete","id":"e-9","data":{"trigger":"manual","outcome":"applied","success":true,
+ "preCompactionTokens":40000,"postCompactionTokens":36000}}
+```
+
 ## Answers in short
 
 | # | Question | Claude | Copilot |
 | --- | --- | --- | --- |
 | 1 | Prompt start, first request, context size | Yes: `user` row with `origin.kind == "human"` and the rules above; first `assistant` in the `parentUuid` chain; input + cache read + cache write | Yes: `user.message` with no `agentId` or `source`; first `session.usage_record` after it; `inputTokens` probably includes cache read |
-| 2 | Compaction, interrupt, question, plan mode | Compaction and interrupt: yes. Question: `AskUserQuestion` tool, yes. Plan mode: signals confirmed, approval record unverified. Manual compaction untested | Compaction, interrupt (`abort`), question (`ask_user`): yes. Plan mode: not observed. Manual compaction untested |
+| 2 | Compaction, interrupt, question, plan mode | Compaction (`trigger` auto or manual), interrupt, question (`AskUserQuestion`): yes. Plan approval and rejection: both visible on the `ExitPlanMode` result (`user_temporary` against `user_reject`), from one interactive session | Compaction (`trigger` threshold or manual), interrupt (`abort`), question (`ask_user`): yes. Plan mode exists; approval is visible (`human_response.recorded`, mode change); plan rejection not visible in the one session |
 | 3 | Subagents | Timestamps present, order not guaranteed; tie by `toolUseResult.agentId` and `promptId` | Same file; tie by `toolCallId` and `parentId`; order nearly sorted |
 | 4 | Blocked time | Not separable; upper bound only; #78 sources untested | Yes: request to completion, split by `decisionSource` |
 | 5 | Copilot | n/a | see above |
-| 6 | Version stability | Stable on 2.1.302 to 2.1.335 except `sentAtMs`, `turnPromptId`; older versions untested | Large drift 1.0.92 to 1.0.121; guard everything |
+| 6 | Version stability | Stable on 2.1.302 to 2.1.335 except `sentAtMs`, `turnPromptId`, `interruptedMessageId`; older versions untested | Large drift 1.0.92 to 1.0.124; guard everything |
 
 ## Signals that are not available
 
 - **Claude: time blocked on a permission prompt**, separate from tool
   execution. Not recorded (Q4).
-- **Claude: how an interactive plan was answered** (approved or rejected).
-  Confirmed only that plan mode started and ended.
+- **Copilot: a plan rejection.** Not visible in the one interactive session; the
+  only human refusal there was a shell permission request.
+- **Plan mode or manual compaction on a larger sample.** Each was seen in one
+  session per CLI only.
 - **Claude and Copilot: a correction or a clarifying question that is plain
   text.** Needs text classification, which is out of scope (a separate issue).
 - **Claude: per-tool execution duration.** Only `Glob` records it.
-- **Claude: manual compaction trigger**, and **Copilot: manual compaction.**
-  Not observed.
-- **Copilot: plan mode and any approval of a plan.** Not observed.
 - **Copilot: context size at every prompt.** Only the per-request `inputTokens`
   proxy; direct context size only at compaction and shutdown.
 - **Either CLI before the versions listed.** Older transcripts were pruned or
@@ -484,18 +627,30 @@ Copilot, human prompt, usage record and permission pair:
 
 ## What could not be determined
 
-- Why 94 of 4,327 Claude prompts have a broken `parentUuid` chain.
+- Why 68 of 3,128 Claude human prompts have a broken `parentUuid` chain.
 - Why 122 of 1,771 `Agent` results do not resolve to a subagent file.
 - Whether Copilot `cacheWriteTokens` are part of `inputTokens`, and why 254
   prompts have no usage record.
 - The meaning of `user_abort` against `user_initiated` in Copilot.
 - Anything about Claude 2.0.x or Copilot versions older than 1.0.92.
-- Interactive plan approval, manual compaction, and the `PermissionRequest` /
-  OpenTelemetry sources named in #78.
+- How a plan rejection appears in Copilot CLI, if it appears at all, and
+  whether the owner's "reject a plan" step in Copilot was the shell permission
+  refusal.
+- Whether the second Claude plan approval was an extra step or part of the
+  owner's "reject" step (the file shows approve, reject, question, approve,
+  compact).
+- Why the Copilot session records 1.0.121 while the owner reported 1.0.124, and
+  why the history holds a Claude 2.1.335 transcript newer than the installed
+  CLI.
+- The cause of the Claude version cut-off (see Limits), and whether
+  `interruptedMessageId` and compaction are written by 2.1.335 (the sample has
+  two interrupts without the id and no compaction).
+- Whether the `PermissionRequest` hook or OpenTelemetry `tool_decision` event
+  would give the start and end of a permission wait (#78, untested).
 
 ## Privacy note
 
 Only structure, counts and time differences were taken from the author's own
 session files, under ADR-0017. No prompt, response or tool text, path, name or
 identifier from a real session is in this document or in the pull request. The
-throw-away test runs used an empty repository and invented prompts.
+throw-away headless runs and the owner-run interactive sessions used a throw-away repository and invented prompts; only structure was recorded from them.

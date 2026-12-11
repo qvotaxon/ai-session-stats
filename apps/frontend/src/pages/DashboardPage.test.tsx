@@ -163,7 +163,7 @@ describe("Home and harness", () => {
     renderApp("/");
     const failures = (await screen.findByText("Tool failures")).parentElement!;
     expect(
-      within(failures).getByText(/of 99 tool calls, all history\. Too little data, needs 100/),
+      within(failures).getByText(/of 99 tool calls, all history\. Too little data: needs 100 calls/),
     ).toBeInTheDocument();
     expect(within(failures).queryByText(/Warning/)).not.toBeInTheDocument();
   });

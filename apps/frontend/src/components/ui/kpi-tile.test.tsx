@@ -67,7 +67,7 @@ describe("KpiTile", () => {
     expect(screen.queryByText("Warning")).not.toBeInTheDocument();
   });
 
-  it("reserves the status row in every tile, given a status, a false one or none, so a row of tiles has one height", () => {
+  it("renders the status row when a status is given, even a false one, and not when there is none", () => {
     prefersReducedMotion(true);
     const withStatus = (status?: React.ReactNode) => (
       <dl>
@@ -79,12 +79,12 @@ describe("KpiTile", () => {
     view.rerender(withStatus(false));
     expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeEmptyDOMElement();
     view.rerender(withStatus());
-    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeEmptyDOMElement();
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeNull();
   });
 
-  it("reserves three lines for the context, so a wrapped context does not change the tile height", () => {
+  it("reserves two lines for the context, so a short context does not change the tile height", () => {
     prefersReducedMotion(true);
     const { container } = renderTile(1);
-    expect(container.querySelector("[data-slot=kpi-tile-context]")).toHaveClass("min-h-[3lh]");
+    expect(container.querySelector("[data-slot=kpi-tile-context]")).toHaveClass("min-h-[2lh]");
   });
 });

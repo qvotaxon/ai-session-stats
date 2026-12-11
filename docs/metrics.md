@@ -57,7 +57,7 @@ This page defines every figure that Home and the MSDC harness page show: what it
 
 - **Meaning:** how many tool calls failed, and what share of all tool calls that is. Part of the baseline is normal: denied actions and command errors count as failures.
 - **Computation:** failures = the sum of the failed tool calls of every indexed session (`ToolFailures`); calls = the sum of all tool calls (`ToolCalls`); rate = failures / calls, all history. The tile shows the failure count as its value and the rate in its context line.
-- **Threshold:** warning from 5% (the rate as shown is 5% or more), only with at least 100 tool calls. No red. Below 100 calls the tile stays neutral and says "too little data for a rate". Observed baseline: 2.2% (20 of 903), 2.4% (13 of 540), 5.4% (11 of 204), about 2.7% overall.
+- **Threshold:** warning from 5% (the rate as shown is 5% or more), only with at least 100 tool calls. No red. Below 100 calls the tile stays neutral and says "Too little data: needs 100 calls" in the context line. Observed baseline: 2.2% (20 of 903), 2.4% (13 of 540), 5.4% (11 of 204), about 2.7% overall.
 - **Status:** a warning badge "Warning: 5% or more" with an icon.
 
 ### Recent sessions rows

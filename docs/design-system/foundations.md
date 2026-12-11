@@ -115,6 +115,24 @@ Indicators of a selected state (SC 1.4.11):
 
 The design demo used lighter values for meta text, the light accent, light success and the Claude colour, which missed these ratios; the values above replace them. Any new colour pair is measured before use and added to these tables.
 
+### Focus ring
+
+`--ring` is `--brand`, drawn solid (never at partial opacity: the earlier `ring-ring/50` gave 2.1:1 in the light theme) as a 2 px outline with a 2 px gap. Contrast of `--ring` against the surface it sits on, computed from the tokens (WCAG relative luminance, overlays composited over their surface):
+
+| Surface | Light | Dark |
+|---|---|---|
+| `--background` | 5.06 | 10.70 |
+| `--card`, `--popover` | 5.47 | 10.14 |
+| `--sidebar` | 5.24 | 10.52 |
+| `--muted` | 4.97 | 9.54 |
+| `--accent` (menu item highlight) | 4.94 | 9.41 |
+| `--background` + `--hover` | 4.69 | 9.89 |
+| `--card` + `--hover` | 5.07 | 9.18 |
+| `--card` + `--selection` (selected row) | 4.90 | 8.59 |
+| `--background` + `--selection` | 4.55 | 9.31 |
+
+The lowest is 4.55:1 (light) and 8.59:1 (dark), above the 3:1 that SC 1.4.11 asks for. `focus-ring-contrast.test.ts` recomputes these from `index.css` and fails below 3:1.
+
 ## Typography
 
 - **Families:** `"Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif` for the interface, with tabular figures (`tnum`); `"JetBrains Mono Variable", ui-monospace, Consolas, monospace` for code, paths, commands, file names, ids and formulas. The family names are the ones that `@fontsource-variable/inter` and `@fontsource-variable/jetbrains-mono` register; both packages are bundled with the app (see the decision in the [README](README.md#status-and-open-decisions)).
@@ -131,6 +149,8 @@ The design demo used lighter values for meta text, the light accent, light succe
 | Meta | 11–11.5 px | 400–500 | Badges, shortcut hints, timestamps, sidebar group labels |
 
 Line height 1.45 for body text. Never go below 11 px.
+
+**Code size.** Monospace text that people read as running content, the Application log (the message, the time, the file name and the entry dialog), follows the density scale through `--font-size-code`, which is `--font-size-base` minus 1.5 px: 11.5 px compact, 12.5 px comfortable. The offset keeps the compact look the same as before and makes the comfortable log one pixel larger, in step with the body. JetBrains Mono has a taller x-height than Inter, so it takes a smaller size than the body text to look equal. Short monospace labels (ids, version numbers, shortcut keys) stay at the fixed Meta sizes in the table above; they are labels, not text to read, and do not follow density.
 
 ## Spacing, density and size
 

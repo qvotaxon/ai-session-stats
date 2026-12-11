@@ -24,14 +24,15 @@ export const TopBar = ({ breadcrumb, onOpenPalette, onOpenHelp, statusChip }: To
           const last = index === breadcrumb.length - 1;
           return (
             <Fragment key={part.label}>
-              <li className="flex items-center gap-1 truncate">
+              {/* The item must not clip (no truncate here): the focus ring sits outside the link. The text truncates. */}
+              <li className="flex min-w-0 items-center gap-1">
                 {index > 0 && <ChevronRight className="size-3.5 shrink-0 text-subtle-foreground" aria-hidden />}
                 {last || !part.target ? (
-                  <span aria-current={last ? "page" : undefined} className="font-semibold text-foreground">
+                  <span aria-current={last ? "page" : undefined} className="truncate font-semibold text-foreground">
                     {part.label}
                   </span>
                 ) : (
-                  <Link {...part.target} className="rounded-sm hover:text-foreground">
+                  <Link {...part.target} className="truncate rounded-sm hover:text-foreground">
                     {part.label}
                   </Link>
                 )}

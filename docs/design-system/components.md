@@ -2,29 +2,39 @@
 
 Each component lists its variants, states and the file in `apps/frontend/src/components/ui` that implements it. "New" means the component does not exist yet; build it there on the Radix primitives from the `radix-ui` package, which is already a dependency, with variants through `class-variance-authority`. Adding any other package needs the owner's approval first (`AGENTS.md`).
 
-Every interactive component has a visible focus ring: 2 px `--ring` with a 2 px gap in the surface colour (`box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--ring)`), shown on `:focus-visible` only.
+Every interactive component has a visible focus ring: a solid 2 px `--ring` outline with a 2 px gap that shows the surface (`outline: 2px solid var(--ring); outline-offset: 2px`), shown on `:focus-visible` only, so a mouse click draws nothing. It is one rule in `index.css` (`:focus-visible` in the base layer), so a new component gets it without a class and must not set `outline-none` or a weaker ring of its own (no `ring-ring/50`). Items that fill a menu or a list (menu items, select options) draw it inside, at `outline-offset: -2px`, because there is no room outside. The ring meets 3:1 against every surface in both themes (WCAG 2.2 SC 1.4.11); the numbers are in [foundations.md](foundations.md#focus-ring), and `focus-ring-contrast.test.ts` fails if a token change drops one below 3:1. The ring is the same in compact and comfortable; only the control height changes.
+
+The ring sits outside the element, so no ancestor of a focusable element may clip it (`overflow: hidden`, `auto` or `truncate` on a parent that is closer than 4 px to the element). Put `truncate` on the text or the link itself, not on the list item around it: an element's own `overflow` never clips its own outline (the breadcrumb does this, `TopBar.tsx`). Scroll areas and cards that hold focusable elements keep at least 4 px of padding around them.
+
+Where the code draws its own ring instead of using the rule (grep `outline-none`, `ring-offset` and `focus-visible:ring` in `apps/frontend/src` to find them), it must give the same result: solid `--ring`, 2 px wide, with a 2 px gap in the colour of the surface.
+
+- `ring-2 ring-ring ring-offset-2` with the surface as the offset colour: the sidebar items (`Sidebar.tsx`), the switch (`switch.tsx`), the sort headers and row links of the Sessions table (`SessionsTable.tsx`) and the filter chips (`SessionsToolbar.tsx`).
+- A box-shadow with the same two rings: the session link of the recent sessions card (`RecentSessionsCard.tsx`).
+- Everything else uses the rule, including the log message button (it had its own ring without a gap; it now uses the rule) and the scrollable `pre` of the log entry and the report, which are keyboard stops through `tabindex="0"`.
+
+`outline-none` without any ring is allowed only on an element that is a target of scripted focus and not a stop of its own for keyboard users, because the focus then shows on something else: `main` (the target of the skip link and of route changes, `tabindex="-1"`), the dialog container (focus lands on it when a dialog opens, and the dialog edge and its first control show where the user is), and the Sessions `table` (`tabindex="-1"`, the target of the J/K and arrow handling; the row link inside it shows the ring). The command palette's search field is the one exception that is a real keyboard stop: it is the only field in a modal dialog and the highlighted option shows the position, so it draws no ring of its own (an existing exception that this change keeps; revisit it if the palette gets a second control). Recharts draws its chart surfaces with `outline-hidden` (`chart.tsx`, unchanged by this rule); a chart is never the only way to read a value (see [patterns.md](patterns.md#data-visualisation)). A new component does not copy any of these.
 
 ## Button — `button.tsx`
 
-| Variant | Look | Use |
-|---|---|---|
-| `outline` | `--card` fill, 1 px `--border-strong` inset outline | The usual choice, for most actions |
-| `default` (primary) | `--primary` fill, `--primary-foreground` text, no outline | The one main action of a view, at most one per card or dialog |
-| `secondary` | Not used in the new design; existing uses move to `outline` | — |
-| `link` | `--brand` text, underline on hover | A navigation link that sits among buttons |
-| `ghost` | No fill, `--muted-foreground` text, `--muted` on hover | Toolbars, "All →" links in card headers, icon buttons |
-| `destructive` | Outline look with `--destructive` text (today a red fill; #264 changes it) | Delete and remove, only after inline confirmation |
+| Variant             | Look                                                                       | Use                                                           |
+| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `outline`           | `--card` fill, 1 px `--border-strong` inset outline                        | The usual choice, for most actions                            |
+| `default` (primary) | `--primary` fill, `--primary-foreground` text, no outline                  | The one main action of a view, at most one per card or dialog |
+| `secondary`         | Not used in the new design; existing uses move to `outline`                | —                                                             |
+| `link`              | `--brand` text, underline on hover                                         | A navigation link that sits among buttons                     |
+| `ghost`             | No fill, `--muted-foreground` text, `--muted` on hover                     | Toolbars, "All →" links in card headers, icon buttons         |
+| `destructive`       | Outline look with `--destructive` text (today a red fill; #264 changes it) | Delete and remove, only after inline confirmation             |
 
 `defaultVariants` stays `variant: "default"`, so a `<Button>` without a variant is the primary button. Pass `variant="outline"` for ordinary actions.
 
 Sizes keep their names in `button.tsx`; #264 changes the heights:
 
-| Size | Today | Target | Use |
-|---|---|---|---|
-| `xs`, `icon-xs` | 24 px | 24 px, 12 px text | Actions in table rows and card headers |
-| `sm`, `icon-sm` | 32 px | 28 px | Dense toolbars, in both densities |
-| `default`, `icon` | 36 px | Control height: 28 px compact, 32 px comfortable | Forms, dialogs, page actions |
-| `lg`, `icon-lg` | 40 px | 36 px | Rare: the one action of an empty state |
+| Size              | Today | Target                                           | Use                                    |
+| ----------------- | ----- | ------------------------------------------------ | -------------------------------------- |
+| `xs`, `icon-xs`   | 24 px | 24 px, 12 px text                                | Actions in table rows and card headers |
+| `sm`, `icon-sm`   | 32 px | 28 px                                            | Dense toolbars, in both densities      |
+| `default`, `icon` | 36 px | Control height: 28 px compact, 32 px comfortable | Forms, dialogs, page actions           |
+| `lg`, `icon-lg`   | 40 px | 36 px                                            | Rare: the one action of an empty state |
 
 Label in sentence case with a verb ("Remove worktree", not "Worktree removal").
 
@@ -54,13 +64,13 @@ Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--b
 
 Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table by the level badge in the Application log table and by `ReportStatusBadge dense` in the Sessions table). Status variants use the `-on-soft` text token on the matching soft fill.
 
-| Variant | Use |
-|---|---|
-| `neutral` | Types and categories ("Habit", "Skill") |
-| `success` | Active, smooth, improved |
-| `warning` | Stale, some friction, needs a look |
-| `destructive` | Leftover, hard going, failed |
-| `brand` | New, recommended |
+| Variant       | Use                                     |
+| ------------- | --------------------------------------- |
+| `neutral`     | Types and categories ("Habit", "Skill") |
+| `success`     | Active, smooth, improved                |
+| `warning`     | Stale, some friction, needs a look      |
+| `destructive` | Leftover, hard going, failed            |
+| `brand`       | New, recommended                        |
 
 A status badge always has text and, where it helps scanning, an icon. Never a colour-only dot for status.
 
@@ -72,7 +82,7 @@ A status badge always has text and, where it helps scanning, an icon. Never a co
 
 A small card with a label (12 px, `--muted-foreground`, optional icon or swatch), a key value (20–22 px, 600, letter-spacing −0.02em, tabular) and one line of context (11.5 px): a delta, a comparison or a sample size. A delta is coloured only when better or worse is unambiguous for that metric, and always with an arrow and text, for example "↓ 12% vs your median". Values count up when the tile mounts (see [motion.md](motion.md)).
 
-`kpi-tile.tsx` (#367) takes `label`, a numeric `value` with a `format` function, a `context` line and an optional `icon`, and renders inside a `dl`. While the value counts up, a screen reader gets the final value, not the changing one. [`docs/metrics.md`](../metrics.md) defines, per metric, its comparison and its threshold. Where it defines no comparison, the context line is the unit and basis only ("all indexed history"). Where it defines one (Sessions active against the 7 days before), the context line carries it as text and it is not coloured. Where it defines a threshold (the tool failure rate), the tile takes an optional `status` slot that holds a `Badge` with the `warning` variant, an icon and text ("Warning: 5% or more"); the tile itself, its value and its border keep their normal colours. Below the minimum sample that `docs/metrics.md` sets, the context line says "Too little data: needs 100 calls" and there is no badge. The thresholds are not repeated here: read them in `docs/metrics.md`, which is the one place they change. The context reserves two lines (`min-h-[2lh]`) and the status row, when a `status` is given (a `false` also counts), one badge height; the tiles in a grid row stretch to the tallest, and `KpiTileSkeleton` has the same boxes, so the page does not shift when the data arrives. Supported range: 1280 px and wider (`foundations.md`: no mobile layout; the grid is two columns, four from 1024 px). Measured with headless Edge against the mock API, loading against loaded, in the normal, warning, below-sample and long-context states, compact and comfortable: 128.84 px for every tile, skeleton and loaded, no clipped text, at 1920, 1440 and 1280 px wide (zero shift). Below the supported range it shifts: at 1024 px the below-sample and long-context states wrap the Tool failures context to a third line, so the loaded row is 16.68 px taller than the skeleton (145.52 against 128.84 px; normal and warning do not shift); at 900 px, where the grid is still two columns, the loaded Sessions tiles have no status row and are 24 px shorter than the skeleton, so the grid is 24 px shorter (245.69 against 269.69 px) in every state. A tile is not measured at other widths.
+`kpi-tile.tsx` (#367) takes `label`, a numeric `value` with a `format` function, a `context` line and an optional `icon`, and renders inside a `dl`. While the value counts up, a screen reader gets the final value, not the changing one. [`docs/metrics.md`](../metrics.md) defines, per metric, its comparison and its threshold. Where it defines no comparison, the context line is the unit and basis only ("all indexed history"). Where it defines one (Sessions active against the 7 days before), the context line carries it as text and it is not coloured. Where it defines a threshold (the tool failure rate), the tile takes an optional `status` slot that holds a `Badge` with the `warning` variant, an icon and text ("Warning: 5% or more"); the tile itself, its value and its border keep their normal colours. Below the minimum sample that `docs/metrics.md` sets, the context line says "Too little data: needs 100 calls" and there is no badge. The thresholds are not repeated here: read them in `docs/metrics.md`, which is the one place they change. Supported range: 1280 px and wider (`foundations.md`: no mobile layout). There the page does not shift when the data arrives: the context reserves two lines (`min-h-[2lh]`), the status row (one badge height) is there when a `status` is given (a `false` also counts), the tiles in a grid row stretch to the tallest, and `KpiTileSkeleton` has the same boxes. Measured with headless Edge against the mock API, loading against loaded, in the normal, warning, below-sample and long-context states, compact and comfortable: 128.84 px for every tile, skeleton and loaded, no clipped text, at 1920, 1440 and 1280 px wide. Below 1280 px it can shift. The grid is two columns, and four from 1024 px. At 1024 px, in the below-sample and long-context states, a context text (Tool failures, and for the long-context numbers also Sessions active) reaches a third line, so the whole row is 145.52 px loaded against 128.84 px skeleton (16.68 px taller; normal and warning do not shift). At 900 px, still two columns, the Sessions tiles have no status row, so the loaded grid is 245.69 px against 269.69 px skeleton (24 px shorter) in every state. No other width is measured.
 
 ## Table — `table.tsx` with TanStack Table
 
@@ -112,7 +122,7 @@ For icon-only buttons, truncated text and short explanations of a state. Appears
 
 ## Toast — `sonner.tsx`
 
-Bottom right, one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; 8 s when it carries an action. The timer pauses while the toast has hover or focus, and the toast is announced through a polite live region. Never use a toast for an error the user must act on; show that inline.
+Bottom right (`<Toaster position="bottom-right">` in `App.tsx`; so it never covers the top bar or the page header buttons), one line, an icon and at most one action. Use to confirm a completed action ("Worktree removed. The branch still exists.") and to offer **Undo** for actions that can really be undone. Default duration about 3.2 s; 8 s when it carries an action. The timer pauses while the toast has hover or focus, and the toast is announced through a polite live region. Never use a toast for an error the user must act on; show that inline.
 
 ## Alert banner — `alert.tsx`
 

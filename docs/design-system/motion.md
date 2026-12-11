@@ -28,7 +28,7 @@ Nothing that blocks the user lasts longer than 250 ms.
 | Button press | Every button | Scale to 0.965 while pressed |
 | Busy → done | Buttons that run a task | Spinner, then a check that draws itself (stroke-dashoffset) with one soft pulse in `--success` |
 | Error shake | A button or field whose action failed | ±3 px horizontally, twice, 350 ms |
-| Count-up | Key values on first load | From 0 to the value in about 600 ms; not on refresh |
+| Count-up | Key values when their page or tile mounts (Home plays it on every visit, so it does not play on a refresh of the data) | From 0 to the value in about 600 ms; a later change of the value shows at once |
 | Draw-in | Charts on first render | Bars grow from the axis, lines draw along their path |
 | Row exit | A row removed by an action | Fade out and slide 8 px right, then the list closes the gap |
 | New item | A row or item that just arrived | Its background fades from `--brand-soft` to transparent |

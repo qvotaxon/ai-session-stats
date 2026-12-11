@@ -14,6 +14,13 @@ const rate = (failed: number, total: number) =>
     ? "Not attributed"
     : `${formatInteger(failed)} / ${formatInteger(total)} (${((100 * failed) / total).toFixed(1)}%)`;
 
+const hookTotal = (failures: number, runs: number) =>
+  runs === 0
+    ? "No hook runs recorded"
+    : `${formatInteger(failures)} hook ${failures === 1 ? "failure" : "failures"} of ${formatInteger(runs)} hook ${
+        runs === 1 ? "run" : "runs"
+      }`;
+
 const HarnessPage = () => {
   const query = useOverview();
   return (
@@ -49,6 +56,10 @@ const HarnessPage = () => {
                 {formatInteger(query.data.attributedHealthEvents)} / {formatInteger(query.data.totalHealthEvents)}.{" "}
                 {formatInteger(query.data.totalHealthEvents - query.data.attributedHealthEvents)} tool/hook events
                 remain unattributed.
+              </p>
+              <p>
+                Hooks, all indexed history: {hookTotal(query.data.hookFailures, query.data.hooks)}, whether or not a
+                harness version is attributed.
               </p>
               {query.data.harnessVersions.length === 0 ? (
                 <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed p-6 text-center">

@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { overviewApi, type Overview } from "@/features/overview/api";
@@ -40,7 +40,40 @@ const overview = (): Overview => ({
   ],
 });
 
-describe("Dashboard and harness", () => {
+const updateState = (overrides: Partial<Awaited<ReturnType<typeof overviewApi.updates>>[number]> = {}) => ({
+  source: "claude" as const,
+  status: "checked" as const,
+  latestVersion: "0.27.0" as string | null,
+  available: false,
+  checkedAt: "2026-11-12T10:00:00Z",
+  completedAt: null,
+  completionStatus: null,
+  completionError: null,
+  error: null,
+  ...overrides,
+});
+
+/**
+ * jsdom has no layout, so every element measures 0 and nothing is truncated. This makes the elements whose text is in
+ * `texts` wider than their box (scrollWidth 200, clientWidth 100), which is what a truncated label measures.
+ */
+const truncateText = (...texts: string[]) => {
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return texts.includes(this.textContent ?? "") ? 200 : 50;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 100 });
+};
+
+describe("Home and harness", () => {
+  afterEach(() => {
+    // Remove the shadowing properties so jsdom's own (always 0) measures apply again.
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
+    Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+  });
+
   beforeEach(() => {
     vi.mocked(overviewApi.get).mockReset().mockResolvedValue(overview());
     vi.mocked(overviewApi.installations)
@@ -64,21 +97,33 @@ describe("Dashboard and harness", () => {
     });
   });
 
-  it("uses the root for the dashboard, labels aggregate scope, and links to sessions", async () => {
+  it("uses the root for Home, labels the basis of every figure, and links to sessions", async () => {
     renderApp("/");
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Fix the scheduler" })).toHaveAttribute("href", "/sessions/s-1");
-    const sessionsTotal = screen.getByText("Sessions · all indexed history").parentElement!;
+    const sessionsTotal = screen.getByText("Sessions indexed").parentElement!;
     expect(within(sessionsTotal).getByText("110")).toBeInTheDocument();
+    expect(within(sessionsTotal).getByText("all indexed history")).toBeInTheDocument();
+    const failures = screen.getByText("Tool failures").parentElement!;
+    expect(within(failures).getByText("12")).toBeInTheDocument();
+    expect(within(failures).getByText(/of 400 tool calls/)).toBeInTheDocument();
+    expect(within(screen.getByText("Tokens recorded").parentElement!).getByText("2M")).toBeInTheDocument();
     expect(await screen.findByText(/Connect Claude Code's status line/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /all sessions/i })).toHaveAttribute(
       "href",
       expect.stringContaining("/sessions"),
     );
-    expect(await screen.findByText("0.26.1 (user)")).toBeInTheDocument();
   });
 
-  it("shows Claude subscription limits when Claude Code reports them", async () => {
+  it("does not repeat the harness figures and plugin inventory that live on the Harness page", async () => {
+    renderApp("/");
+    await screen.findByRole("link", { name: "Fix the scheduler" });
+    expect(screen.queryByText("Installed MSDC harness")).not.toBeInTheDocument();
+    expect(screen.queryByText("Harness insights")).not.toBeInTheDocument();
+    expect(overviewApi.installations).not.toHaveBeenCalled();
+  });
+
+  it("shows Claude subscription limits as labelled meters with the percentage as text", async () => {
     vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
       status: "available",
       updatedAt: "2026-11-12T10:00:00Z",
@@ -91,6 +136,210 @@ describe("Dashboard and harness", () => {
 
     expect(await screen.findByText("75% remaining")).toBeInTheDocument();
     expect(screen.getByText("40% remaining")).toBeInTheDocument();
+    const fiveHour = screen.getByRole("meter", { name: "5-hour limit remaining" });
+    expect(fiveHour).toHaveAttribute("aria-valuenow", "75");
+    expect(fiveHour).toHaveAttribute("aria-valuemin", "0");
+    expect(fiveHour).toHaveAttribute("aria-valuemax", "100");
+    expect(screen.getByRole("meter", { name: "7-day limit remaining" })).toHaveAttribute("aria-valuenow", "40");
+  });
+
+  it("marks a stale allowance with text, not only colour", async () => {
+    vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
+      status: "stale",
+      updatedAt: "2026-11-12T10:00:00Z",
+      fiveHour: { usedPercentage: 25, resetsAt: null },
+      sevenDay: null,
+      message: null,
+    });
+    renderApp("/");
+    expect(await screen.findByText("Stale")).toBeInTheDocument();
+    expect(screen.getByText("Reset time not available")).toBeInTheDocument();
+  });
+
+  it("shows skeletons with a status while Home loads", async () => {
+    vi.mocked(overviewApi.get).mockReturnValue(new Promise(() => undefined));
+    vi.mocked(overviewApi.claudeAllowance).mockReturnValue(new Promise(() => undefined));
+    renderApp("/");
+    expect(await screen.findByRole("status", { name: "Loading key figures" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading recent sessions" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading Claude allowance" })).toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+  });
+
+  it("announces an available plugin update in a banner that links to the Harness page", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true })]);
+    renderApp("/");
+    const banner = await screen.findByRole("status", { name: "Plugin updates" });
+    expect(within(banner).getByText("An MSDC harness update is available")).toBeInTheDocument();
+    expect(within(banner).getByText(/Claude 0\.27\.0/)).toBeInTheDocument();
+    expect(within(banner).getByRole("link", { name: /MSDC harness/ })).toHaveAttribute("href", "/harness");
+  });
+
+  it("shows no banner when nothing needs attention", async () => {
+    renderApp("/");
+    await screen.findByRole("link", { name: "Fix the scheduler" });
+    expect(screen.queryByRole("status", { name: "Plugin updates" })).not.toBeInTheDocument();
+  });
+
+  it("shows no banner when the plugins are checked and up to date", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: false })]);
+    renderApp("/");
+    await screen.findByRole("link", { name: "Fix the scheduler" });
+    await waitFor(() => expect(overviewApi.updates).toHaveBeenCalled());
+    expect(screen.queryByRole("status", { name: "Plugin updates" })).not.toBeInTheDocument();
+  });
+
+  it("removes the banner once the update is no longer available", async () => {
+    vi.mocked(overviewApi.updates)
+      .mockResolvedValueOnce([updateState({ available: true })])
+      .mockResolvedValue([updateState({ available: false })]);
+    renderApp("/");
+    expect(await screen.findByRole("status", { name: "Plugin updates" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Plugin updates" })).not.toBeInTheDocument(), {
+      timeout: 6000,
+    });
+  });
+
+  it("counts the updates in the banner and names each plugin", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([
+      updateState({ available: true }),
+      updateState({ source: "copilot", latestVersion: "1.2.0", available: true }),
+    ]);
+    renderApp("/");
+    const banner = await screen.findByRole("status", { name: "Plugin updates" });
+    expect(within(banner).getByText("2 MSDC harness updates are available")).toBeInTheDocument();
+    expect(within(banner).getByText(/Claude 0\.27\.0, Copilot 1\.2\.0/)).toBeInTheDocument();
+  });
+
+  it("leaves the version out of the banner when the latest version is not known", async () => {
+    vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true, latestVersion: null })]);
+    renderApp("/");
+    const banner = await screen.findByRole("status", { name: "Plugin updates" });
+    expect(banner).not.toHaveTextContent("null");
+    expect(within(banner).getByText(/^Claude\. Restart the CLI after updating\.$/)).toBeInTheDocument();
+  });
+
+  it("never shows a remaining share outside 0 to 100%", async () => {
+    vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
+      status: "available",
+      updatedAt: "2026-11-12T10:00:00Z",
+      fiveHour: { usedPercentage: 105, resetsAt: null },
+      sevenDay: { usedPercentage: -3, resetsAt: null },
+      message: null,
+    });
+    renderApp("/");
+    expect(await screen.findByText("0% remaining")).toBeInTheDocument();
+    expect(screen.getByText("100% remaining")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "5-hour limit remaining" })).toHaveAttribute("aria-valuenow", "0");
+    expect(screen.getByRole("meter", { name: "7-day limit remaining" })).toHaveAttribute("aria-valuenow", "100");
+  });
+
+  it("marks each provider with its provider colour token, not a chart or status colour", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [
+        makeSummary({ id: "s-1", source: "copilot", title: "Copilot session" }),
+        makeSummary({ id: "s-2", source: "claude", title: "Claude session" }),
+      ],
+    });
+    renderApp("/");
+    const copilotRow = (await screen.findByRole("link", { name: "Copilot session" })).closest("li")!;
+    const claudeRow = screen.getByRole("link", { name: "Claude session" }).closest("li")!;
+    const copilotBadge = within(copilotRow).getByText("Copilot").closest("[data-slot=badge]")!;
+    const claudeBadge = within(claudeRow).getByText("Claude").closest("[data-slot=badge]")!;
+    expect(copilotBadge.querySelector(".bg-provider-copilot")).not.toBeNull();
+    expect(claudeBadge.querySelector(".bg-provider-claude")).not.toBeNull();
+    for (const badge of [copilotBadge, claudeBadge]) {
+      expect(badge.outerHTML).not.toMatch(/chart-\d|success|warning|bg-primary/);
+    }
+  });
+
+  it("shows the full session title in a tooltip on hover", async () => {
+    truncateText("Fix the scheduler so retries back off");
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off" })],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Fix the scheduler so retries back off" });
+    await user.hover(link);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Fix the scheduler so retries back off");
+  });
+
+  it("shows the full project name in a tooltip on hover", async () => {
+    truncateText("checkout-service");
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ project: "checkout-service" })],
+    });
+    renderApp("/");
+    await user.hover(await screen.findByText("checkout-service"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("checkout-service");
+  });
+
+  it("shows the full session title in a tooltip when the link takes keyboard focus", async () => {
+    truncateText("Fix the scheduler so retries back off");
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off" })],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Fix the scheduler so retries back off" });
+    act(() => link.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Fix the scheduler so retries back off");
+  });
+
+  it("shows the full project name too when the link takes keyboard focus", async () => {
+    truncateText("basket-api-with-a-very-long-repository-name");
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [
+        makeSummary({ title: "Fix the scheduler", project: "basket-api-with-a-very-long-repository-name" }),
+      ],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Fix the scheduler" });
+    act(() => link.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("basket-api-with-a-very-long-repository-name");
+  });
+
+  it("opens no tooltip on hover over a row where nothing is truncated", async () => {
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Tidy the discount rules", project: null })],
+    });
+    renderApp("/");
+    await user.hover(await screen.findByRole("link", { name: "Tidy the discount rules" }));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("opens no tooltip on keyboard focus on a row where nothing is truncated", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Tidy the discount rules", project: null })],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Tidy the discount rules" });
+    act(() => link.focus());
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("does not open the project label's own tooltip when only the title is truncated", async () => {
+    truncateText("Fix the scheduler so retries back off");
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off", project: "checkout-service" })],
+    });
+    renderApp("/");
+    await user.hover(await screen.findByText("checkout-service"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
   it("shows unknown attribution and supporting sessions without treating missing metrics as zero failure rates", async () => {
@@ -104,7 +353,7 @@ describe("Dashboard and harness", () => {
     expect(within(table).getByRole("link", { name: "s-1" })).toHaveAttribute("href", "/sessions/s-1");
   });
 
-  it("shows a real empty state and inventory errors independently", async () => {
+  it("shows a real empty state with how to get data", async () => {
     vi.mocked(overviewApi.get).mockResolvedValue({
       ...overview(),
       recentSessions: [],
@@ -112,6 +361,38 @@ describe("Dashboard and harness", () => {
       totalSessions: 0,
       sessionsWithVersionEvidence: 0,
     });
+    renderApp("/");
+    expect(await screen.findByText("No sessions found")).toBeInTheDocument();
+    expect(screen.getByText(/Local Claude and Copilot sessions will appear here/)).toBeInTheDocument();
+  });
+
+  it("shows the installed plugin version on the Harness page", async () => {
+    renderApp("/harness");
+    expect(await screen.findByText("0.26.1 (user)")).toBeInTheDocument();
+  });
+
+  it("shows the all-history hook failure total on the Harness page", async () => {
+    renderApp("/harness");
+    expect(await screen.findByText(/3 hook failures of 50 hook runs/)).toBeInTheDocument();
+  });
+
+  it("reads the hook total correctly for one failure, one run and for no runs", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 1, hookFailures: 1 });
+    const first = renderApp("/harness");
+    expect(await screen.findByText(/1 hook failure of 1 hook run\b/)).toBeInTheDocument();
+    first.unmount();
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 0, hookFailures: 0 });
+    renderApp("/harness");
+    expect(await screen.findByText(/No hook runs recorded/)).toBeInTheDocument();
+  });
+
+  it("does not show the hook total on Home", async () => {
+    renderApp("/");
+    await screen.findByRole("link", { name: "Fix the scheduler" });
+    expect(screen.queryByText(/hook failures/)).not.toBeInTheDocument();
+  });
+
+  it("shows inventory errors next to the version evidence on the Harness page", async () => {
     vi.mocked(overviewApi.installations).mockResolvedValue([
       {
         source: "copilot",
@@ -121,9 +402,10 @@ describe("Dashboard and harness", () => {
         error: "Plugin listing timed out.",
       },
     ]);
-    renderApp("/");
-    expect(await screen.findByText(/No sessions found/)).toBeInTheDocument();
+    renderApp("/harness");
     expect(await screen.findByRole("alert")).toHaveTextContent("Plugin listing timed out.");
+    expect(await screen.findByText(/Session evidence: 2 \/ 110/)).toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
   });
 
   it("surfaces overview failures and supports retry", async () => {
@@ -131,6 +413,7 @@ describe("Dashboard and harness", () => {
     vi.mocked(overviewApi.get).mockRejectedValueOnce(new Error("Overview unavailable"));
     renderApp("/");
     expect(await screen.findByText("Overview unavailable")).toBeInTheDocument();
+    expect(await screen.findByText(/Connect Claude Code's status line/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("link", { name: "Fix the scheduler" })).toBeInTheDocument();
   });

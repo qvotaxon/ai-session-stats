@@ -53,4 +53,17 @@ describe("KpiTile", () => {
     expect(screen.getByText("120 sessions")).toBeInTheDocument();
     expect(view.container.querySelector("[aria-hidden]")).toBeNull();
   });
+
+  it("shows a status slot only when it is given", () => {
+    prefersReducedMotion(true);
+    const view = render(
+      <dl>
+        <KpiTile label="Tool failures" value={11} format={(n) => `${n}`} context="of 204 tool calls" status="Warning" />
+      </dl>,
+    );
+    expect(screen.getByText("Warning")).toBeInTheDocument();
+    view.unmount();
+    renderTile(1);
+    expect(screen.queryByText("Warning")).not.toBeInTheDocument();
+  });
 });

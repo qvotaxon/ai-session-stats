@@ -14,6 +14,7 @@ const overview = (): Overview => ({
   generatedAt: "2026-11-12T10:00:00Z",
   totalSessions: 110,
   recentlyActiveSessions: 8,
+  previousWeekActiveSessions: 5,
   totalTokens: 2_000_000,
   toolCalls: 400,
   toolFailures: 12,
@@ -115,6 +116,42 @@ describe("Home and harness", () => {
     );
   });
 
+  it("compares only Sessions active, with the 7 days before as a lower bound", async () => {
+    renderApp("/");
+    const active = (await screen.findByText("Sessions active")).parentElement!;
+    expect(within(active).getByText(/vs 5 in the 7 days before \(lower bound\)/)).toBeInTheDocument();
+    for (const label of ["Sessions indexed", "Tokens recorded", "Tool failures"]) {
+      expect(screen.getByText(label).parentElement!.textContent).not.toMatch(/\bvs\b/);
+    }
+  });
+
+  it("shows the tool failure rate and no warning below 5%", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 903, toolFailures: 20 });
+    renderApp("/");
+    const failures = (await screen.findByText("Tool failures")).parentElement!;
+    expect(within(failures).getByText(/2\.2% of 903 tool calls/)).toBeInTheDocument();
+    expect(within(failures).queryByText(/Warning/)).not.toBeInTheDocument();
+  });
+
+  it("marks the tool failure rate with a warning badge from 5% and at least 100 calls", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 204, toolFailures: 11 });
+    renderApp("/");
+    const failures = (await screen.findByText("Tool failures")).parentElement!;
+    expect(within(failures).getByText(/5\.4% of 204 tool calls/)).toBeInTheDocument();
+    expect(within(failures).getByText("Warning: 5% or more").closest("[data-slot=badge]")).toHaveAttribute(
+      "data-variant",
+      "warning",
+    );
+  });
+
+  it("stays neutral below 100 tool calls and says why", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 99, toolFailures: 50 });
+    renderApp("/");
+    const failures = (await screen.findByText("Tool failures")).parentElement!;
+    expect(within(failures).getByText(/Too little data for a rate: it needs 100 calls/)).toBeInTheDocument();
+    expect(within(failures).queryByText(/Warning/)).not.toBeInTheDocument();
+  });
+
   it("does not repeat the harness figures and plugin inventory that live on the Harness page", async () => {
     renderApp("/");
     await screen.findByRole("link", { name: "Fix the scheduler" });
@@ -142,6 +179,41 @@ describe("Home and harness", () => {
     expect(fiveHour).toHaveAttribute("aria-valuemax", "100");
     expect(screen.getByRole("meter", { name: "7-day limit remaining" })).toHaveAttribute("aria-valuenow", "40");
   });
+
+  it.each([
+    [76, "24% remaining", "Low", "warning"],
+    [75, "25% remaining", "Low", "warning"],
+    [74, "26% remaining", null, "default"],
+    [91, "9% remaining", "Very low", "destructive"],
+    [90, "10% remaining", "Very low", "destructive"],
+    [89, "11% remaining", "Low", "warning"],
+  ] as const)(
+    "colours an allowance with %s%% used only as the thresholds say, and says it in text",
+    async (used, text, badge, tone) => {
+      vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
+        status: "available",
+        updatedAt: "2026-11-12T10:00:00Z",
+        fiveHour: { usedPercentage: used, resetsAt: null },
+        sevenDay: null,
+        message: null,
+      });
+      renderApp("/");
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      const meter = screen.getByRole("meter", { name: "5-hour limit remaining" });
+      expect(meter).toHaveAttribute("data-tone", tone);
+      if (badge === null) {
+        expect(meter).toHaveAttribute("aria-valuetext", text);
+        expect(screen.queryByText("Low")).not.toBeInTheDocument();
+        expect(screen.queryByText("Very low")).not.toBeInTheDocument();
+      } else {
+        expect(screen.getByText(badge).closest("[data-slot=badge]")).toHaveAttribute(
+          "data-variant",
+          tone === "destructive" ? "destructive" : "warning",
+        );
+        expect(meter).toHaveAttribute("aria-valuetext", `${text}, ${badge.toLowerCase()}`);
+      }
+    },
+  );
 
   it("marks a stale allowance with text, not only colour", async () => {
     vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
@@ -374,6 +446,51 @@ describe("Home and harness", () => {
   it("shows the all-history hook failure total on the Harness page", async () => {
     renderApp("/harness");
     expect(await screen.findByText(/3 hook failures of 50 hook runs/)).toBeInTheDocument();
+  });
+
+  it("marks the hook total with a warning from 2% and 100 runs, and says why when it is too small", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 100, hookFailures: 2 });
+    const first = renderApp("/harness");
+    expect(await screen.findByText(/2 hook failures of 100 hook runs \(2\.0%\)/)).toBeInTheDocument();
+    expect(screen.getByText("Warning: 2% or more").closest("[data-slot=badge]")).toHaveAttribute(
+      "data-variant",
+      "warning",
+    );
+    first.unmount();
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), hooks: 99, hookFailures: 50 });
+    renderApp("/harness");
+    expect(await screen.findByText(/Too little data for a verdict: it needs 100 hook runs/)).toBeInTheDocument();
+    expect(screen.queryByText("Warning: 2% or more")).not.toBeInTheDocument();
+  });
+
+  it("marks a version row's tool and hook failure rates by the same rules, and leaves small samples plain", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      harnessVersions: [
+        {
+          ...overview().harnessVersions[0]!,
+          toolCalls: 204,
+          toolFailures: 11,
+          hooks: 123,
+          hookFailures: 0,
+        },
+        {
+          ...overview().harnessVersions[0]!,
+          version: "0.25.0",
+          toolCalls: 10,
+          toolFailures: 9,
+          hooks: 99,
+          hookFailures: 50,
+        },
+      ],
+    });
+    renderApp("/harness");
+    const table = await screen.findByRole("table");
+    const warned = within(table).getByText("11 / 204 (5.4%)").closest("[data-slot=badge]")!;
+    expect(warned).toHaveAttribute("data-variant", "warning");
+    expect(within(table).getByText("0 / 123 (0.0%)").closest("[data-slot=badge]")).toBeNull();
+    expect(within(table).getByText("9 / 10 (90.0%)").closest("[data-slot=badge]")).toBeNull();
+    expect(within(table).getByText("50 / 99 (50.5%)").closest("[data-slot=badge]")).toBeNull();
   });
 
   it("reads the hook total correctly for one failure, one run and for no runs", async () => {

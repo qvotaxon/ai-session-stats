@@ -8,7 +8,19 @@ import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { useOverview } from "@/features/overview/api";
-import { formatCompact, formatDateTime, formatInteger } from "@/lib/format";
+import {
+  hasEnoughSample,
+  MIN_SAMPLE,
+  TOOL_FAILURE_WARNING_FROM_PERCENT,
+  toolFailureLevel,
+} from "@/features/overview/metricThresholds";
+import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
+import { formatCompact, formatDateTime, formatInteger, formatPercent } from "@/lib/format";
+
+const toolFailureContext = (failures: number, calls: number) =>
+  hasEnoughSample(calls)
+    ? `${formatPercent(failures / calls)} of ${formatInteger(calls)} tool calls, all history`
+    : `of ${formatInteger(calls)} tool calls, all history. Too little data for a rate: it needs ${MIN_SAMPLE} calls`;
 
 const KpiSkeleton = () => (
   <div role="status" aria-label="Loading key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -65,7 +77,7 @@ const DashboardPage = () => {
             icon={<Activity aria-hidden />}
             value={query.data.recentlyActiveSessions}
             format={formatInteger}
-            context="last 7 days"
+            context={`last 7 days, vs ${formatInteger(query.data.previousWeekActiveSessions)} in the 7 days before (lower bound)`}
           />
           <KpiTile
             label="Sessions indexed"
@@ -86,7 +98,12 @@ const DashboardPage = () => {
             icon={<Wrench aria-hidden />}
             value={query.data.toolFailures}
             format={formatInteger}
-            context={`of ${formatInteger(query.data.toolCalls)} tool calls, all history`}
+            context={toolFailureContext(query.data.toolFailures, query.data.toolCalls)}
+            status={
+              toolFailureLevel(query.data.toolFailures, query.data.toolCalls) === "warning" && (
+                <ThresholdBadge level="warning" label={`Warning: ${TOOL_FAILURE_WARNING_FROM_PERCENT}% or more`} />
+              )
+            }
           />
         </dl>
       ) : null}

@@ -86,4 +86,45 @@ public sealed class OverviewTests
         result.HarnessVersions.Single(v => v.Source == "claude").ToolCalls.ShouldBe(1);
         result.HarnessVersions.Single(v => v.Source == "claude").SessionIds.ShouldBe(["0"]);
     }
+
+    [Fact]
+    public async Task Overview_counts_sessions_whose_last_activity_fell_in_each_seven_day_window()
+    {
+        var index = Substitute.For<ISessionIndex>();
+        var reports = Substitute.For<IReportCoordinator>();
+        var now = new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);
+        var lastActivity = new Dictionary<string, DateTimeOffset>
+        {
+            ["future"] = now.AddMinutes(1),
+            ["now"] = now,
+            ["recent-edge"] = now.AddDays(-7),
+            ["recent-inside"] = now.AddDays(-3),
+            ["previous-just-before-edge"] = now.AddDays(-7).AddTicks(-1),
+            ["previous-inside"] = now.AddDays(-10),
+            ["previous-edge"] = now.AddDays(-14),
+            ["older-just-before-edge"] = now.AddDays(-14).AddTicks(-1),
+            ["old"] = now.AddDays(-30),
+        };
+        var sessions = lastActivity.Select(x => new Session
+        {
+            Id = x.Key,
+            Source = SessionSource.Claude,
+            LastActivityAt = x.Value,
+            Harness = HarnessInfo.Empty,
+        }).ToArray();
+        index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>(sessions));
+
+        var result = await new GetOverviewQueryHandler(index, reports, new FixedTime(now))
+            .Handle(new GetOverviewQuery(), TestContext.Current.CancellationToken);
+
+        // The recent window keeps its existing bounds: 7 days back up to now, both ends included.
+        result.RecentlyActiveSessions.ShouldBe(3);
+        // The previous window is 14 days back up to, but not including, 7 days back: the two windows never overlap.
+        result.PreviousWeekActiveSessions.ShouldBe(3);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 }

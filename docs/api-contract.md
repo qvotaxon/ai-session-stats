@@ -178,6 +178,7 @@ Returns all-history aggregates from **all listable indexed sessions**, not one l
 ```json
 {
   "generatedAt":"iso", "totalSessions":0, "recentlyActiveSessions":0,
+  "previousWeekActiveSessions":0,
   "totalTokens":0, "toolCalls":0, "toolFailures":0, "hooks":0, "hookFailures":0,
   "sessionsWithVersionEvidence":0, "attributedHealthEvents":0, "totalHealthEvents":0,
   "recentSessions":["SessionSummary"],
@@ -191,6 +192,9 @@ Returns all-history aggregates from **all listable indexed sessions**, not one l
 ```
 `recentSessions` contains at most three summaries ordered by last activity descending.
 `recentlyActiveSessions` counts sessions with last activity in the preceding seven days (UTC).
+`previousWeekActiveSessions` counts sessions with last activity from 14 days back up to, but not including, 7 days back (UTC). A
+session has one last-activity timestamp, so one that was active in both weeks counts only in `recentlyActiveSessions`; the
+figure is a lower bound (see [metrics.md](metrics.md)).
 All other totals cover indexed history, not seven-day usage.
 Version rows are grouped by provider, harness version, and recorded CLI version. `sessions` can
 overlap between version rows when a session spans updates. `sessionIds` links each row to its evidence.

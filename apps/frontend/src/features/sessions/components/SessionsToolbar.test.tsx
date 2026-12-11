@@ -85,4 +85,32 @@ describe("SessionsToolbar search box", () => {
     fireEvent.compositionEnd(box);
     expect(box).toHaveValue("ext");
   });
+
+  it("cancels a pending edit when the URL changes during IME composition, and sends nothing after it ends", async () => {
+    const { box, type, urlBecomes, debounce, onSearchChange } = setup();
+
+    type("x");
+    fireEvent.compositionStart(box);
+    urlBecomes("other");
+    await debounce();
+    expect(onSearchChange).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(box);
+    expect(box).toHaveValue("other");
+    await debounce();
+    expect(onSearchChange).not.toHaveBeenCalled();
+  });
+
+  it("drops text composed after a change from outside, and sends nothing", async () => {
+    const { box, type, urlBecomes, debounce, onSearchChange } = setup();
+
+    fireEvent.compositionStart(box);
+    urlBecomes("other");
+    type("ka");
+    fireEvent.compositionEnd(box);
+
+    expect(box).toHaveValue("other");
+    await debounce();
+    expect(onSearchChange).not.toHaveBeenCalled();
+  });
 });

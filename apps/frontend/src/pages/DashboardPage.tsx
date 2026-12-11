@@ -21,10 +21,14 @@ import { formatCompact, formatDateTime, formatInteger } from "@/lib/format";
 const toolFailureContext = (failures: number, calls: number) =>
   hasEnoughSample(calls)
     ? `${failureRateText(failures, calls)} of ${formatInteger(calls)} tool calls, all history`
-    : `of ${formatInteger(calls)} tool calls, all history. Too little data for a rate: it needs ${MIN_SAMPLE} calls`;
+    : `of ${formatInteger(calls)} tool calls, all history. Too little data, needs ${MIN_SAMPLE}`;
 
 const KpiSkeleton = () => (
-  <div role="status" aria-label="Loading key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div
+    role="status"
+    aria-label="Loading key figures"
+    className="grid grid-cols-1 gap-3 min-[560px]:grid-cols-2 lg:grid-cols-4"
+  >
     {[0, 1, 2, 3].map((tile) => (
       <KpiTileSkeleton key={tile} />
     ))}
@@ -68,7 +72,7 @@ const DashboardPage = () => {
       {query.isPending ? (
         <KpiSkeleton />
       ) : query.data ? (
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <dl className="grid grid-cols-1 gap-3 min-[560px]:grid-cols-2 lg:grid-cols-4">
           <KpiTile
             label="Sessions active"
             icon={<Activity aria-hidden />}

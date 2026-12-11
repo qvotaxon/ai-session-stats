@@ -20,6 +20,12 @@ describe("remainingTenths", () => {
     expect(remainingTenths(74.95)).toBe(251); // 25.05% left shows as 25.1%
     expect(remainingTenths(90.05)).toBe(100); // 9.95% left shows as 10%
     expect(remainingTenths(89.95)).toBe(101); // 10.05% left shows as 10.1%
+    // The used percentage is read to hundredths first: this step is what makes a three-decimal value round correctly.
+    expect(remainingTenths(64.15)).toBe(359); // 35.85% left shows as 35.9%, not 35.8%
+    expect(remainingTenths(74.954)).toBe(251); // read as 74.95 used: 25.05% left shows as 25.1%, not 25%
+    expect(remainingTenths(89.954)).toBe(101); // read as 89.95 used: 10.05% left shows as 10.1%, not 10%
+    expect(levelForUsed(74.954)).toBe("none");
+    expect(levelForUsed(89.954)).toBe("warning");
     expect(remainingTenths(105)).toBe(0);
     expect(remainingTenths(-3)).toBe(1000);
     expect(remainingTenths(Number.NaN)).toBe(0);

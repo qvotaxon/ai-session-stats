@@ -162,7 +162,9 @@ describe("Home and harness", () => {
     vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 99, toolFailures: 50 });
     renderApp("/");
     const failures = (await screen.findByText("Tool failures")).parentElement!;
-    expect(within(failures).getByText(/Too little data for a rate: it needs 100 calls/)).toBeInTheDocument();
+    expect(
+      within(failures).getByText(/of 99 tool calls, all history\. Too little data, needs 100/),
+    ).toBeInTheDocument();
     expect(within(failures).queryByText(/Warning/)).not.toBeInTheDocument();
   });
 
@@ -205,6 +207,9 @@ describe("Home and harness", () => {
     [74.95, "25.1% remaining", null, "default"],
     [90.05, "10% remaining", "Very low", "destructive"],
     [89.95, "10.1% remaining", "Low", "warning"],
+    [64.15, "35.9% remaining", null, "default"],
+    [74.954, "25.1% remaining", null, "default"],
+    [89.954, "10.1% remaining", "Low", "warning"],
   ] as const)(
     "colours an allowance with %s%% used only as the thresholds say, and says it in text",
     async (used, text, badge, tone) => {

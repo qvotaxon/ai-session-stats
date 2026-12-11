@@ -66,4 +66,25 @@ describe("KpiTile", () => {
     renderTile(1);
     expect(screen.queryByText("Warning")).not.toBeInTheDocument();
   });
+
+  it("reserves the status row in every tile, given a status, a false one or none, so a row of tiles has one height", () => {
+    prefersReducedMotion(true);
+    const withStatus = (status?: React.ReactNode) => (
+      <dl>
+        <KpiTile label="Tool failures" value={1} format={(n) => `${n}`} context="of 204 tool calls" status={status} />
+      </dl>
+    );
+    const view = render(withStatus("Warning"));
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toHaveTextContent("Warning");
+    view.rerender(withStatus(false));
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeEmptyDOMElement();
+    view.rerender(withStatus());
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeEmptyDOMElement();
+  });
+
+  it("reserves three lines for the context, so a wrapped context does not change the tile height", () => {
+    prefersReducedMotion(true);
+    const { container } = renderTile(1);
+    expect(container.querySelector("[data-slot=kpi-tile-context]")).toHaveClass("min-h-[3lh]");
+  });
 });

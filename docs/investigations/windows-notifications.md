@@ -1,6 +1,6 @@
 # Investigation: Windows notifications from Session Insights
 
-- Status: Complete, with open decisions for the owner
+- Status: Research done; the installed-app check is still to do (popup shown on screen, click, Tag replace, Do Not Disturb, `Setting` with a registered AppUserModelID). Acceptance criterion 1 of #356 ("evidence from a test on Windows with the installed app") stays open until the owner runs the check under "Next step" or amends the criterion. Decisions for the owner are open.
 - Date: 2026-12-11
 - Issue: qvotaxon/ai-session-stats#356
 - Depends on: none
@@ -105,6 +105,15 @@ Options for the click:
 
 This is a design, not an implementation. The change touches the installer, the tray, the launcher and one server endpoint, so it should become its own issue, and #349 and #408 should depend on it.
 
+**ADR-0016 must change first.** Read in the repository: ADR-0016 fixes the set of token-handing launchers (the Start menu launcher `start-session-insights.ps1` and the tray), says `Read-ApiToken`, `Test-InstalledServerListening` and `Get-LaunchUrl` are identical in both launchers with a test that asserts it, and says it will not copy the launcher script into source installs. This design breaks each of those:
+
+- The protocol handler is a third launcher that reads the token and hands it to a browser.
+- The tray poll makes the tray an API client that sends the token on a timer, which ADR-0016 does not cover.
+- A launcher reachable through a registered scheme is invoked by anything that can open a link, including any web page, not only by the user's own shortcut.
+- Source installs have no copy of the launcher, so the click path for them is undecided (no toast, a tray-only click handler, or a copied launcher that ADR-0016 forbids).
+
+So the implementation issue must start with a new ADR that supersedes or amends ADR-0016 (the old ADR changes only its status line, per the ADR rules), and with a threat model for the protocol handler that any web page can invoke: what an allow-listed page argument can and cannot do, whether a page can use it to make the user's browser open the dashboard on demand or to probe whether Session Insights is installed, and whether a confirmation is wanted. Until that ADR is accepted, nothing here may be implemented.
+
 ## What #408 needs from the channel
 
 #408 (read as data, not picked up) asks for a local Windows notification that links to the session when a session has been waiting for input longer than a threshold. From the channel it needs:
@@ -124,7 +133,8 @@ This is a design, not an implementation. The change touches the installer, the t
 3. **AUMID**: add it to the Setup shortcut (recommended), and decide what source installs do.
 4. **System snooze** in v1: not included (recommended) or included.
 5. **Packages**: none (recommended). A notification library needs your approval.
-6. **Scope**: confirm that this design may be filed as an implementation issue that #349 and #408 depend on.
+6. **ADR-0016**: the protocol handler and the tray poll need a new ADR that supersedes or amends ADR-0016 before any implementation (see "ADR-0016 must change first"), with a threat model for a handler that any web page can invoke. Recommended: write that ADR first. The click path for source installs is an open decision (no toast, tray-only handling, or a launcher copy that ADR-0016 currently forbids).
+7. **Scope**: confirm that this design may be filed as an implementation issue, whose first step is that ADR, and that #349 and #408 depend on.
 
 ## Unknowns
 

@@ -59,7 +59,7 @@ describe("ReportPanel", () => {
     expect(screen.queryByText(/GitHub's Copilot service/)).not.toBeInTheDocument();
   });
 
-  it("generates, disables the button while running, then polls until the markdown report shows", async () => {
+  it("generates, shows the button busy while running, then polls until the markdown report shows", async () => {
     const user = userEvent.setup();
     const running = makeRun({ status: "running", finishedAt: null, durationMs: null });
     api.create.mockResolvedValue(makeRun({ status: "queued" }));
@@ -74,7 +74,8 @@ describe("ReportPanel", () => {
 
     expect(api.create).toHaveBeenCalledWith("s-1");
     const busy = await screen.findByRole("button", { name: "Generating…" });
-    expect(busy).toBeDisabled();
+    // Busy keeps focus and ignores clicks instead of disabling the button (components.md, Button states).
+    expect(busy).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 
     expect(await screen.findByRole("heading", { name: "Hello report" }, { timeout: 5000 })).toBeInTheDocument();
@@ -118,6 +119,20 @@ describe("ReportPanel", () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith("warn", "A report is already running", expect.any(String)),
     );
+  });
+
+  it("shows a failed start inline with Try again", async () => {
+    const user = userEvent.setup();
+    api.create.mockRejectedValueOnce(new Error("backend down")).mockResolvedValueOnce(makeRun({ status: "queued" }));
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    await user.click(await screen.findByRole("button", { name: "Generate session report" }));
+
+    expect(await screen.findByText("backend down")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate session report" })).toHaveAttribute("data-state", "failed");
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
   });
 
   it("cancels a running run", async () => {

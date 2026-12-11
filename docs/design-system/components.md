@@ -48,9 +48,11 @@ A track in `--muted` with a thumb in `--card` and a 1 px `--input` outline that 
 
 Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--brand-on-soft` text on `--brand-soft`, a 1 px `--brand` outline and a check icon. Use for multi-select filters above a list. A chip may carry a count.
 
+**Documented exception (#365, decided by the owner):** chips are for multi-select and the segmented control is for mutually exclusive options, but no segmented control component exists yet. Until it does, the Sessions source filter (All sources · Copilot · Claude, one choice) uses chips: three `button`s with `aria-pressed` in a `role="group"`, the selected one with the check. It moves to the segmented control when that component lands. Do not copy this for new single-choice filters: build or wait for the segmented control.
+
 ## Badge — `badge.tsx`
 
-Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table and by the level badge in the Application log table). Status variants use the `-on-soft` text token on the matching soft fill.
+Height 20 px (18 px inside dense rows), radius `--radius-sm`, 11.5 px weight 500 (`badge.tsx` has the 20 px height, radius and type since #368; the 18 px dense height is the `size="dense"` prop, used by `SourceBadge dense` in the Harness table by the level badge in the Application log table and by `ReportStatusBadge dense` in the Sessions table). Status variants use the `-on-soft` text token on the matching soft fill.
 
 | Variant | Use |
 |---|---|
@@ -74,15 +76,17 @@ A small card with a label (12 px, `--muted-foreground`, optional icon or swatch)
 
 ## Table — `table.tsx` with TanStack Table
 
-- Header: sticky, `--background` fill, 12 px weight 500, `--subtle-foreground`; sortable headers show an arrow on hover and when active. `table.tsx` sets the row height from `--row-height`, the 12 px header and the `--hover` and `--selection` row states since #368; sticky headers and sorting are not built yet.
+- Header: sticky, `--background` fill, 12 px weight 500, `--subtle-foreground`; sortable headers show an arrow on hover and when active. `table.tsx` sets the row height from `--row-height`, the 12 px header and the `--hover` and `--selection` row states since #368. The Sessions table (#365) adds the sticky header (the table scrolls inside its card, so the header stays) and sortable headers (server-side sort, `aria-sort`, a real button per header, the arrow on hover and keyboard focus and while active).
 - Rows: density row height, 1 px `--border` between rows, `--hover` on hover, selected row `--selection` with a 2 px `--brand` bar on the left.
+- Truncated cells show their full text in a tooltip on hover, and on keyboard focus where the cell holds the focusable element (the row's title link). Use the focus ring of this file (2 px `--ring` with a 2 px gap in the surface colour, here `ring-offset-card`) on links and header buttons in cells; a cell does not clip it, so the inner element truncates, not the `td`.
+- **No horizontal scroll** at the minimum width (1280 px) and above. Columns have fixed widths, the title takes the rest (at least 200 px in the closed list; while the panel is open the list is narrow, so the title takes what is left, truncates and shows its full text in a tooltip), and columns that do not fit are left out by priority: Source, Title, Last active and Tokens always; then Duration, Project, Tools, Models, Started, Hooks, Guards, Subagents, Report, so Report goes first (at 1280 px the closed list also leaves out Hooks, Guards and Subagents, at 1440 px Subagents and Report; the owner decided that Report is not required in the list). What a hidden column showed is in the detail panel. The rule is `visibleColumnIds` in `features/sessions/components/sessionColumns.ts`.
 - Cells: single line with ellipsis by default; numbers right-aligned and tabular; secondary values in `--muted-foreground`; ids, paths and commands in the monospace font at 11.5 px.
 - A row that opens a detail is fully clickable and keyboard reachable (J/K or the arrow keys to move while the table has focus, Enter to open).
 - Actions sit right-aligned in the last column; a refused action shows a `Lock` icon with the reason as text, not a disabled button without explanation.
 
 ## Tabs — `tabs.tsx`
 
-Underline tabs with a 2 px `--brand` indicator that slides to the active tab. Use inside a detail panel (Timeline · Where time went · Findings and rating). Number keys 1–9 switch tabs while the tab list or its panel has focus.
+Underline tabs with a 2 px `--brand` indicator that slides to the active tab (`TabsList variant="line"` draws one indicator and moves it with `transform` only, 220 ms, `--ease`; it slides only when the user picks another tab, and is placed at once on first render and when the layout changes; off under reduced motion). Use inside a detail panel (Timeline · Where time went · Findings and rating). Number keys 1–9 switch tabs while the tab list or its panel has focus.
 
 ## Switch — new, Radix `Switch`
 
@@ -104,7 +108,7 @@ A row saves at once and confirms with a toast, as the switch above says. A text 
 
 ## Tooltip — `tooltip.tsx`
 
-For icon-only buttons, truncated text and short explanations of a state. Appears after a short delay, never holds essential information that is not reachable otherwise, and never holds actions. Chart tooltips: see [patterns.md](patterns.md#data-visualisation).
+For icon-only buttons, truncated text and short explanations of a state. Appears after a short delay, never holds essential information that is not reachable otherwise, and never holds actions. Every icon-only button has one (naming the key where there is one, "Close the panel (Esc)"). Chart tooltips: see [patterns.md](patterns.md#data-visualisation).
 
 ## Toast — `sonner.tsx`
 

@@ -24,6 +24,7 @@ Nothing that blocks the user lasts longer than 250 ms.
 |---|---|---|
 | Page enter | A page's content after navigation | Fade in and rise 5 px, 200 ms |
 | Sliding indicator | Active nav item, segmented thumb, tab underline | Translate and resize to the new target |
+| Panel slide-in | The detail panel of a master-detail page (Sessions) | Slide 16 px from the right while fading in, 220 ms, `--ease`; `transform` and `opacity` only. The class `si-panel-in` is left off under reduced motion |
 | Button press | Every button | Scale to 0.965 while pressed |
 | Busy → done | Buttons that run a task | Spinner, then a check that draws itself (stroke-dashoffset) with one soft pulse in `--success` |
 | Error shake | A button or field whose action failed | ±3 px horizontally, twice, 350 ms |

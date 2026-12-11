@@ -1,5 +1,6 @@
 import { Download, FileText, Loader2, RefreshCw, Square } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -75,6 +76,7 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
 
   const busy = generate.isPending || activeRun !== null;
   const generateLabel = hasReport ? "Re-run analysis" : "Generate session report";
+  const startReport = () => generate.mutate(undefined, { onSuccess: () => clearPick() });
 
   return (
     <Card>
@@ -95,25 +97,18 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
               </Button>
             )}
             <Button
-              onClick={() =>
-                generate.mutate(undefined, {
-                  onSuccess: () => clearPick(),
-                })
-              }
-              disabled={busy}
+              onClick={startReport}
+              state={busy ? "busy" : generate.isError ? "failed" : "idle"}
+              icon={hasReport ? <RefreshCw aria-hidden /> : <FileText aria-hidden />}
               aria-describedby="report-provider-remark"
             >
-              {busy ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : hasReport ? (
-                <RefreshCw className="size-4" aria-hidden />
-              ) : (
-                <FileText className="size-4" aria-hidden />
-              )}
               {busy ? "Generating…" : generateLabel}
             </Button>
           </div>
         </div>
+        {generate.isError && (
+          <QueryErrorAlert title="Could not start the report" error={generate.error} onRetry={startReport} />
+        )}
         <p id="report-provider-remark" className="text-sm text-muted-foreground">
           Generating a report resumes this entire session in the{" "}
           {source === "claude" ? "Claude Code" : "GitHub Copilot"} CLI, so the full session content is processed by it.

@@ -1,4 +1,6 @@
 import { ChevronDown, Terminal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -23,24 +25,42 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useSetTerminal, useSettings } from "@/features/settings/hooks/useSettings";
 import { useContinueSession } from "../hooks/useContinueSession";
 
+const DONE_FLASH_MS = 1300;
+
 interface ContinueButtonProps {
   sessionId: string;
   canContinue: boolean;
 }
 
 export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) => {
-  const { continueSession, forceContinue, isPending, confirmOpen, setConfirmOpen } = useContinueSession(sessionId);
+  const { continueSession, forceContinue, isPending, isSuccess, failure, confirmOpen, setConfirmOpen } =
+    useContinueSession(sessionId);
   const settings = useSettings();
   const setTerminal = useSetTerminal();
+
+  // "Done" is a flash of about 1.3 s, then the button returns to rest (components.md, Button states).
+  const [flashOver, setFlashOver] = useState(false);
+  useEffect(() => {
+    if (!isSuccess) return;
+    const timer = setTimeout(() => setFlashOver(true), DONE_FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [isSuccess]);
+  const state = isPending ? "busy" : failure ? "failed" : isSuccess && !flashOver ? "done" : "idle";
+  const start = () => {
+    setFlashOver(false);
+    continueSession();
+  };
 
   const button = (
     <div className="inline-flex rounded-md shadow-xs">
       <Button
         className="rounded-r-none"
-        disabled={!canContinue || isPending || setTerminal.isPending}
-        onClick={continueSession}
+        state={state}
+        icon={<Terminal aria-hidden />}
+        disabled={!canContinue || setTerminal.isPending}
+        onClick={start}
       >
-        <Terminal aria-hidden /> Continue in CLI
+        Continue in CLI
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -83,6 +103,12 @@ export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) 
           </TooltipTrigger>
           <TooltipContent>The session's working folder no longer exists.</TooltipContent>
         </Tooltip>
+      )}
+
+      {failure && (
+        <div className="w-full">
+          <QueryErrorAlert title="Could not open the terminal" error={failure} onRetry={start} />
+        </div>
       )}
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

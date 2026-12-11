@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDetail } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
@@ -13,12 +14,16 @@ vi.mock("@/features/reports/api/reportsApi", () => ({
 
 const get = vi.mocked(sessionsApi.get);
 
-// Warm the lazily-loaded route chunk so the first test is not racing the module transform.
-beforeAll(() => import("./SessionDetailPage"), 30_000);
+// Warm the lazily-loaded route chunks so the first test is not racing the module transform.
+beforeAll(() => Promise.all([import("./SessionDetailPage"), import("./SessionsPage")]), 30_000);
+
+/** The detail opens in a panel with tabs; its content is on the tab that holds it. */
+const openTab = async (name: string) => userEvent.setup().click(await screen.findByRole("tab", { name }));
 
 describe("SessionDetailPage", () => {
   beforeEach(() => {
     get.mockReset();
+    vi.mocked(sessionsApi.list).mockResolvedValue({ items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 0 });
     vi.mocked(reportsApi.list).mockResolvedValue([]);
   });
 
@@ -34,7 +39,9 @@ describe("SessionDetailPage", () => {
     expect(kpis).toHaveTextContent("Premium requests");
     expect(kpis).toHaveTextContent("+120");
     expect(kpis).toHaveTextContent("4 files modified");
-    expect(screen.getByRole("img", { name: /^Token breakdown\./ })).toBeInTheDocument();
+
+    await openTab("Usage");
+    expect(await screen.findByRole("img", { name: /^Token breakdown\./ })).toBeInTheDocument();
   });
 
   it("shows the recap banner with its timestamp", async () => {
@@ -75,14 +82,12 @@ describe("SessionDetailPage", () => {
     );
     renderApp("/sessions/s-1");
 
+    await openTab("Harness");
     expect(await screen.findByText("MSDC harness evidence")).toBeInTheDocument();
     expect(screen.getByText("0.26.0")).toBeInTheDocument();
     expect(screen.getByText("0.26.1")).toBeInTheDocument();
     expect(screen.getByText("Unknown version")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "All sessions" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("/sessions"),
-    );
+    expect(screen.getByRole("button", { name: "Close the panel" })).toBeInTheDocument();
   });
 
   it("labels contract evidence as the version line printed by the plugin", async () => {
@@ -104,6 +109,7 @@ describe("SessionDetailPage", () => {
     );
     renderApp("/sessions/s-1");
 
+    await openTab("Harness");
     expect(await screen.findByText(/Version line printed by the plugin/)).toBeInTheDocument();
     expect(screen.getByText("0.34.1")).toBeInTheDocument();
   });
@@ -171,6 +177,7 @@ describe("SessionDetailPage", () => {
     );
     renderApp("/sessions/s-1");
 
+    await openTab("Usage");
     expect(await screen.findByText("No hooks ran in this session.")).toBeInTheDocument();
     expect(screen.getByText("No guards triggered in this session.")).toBeInTheDocument();
     expect(screen.getByText("No subagents were used.")).toBeInTheDocument();
@@ -179,9 +186,10 @@ describe("SessionDetailPage", () => {
 
   it("shows a friendly not-found page on 404", async () => {
     get.mockRejectedValue(new ApiError("nope", 404, "Not Found", null));
-    renderApp("/sessions/missing");
+    const { router } = renderApp("/sessions/missing");
 
     expect(await screen.findByRole("heading", { name: "Session not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to sessions" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back to sessions" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sessions"));
   });
 });

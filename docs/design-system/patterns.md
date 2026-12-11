@@ -40,7 +40,7 @@ Rules:
 
 1. **Header:** the page title (one per page) with one plain sentence on what the page is for; page actions on the right ("Scan again").
 2. **Banners:** only for a state that affects the user now (see [Status and warnings](#status-and-warnings)).
-3. **Summary:** KPI tiles or a composition bar where the page has headline figures.
+3. **Summary:** KPI tiles or a composition bar where the page has headline figures. A list page whose figures are only counts over the page on screen (Sessions) shows them as one line of label and value pairs in the toolbar row, each naming its basis ("Tokens on this page"), to leave the height to the list. This is a decision of #365, confirmed by the owner.
 4. **Content:** cards in a grid. Lists that open details use master-detail.
 
 Home shows only what needs the user now (agents waiting, sessions to rate, deviations, warnings), not a copy of the other pages.
@@ -57,6 +57,15 @@ Home shows only what needs the user now (agents waiting, sessions to rate, devia
 ## Master-detail
 
 A list (table) on the left; the selected item's detail in a panel on the right, with tabs. The list stays visible and keyboard driven while the panel is open: J/K or the arrow keys move the selection, Enter opens or widens the panel, Esc narrows or closes it. When the panel is open, columns that the panel repeats hide from the table.
+
+How Sessions builds it (#365):
+
+- **Route.** `/sessions/$sessionId` is a child of `/sessions`: the list stays mounted, so focus, scroll and filters survive opening and closing. The search params (filters, sort, page) belong to the list route and every link to the detail keeps them. Sorting, a chip, paging, the page size and the search all keep the open session, also when the new filter no longer lists it: the panel follows the URL, not the list (decided by the owner). The panel shows the session (loaded by id) until the user closes it; Close, Esc and "Back to sessions" then return focus to the list's tab-stop row, because the open row is not in the list.
+- **Widths.** Narrow: 24 to 36 rem. Wide: 60% of the content. The panel slides in (220 ms, `--ease`, transform and opacity only; at once under reduced motion; [motion.md](motion.md)). Below 1024 px the panel stacks under the list.
+- **Keys.** J/K or the arrows move focus between rows while the list has focus (one row link is in the tab order: the row with focus, else the open row, else the first, so the tab stop follows the user). Enter on a row opens it; Enter on the open row widens or narrows the panel. Esc narrows a wide panel, then closes it, and returns focus to the row; it works from anywhere on the page, also with focus in the toolbar, and does nothing while focus is in a text field or an open dialog, menu or list popup, which keep their own Esc. 1 to 9 switch tabs while the tab list or its panel has focus. Clicking a row with the mouse puts focus on its link, so these keys work at once.
+- **Close.** The Close button, Esc and "Back to sessions" in the panel's not-found state all close the panel and return focus to the row.
+- **Columns.** The list shows the columns that fit its width and never scrolls sideways ([components.md](components.md#table--tablets-with-tanstack-table)); with the panel open only Source, Title, Last active and Tokens stay. The single-choice source filter uses chips as a documented exception ([components.md](components.md#filter-chip--new-or-buttontsx-variant-chip)).
+- **Scroll.** The list's scroll position is remembered per filter set (the last 20) and restored when the page comes back.
 
 ## Honest metrics
 

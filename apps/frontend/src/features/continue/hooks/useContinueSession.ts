@@ -32,6 +32,9 @@ export const useContinueSession = (sessionId: string) => {
     continueSession: () => mutation.mutate(false),
     forceContinue: () => mutation.mutate(true),
     isPending: mutation.isPending,
+    isSuccess: mutation.isSuccess,
+    /** The last attempt failed and is not waiting on the "looks active" confirmation. */
+    failure: mutation.isError && !confirmOpen ? mutation.error : null,
     confirmOpen,
     setConfirmOpen,
   };

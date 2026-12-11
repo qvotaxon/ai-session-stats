@@ -1,14 +1,13 @@
-import { ArrowLeft, Info, Sparkles } from "lucide-react";
+import { Info, Sparkles } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ReportPanel } from "@/features/reports/components/ReportPanel";
 import { ContinueButton } from "@/features/continue/components/ContinueButton";
 import { ReportStatusBadge } from "@/features/reports/components/ReportStatusBadge";
 import { formatDateTime, formatDuration } from "@/lib/format";
-import { DEFAULT_SESSIONS_SEARCH } from "../searchParams";
 import type { SessionDetail } from "../schemas";
 import { CountListCard } from "./detail/CountListCard";
 import { GuardsPanel } from "./detail/GuardsPanel";
@@ -18,7 +17,7 @@ import { TimelineChart } from "./detail/TimelineChart";
 import { TokenBreakdownChart } from "./detail/TokenBreakdownChart";
 import { TokensByModelChart } from "./detail/TokensByModelChart";
 import { ToolCallsChart, ToolDurationChart } from "./detail/ToolCharts";
-import { SourceBadge } from "./SourceBadge";
+import { ProviderLabel } from "./SessionCells";
 
 const evidenceLabel: Record<SessionDetail["harness"]["observations"][number]["evidence"], string> = {
   contract: "Version line printed by the plugin",
@@ -28,126 +27,137 @@ const evidenceLabel: Record<SessionDetail["harness"]["observations"][number]["ev
   conflicting: "conflicting",
 };
 
-export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
-  <div className="space-y-6">
-    <div>
-      <Link
-        to="/sessions"
-        search={DEFAULT_SESSIONS_SEARCH}
-        className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <ArrowLeft className="size-4" aria-hidden /> All sessions
+const HarnessEvidence = ({ session }: { session: SessionDetail }) => (
+  <Card>
+    <CardHeader>
+      <CardTitle>MSDC harness evidence</CardTitle>
+      <CardDescription>
+        Observed versions, not the currently installed version. A session can span updates.
+      </CardDescription>
+    </CardHeader>
+    <CardContent>
+      {session.harness.observations.length === 0 ? (
+        <p className="text-muted-foreground">Harness version unknown. No supported evidence was recorded.</p>
+      ) : (
+        <ul className="max-h-72 space-y-2 overflow-auto">
+          {session.harness.observations.map((observation, position) => (
+            <li key={`${observation.at}|${observation.kind}|${observation.version}|${position}`}>
+              <span className="font-medium">{observation.version ?? "Unknown version"}</span>
+              {" · "}
+              {observation.kind}
+              {" · "}
+              {evidenceLabel[observation.evidence]}
+              {" · "}
+              {observation.at ? formatDateTime(observation.at) : "Timestamp unknown"}
+              {observation.cliVersion ? ` · CLI ${observation.cliVersion}` : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link to="/harness" className="mt-3 inline-block text-brand underline-offset-4 hover:underline">
+        Explore harness health
       </Link>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <SourceBadge source={session.source} />
-            {session.latestReportStatus && <ReportStatusBadge status={session.latestReportStatus} />}
-          </div>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight break-words">{session.title || session.id}</h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link to="/evolve" search={{ sessionId: session.id }}>
-              Find skill opportunities
-            </Link>
-          </Button>
-          <ContinueButton sessionId={session.id} canContinue={session.canContinue} />
-        </div>
+    </CardContent>
+  </Card>
+);
+
+/** The session's detail in the side panel: a header with the actions, then the content in tabs. */
+export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
+  <div className="space-y-3 p-3">
+    <header className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <ProviderLabel source={session.source} />
+        {session.latestReportStatus && <ReportStatusBadge status={session.latestReportStatus} />}
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <h2 className="text-[13px] leading-snug font-semibold break-words">{session.title || session.id}</h2>
+      <p className="text-muted-foreground">
         {session.project ?? "No project"} · started {formatDateTime(session.startedAt)}
         {session.endedAt ? ` · ended ${formatDateTime(session.endedAt)}` : ""} ·{" "}
         {formatDuration(session.durationSeconds)}
       </p>
-      <p className="mt-1 text-xs break-all text-muted-foreground">{session.id}</p>
-    </div>
+      <p className="font-mono text-[11.5px] break-all text-subtle-foreground">{session.id}</p>
+      <div className="flex flex-wrap items-start gap-2">
+        <Button asChild variant="outline">
+          <Link to="/evolve" search={{ sessionId: session.id }}>
+            Find skill opportunities
+          </Link>
+        </Button>
+        <ContinueButton sessionId={session.id} canContinue={session.canContinue} />
+      </div>
+    </header>
 
-    {session.recap && (
-      <Alert>
-        <Sparkles aria-hidden />
-        <AlertTitle>
-          Recap
-          {session.recapAt ? (
-            <span className="ml-2 text-xs font-normal text-muted-foreground">{formatDateTime(session.recapAt)}</span>
-          ) : null}
-        </AlertTitle>
-        <AlertDescription className="whitespace-pre-line">{session.recap}</AlertDescription>
-      </Alert>
-    )}
+    <Tabs defaultValue="overview">
+      <TabsList variant="line" aria-label="Session detail">
+        <TabsTrigger value="overview">Overview</TabsTrigger>
+        <TabsTrigger value="usage">Usage</TabsTrigger>
+        <TabsTrigger value="harness">Harness</TabsTrigger>
+        <TabsTrigger value="report">Report</TabsTrigger>
+      </TabsList>
 
-    {session.notes.length > 0 && (
-      <Alert>
-        <Info aria-hidden />
-        <AlertTitle>Not available for this CLI</AlertTitle>
-        <AlertDescription>
-          <ul className="list-disc space-y-1 pl-4">
-            {session.notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </AlertDescription>
-      </Alert>
-    )}
-
-    <KpiGrid session={session} />
-
-    <Card>
-      <CardHeader>
-        <CardTitle>MSDC harness evidence</CardTitle>
-        <CardDescription>
-          Observed versions, not the currently installed version. A session can span updates.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {session.harness.observations.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Harness version unknown. No supported evidence was recorded.</p>
-        ) : (
-          <ul className="max-h-72 space-y-2 overflow-auto text-sm">
-            {session.harness.observations.map((observation, index) => (
-              <li key={index}>
-                <span className="font-medium">{observation.version ?? "Unknown version"}</span>
-                {" · "}
-                {observation.kind}
-                {" · "}
-                {evidenceLabel[observation.evidence]}
-                {" · "}
-                {observation.at ? formatDateTime(observation.at) : "Timestamp unknown"}
-                {observation.cliVersion ? ` · CLI ${observation.cliVersion}` : ""}
-              </li>
-            ))}
-          </ul>
+      <TabsContent value="overview" className="space-y-3">
+        {session.recap && (
+          <Alert>
+            <Sparkles aria-hidden />
+            <AlertTitle>
+              Recap
+              {session.recapAt ? (
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  {formatDateTime(session.recapAt)}
+                </span>
+              ) : null}
+            </AlertTitle>
+            <AlertDescription className="whitespace-pre-line">{session.recap}</AlertDescription>
+          </Alert>
         )}
-        <Link to="/harness" className="mt-3 inline-block text-sm underline">
-          Explore harness health
-        </Link>
-      </CardContent>
-    </Card>
+        {session.notes.length > 0 && (
+          <Alert>
+            <Info aria-hidden />
+            <AlertTitle>Not available for this CLI</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc space-y-1 pl-4">
+                {session.notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        <KpiGrid session={session} />
+      </TabsContent>
 
-    <ReportPanel sessionId={session.id} source={session.source} />
+      <TabsContent value="usage">
+        <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
+          <TokenBreakdownChart tokens={session.tokens} />
+          <TokensByModelChart models={session.tokensByModel} />
+          <ToolCallsChart tools={session.toolCalls.byTool} />
+          <ToolDurationChart tools={session.toolCalls.byTool} />
+          <HooksChart hooks={session.hooks} />
+          <GuardsPanel guards={session.guards} />
+          <CountListCard
+            title="Subagents"
+            description="Subagent runs by type"
+            items={session.subagents.byType}
+            emptyMessage="No subagents were used."
+          />
+          <CountListCard
+            title="Skills"
+            description="Skills invoked"
+            items={session.skills}
+            emptyMessage="No skills were used."
+          />
+          <div className="@3xl:col-span-2">
+            <TimelineChart timeline={session.timeline} />
+          </div>
+        </div>
+      </TabsContent>
 
-    <Separator />
+      <TabsContent value="harness">
+        <HarnessEvidence session={session} />
+      </TabsContent>
 
-    <div className="grid gap-4 lg:grid-cols-2">
-      <TokenBreakdownChart tokens={session.tokens} />
-      <TokensByModelChart models={session.tokensByModel} />
-      <ToolCallsChart tools={session.toolCalls.byTool} />
-      <ToolDurationChart tools={session.toolCalls.byTool} />
-      <HooksChart hooks={session.hooks} />
-      <GuardsPanel guards={session.guards} />
-      <CountListCard
-        title="Subagents"
-        description="Subagent runs by type"
-        items={session.subagents.byType}
-        emptyMessage="No subagents were used."
-      />
-      <CountListCard
-        title="Skills"
-        description="Skills invoked"
-        items={session.skills}
-        emptyMessage="No skills were used."
-      />
-      <TimelineChart timeline={session.timeline} />
-    </div>
+      <TabsContent value="report">
+        <ReportPanel sessionId={session.id} source={session.source} />
+      </TabsContent>
+    </Tabs>
   </div>
 );

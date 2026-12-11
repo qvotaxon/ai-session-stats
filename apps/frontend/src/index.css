@@ -227,6 +227,22 @@
     }
 }
 
+/* The session detail panel slides in from the right (docs/design-system/motion.md): transform and opacity only. */
+@keyframes si-panel-in {
+    from {
+        opacity: 0;
+        transform: translateX(16px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+.si-panel-in {
+    animation: si-panel-in 220ms var(--ease) both;
+}
+
 .si-check path {
     stroke-dasharray: 24;
     animation: si-draw 300ms var(--ease) both;

@@ -1,22 +1,25 @@
-import { AlertTriangle, CheckCircle2, CircleSlash, Clock, Loader2 } from "lucide-react";
+import { CircleCheck, CircleSlash, Clock, Loader2, OctagonAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ReportStatus } from "@/features/sessions/schemas";
 import { cn } from "@/lib/utils";
 
-const STATUS: Record<ReportStatus, { label: string; className: string; icon: typeof Clock }> = {
-  queued: { label: "Queued", className: "bg-muted text-muted-foreground", icon: Clock },
-  running: { label: "Running", className: "bg-chart-1/15 text-chart-1", icon: Loader2 },
-  succeeded: { label: "Report ready", className: "bg-chart-5/15 text-chart-5", icon: CheckCircle2 },
-  failed: { label: "Failed", className: "bg-destructive/15 text-destructive", icon: AlertTriangle },
-  cancelled: { label: "Cancelled", className: "bg-muted text-muted-foreground", icon: CircleSlash },
+type BadgeVariant = "neutral" | "brand" | "success" | "destructive";
+
+const STATUS: Record<ReportStatus, { label: string; variant: BadgeVariant; icon: typeof Clock }> = {
+  queued: { label: "Queued", variant: "neutral", icon: Clock },
+  running: { label: "Running", variant: "brand", icon: Loader2 },
+  succeeded: { label: "Report ready", variant: "success", icon: CircleCheck },
+  failed: { label: "Failed", variant: "destructive", icon: OctagonAlert },
+  cancelled: { label: "Cancelled", variant: "neutral", icon: CircleSlash },
 };
 
-export const ReportStatusBadge = ({ status }: { status: ReportStatus | null }) => {
+/** `dense` is the 18 px badge for table rows (docs/design-system/components.md). */
+export const ReportStatusBadge = ({ status, dense = false }: { status: ReportStatus | null; dense?: boolean }) => {
   if (status === null) return <span className="text-muted-foreground">–</span>;
-  const { label, className, icon: Icon } = STATUS[status];
+  const { label, variant, icon: Icon } = STATUS[status];
   return (
-    <Badge variant="outline" className={cn("gap-1 border-transparent font-medium", className)}>
-      <Icon className={cn("size-3", status === "running" && "animate-spin")} aria-hidden />
+    <Badge variant={variant} size={dense ? "dense" : "default"}>
+      <Icon className={cn(status === "running" && "animate-spin")} aria-hidden />
       {label}
     </Badge>
   );

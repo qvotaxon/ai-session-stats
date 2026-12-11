@@ -1,4 +1,3 @@
-import { Card, CardContent } from "@/components/ui/card";
 import { formatCompact, formatInteger } from "@/lib/format";
 import type { SessionSummary } from "../schemas";
 
@@ -7,7 +6,7 @@ interface SummaryStripProps {
   totalCount: number;
 }
 
-/** Derived from the page on screen only, so no extra request is needed. */
+/** Derived from the page on screen only, so no extra request is needed. Every figure names its basis. */
 export const SummaryStrip = ({ sessions, totalCount }: SummaryStripProps) => {
   const tokens = sessions.reduce((sum, s) => sum + s.totalTokens, 0);
   const tools = sessions.reduce((sum, s) => sum + s.toolCallCount, 0);
@@ -17,14 +16,12 @@ export const SummaryStrip = ({ sessions, totalCount }: SummaryStripProps) => {
     { label: "Tool calls on this page", value: formatInteger(tools) },
   ];
   return (
-    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {items.map((item) => (
-        <Card key={item.label} className="gap-1 py-3">
-          <CardContent className="px-4">
-            <dt className="text-xs text-muted-foreground">{item.label}</dt>
-            <dd className="text-xl font-semibold tabular-nums">{item.value}</dd>
-          </CardContent>
-        </Card>
+        <div key={item.label} className="flex items-baseline gap-1.5">
+          <dt>{item.label}</dt>
+          <dd className="text-sm font-semibold text-foreground tabular-nums">{item.value}</dd>
+        </div>
       ))}
     </dl>
   );

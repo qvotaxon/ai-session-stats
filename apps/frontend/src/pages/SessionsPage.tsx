@@ -77,8 +77,15 @@ const SessionsPage = () => {
     // Restore once per filter set, not on every refresh of the same list.
   }, [loaded, scrollKey]);
 
+  // The row of this session; when it is not in the list (a missing session, or a filter that removed it), the list's
+  // tab-stop row, else the table, so focus never falls to the page.
   const focusRow = useCallback((id: string | undefined) => {
-    listRef.current?.querySelector<HTMLElement>(`[data-session-id="${id}"] [data-list-item]`)?.focus();
+    const list = listRef.current;
+    const target =
+      list?.querySelector<HTMLElement>(`[data-session-id="${id}"] [data-list-item]`) ??
+      list?.querySelector<HTMLElement>('[data-list-item][tabindex="0"]') ??
+      list?.querySelector<HTMLElement>("table");
+    target?.focus();
   }, []);
 
   // Opening with the mouse leaves focus outside the list, where Esc and J/K do nothing: put it on the row's link.
@@ -111,7 +118,7 @@ const SessionsPage = () => {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" onKeyDown={handleEscape}>
       <PageHeader title="Sessions" description="Your Copilot and Claude CLI sessions, most recently active first." />
 
       <SessionsToolbar
@@ -128,7 +135,6 @@ const SessionsPage = () => {
       </SessionsToolbar>
 
       <div
-        onKeyDown={handleEscape}
         className={cn(
           "grid gap-3 lg:h-[calc(100vh-14.5rem)] lg:min-h-96",
           open && (wide ? "lg:grid-cols-[minmax(0,1fr)_60%]" : "lg:grid-cols-[minmax(0,1fr)_minmax(24rem,36rem)]"),

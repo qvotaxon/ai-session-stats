@@ -1,11 +1,20 @@
 import { createColumnHelper, FlexRender, tableFeatures, useTable } from "@tanstack/react-table";
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { createContext, useContext, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { handleListKeys } from "@/common/keyboard/keys";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ReportStatusBadge } from "@/features/reports/components/ReportStatusBadge";
+import { lastInputWasKeyboard } from "@/lib/inputModality";
 import { formatDateTime, formatInteger, formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { SessionSummary, SortDirection, SortField } from "../schemas";
@@ -66,14 +75,43 @@ const SortableHeader = ({ label, field, sort, direction, onSort, alignEnd }: Sor
   );
 };
 
-/** Single-line text that shows its full value in a tooltip, on hover and on keyboard focus of its row link. */
+/**
+ * A tooltip for text that may be cut off: it opens only while the text is truncated, and for focus only when the focus
+ * came from the keyboard (a click that focuses the row's link by script must not cover the row above).
+ */
+const TruncationTip = ({
+  full,
+  children,
+}: {
+  full: string;
+  children: (ref: (element: HTMLElement | null) => void) => ReactNode;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const handleOpenChange = (next: boolean) => {
+    if (next && element) {
+      if (element.scrollWidth <= element.clientWidth) return;
+      const viaFocus = document.activeElement === element && !element.matches(":hover");
+      if (viaFocus && !lastInputWasKeyboard()) return;
+    }
+    setOpen(next);
+  };
+  return (
+    <Tooltip open={open} onOpenChange={handleOpenChange}>
+      <TooltipTrigger asChild>{children(setElement)}</TooltipTrigger>
+      <TooltipContent>{full}</TooltipContent>
+    </Tooltip>
+  );
+};
+
 const Truncated = ({ text, full = text, className }: { text: string; full?: string; className?: string }) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <span className={cn("block truncate", className)}>{text}</span>
-    </TooltipTrigger>
-    <TooltipContent>{full}</TooltipContent>
-  </Tooltip>
+  <TruncationTip full={full}>
+    {(ref) => (
+      <span ref={ref} className={cn("block truncate", className)}>
+        {text}
+      </span>
+    )}
+  </TruncationTip>
 );
 
 /** Which row link is in the tab order. Context, so a change re-renders the cells without remounting them (and losing focus). */
@@ -86,9 +124,10 @@ const TitleLink = ({ session }: { session: SessionSummary }) => {
   const { tabStopId, onFocusRow } = useContext(TabStopContext);
   const text = session.title || session.id;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
+    <TruncationTip full={text}>
+      {(ref) => (
         <Link
+          ref={ref}
           to="/sessions/$sessionId"
           params={{ sessionId: session.id }}
           search={(prev) => prev}
@@ -99,9 +138,8 @@ const TitleLink = ({ session }: { session: SessionSummary }) => {
         >
           {text}
         </Link>
-      </TooltipTrigger>
-      <TooltipContent>{text}</TooltipContent>
-    </Tooltip>
+      )}
+    </TruncationTip>
   );
 };
 
@@ -229,7 +267,7 @@ export const SessionsTable = ({
   return (
     <TabStopContext value={{ tabStopId, onFocusRow: setFocusedId }}>
       {/* J/K and the arrow keys move between rows only while focus is inside the table (SC 2.1.4). */}
-      <table aria-label="Sessions" className="w-full table-fixed" onKeyDown={handleListKeys}>
+      <table aria-label="Sessions" tabIndex={-1} className="w-full table-fixed outline-none" onKeyDown={handleListKeys}>
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="h-8 hover:bg-transparent">

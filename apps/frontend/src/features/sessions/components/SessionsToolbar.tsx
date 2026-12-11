@@ -52,29 +52,52 @@ export const SessionsToolbar = ({
   children,
 }: SessionsToolbarProps) => {
   const [draft, setDraft] = useState(search);
+  // The box follows the URL whenever the URL changes from outside the user's own edit. Not while they are typing (their
+  // pending edit wins), not for the echo of a value this box sent (`sent`, oldest first, in flight), and not during
+  // IME composition: that change waits in `deferred` and shows when the composition ends.
+  const [typing, setTyping] = useState(false);
   const [composing, setComposing] = useState(false);
-  // The value this box last put in the URL: its echo must not overwrite what the user is typing meanwhile.
-  const [sent, setSent] = useState<string | null>(null);
+  const [deferred, setDeferred] = useState<string | null>(null);
+  const [sent, setSent] = useState<string[]>([]);
   const [seen, setSeen] = useState(search);
+  const latest = useRef(search);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  useEffect(() => {
+    latest.current = search;
+  }, [search]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  // A search that changes from outside (Back, Forward) shows in the box; our own echo and IME composition do not.
   if (search !== seen) {
     setSeen(search);
-    if (search === sent) setSent(null);
-    else if (!composing) setDraft(search);
+    const echo = sent.indexOf(search);
+    if (echo >= 0) setSent(sent.slice(echo + 1));
+    else if (composing) setDeferred(search);
+    else if (!typing) setDraft(search);
   }
 
   const handleSearchInput = (value: string) => {
     setDraft(value);
+    setTyping(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      setSent(value);
+      setTyping(false);
+      // Sending what the URL already holds changes nothing and would leave a stale entry in `sent`.
+      if (value === latest.current) return;
+      setSent((queue) => [...queue, value]);
       onSearchChange(value);
     }, SEARCH_DEBOUNCE_MS);
   };
+
+  const handleCompositionEnd = () => {
+    setComposing(false);
+    if (deferred === null) return;
+    clearTimeout(timer.current);
+    setTyping(false);
+    setDraft(deferred);
+    setDeferred(null);
+  };
+
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className="relative w-full max-w-72 min-w-48 flex-1">
@@ -88,7 +111,7 @@ export const SessionsToolbar = ({
           value={draft}
           onChange={(event) => handleSearchInput(event.target.value)}
           onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
+          onCompositionEnd={handleCompositionEnd}
           placeholder="Search title, project or id…"
           aria-label="Search sessions"
           className="pl-8"

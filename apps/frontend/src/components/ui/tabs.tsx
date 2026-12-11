@@ -40,21 +40,27 @@ const tabsListVariants = cva(
   },
 );
 
-/** Moves the underline of a `line` list to the active tab by setting `--tab-x` and `--tab-w` (transform only). */
+/**
+ * Moves the underline of a `line` list to the active tab by setting `--tab-x` and `--tab-w` (transform only). It slides
+ * only when the user picks another tab; the first placement and a change of layout (resize, density, panel width)
+ * put it in place at once, so it never grows in or drifts (motion.md: motion never decorates).
+ */
 function useSlidingIndicator(ref: React.RefObject<HTMLDivElement | null>, enabled: boolean) {
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const list = ref.current;
     if (!enabled || !list) return;
-    const place = () => {
+    const indicator = list.querySelector<HTMLElement>('[data-slot="tabs-indicator"]');
+    const place = (slide: boolean) => {
       const active = list.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
       if (!active) return;
+      if (indicator) indicator.style.transition = slide ? "" : "none";
       list.style.setProperty("--tab-x", `${active.offsetLeft}px`);
       list.style.setProperty("--tab-w", String(active.offsetWidth));
     };
-    place();
-    const changes = new MutationObserver(place);
+    place(false);
+    const changes = new MutationObserver(() => place(true));
     changes.observe(list, { attributes: true, attributeFilter: ["data-state"], subtree: true });
-    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+    const sizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => place(false));
     sizes?.observe(list);
     return () => {
       changes.disconnect();
@@ -84,7 +90,7 @@ function TabsList({
         <span
           aria-hidden
           data-slot="tabs-indicator"
-          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-px origin-left bg-brand transition-transform duration-[220ms] ease-(--ease) [transform:translateX(var(--tab-x,0px))_scaleX(var(--tab-w,0))]"
+          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-px origin-left bg-brand transition-transform duration-[220ms] ease-(--ease) motion-reduce:transition-none [transform:translateX(var(--tab-x,0px))_scaleX(var(--tab-w,0))]"
         />
       )}
     </TabsPrimitive.List>

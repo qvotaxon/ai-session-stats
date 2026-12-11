@@ -32,7 +32,7 @@ The throwaway probe was a PowerShell 5.1 script that called the Windows Runtime 
 - **Docs.** Notifications for elevated (admin) apps are not supported. The server and tray are not elevated, so this does not apply.
 - **Not observed.** The agent cannot see the screen, so "the popup appeared on screen" is not evidenced by this run, only "Windows accepted and stored the toast". Confirming the popup by eye is left to the implementation issue (see "Next step").
 
-So yes: a process in this context can show a toast. A source install (no Setup) works the same way; both launch paths use the same principal.
+So yes, as far as tested: Windows accepts and stores a toast from a process in this context; display on screen is left to the implementation issue. A source install (no Setup) works the same way; both launch paths use the same principal.
 
 ### 2. Which process should show it, and what does each need?
 
@@ -45,7 +45,7 @@ All options need an AUMID.
 | Option | Needs | For | Against |
 | --- | --- | --- | --- |
 | A. Tray shows the toast on a signal from the server | AUMID shortcut (Setup) or registry entry; a signal channel server to tray; tray PowerShell 5.1 calls WinRT (worked in the probe, no package) | The tray is per user, always in the interactive session, already reads the token and already builds the click-time URL (ADR-0016). The server stays free of Windows-only code. No new package. | Two processes. A signal path to design. Latency up to the tray's poll interval (15 s today, `scripts/tray.ps1`). If the tray is not running there is no toast. |
-| B. Server shows the toast | AUMID; the server project targets a Windows TFM (`net10.0-windows10.0.<sdk>`) for the WinRT projection | One process, no signal path, instant. | Not tested here. Makes the Web project Windows-only. **Repo:** in `.github/workflows/ci.yml` the .NET build and tests run only in the `backend` job on `windows-2025`; the `ubuntu-24.04` job runs only the frontend. So CI does not block a Windows target framework; developer machines and any non-Windows build are unaffected only if nobody builds the backend elsewhere (not checked). The server cannot build a token URL at click time (see 3). Unknown whether the toolkit-free WinRT projection works as expected in this self-contained build. |
+| B. Server shows the toast | AUMID; the server project targets a Windows TFM (`net10.0-windows10.0.<sdk>`) for the WinRT projection | One process, no signal path, instant. | Not tested here. Makes the Web project Windows-only. **Repo:** PR CI (`.github/workflows/ci.yml`, `backend` job) builds and tests on `windows-2025`, but release packaging (`.github/workflows/release.yml` calling `.github/workflows/package-release.yml`, for releases and release-please preview builds) runs `dotnet publish` of the Web project with `--runtime win-x64 --self-contained true` on `ubuntu-24.04`. Option B must first check that this publish still works with a Windows target framework, or move that job to a Windows runner. The server cannot build a token URL at click time (see 3). Unknown whether the toolkit-free WinRT projection works as expected in this self-contained build. |
 | C. Third-party library or Windows App SDK notifications | An npm or NuGet package | Handles activation and registration for you. | A package needs owner approval (AGENTS.md). Not needed for the design below. |
 | D. Tray balloon (`NotifyIcon.ShowBalloonTip`, already used for update messages in `scripts/tray.ps1`) | Nothing new | Zero new work, no AUMID. | **Docs:** the notification-area balloon is the legacy path; it is not the Action Center toast, so no actions or snooze, and the click only fires while the tray is running. Not tested here. |
 
@@ -145,7 +145,7 @@ So the implementation issue must start with a new ADR that supersedes or amends 
 - Whether Inno Setup can set an AUMID on a shortcut as expected (not verified here).
 - How Windows stores toast content and for how long; whether a snoozed toast can be removed by the app.
 - Whether `ToastNotificationManagerForUser.NotificationMode` (documented from 10.0.23504.0, Insider Preview) is available on released Windows builds and reports Do Not Disturb; untested. The Focus session state is a different thing.
-- Whether the Web project builds and runs the tests with a Windows target framework (CI runs .NET only on `windows-2025`; not tried).
+- Whether the Web project, with a Windows target framework, still builds in PR CI (`windows-2025`) and still publishes in release packaging (`ubuntu-24.04`, `win-x64` self-contained); not tried.
 - Whether the server fails or falls back to another port when the configured port is busy.
 
 ## Next step

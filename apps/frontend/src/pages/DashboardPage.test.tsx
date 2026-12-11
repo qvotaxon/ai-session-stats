@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { overviewApi, type Overview } from "@/features/overview/api";
@@ -53,7 +53,27 @@ const updateState = (overrides: Partial<Awaited<ReturnType<typeof overviewApi.up
   ...overrides,
 });
 
+/**
+ * jsdom has no layout, so every element measures 0 and nothing is truncated. This makes the elements whose text is in
+ * `texts` wider than their box (scrollWidth 200, clientWidth 100), which is what a truncated label measures.
+ */
+const truncateText = (...texts: string[]) => {
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return texts.includes(this.textContent ?? "") ? 200 : 50;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 100 });
+};
+
 describe("Home and harness", () => {
+  afterEach(() => {
+    // Remove the shadowing properties so jsdom's own (always 0) measures apply again.
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
+    Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+  });
+
   beforeEach(() => {
     vi.mocked(overviewApi.get).mockReset().mockResolvedValue(overview());
     vi.mocked(overviewApi.installations)
@@ -235,6 +255,7 @@ describe("Home and harness", () => {
   });
 
   it("shows the full session title in a tooltip on hover", async () => {
+    truncateText("Fix the scheduler so retries back off");
     const user = userEvent.setup();
     vi.mocked(overviewApi.get).mockResolvedValue({
       ...overview(),
@@ -247,6 +268,7 @@ describe("Home and harness", () => {
   });
 
   it("shows the full project name in a tooltip on hover", async () => {
+    truncateText("checkout-service");
     const user = userEvent.setup();
     vi.mocked(overviewApi.get).mockResolvedValue({
       ...overview(),
@@ -258,6 +280,7 @@ describe("Home and harness", () => {
   });
 
   it("shows the full session title in a tooltip when the link takes keyboard focus", async () => {
+    truncateText("Fix the scheduler so retries back off");
     vi.mocked(overviewApi.get).mockResolvedValue({
       ...overview(),
       recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off" })],
@@ -269,6 +292,7 @@ describe("Home and harness", () => {
   });
 
   it("shows the full project name too when the link takes keyboard focus", async () => {
+    truncateText("basket-api-with-a-very-long-repository-name");
     vi.mocked(overviewApi.get).mockResolvedValue({
       ...overview(),
       recentSessions: [
@@ -279,6 +303,34 @@ describe("Home and harness", () => {
     const link = await screen.findByRole("link", { name: "Fix the scheduler" });
     act(() => link.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent("basket-api-with-a-very-long-repository-name");
+  });
+
+  it("opens no tooltip on a row where nothing is truncated, on hover or on focus", async () => {
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Tidy the discount rules", project: null })],
+    });
+    renderApp("/");
+    const link = await screen.findByRole("link", { name: "Tidy the discount rules" });
+    await user.hover(link);
+    await user.hover(screen.getByText("No project"));
+    act(() => link.focus());
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("does not open the project label's own tooltip when only the title is truncated", async () => {
+    truncateText("Fix the scheduler so retries back off");
+    const user = userEvent.setup();
+    vi.mocked(overviewApi.get).mockResolvedValue({
+      ...overview(),
+      recentSessions: [makeSummary({ title: "Fix the scheduler so retries back off", project: "checkout-service" })],
+    });
+    renderApp("/");
+    await user.hover(await screen.findByText("checkout-service"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
   it("shows unknown attribution and supporting sessions without treating missing metrics as zero failure rates", async () => {

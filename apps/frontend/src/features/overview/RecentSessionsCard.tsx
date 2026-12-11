@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Activity, ArrowRight } from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -11,6 +12,66 @@ import { formatCompact, formatDateTime, formatInteger, formatRelative } from "@/
 
 /** The documented focus ring (components.md): 2 px `--ring` with a 2 px gap in the surface colour. */
 const FOCUS_RING = "rounded-sm outline-none focus-visible:shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--ring)]";
+
+const isTruncated = (element: HTMLElement | null) => element !== null && element.scrollWidth > element.clientWidth;
+
+/**
+ * Tooltips are for truncated text (components.md), so they open only when the text they repeat is cut off, checked at
+ * the moment they would open. The link is the focusable element of the row, so its tooltip carries the title and the
+ * project and opens when either is truncated; the project label's own hover tooltip opens when the label is.
+ */
+const RecentSessionRow = ({ session }: { session: SessionSummary }) => {
+  const titleRef = useRef<HTMLAnchorElement>(null);
+  const projectRef = useRef<HTMLSpanElement>(null);
+  const [linkTipOpen, setLinkTipOpen] = useState(false);
+  const [projectTipOpen, setProjectTipOpen] = useState(false);
+  const when = session.lastActivityAt ?? session.startedAt;
+  const title = session.title || session.id;
+  const project = session.project ?? "No project";
+  return (
+    <li className="flex min-h-(--row-height) items-center gap-2 border-b px-3 last:border-b-0 hover:bg-hover">
+      <SourceBadge source={session.source} dense />
+      <Tooltip
+        open={linkTipOpen}
+        onOpenChange={(next) =>
+          setLinkTipOpen(next && (isTruncated(titleRef.current) || isTruncated(projectRef.current)))
+        }
+      >
+        <TooltipTrigger asChild>
+          <Link
+            ref={titleRef}
+            to="/sessions/$sessionId"
+            params={{ sessionId: session.id }}
+            className={cn("min-w-0 truncate font-medium hover:underline", FOCUS_RING)}
+          >
+            {title}
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p>{title}</p>
+          <p className="opacity-80">{project}</p>
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip
+        open={projectTipOpen}
+        onOpenChange={(next) => setProjectTipOpen(next && isTruncated(projectRef.current))}
+      >
+        <TooltipTrigger asChild>
+          <span ref={projectRef} className="min-w-0 max-w-[30%] shrink-[5] truncate text-xs text-muted-foreground">
+            {project}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{project}</TooltipContent>
+      </Tooltip>
+      <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+        {formatCompact(session.totalTokens)} lifetime tokens · {formatInteger(session.toolCallCount)} tool calls ·{" "}
+        <time dateTime={when} title={formatDateTime(when)}>
+          {formatRelative(when)}
+        </time>
+      </span>
+    </li>
+  );
+};
 
 export const RecentSessionsCard = ({ sessions }: { sessions: SessionSummary[] }) => (
   <Card>
@@ -34,49 +95,9 @@ export const RecentSessionsCard = ({ sessions }: { sessions: SessionSummary[] })
         </div>
       ) : (
         <ul className="border-t">
-          {sessions.map((session) => {
-            const when = session.lastActivityAt ?? session.startedAt;
-            return (
-              <li
-                key={session.id}
-                className="flex min-h-(--row-height) items-center gap-2 border-b px-3 last:border-b-0 hover:bg-hover"
-              >
-                <SourceBadge source={session.source} dense />
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Link
-                      to="/sessions/$sessionId"
-                      params={{ sessionId: session.id }}
-                      className={cn("min-w-0 truncate font-medium hover:underline", FOCUS_RING)}
-                    >
-                      {session.title || session.id}
-                    </Link>
-                  </TooltipTrigger>
-                  {/* The link is the focusable element of the row, so its tooltip also carries the project that
-                      the (non-focusable) project label truncates. */}
-                  <TooltipContent>
-                    <p>{session.title || session.id}</p>
-                    <p className="opacity-80">{session.project ?? "No project"}</p>
-                  </TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="min-w-0 max-w-[30%] shrink-[5] truncate text-xs text-muted-foreground">
-                      {session.project ?? "No project"}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>{session.project ?? "No project"}</TooltipContent>
-                </Tooltip>
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {formatCompact(session.totalTokens)} lifetime tokens · {formatInteger(session.toolCallCount)} tool
-                  calls ·{" "}
-                  <time dateTime={when} title={formatDateTime(when)}>
-                    {formatRelative(when)}
-                  </time>
-                </span>
-              </li>
-            );
-          })}
+          {sessions.map((session) => (
+            <RecentSessionRow key={session.id} session={session} />
+          ))}
         </ul>
       )}
     </CardContent>

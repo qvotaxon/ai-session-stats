@@ -7,6 +7,7 @@
 
 /* Tokens and values follow docs/design-system/foundations.md. */
 :root {
+    color-scheme: light;
     --radius: 0.625rem;
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --font-size-base: 13px;
@@ -68,6 +69,7 @@
 }
 
 .dark {
+    color-scheme: dark;
     --background: oklch(0.141 0.004 285.8);
     --foreground: oklch(0.967 0 0);
     --sidebar: oklch(0.155 0.004 285.9);

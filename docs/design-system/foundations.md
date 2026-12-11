@@ -1,6 +1,6 @@
 # Foundations
 
-Tokens are CSS custom properties defined in `apps/frontend/src/index.css`: light values on `:root`, dark values on `.dark` (the class the app already uses), and exposed to Tailwind through `@theme inline`. Where the current file has a variable with the same role, the token keeps that name, so the migration in #264 changes values, not names. New tokens are marked *new*.
+Tokens are CSS custom properties defined in `apps/frontend/src/index.css`: light values on `:root`, dark values on `.dark` (the class the app already uses), and exposed to Tailwind through `@theme inline`. Where the current file has a variable with the same role, the token keeps that name, so the migration in #264 changes values, not names. New tokens are marked *new*. `color-scheme` is set with them (`light` on `:root`, `dark` on `.dark`), so native controls (the date picker button, scrollbars) are drawn for the theme in use.
 
 Hex is the reference value; the `oklch()` value is the same colour, for `index.css`, which uses oklch. Each new token also gets a `--color-<name>` entry in `@theme inline`, so Tailwind classes such as `text-brand` or `bg-warning-soft` exist.
 

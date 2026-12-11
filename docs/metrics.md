@@ -8,7 +8,7 @@ This page defines every figure that Home and the MSDC harness page show: what it
 - **Colour is never the only signal.** A figure always shows its number or text. A status is always a badge with an icon and text, or text next to a meter, never a colour on its own. The meter's colour repeats the text beside it.
 - **Own data only.** Every figure is computed from the running user's own indexed sessions (ADR-0017). There is no comparison with other people.
 - **A small sample gets no colour.** A failure rate is judged only with at least 100 tool calls or 100 hook runs. Below that the page shows the figures and says "too little data" where there is room, and no status.
-- **Thresholds compare the exact value.** A rate is compared as whole numbers (failures x 100 >= percent x total), not as the rounded percentage on screen. The percentage shown has one decimal, so a rate of 4.96% shows as "5.0%" and stays unmarked, because it is below 5%.
+- **Thresholds decide on the value as shown.** Every percentage on the pages has one decimal, and the threshold is compared with that rounded value, so the figure and its status always agree: a rate of 4.96% shows as "5.0%" and is a warning, 4.94% shows as "4.9%" and is not. The same holds for the allowance: 25.04% remaining shows as "25%" and is a warning, 25.06% shows as "25.1%" and is not.
 - **Only one comparison exists:** Sessions active against the 7 days before. No other figure is compared with a past period. A failure percentage is a share of a total, not a comparison with a past period.
 - **No red for the failure rates.** The failure rates have a warning level only. Red (destructive) is used only for the allowance.
 
@@ -54,7 +54,7 @@ This page defines every figure that Home and the MSDC harness page show: what it
 
 - **Meaning:** how many tool calls failed, and what share of all tool calls that is. Part of the baseline is normal: denied actions and command errors count as failures.
 - **Computation:** failures = the sum of the failed tool calls of every indexed session (`ToolFailures`); calls = the sum of all tool calls (`ToolCalls`); rate = failures / calls, all history. The tile shows the failure count as its value and the rate in its context line.
-- **Threshold:** warning from 5% (failures x 100 >= 5 x calls), only with at least 100 tool calls. No red. Below 100 calls the tile stays neutral and says "too little data for a rate". Observed baseline: 2.2% (20 of 903), 2.4% (13 of 540), 5.4% (11 of 204), about 2.7% overall.
+- **Threshold:** warning from 5% (the rate as shown, one decimal, is 5.0% or more), only with at least 100 tool calls. No red. Below 100 calls the tile stays neutral and says "too little data for a rate". Observed baseline: 2.2% (20 of 903), 2.4% (13 of 540), 5.4% (11 of 204), about 2.7% overall.
 - **Status:** a warning badge "Warning: 5% or more" with an icon.
 
 ### Claude allowance (5-hour limit, 7-day limit)
@@ -81,7 +81,7 @@ This page defines every figure that Home and the MSDC harness page show: what it
 
 - **Meaning:** how many hook runs failed, and what share of all hook runs that is, all indexed history, whether or not a harness version is attributed.
 - **Computation:** failures = the sum of failed hook runs of every indexed session (`HookFailures`); runs = the sum of all hook runs (`Hooks`); rate = failures / runs. Home does not show hooks.
-- **Threshold:** warning from 2% (failures x 100 >= 2 x runs), only with at least 100 hook runs. No red. Below 100 runs the line says "too little data for a verdict" and shows no status. Observed baseline: 0.9% (8 of 903), 0.0% (0 of 411), 0.0% (0 of 123), about 0.6% overall.
+- **Threshold:** warning from 2% (the rate as shown, one decimal, is 2.0% or more), only with at least 100 hook runs. No red. Below 100 runs the line says "too little data for a verdict" and shows no status. Observed baseline: 0.9% (8 of 903), 0.0% (0 of 411), 0.0% (0 of 123), about 0.6% overall.
 - **Status:** a warning badge "Warning: 2% or more" with an icon.
 
 ### Per-version table

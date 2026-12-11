@@ -13,9 +13,13 @@ describe("allowanceLevel (remaining %)", () => {
     [100, "none"],
     [50, "none"],
     [25.1, "none"],
+    [25.06, "none"],
+    [25.04, "warning"],
     [25, "warning"],
     [24.9, "warning"],
     [10.1, "warning"],
+    [10.06, "warning"],
+    [10.04, "destructive"],
     [10, "destructive"],
     [9.9, "destructive"],
     [0, "destructive"],
@@ -37,10 +41,13 @@ describe("hasEnoughSample", () => {
 });
 
 describe("toolFailureLevel (warning from 5%, at least 100 calls, never destructive)", () => {
-  it("warns at exactly 5.0% and not at 4.99%", () => {
+  it("decides on the percentage as shown with one decimal: 4.94% is plain, 4.96% shows as 5.0% and warns", () => {
     expect(toolFailureLevel(5, 100)).toBe("warning");
-    expect(toolFailureLevel(499, 10_000)).toBe("none");
+    expect(toolFailureLevel(494, 10_000)).toBe("none");
+    expect(toolFailureLevel(496, 10_000)).toBe("warning");
+    expect(toolFailureLevel(499, 10_000)).toBe("warning");
     expect(toolFailureLevel(500, 10_000)).toBe("warning");
+    expect(toolFailureLevel(4, 100)).toBe("none");
   });
 
   it("stays neutral below 100 calls even at a high rate, and counts from 100", () => {
@@ -65,10 +72,13 @@ describe("toolFailureLevel (warning from 5%, at least 100 calls, never destructi
 });
 
 describe("hookFailureLevel (warning from 2%, at least 100 runs, never destructive)", () => {
-  it("warns at exactly 2.0% and not at 1.99%", () => {
+  it("decides on the percentage as shown with one decimal: 1.94% is plain, 1.96% shows as 2.0% and warns", () => {
     expect(hookFailureLevel(2, 100)).toBe("warning");
-    expect(hookFailureLevel(199, 10_000)).toBe("none");
+    expect(hookFailureLevel(194, 10_000)).toBe("none");
+    expect(hookFailureLevel(196, 10_000)).toBe("warning");
+    expect(hookFailureLevel(199, 10_000)).toBe("warning");
     expect(hookFailureLevel(200, 10_000)).toBe("warning");
+    expect(hookFailureLevel(1, 100)).toBe("none");
   });
 
   it("stays neutral below 100 runs and counts from 100", () => {
@@ -87,7 +97,8 @@ describe("hookFailureLevel (warning from 2%, at least 100 runs, never destructiv
 
 describe("failurePercent", () => {
   it("is the share in percent, or null without a total", () => {
-    expect(failurePercent(11, 204)).toBeCloseTo(5.392, 3);
+    expect(failurePercent(11, 204)).toBe(5.4);
+    expect(failurePercent(496, 10_000)).toBe(5);
     expect(failurePercent(0, 0)).toBeNull();
   });
 });

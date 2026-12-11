@@ -9,17 +9,18 @@ import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { useOverview } from "@/features/overview/api";
 import {
+  failurePercent,
   hasEnoughSample,
   MIN_SAMPLE,
   TOOL_FAILURE_WARNING_FROM_PERCENT,
   toolFailureLevel,
 } from "@/features/overview/metricThresholds";
 import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
-import { formatCompact, formatDateTime, formatInteger, formatPercent } from "@/lib/format";
+import { formatCompact, formatDateTime, formatInteger } from "@/lib/format";
 
 const toolFailureContext = (failures: number, calls: number) =>
   hasEnoughSample(calls)
-    ? `${formatPercent(failures / calls)} of ${formatInteger(calls)} tool calls, all history`
+    ? `${failurePercent(failures, calls)}% of ${formatInteger(calls)} tool calls, all history`
     : `of ${formatInteger(calls)} tool calls, all history. Too little data for a rate: it needs ${MIN_SAMPLE} calls`;
 
 const KpiSkeleton = () => (

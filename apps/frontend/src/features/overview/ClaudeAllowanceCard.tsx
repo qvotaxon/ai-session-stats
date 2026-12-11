@@ -6,9 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { overviewApi, type ClaudeAllowance } from "@/features/overview/api";
-import { allowanceLevel } from "@/features/overview/metricThresholds";
+import { allowanceLevel, roundToTenth } from "@/features/overview/metricThresholds";
 import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
-import { formatDateTime, formatPercent } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 
 type AllowanceWindowValue = NonNullable<ClaudeAllowance["fiveHour"]>;
 
@@ -23,7 +23,7 @@ const useClaudeAllowance = () =>
 
 const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWindowValue }) => {
   const remaining = Math.min(100, Math.max(0, 100 - value.usedPercentage));
-  const text = `${formatPercent(remaining / 100)} remaining`;
+  const text = `${roundToTenth(remaining)}% remaining`;
   const level = allowanceLevel(remaining);
   return (
     <div className="space-y-1.5">

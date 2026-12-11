@@ -125,6 +125,20 @@ describe("Home and harness", () => {
     }
   });
 
+  it("agrees with the figure it shows: 4.96% is shown as 5% and warned, 4.94% is shown as 4.9% and not", async () => {
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 10_000, toolFailures: 496 });
+    const first = renderApp("/");
+    const warned = (await screen.findByText("Tool failures")).parentElement!;
+    expect(within(warned).getByText(/^5% of 10,000 tool calls/)).toBeInTheDocument();
+    expect(within(warned).getByText("Warning: 5% or more")).toBeInTheDocument();
+    first.unmount();
+    vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 10_000, toolFailures: 494 });
+    renderApp("/");
+    const plain = (await screen.findByText("Tool failures")).parentElement!;
+    expect(within(plain).getByText(/^4\.9% of 10,000 tool calls/)).toBeInTheDocument();
+    expect(within(plain).queryByText(/Warning/)).not.toBeInTheDocument();
+  });
+
   it("shows the tool failure rate and no warning below 5%", async () => {
     vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), toolCalls: 903, toolFailures: 20 });
     renderApp("/");

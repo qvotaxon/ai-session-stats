@@ -53,4 +53,38 @@ describe("KpiTile", () => {
     expect(screen.getByText("120 sessions")).toBeInTheDocument();
     expect(view.container.querySelector("[aria-hidden]")).toBeNull();
   });
+
+  it("shows a status slot only when it is given", () => {
+    prefersReducedMotion(true);
+    const view = render(
+      <dl>
+        <KpiTile label="Tool failures" value={11} format={(n) => `${n}`} context="of 204 tool calls" status="Warning" />
+      </dl>,
+    );
+    expect(screen.getByText("Warning")).toBeInTheDocument();
+    view.unmount();
+    renderTile(1);
+    expect(screen.queryByText("Warning")).not.toBeInTheDocument();
+  });
+
+  it("renders the status row when a status is given, even a false one, and not when there is none", () => {
+    prefersReducedMotion(true);
+    const withStatus = (status?: React.ReactNode) => (
+      <dl>
+        <KpiTile label="Tool failures" value={1} format={(n) => `${n}`} context="of 204 tool calls" status={status} />
+      </dl>
+    );
+    const view = render(withStatus("Warning"));
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toHaveTextContent("Warning");
+    view.rerender(withStatus(false));
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeEmptyDOMElement();
+    view.rerender(withStatus());
+    expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeNull();
+  });
+
+  it("reserves two lines for the context, so a short context does not change the tile height", () => {
+    prefersReducedMotion(true);
+    const { container } = renderTile(1);
+    expect(container.querySelector("[data-slot=kpi-tile-context]")).toHaveClass("min-h-[2lh]");
+  });
 });

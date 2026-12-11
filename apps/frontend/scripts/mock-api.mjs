@@ -162,6 +162,10 @@ createServer((req, res) => {
             totalSessions: sessions.length,
             recentlyActiveSessions: sessions.filter((s) => Date.parse(s.lastActivityAt) >= Date.now() - 7 * 86400000)
                 .length,
+            previousWeekActiveSessions: sessions.filter((s) => {
+                const at = Date.parse(s.lastActivityAt);
+                return at >= Date.now() - 14 * 86400000 && at < Date.now() - 7 * 86400000;
+            }).length,
             totalTokens: sessions.reduce((n, s) => n + s.totalTokens, 0),
             toolCalls: sessions.reduce((n, s) => n + s.toolCallCount, 0),
             toolFailures: sessions.length * 3,

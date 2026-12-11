@@ -27,6 +27,7 @@ public sealed record OverviewDto(
     DateTimeOffset GeneratedAt,
     int TotalSessions,
     int RecentlyActiveSessions,
+    int PreviousWeekActiveSessions,
     long TotalTokens,
     int ToolCalls,
     int ToolFailures,
@@ -66,6 +67,7 @@ public sealed class GetOverviewQueryHandler(ISessionIndex index, IReportCoordina
         return new OverviewDto(
             now, sessions.Count,
             sessions.Count(s => s.LastActivityAt >= now.AddDays(-7) && s.LastActivityAt <= now),
+            sessions.Count(s => s.LastActivityAt >= now.AddDays(-14) && s.LastActivityAt < now.AddDays(-7)),
             sessions.Sum(s => s.Tokens.Total),
             sessions.Sum(s => s.ToolCallTotal), sessions.Sum(s => s.ToolCallsFailed),
             sessions.Sum(s => s.HookTotal), sessions.Sum(s => s.HookFailed),

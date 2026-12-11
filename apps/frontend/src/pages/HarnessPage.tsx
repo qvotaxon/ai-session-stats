@@ -7,19 +7,43 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
 import { useOverview } from "@/features/overview/api";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
+import {
+  failureRateText,
+  hasEnoughSample,
+  HOOK_FAILURE_WARNING_FROM_PERCENT,
+  hookFailureLevel,
+  MIN_SAMPLE,
+  TOOL_FAILURE_WARNING_FROM_PERCENT,
+  toolFailureLevel,
+  type ThresholdLevel,
+} from "@/features/overview/metricThresholds";
+import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
 import { formatInteger } from "@/lib/format";
 
 const rate = (failed: number, total: number) =>
   total === 0
     ? "Not attributed"
-    : `${formatInteger(failed)} / ${formatInteger(total)} (${((100 * failed) / total).toFixed(1)}%)`;
+    : `${formatInteger(failed)} / ${formatInteger(total)} (${failureRateText(failed, total)})`;
 
 const hookTotal = (failures: number, runs: number) =>
   runs === 0
     ? "No hook runs recorded"
     : `${formatInteger(failures)} hook ${failures === 1 ? "failure" : "failures"} of ${formatInteger(runs)} hook ${
         runs === 1 ? "run" : "runs"
-      }`;
+      } (${failureRateText(failures, runs)})`;
+
+/** A failure rate as text; past its threshold (docs/metrics.md) it is a warning badge with the same text. */
+const RateCell = ({ failures, total, level }: { failures: number; total: number; level: ThresholdLevel }) =>
+  level === "warning" ? (
+    <ThresholdBadge
+      level={level}
+      label={rate(failures, total)}
+      srPrefix="Warning: "
+      className="text-[length:inherit]"
+    />
+  ) : (
+    rate(failures, total)
+  );
 
 const HarnessPage = () => {
   const query = useOverview();
@@ -57,9 +81,19 @@ const HarnessPage = () => {
                 {formatInteger(query.data.totalHealthEvents - query.data.attributedHealthEvents)} tool/hook events
                 remain unattributed.
               </p>
-              <p>
-                Hooks, all indexed history: {hookTotal(query.data.hookFailures, query.data.hooks)}, whether or not a
-                harness version is attributed.
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  Hooks, all indexed history: {hookTotal(query.data.hookFailures, query.data.hooks)}, whether or not a
+                  harness version is attributed.
+                </span>
+                {hookFailureLevel(query.data.hookFailures, query.data.hooks) === "warning" && (
+                  <ThresholdBadge level="warning" label={`Warning: ${HOOK_FAILURE_WARNING_FROM_PERCENT}% or more`} />
+                )}
+                {query.data.hooks > 0 && !hasEnoughSample(query.data.hooks) && (
+                  <span className="text-muted-foreground">
+                    Too little data for a verdict: it needs {MIN_SAMPLE} hook runs.
+                  </span>
+                )}
               </p>
               {query.data.harnessVersions.length === 0 ? (
                 <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed p-6 text-center">
@@ -101,8 +135,20 @@ const HarnessPage = () => {
                               ? `${version.activations} indirect activation records`
                               : `${version.directInvocations} direct invocation records`}
                           </TableCell>
-                          <TableCell className="text-right">{rate(version.toolFailures, version.toolCalls)}</TableCell>
-                          <TableCell className="text-right">{rate(version.hookFailures, version.hooks)}</TableCell>
+                          <TableCell className="text-right">
+                            <RateCell
+                              failures={version.toolFailures}
+                              total={version.toolCalls}
+                              level={toolFailureLevel(version.toolFailures, version.toolCalls)}
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <RateCell
+                              failures={version.hookFailures}
+                              total={version.hooks}
+                              level={hookFailureLevel(version.hookFailures, version.hooks)}
+                            />
+                          </TableCell>
                           <TableCell>
                             <details>
                               <summary className="cursor-pointer text-brand">View sessions</summary>
@@ -137,6 +183,12 @@ const HarnessPage = () => {
             <p>
               Copilot versions identify individual skill invocations, not a loaded-version window. General tool and hook
               health stays unattributed for Copilot.
+            </p>
+            <p>
+              A failure rate is marked from {TOOL_FAILURE_WARNING_FROM_PERCENT}% of tool calls or{" "}
+              {HOOK_FAILURE_WARNING_FROM_PERCENT}% of hook runs, and only with at least {MIN_SAMPLE} calls or runs; a
+              row below that stays unmarked. The thresholds are based on observed data and are revisited as more data
+              exists.
             </p>
             <p>
               These are session-health comparisons, not measured plugin-component effectiveness. Projects, models, and

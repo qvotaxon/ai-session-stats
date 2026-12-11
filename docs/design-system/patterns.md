@@ -49,8 +49,8 @@ Home shows only what needs the user now (agents waiting, sessions to rate, devia
 
 - **Layout.** `PageHeader` ("Home"), a banner area, a row of four KPI tiles, then a grid with the recently active sessions card (two thirds) and the Claude allowance card (one third), and a footnote with the snapshot time.
 - **Banner area.** One banner today: an `info` alert "An MSDC harness update is available" with a link to the MSDC harness page, shown only while an update is available. The licence and disk banners (#370, #371) go in the same place.
-- **Figures.** Sessions active (last 7 days), sessions indexed, tokens recorded, tool failures (of N tool calls), each with its unit and basis and no comparison, because `docs/metrics.md` does not define one yet. Version evidence, the hook totals and the plugin inventory are on the MSDC harness page and are not repeated on Home.
-- **Allowance.** One meter per limit (`meter.tsx`) with "N% remaining" as text, clamped to 0–100%, the reset time, and a "Stale" badge when Claude Code has not reported lately.
+- **Figures.** Sessions active (last 7 days), sessions indexed, tokens recorded, tool failures (of N tool calls), each with its unit and basis. Only sessions active has a comparison (the 7 days before, a lower bound), and only tool failures has a threshold; both are defined in `docs/metrics.md`. Version evidence, the hook totals and the plugin inventory are on the MSDC harness page and are not repeated on Home.
+- **Allowance.** One meter per limit (`meter.tsx`) with "N% remaining" as text, clamped to 0–100%, the reset time, a warning or destructive meter and badge at the thresholds of `docs/metrics.md`, and a "Stale" badge when Claude Code has not reported lately.
 - **Loading.** Skeletons in the shape of the content, so the page does not shift when data arrives; an overview error shows in place of the tiles and the sessions card while the allowance card keeps working.
 - **Rows** of the sessions card are `--row-height` high; the title and project truncate and show in full in a tooltip on hover and focus. Links use the documented focus ring (2 px `--ring`, 2 px gap in the card colour).
 

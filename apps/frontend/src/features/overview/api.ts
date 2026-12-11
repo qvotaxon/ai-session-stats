@@ -34,6 +34,7 @@ export const overviewSchema = z.object({
   generatedAt: z.string(),
   totalSessions: z.number(),
   recentlyActiveSessions: z.number(),
+  previousWeekActiveSessions: z.number(),
   totalTokens: z.number(),
   toolCalls: z.number(),
   toolFailures: z.number(),

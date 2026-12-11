@@ -91,7 +91,7 @@ internal sealed class CopilotSessionReader(
         var hasReportTurn = false;
         var shutdownCount = 0;
         double premium = 0, nanoAiu = 0, pendingPremium = 0, checkpointNano = 0;
-        long apiDuration = 0, pendingApiDuration = 0, requests = 0, pendingRequests = 0;
+        long apiDuration = 0, pendingApiDuration = 0, pendingRequests = 0;
         long added = 0, removed = 0, files = 0;
         string? firstUserMessage = null;
         string? firstHumanMessage = null;

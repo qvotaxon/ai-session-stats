@@ -2,22 +2,34 @@ import { Activity, Database, Hash, Wrench } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card";
-import { KpiTile } from "@/components/ui/kpi-tile";
+import { KpiTile, KpiTileSkeleton } from "@/components/ui/kpi-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { useOverview } from "@/features/overview/api";
+import {
+  failureRateText,
+  hasEnoughSample,
+  MIN_SAMPLE,
+  TOOL_FAILURE_WARNING_FROM_PERCENT,
+  toolFailureLevel,
+} from "@/features/overview/metricThresholds";
+import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
 import { formatCompact, formatDateTime, formatInteger } from "@/lib/format";
 
+const toolFailureContext = (failures: number, calls: number) =>
+  hasEnoughSample(calls)
+    ? `${failureRateText(failures, calls)} of ${formatInteger(calls)} tool calls, all history`
+    : `of ${formatInteger(calls)} tool calls, all history. Too little data: needs ${MIN_SAMPLE} calls`;
+
+/** One grid for the loaded tiles and their skeleton, so the two cannot differ. */
+const KPI_GRID = "grid grid-cols-2 gap-3 lg:grid-cols-4";
+
 const KpiSkeleton = () => (
-  <div role="status" aria-label="Loading key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div role="status" aria-label="Loading key figures" className={KPI_GRID}>
     {[0, 1, 2, 3].map((tile) => (
-      <div key={tile} className="space-y-2 rounded-lg border bg-card px-3 py-2.5">
-        <Skeleton className="h-3 w-2/3" />
-        <Skeleton className="h-[26px] w-1/3" />
-        <Skeleton className="h-3 w-3/4" />
-      </div>
+      <KpiTileSkeleton key={tile} />
     ))}
   </div>
 );
@@ -59,13 +71,13 @@ const DashboardPage = () => {
       {query.isPending ? (
         <KpiSkeleton />
       ) : query.data ? (
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <dl className={KPI_GRID}>
           <KpiTile
             label="Sessions active"
             icon={<Activity aria-hidden />}
             value={query.data.recentlyActiveSessions}
             format={formatInteger}
-            context="last 7 days"
+            context={`last 7 days, vs ${formatInteger(query.data.previousWeekActiveSessions)} in the 7 days before (lower bound)`}
           />
           <KpiTile
             label="Sessions indexed"
@@ -86,7 +98,12 @@ const DashboardPage = () => {
             icon={<Wrench aria-hidden />}
             value={query.data.toolFailures}
             format={formatInteger}
-            context={`of ${formatInteger(query.data.toolCalls)} tool calls, all history`}
+            context={toolFailureContext(query.data.toolFailures, query.data.toolCalls)}
+            status={
+              toolFailureLevel(query.data.toolFailures, query.data.toolCalls) === "warning" && (
+                <ThresholdBadge level="warning" label={`Warning: ${TOOL_FAILURE_WARNING_FROM_PERCENT}% or more`} />
+              )
+            }
           />
         </dl>
       ) : null}

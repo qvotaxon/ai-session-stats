@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-11). Becomes Accepted only when the owner accepts it; no privacy review or legal check was done, see item 8 of the decision.
+Accepted (2026-12-11). The owner accepted it, and no privacy review or legal check was done (see item 8 of the decision).
 
 ## Prologue (Summary)
 

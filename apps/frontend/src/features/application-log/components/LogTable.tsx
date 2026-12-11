@@ -109,7 +109,7 @@ export const LogTable = ({ entries }: { entries: LogEntry[] }) => {
                     aria-haspopup="dialog"
                     tabIndex={index === tabStop ? 0 : -1}
                     onFocus={() => setActive(index)}
-                    className="block w-full truncate rounded-sm text-left font-mono text-[length:var(--font-size-code)] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="block w-full truncate rounded-sm text-left font-mono text-[length:var(--font-size-code)]"
                   >
                     {entry.message}
                   </button>

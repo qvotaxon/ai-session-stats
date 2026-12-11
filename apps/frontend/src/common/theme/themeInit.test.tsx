@@ -105,6 +105,12 @@ describe("theme-init.js", () => {
   });
 });
 
+/** The script elements of a document that have no (or an empty) src, that is the inline ones. */
+const inlineScripts = (markup: string) =>
+  [...new DOMParser().parseFromString(markup, "text/html").querySelectorAll("script")].filter(
+    (element) => !element.getAttribute("src")?.trim(),
+  );
+
 describe("index.html", () => {
   const html = readFileSync(join(frontend, "index.html"), "utf8");
 
@@ -114,7 +120,21 @@ describe("index.html", () => {
 
     expect(init).toBeGreaterThan(-1);
     expect(init).toBeLessThan(bundle);
-    // The backend CSP has no 'unsafe-inline' for scripts: every script tag must have a src.
-    for (const tag of html.matchAll(/<script\b([^>]*)>/g)) expect(tag[1]).toContain("src=");
+    expect(inlineScripts(html)).toEqual([]);
+  });
+
+  // The backend CSP has no 'unsafe-inline' for scripts, so a script element without a src never runs. The check
+  // parses the HTML instead of matching tags with a regex, so case, spacing and attribute order cannot hide one.
+  it.each([
+    ["an uppercase inline script", "<SCRIPT>alert(1)</SCRIPT>"],
+    ["a mixed case inline script", "<ScRiPt type='module'>alert(1)</ScRiPt >"],
+    ["an inline script with spaces and a line break", "<script\n  type=module >alert(1)</script>"],
+    ["an empty src", '<script src="">alert(1)</script>'],
+  ])("flags %s", (_name, markup) => {
+    expect(inlineScripts(`<html><head>${markup}</head></html>`)).toHaveLength(1);
+  });
+
+  it("accepts scripts that have a src, in any case", () => {
+    expect(inlineScripts('<SCRIPT SRC="/a.js"></SCRIPT><script type=module src = "/b.js"></script>')).toEqual([]);
   });
 });

@@ -96,7 +96,7 @@ export const LogTable = ({ entries }: { entries: LogEntry[] }) => {
                 onKeyDown={moveFocus}
                 className="h-(--row-height) cursor-pointer hover:bg-hover has-[button:focus-visible]:bg-hover"
               >
-                <TableCell className="px-3 py-0 font-mono text-[11.5px] text-muted-foreground">
+                <TableCell className="px-3 py-0 font-mono text-[length:var(--font-size-code)] text-muted-foreground">
                   {shortTime(entry.timestamp)}
                 </TableCell>
                 <TableCell className="px-3 py-0">
@@ -109,7 +109,7 @@ export const LogTable = ({ entries }: { entries: LogEntry[] }) => {
                     aria-haspopup="dialog"
                     tabIndex={index === tabStop ? 0 : -1}
                     onFocus={() => setActive(index)}
-                    className="block w-full truncate rounded-sm text-left font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="block w-full truncate rounded-sm text-left font-mono text-[length:var(--font-size-code)]"
                   >
                     {entry.message}
                   </button>
@@ -131,13 +131,15 @@ export const LogTable = ({ entries }: { entries: LogEntry[] }) => {
             <DialogTitle>Log entry</DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-2 text-xs">
               {selected && <LevelBadge level={selected.level} />}
-              <span className="font-mono text-[11.5px]">{selected?.timestamp ?? "No timestamp"}</span>
+              <span className="font-mono text-[length:var(--font-size-code)]">
+                {selected?.timestamp ?? "No timestamp"}
+              </span>
             </DialogDescription>
           </div>
           <pre
             tabIndex={0}
             aria-label="Log entry text"
-            className="max-h-[50vh] overflow-auto border-t bg-muted p-4 font-mono text-[11.5px] break-words whitespace-pre-wrap"
+            className="max-h-[50vh] overflow-auto border-t bg-muted p-4 font-mono text-[length:var(--font-size-code)] break-words whitespace-pre-wrap"
           >
             {selected?.text}
           </pre>

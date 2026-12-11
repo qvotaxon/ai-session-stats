@@ -11,6 +11,7 @@
     --radius: 0.625rem;
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --font-size-base: 13px;
+    --font-size-code: calc(var(--font-size-base) - 1.5px);
     --row-height: 32px;
     --control-height: 28px;
     --control-height-sm: 24px;
@@ -173,7 +174,21 @@
 
 @layer base {
     * {
-        @apply border-border outline-ring/50;
+        @apply border-border;
+    }
+    /* The one keyboard focus indicator (docs/design-system/components.md): a solid 2 px --ring with a 2 px gap, on
+       :focus-visible only. A component must not set a weaker ring of its own. --ring holds 3:1 (SC 1.4.11) on every
+       surface in both themes (focus-ring-contrast.test.ts). */
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+    /* Items that fill their menu or list cannot show a ring outside: draw it inside. */
+    [role="menuitem"]:focus-visible,
+    [role="menuitemradio"]:focus-visible,
+    [role="menuitemcheckbox"]:focus-visible,
+    [role="option"]:focus-visible {
+        outline-offset: -2px;
     }
     body {
         @apply bg-background text-foreground antialiased;

@@ -108,7 +108,7 @@ export const AppLayout = () => {
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar breadcrumb={breadcrumb} onOpenPalette={togglePalette} onOpenHelp={openHelp} />
-          <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
+          <main id="main-content" tabIndex={-1} className="flex-1 scroll-py-2 overflow-y-auto outline-none">
             <div className="mx-auto max-w-[1680px] px-5 pt-4 pb-6">
               <Outlet />
             </div>

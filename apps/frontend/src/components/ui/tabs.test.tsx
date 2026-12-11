@@ -1,9 +1,27 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Tabs, TabsList, TabsTrigger } from "./tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 
 const observed: Array<() => void> = [];
+
+describe("Tabs panel focus ring", () => {
+  it("is a keyboard stop that draws the global ring inside its own box, so the scroll area around it cannot clip it", () => {
+    render(
+      <Tabs defaultValue="a">
+        <TabsList>
+          <TabsTrigger value="a">First</TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">Panel</TabsContent>
+      </Tabs>,
+    );
+    const panel = screen.getByRole("tabpanel");
+
+    expect(panel).toHaveAttribute("tabindex", "0");
+    expect(panel).not.toHaveClass("outline-none");
+    expect(panel).toHaveClass("focus-visible:-outline-offset-2");
+  });
+});
 
 describe("Tabs underline", () => {
   beforeEach(() => {

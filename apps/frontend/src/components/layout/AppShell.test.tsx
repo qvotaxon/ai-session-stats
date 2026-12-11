@@ -106,6 +106,19 @@ describe("app shell", () => {
       expect(within(breadcrumb).getByText("Changelog")).toHaveAttribute("aria-current", "page");
     });
 
+    it("lets the breadcrumb link draw its focus ring: nothing around it clips, only its text truncates", async () => {
+      await renderApp("/changelog");
+      const link = within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", {
+        name: "Settings",
+      });
+
+      // The ring sits 2 px outside the link, so an ancestor with overflow other than visible would cut it off.
+      const clipping = /(^|\s)(truncate|overflow-(hidden|clip|auto|scroll|x-\w+|y-\w+))(\s|$)/;
+      for (let element = link.parentElement; element && element.tagName !== "HEADER"; element = element.parentElement)
+        expect(element.className, element.tagName).not.toMatch(clipping);
+      expect(link).toHaveClass("truncate");
+    });
+
     it("collapses to icons with accessible names, and remembers the state", async () => {
       const user = userEvent.setup();
       const { unmount } = await renderApp("/changelog");

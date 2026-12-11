@@ -12,7 +12,7 @@ import { PaginationBar } from "@/features/sessions/components/PaginationBar";
 import { useSessionsList } from "@/features/sessions/hooks/useSessions";
 
 const selectClass =
-  "h-(--control-height) w-full rounded-md border border-input bg-card px-2 text-[length:var(--font-size-base)] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50";
+  "h-(--control-height) w-full rounded-md border border-input bg-card px-2 text-[length:var(--font-size-base)] focus-visible:border-ring disabled:opacity-50";
 const labelClass = "block space-y-1 text-xs font-medium";
 
 const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) => void }) => {

@@ -66,7 +66,9 @@ const ApplicationLogPage = () => {
       {query.data && (
         <>
           <div className="space-y-1 text-xs text-muted-foreground">
-            {query.data.fileName && <p className="font-mono text-[11.5px]">{query.data.fileName}</p>}
+            {query.data.fileName && (
+              <p className="font-mono text-[length:var(--font-size-code)]">{query.data.fileName}</p>
+            )}
             {query.data.truncated && (
               <p className="flex items-center gap-1.5">
                 <Info className="size-3.5" aria-hidden />

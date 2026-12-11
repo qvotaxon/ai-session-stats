@@ -66,9 +66,11 @@ A status badge always has text and, where it helps scanning, an icon. Never a co
 
 `--card` fill, 1 px `--border`, `--radius-lg`, no shadow. Header: 13 px title (600), an optional info button right after the title, a flexible gap, then a subtitle (`--subtle-foreground`, 12 px) or a `ghost` `xs` action such as "All →". Body padding 10–12 px. Tables inside a card go edge to edge. `card.tsx` has this anatomy since #368: 12 px gap and padding, `--radius-lg`, no shadow, 13 px title.
 
-## KPI tile — new
+## KPI tile — `kpi-tile.tsx`
 
-A small card with a label (12 px, `--muted-foreground`, optional icon or swatch), a key value (20–22 px, 600, tabular) and one line of context (11.5 px): a delta, a comparison or a sample size. A delta is coloured only when better or worse is unambiguous for that metric, and always with an arrow and text, for example "↓ 12% vs your median". Values count up once on first load.
+A small card with a label (12 px, `--muted-foreground`, optional icon or swatch), a key value (20–22 px, 600, letter-spacing −0.02em, tabular) and one line of context (11.5 px): a delta, a comparison or a sample size. A delta is coloured only when better or worse is unambiguous for that metric, and always with an arrow and text, for example "↓ 12% vs your median". Values count up when the tile mounts (see [motion.md](motion.md)).
+
+`kpi-tile.tsx` (#367) takes `label`, a numeric `value` with a `format` function, a `context` line and an optional `icon`, and renders inside a `dl`. While the value counts up, a screen reader gets the final value, not the changing one. Until `docs/metrics.md` defines a comparison for a metric, the context line is the unit and basis only ("last 7 days", "all indexed history").
 
 ## Table — `table.tsx` with TanStack Table
 
@@ -110,7 +112,7 @@ Bottom right, one line, an icon and at most one action. Use to confirm a complet
 
 ## Alert banner — `alert.tsx`
 
-Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. `alert.tsx` has the `destructive` look since #368; `warning` is added when a page needs it. Use only for a state that affects the user now (personal licence, low disk space). It disappears when the state clears.
+Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `info` (`--brand-soft`), `success` (`--success-soft`), `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. `alert.tsx` has the `destructive` look since #368 and the other three since #367, when the owner asked for multiple Alert variants; it sets `data-variant`, a 20 px icon (`[&>svg]:size-5`) and a semibold title for all of them. Use `info` for a neutral notice such as an available plugin update (Home banner), `success` for a state that has cleared, `warning` for a state that needs a look, and `destructive` for a failure. Use only for a state that affects the user now (personal licence, low disk space, an update). It disappears when the state clears. An `Alert` that carries an action is laid out as a row (`flex items-center gap-3`) with the text in a `flex-1` block and the action last.
 
 ## Status chip in the top bar — new
 
@@ -132,10 +134,10 @@ Ctrl+K opens it from anywhere. One search field, results grouped (Pages, Reposit
 
 Shimmering blocks in the shape of the content that is loading (`--muted` to `--border-strong`, 1.3 s loop). Use for first loads of cards and tables. Do not use a spinner for content.
 
-## Progress — new, Radix `Progress`
+## Progress — `meter.tsx`, `NavigationProgress.tsx`
 
-- **Top bar progress:** a 2 px `--brand` line at the bottom edge of the top bar during navigation and refreshes.
-- **Meter:** a labelled horizontal bar for a share of a limit (allowance) with the percentage as text beside it. Warning colour from the documented threshold. `role="meter"` with `aria-valuenow` and a label.
+- **Top bar progress:** a 2 px `--brand` line at the bottom edge of the top bar during navigation and refreshes (`components/layout/NavigationProgress.tsx`).
+- **Meter:** a labelled horizontal bar for a share of a limit (allowance) with the percentage as text beside it. Warning colour from the documented threshold. `role="meter"` with `aria-valuenow` and a label. Decisions since #367: `meter.tsx` is its own component and not built on Radix `Progress`, which renders `role="progressbar"` (a task's progress), not a meter (a value within a range). It takes `value` (0–100, clamped), `label` and `valueText`, and uses no warning colour until a threshold is documented for the metric; the allowance meters on Home show the share remaining.
 - **Composition bar:** one stacked bar with a legend for parts of a whole (disk usage by category).
 
 ## Sidebar navigation — `components/layout`

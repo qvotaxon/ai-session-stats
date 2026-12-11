@@ -1,130 +1,113 @@
-import { Link } from "@tanstack/react-router";
-import { Activity, ArrowRight, ShieldCheck } from "lucide-react";
+import { Activity, Database, Hash, Wrench } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card";
+import { KpiTile } from "@/components/ui/kpi-tile";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
+import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
+import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { useOverview } from "@/features/overview/api";
-import { SourceBadge } from "@/features/sessions/components/SourceBadge";
-import { DEFAULT_SESSIONS_SEARCH } from "@/features/sessions/searchParams";
 import { formatCompact, formatDateTime, formatInteger } from "@/lib/format";
+
+const KpiSkeleton = () => (
+  <div role="status" aria-label="Loading key figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    {[0, 1, 2, 3].map((tile) => (
+      <div key={tile} className="space-y-2 rounded-lg border bg-card px-3 py-2.5">
+        <Skeleton className="h-3 w-2/3" />
+        <Skeleton className="h-[26px] w-1/3" />
+        <Skeleton className="h-3 w-3/4" />
+      </div>
+    ))}
+  </div>
+);
+
+const SessionsSkeleton = () => (
+  <Card role="status" aria-label="Loading recent sessions">
+    <CardHeader>
+      <Skeleton className="h-[13px] w-44" />
+      <div className="flex h-4 items-center">
+        <Skeleton className="h-3 w-80 max-w-full" />
+      </div>
+      <CardAction>
+        <Skeleton className="h-6 w-24" />
+      </CardAction>
+    </CardHeader>
+    <CardContent className="px-0">
+      <div className="border-t">
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="flex min-h-(--row-height) items-center gap-2 border-b px-3 last:border-b-0">
+            <Skeleton className="h-[18px] w-14" />
+            <Skeleton className="h-3.5 w-48" />
+            <Skeleton className="ml-auto h-3 w-64" />
+          </div>
+        ))}
+      </div>
+    </CardContent>
+  </Card>
+);
 
 const DashboardPage = () => {
   const query = useOverview();
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Recent work and the health of your MSDC harness. Analysis stays on this machine.
-        </p>
-      </div>
+    <div className="space-y-3">
+      <PageHeader
+        title="Home"
+        description="What needs your attention now, and your recent work. Analysis stays on this machine."
+      />
+      <PluginUpdateBanner />
       {query.isPending ? (
-        <p role="status">Loading dashboard...</p>
-      ) : query.isError ? (
-        <QueryErrorAlert title="Could not load dashboard" error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
-        <>
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              ["Active in the last 7 days", formatInteger(query.data.recentlyActiveSessions)],
-              ["Sessions · all indexed history", formatInteger(query.data.totalSessions)],
-              ["Recorded tokens · all history", formatCompact(query.data.totalTokens)],
-              [
-                "Tool failures · all history",
-                `${formatInteger(query.data.toolFailures)} / ${formatInteger(query.data.toolCalls)}`,
-              ],
-            ].map(([label, value]) => (
-              <Card key={label} className="py-4">
-                <CardContent>
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
-                </CardContent>
-              </Card>
-            ))}
-          </dl>
-          <div className="grid items-start gap-4 lg:grid-cols-3">
-            <Card className="lg:col-span-2">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Activity className="size-4" aria-hidden /> Recently active sessions
-                </CardTitle>
-                <CardDescription>The last three sessions by activity, including resumed sessions.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {query.data.recentSessions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No sessions found. Local Claude and Copilot sessions will appear here.
-                  </p>
-                ) : (
-                  query.data.recentSessions.map((session) => (
-                    <div key={session.id} className="space-y-1 border-b pb-3 last:border-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <SourceBadge source={session.source} />
-                        <Link
-                          to="/sessions/$sessionId"
-                          params={{ sessionId: session.id }}
-                          className="font-medium hover:underline"
-                        >
-                          {session.title || session.id}
-                        </Link>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {session.project ?? "No project"} ·{" "}
-                        {formatDateTime(session.lastActivityAt ?? session.startedAt)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatCompact(session.totalTokens)} lifetime tokens · {formatInteger(session.toolCallCount)}{" "}
-                        tool calls
-                      </p>
-                    </div>
-                  ))
-                )}
-                <Button asChild variant="outline">
-                  <Link to="/sessions" search={DEFAULT_SESSIONS_SEARCH}>
-                    All sessions <ArrowRight className="size-4" aria-hidden />
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <ShieldCheck className="size-4" aria-hidden /> Harness insights
-                </CardTitle>
-                <CardDescription>Evidence before conclusions.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p>
-                  {formatInteger(query.data.sessionsWithVersionEvidence)} of {formatInteger(query.data.totalSessions)}{" "}
-                  sessions have harness-version evidence.
-                </p>
-                <p>
-                  {formatInteger(query.data.hookFailures)} recorded hook failures across{" "}
-                  {formatInteger(query.data.hooks)} executions.
-                </p>
-                <p className="text-muted-foreground">
-                  Failures and guard blocks need context; neither alone proves a harness regression.
-                </p>
-                <Button asChild variant="outline">
-                  <Link to="/harness">
-                    Explore harness health <ArrowRight className="size-4" aria-hidden />
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Snapshot {formatDateTime(query.data.generatedAt)} · Totals cover all indexed history, not just recent
-            sessions. Recorded tokens are not an account balance.
-          </p>
-        </>
-      )}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <HarnessInstallations />
+        <KpiSkeleton />
+      ) : query.data ? (
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <KpiTile
+            label="Sessions active"
+            icon={<Activity aria-hidden />}
+            value={query.data.recentlyActiveSessions}
+            format={formatInteger}
+            context="last 7 days"
+          />
+          <KpiTile
+            label="Sessions indexed"
+            icon={<Database aria-hidden />}
+            value={query.data.totalSessions}
+            format={formatInteger}
+            context="all indexed history"
+          />
+          <KpiTile
+            label="Tokens recorded"
+            icon={<Hash aria-hidden />}
+            value={query.data.totalTokens}
+            format={formatCompact}
+            context="all indexed history, not a balance"
+          />
+          <KpiTile
+            label="Tool failures"
+            icon={<Wrench aria-hidden />}
+            value={query.data.toolFailures}
+            format={formatInteger}
+            context={`of ${formatInteger(query.data.toolCalls)} tool calls, all history`}
+          />
+        </dl>
+      ) : null}
+      <div className="grid items-start gap-3 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          {query.isPending ? (
+            <SessionsSkeleton />
+          ) : query.isError ? (
+            <QueryErrorAlert title="Could not load Home" error={query.error} onRetry={() => void query.refetch()} />
+          ) : (
+            <RecentSessionsCard sessions={query.data.recentSessions} />
+          )}
+        </div>
         <ClaudeAllowanceCard />
       </div>
+      {query.data && (
+        <p className="text-xs text-muted-foreground">
+          Snapshot {formatDateTime(query.data.generatedAt)}. Totals cover all indexed history, not just recent sessions.
+          Version evidence and the hook totals are on the MSDC harness page.
+        </p>
+      )}
     </div>
   );
 };

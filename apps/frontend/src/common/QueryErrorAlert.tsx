@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 
 export const QueryErrorAlert = ({ title, error, onRetry }: { title: string; error: Error; onRetry?: () => void }) => (
   <Alert variant="destructive">
-    <AlertCircle className="size-4" aria-hidden />
+    <AlertCircle aria-hidden />
     <AlertTitle>{title}</AlertTitle>
     <AlertDescription>
       <p>{error.message}</p>

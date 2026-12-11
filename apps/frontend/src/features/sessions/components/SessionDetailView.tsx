@@ -65,7 +65,7 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
 
     {session.recap && (
       <Alert>
-        <Sparkles className="size-4" aria-hidden />
+        <Sparkles aria-hidden />
         <AlertTitle>
           Recap
           {session.recapAt ? (
@@ -78,7 +78,7 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
 
     {session.notes.length > 0 && (
       <Alert>
-        <Info className="size-4" aria-hidden />
+        <Info aria-hidden />
         <AlertTitle>Not available for this CLI</AlertTitle>
         <AlertDescription>
           <ul className="list-disc space-y-1 pl-4">

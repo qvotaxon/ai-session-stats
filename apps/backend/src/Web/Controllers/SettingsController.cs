@@ -2,7 +2,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
-using SessionInsights.Application.Notifications;
 using SessionInsights.Application.Terminals;
 
 namespace SessionInsights.Web.Controllers;
@@ -21,24 +20,5 @@ public sealed class SettingsController(IMediator mediator) : ControllerBase
 
     [HttpPut]
     public async Task<ActionResult<SettingsDto>> Update([FromBody] UpdateSettingsRequest request, CancellationToken cancellationToken)
-    {
-        if (request.Terminal is null && request.NotificationsEnabled is null)
-        {
-            // Nothing to set: the terminal command with an empty value keeps the answer this endpoint always gave (a validation error).
-            return Ok(await mediator.Send(new UpdateSettingsCommand(string.Empty), cancellationToken));
-        }
-
-        // The terminal goes first so an unsupported terminal is rejected before the switch changes.
-        if (request.Terminal is not null)
-        {
-            await mediator.Send(new UpdateSettingsCommand(request.Terminal), cancellationToken);
-        }
-
-        if (request.NotificationsEnabled is { } enabled)
-        {
-            await mediator.Send(new UpdateNotificationSettingsCommand(enabled), cancellationToken);
-        }
-
-        return Ok(await mediator.Send(new GetSettingsQuery(), cancellationToken));
-    }
+        => Ok(await mediator.Send(new ApplySettingsCommand(request.Terminal, request.NotificationsEnabled), cancellationToken));
 }

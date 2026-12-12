@@ -5,9 +5,9 @@
 
 ### Dependencies
 
-* Bump System.Text.Json from 11.0.0 to 11.0.1 ([#359](https://github.com/qvotaxon/ai-session-stats/issues/359)) ([c8f3b57](https://github.com/qvotaxon/ai-session-stats/commit/c8f3b57f6a105cdb20594400347a27ae8d10ba6a))
-* bump the .NET SDK pin to 10.0.405 and ASP.NET Core packages to 10.0.16 ([#377](https://github.com/qvotaxon/ai-session-stats/issues/377)) ([af80c57](https://github.com/qvotaxon/ai-session-stats/commit/af80c576fe4abea22a9033b16264aef62090b596))
-* migrate SessionsTable to @tanstack/react-table 9 ([#386](https://github.com/qvotaxon/ai-session-stats/issues/386)) ([a4930db](https://github.com/qvotaxon/ai-session-stats/commit/a4930db795a55ef344d0d4cecdf077d7e408a8eb))
+* Bump System.Text.Json from 11.0.0 to 11.0.1 ([#359](https://github.com/qvotaxon/ai-session-stats/pull/359)) ([c8f3b57](https://github.com/qvotaxon/ai-session-stats/commit/c8f3b57f6a105cdb20594400347a27ae8d10ba6a))
+* bump the .NET SDK pin to 10.0.405 and ASP.NET Core packages to 10.0.16 ([#377](https://github.com/qvotaxon/ai-session-stats/pull/377)) ([af80c57](https://github.com/qvotaxon/ai-session-stats/commit/af80c576fe4abea22a9033b16264aef62090b596))
+* migrate SessionsTable to @tanstack/react-table 9 ([#386](https://github.com/qvotaxon/ai-session-stats/pull/386)) ([a4930db](https://github.com/qvotaxon/ai-session-stats/commit/a4930db795a55ef344d0d4cecdf077d7e408a8eb))
 
 ## [1.8.3](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.2...v1.8.3) (2026-12-07)
 
@@ -19,129 +19,129 @@ No user-facing changes.
 
 ### Bug Fixes
 
-* bind a verified update to the requested release ([#273](https://github.com/qvotaxon/ai-session-stats/issues/273)) ([eadebb7](https://github.com/qvotaxon/ai-session-stats/commit/eadebb7922bc618ea256498c39df4ea20742f6c1))
-* bind the updater's provenance check to the release tag's commit and to main ([#231](https://github.com/qvotaxon/ai-session-stats/issues/231)) ([116ee41](https://github.com/qvotaxon/ai-session-stats/commit/116ee414ee7761de9baa2cf071c0029697ba4dea))
+* bind a verified update to the requested release ([#273](https://github.com/qvotaxon/ai-session-stats/pull/273)) ([eadebb7](https://github.com/qvotaxon/ai-session-stats/commit/eadebb7922bc618ea256498c39df4ea20742f6c1))
+* bind the updater's provenance check to the release tag's commit and to main ([#231](https://github.com/qvotaxon/ai-session-stats/pull/231)) ([116ee41](https://github.com/qvotaxon/ai-session-stats/commit/116ee414ee7761de9baa2cf071c0029697ba4dea))
 
 ## [1.8.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.0...v1.8.1) (2026-12-04)
 
 
 ### Bug Fixes
 
-* refuse the Evolve run unless its working folder is empty ([#228](https://github.com/qvotaxon/ai-session-stats/issues/228)) ([6570c58](https://github.com/qvotaxon/ai-session-stats/commit/6570c58b29c563e6cff5d1a98792f8139ee7bfd9))
-* run Copilot reports in a fresh, locked-down session ([#168](https://github.com/qvotaxon/ai-session-stats/issues/168)) ([87889c9](https://github.com/qvotaxon/ai-session-stats/commit/87889c9c6a78424550cc13b90bfee980b3a7192e))
-* send the skill analysis digest as pure ASCII ([#219](https://github.com/qvotaxon/ai-session-stats/issues/219)) ([11f2110](https://github.com/qvotaxon/ai-session-stats/commit/11f2110f2ec720c72f48615991ebf9c8a96c2462))
+* refuse the Evolve run unless its working folder is empty ([#228](https://github.com/qvotaxon/ai-session-stats/pull/228)) ([6570c58](https://github.com/qvotaxon/ai-session-stats/commit/6570c58b29c563e6cff5d1a98792f8139ee7bfd9))
+* run Copilot reports in a fresh, locked-down session ([#168](https://github.com/qvotaxon/ai-session-stats/pull/168)) ([87889c9](https://github.com/qvotaxon/ai-session-stats/commit/87889c9c6a78424550cc13b90bfee980b3a7192e))
+* send the skill analysis digest as pure ASCII ([#219](https://github.com/qvotaxon/ai-session-stats/pull/219)) ([11f2110](https://github.com/qvotaxon/ai-session-stats/commit/11f2110f2ec720c72f48615991ebf9c8a96c2462))
 
 ## [1.8.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.7.0...v1.8.0) (2026-12-04)
 
 
 ### Features
 
-* **versioning:** read the harness version line before the install path ([#174](https://github.com/qvotaxon/ai-session-stats/issues/174)) ([4573351](https://github.com/qvotaxon/ai-session-stats/commit/457335160cd74bca78b619d147125376a8302790))
+* **versioning:** read the harness version line before the install path ([#174](https://github.com/qvotaxon/ai-session-stats/pull/174)) ([4573351](https://github.com/qvotaxon/ai-session-stats/commit/457335160cd74bca78b619d147125376a8302790))
 
 
 ### Bug Fixes
 
-* clean up temporary Copilot marketplace caches ([#171](https://github.com/qvotaxon/ai-session-stats/issues/171)) ([6b6dca3](https://github.com/qvotaxon/ai-session-stats/commit/6b6dca39b5ea8a33e89ab2fbe95e19f2c50d8d01))
-* lock down Claude report runs like Evolve ([#167](https://github.com/qvotaxon/ai-session-stats/issues/167)) ([8e3451a](https://github.com/qvotaxon/ai-session-stats/commit/8e3451a36bde09e5fe6d81be984dab27d034b498))
-* stop serving the API token in the SPA index page ([#177](https://github.com/qvotaxon/ai-session-stats/issues/177)) ([d572865](https://github.com/qvotaxon/ai-session-stats/commit/d57286510050b7e31342213ffcee720948353de0))
+* clean up temporary Copilot marketplace caches ([#171](https://github.com/qvotaxon/ai-session-stats/pull/171)) ([6b6dca3](https://github.com/qvotaxon/ai-session-stats/commit/6b6dca39b5ea8a33e89ab2fbe95e19f2c50d8d01))
+* lock down Claude report runs like Evolve ([#167](https://github.com/qvotaxon/ai-session-stats/pull/167)) ([8e3451a](https://github.com/qvotaxon/ai-session-stats/commit/8e3451a36bde09e5fe6d81be984dab27d034b498))
+* stop serving the API token in the SPA index page ([#177](https://github.com/qvotaxon/ai-session-stats/pull/177)) ([d572865](https://github.com/qvotaxon/ai-session-stats/commit/d57286510050b7e31342213ffcee720948353de0))
 
 ## [1.7.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.6.0...v1.7.0) (2026-11-29)
 
 
 ### Features
 
-* add a verifying install script for first installs ([#161](https://github.com/qvotaxon/ai-session-stats/issues/161)) ([2e4af9c](https://github.com/qvotaxon/ai-session-stats/commit/2e4af9c927d4abf9244c48be71d2170ccba9e66c))
-* make provenance verification mandatory in the updater ([#157](https://github.com/qvotaxon/ai-session-stats/issues/157)) ([431669d](https://github.com/qvotaxon/ai-session-stats/commit/431669d709af5f080ec89a56bd22430dc7ecdaca))
+* add a verifying install script for first installs ([#161](https://github.com/qvotaxon/ai-session-stats/pull/161)) ([2e4af9c](https://github.com/qvotaxon/ai-session-stats/commit/2e4af9c927d4abf9244c48be71d2170ccba9e66c))
+* make provenance verification mandatory in the updater ([#157](https://github.com/qvotaxon/ai-session-stats/pull/157)) ([431669d](https://github.com/qvotaxon/ai-session-stats/commit/431669d709af5f080ec89a56bd22430dc7ecdaca))
 
 ## [1.6.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.5.0...v1.6.0) (2026-11-29)
 
 
 ### Features
 
-* publish the installer attestation bundle as a release asset ([#159](https://github.com/qvotaxon/ai-session-stats/issues/159)) ([af07bbe](https://github.com/qvotaxon/ai-session-stats/commit/af07bbeb01b5b7efdd302f3ce42e7a134c224bdf))
-* ship a pinned gh and Sigstore trusted root as the updater's provenance verifier ([#150](https://github.com/qvotaxon/ai-session-stats/issues/150)) ([98ae716](https://github.com/qvotaxon/ai-session-stats/commit/98ae716ffdc7c11e6289cb46f171ae5736a14ff3))
+* publish the installer attestation bundle as a release asset ([#159](https://github.com/qvotaxon/ai-session-stats/pull/159)) ([af07bbe](https://github.com/qvotaxon/ai-session-stats/commit/af07bbeb01b5b7efdd302f3ce42e7a134c224bdf))
+* ship a pinned gh and Sigstore trusted root as the updater's provenance verifier ([#150](https://github.com/qvotaxon/ai-session-stats/pull/150)) ([98ae716](https://github.com/qvotaxon/ai-session-stats/commit/98ae716ffdc7c11e6289cb46f171ae5736a14ff3))
 
 
 ### Bug Fixes
 
-* pin the attestation signer workflow in the updater's provenance check ([#144](https://github.com/qvotaxon/ai-session-stats/issues/144)) ([93df60d](https://github.com/qvotaxon/ai-session-stats/commit/93df60d7f3b46695476048149c7cfb5440bbc484))
-* treat a verifier that cannot load the Sigstore trusted root as unavailable, not failed ([#148](https://github.com/qvotaxon/ai-session-stats/issues/148)) ([66bb78c](https://github.com/qvotaxon/ai-session-stats/commit/66bb78c6d483c44595ccbf907d2b41eb264702c7))
+* pin the attestation signer workflow in the updater's provenance check ([#144](https://github.com/qvotaxon/ai-session-stats/pull/144)) ([93df60d](https://github.com/qvotaxon/ai-session-stats/commit/93df60d7f3b46695476048149c7cfb5440bbc484))
+* treat a verifier that cannot load the Sigstore trusted root as unavailable, not failed ([#148](https://github.com/qvotaxon/ai-session-stats/pull/148)) ([66bb78c](https://github.com/qvotaxon/ai-session-stats/commit/66bb78c6d483c44595ccbf907d2b41eb264702c7))
 
 ## [1.5.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.4.1...v1.5.0) (2026-11-28)
 
 
 ### Features
 
-* attest build provenance and SBOM for releases, verify in updater ([#139](https://github.com/qvotaxon/ai-session-stats/issues/139)) ([87da8df](https://github.com/qvotaxon/ai-session-stats/commit/87da8df53fdb4bb654464d104da21330e821ab83))
+* attest build provenance and SBOM for releases, verify in updater ([#139](https://github.com/qvotaxon/ai-session-stats/pull/139)) ([87da8df](https://github.com/qvotaxon/ai-session-stats/commit/87da8df53fdb4bb654464d104da21330e821ab83))
 
 ## [1.4.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.4.0...v1.4.1) (2026-11-28)
 
 
 ### Bug Fixes
 
-* address code scanning findings ([#136](https://github.com/qvotaxon/ai-session-stats/issues/136)) ([ee1a055](https://github.com/qvotaxon/ai-session-stats/commit/ee1a055a49593f41f89c2246581f79f30102bda0))
+* address code scanning findings ([#136](https://github.com/qvotaxon/ai-session-stats/pull/136)) ([ee1a055](https://github.com/qvotaxon/ai-session-stats/commit/ee1a055a49593f41f89c2246581f79f30102bda0))
 
 ## [1.4.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.3.0...v1.4.0) (2026-11-28)
 
 
 ### Features
 
-* **evolve:** log analysis duration, input size and output size ([#116](https://github.com/qvotaxon/ai-session-stats/issues/116)) ([7e72b12](https://github.com/qvotaxon/ai-session-stats/commit/7e72b12486950f82a41ba2d7526c40d98440aadf))
-* show Claude subscription allowance ([#34](https://github.com/qvotaxon/ai-session-stats/issues/34)) ([9fa278d](https://github.com/qvotaxon/ai-session-stats/commit/9fa278dfaec81a16cc8313c90cef1093cdb308f0))
-* **versioning:** configure harness plugin and marketplace names ([#114](https://github.com/qvotaxon/ai-session-stats/issues/114)) ([05d9ffe](https://github.com/qvotaxon/ai-session-stats/commit/05d9ffe49d53406ca117fb48ab56c3ad3a282dc2))
+* **evolve:** log analysis duration, input size and output size ([#116](https://github.com/qvotaxon/ai-session-stats/pull/116)) ([7e72b12](https://github.com/qvotaxon/ai-session-stats/commit/7e72b12486950f82a41ba2d7526c40d98440aadf))
+* show Claude subscription allowance ([#34](https://github.com/qvotaxon/ai-session-stats/pull/34)) ([9fa278d](https://github.com/qvotaxon/ai-session-stats/commit/9fa278dfaec81a16cc8313c90cef1093cdb308f0))
+* **versioning:** configure harness plugin and marketplace names ([#114](https://github.com/qvotaxon/ai-session-stats/pull/114)) ([05d9ffe](https://github.com/qvotaxon/ai-session-stats/commit/05d9ffe49d53406ca117fb48ab56c3ad3a282dc2))
 
 
 ### Bug Fixes
 
-* **evolve:** lock down Evolve's Copilot analysis and remove its leftover session ([#105](https://github.com/qvotaxon/ai-session-stats/issues/105)) ([e2b9bd3](https://github.com/qvotaxon/ai-session-stats/commit/e2b9bd31ee49f770eaae18b288d56a2d2ee68203))
-* **evolve:** remove false "uses no AI models" claim from page heading ([#96](https://github.com/qvotaxon/ai-session-stats/issues/96)) ([d255f0d](https://github.com/qvotaxon/ai-session-stats/commit/d255f0d25b8ddaa48f02b36aa4213ade78bebb96)), closes [#49](https://github.com/qvotaxon/ai-session-stats/issues/49)
-* **evolve:** say where Evolve's AI requests go ([#123](https://github.com/qvotaxon/ai-session-stats/issues/123)) ([4200305](https://github.com/qvotaxon/ai-session-stats/commit/4200305e953de4a8ee577d49343a74b78c140689))
-* keep each host's Serilog logger instead of the static one ([#89](https://github.com/qvotaxon/ai-session-stats/issues/89)) ([2c9aae8](https://github.com/qvotaxon/ai-session-stats/commit/2c9aae86a8d85ccaca600f2cd2058449d7f3e9ca)), closes [#87](https://github.com/qvotaxon/ai-session-stats/issues/87)
-* refresh Claude allowance when statusline file already exists ([#37](https://github.com/qvotaxon/ai-session-stats/issues/37)) ([67fcc0a](https://github.com/qvotaxon/ai-session-stats/commit/67fcc0a1b72479010e305a63870375b6448a9c63))
-* **reports:** say where report requests go ([#129](https://github.com/qvotaxon/ai-session-stats/issues/129)) ([0cc271b](https://github.com/qvotaxon/ai-session-stats/commit/0cc271bd7a2c008307c46181bf1b54bbf0670723))
+* **evolve:** lock down Evolve's Copilot analysis and remove its leftover session ([#105](https://github.com/qvotaxon/ai-session-stats/pull/105)) ([e2b9bd3](https://github.com/qvotaxon/ai-session-stats/commit/e2b9bd31ee49f770eaae18b288d56a2d2ee68203))
+* **evolve:** remove false "uses no AI models" claim from page heading ([#96](https://github.com/qvotaxon/ai-session-stats/pull/96)) ([d255f0d](https://github.com/qvotaxon/ai-session-stats/commit/d255f0d25b8ddaa48f02b36aa4213ade78bebb96)), closes [#49](https://github.com/qvotaxon/ai-session-stats/issues/49)
+* **evolve:** say where Evolve's AI requests go ([#123](https://github.com/qvotaxon/ai-session-stats/pull/123)) ([4200305](https://github.com/qvotaxon/ai-session-stats/commit/4200305e953de4a8ee577d49343a74b78c140689))
+* keep each host's Serilog logger instead of the static one ([#89](https://github.com/qvotaxon/ai-session-stats/pull/89)) ([2c9aae8](https://github.com/qvotaxon/ai-session-stats/commit/2c9aae86a8d85ccaca600f2cd2058449d7f3e9ca)), closes [#87](https://github.com/qvotaxon/ai-session-stats/issues/87)
+* refresh Claude allowance when statusline file already exists ([#37](https://github.com/qvotaxon/ai-session-stats/pull/37)) ([67fcc0a](https://github.com/qvotaxon/ai-session-stats/commit/67fcc0a1b72479010e305a63870375b6448a9c63))
+* **reports:** say where report requests go ([#129](https://github.com/qvotaxon/ai-session-stats/pull/129)) ([0cc271b](https://github.com/qvotaxon/ai-session-stats/commit/0cc271bd7a2c008307c46181bf1b54bbf0670723))
 
 ## [1.3.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.2.0...v1.3.0) (2026-11-18)
 
 
 ### Features
 
-* add local Evolve skill opportunity analysis ([#28](https://github.com/qvotaxon/ai-session-stats/issues/28)) ([4825c31](https://github.com/qvotaxon/ai-session-stats/commit/4825c31b7d536af8109cf642b860942d8951f2b1))
-* add MSDC harness plugin update workflow ([#30](https://github.com/qvotaxon/ai-session-stats/issues/30)) ([3dd858b](https://github.com/qvotaxon/ai-session-stats/commit/3dd858bb4a74549fdcd042a5204413da69b6b596))
+* add local Evolve skill opportunity analysis ([#28](https://github.com/qvotaxon/ai-session-stats/pull/28)) ([4825c31](https://github.com/qvotaxon/ai-session-stats/commit/4825c31b7d536af8109cf642b860942d8951f2b1))
+* add MSDC harness plugin update workflow ([#30](https://github.com/qvotaxon/ai-session-stats/pull/30)) ([3dd858b](https://github.com/qvotaxon/ai-session-stats/commit/3dd858bb4a74549fdcd042a5204413da69b6b596))
 * **sessions:** add numbered pagination ([aeae05f](https://github.com/qvotaxon/ai-session-stats/commit/aeae05fbb1513986644d95d85ea8e6556c8c4c3a))
 
 
 ### Bug Fixes
 
 * resolve Copilot harness version detection ([f24e2b7](https://github.com/qvotaxon/ai-session-stats/commit/f24e2b7b2e609e45ea50d56033785e3213d1b4e0))
-* serve a loading dashboard before initialization finishes ([#32](https://github.com/qvotaxon/ai-session-stats/issues/32)) ([1ba15a9](https://github.com/qvotaxon/ai-session-stats/commit/1ba15a9cc20e9fc6c5e0ac25239bf0e1226c496b))
-* show startup page while server launches ([#31](https://github.com/qvotaxon/ai-session-stats/issues/31)) ([4c3fe7b](https://github.com/qvotaxon/ai-session-stats/commit/4c3fe7b1983f69a73798b8960bfc40d30087f779))
+* serve a loading dashboard before initialization finishes ([#32](https://github.com/qvotaxon/ai-session-stats/pull/32)) ([1ba15a9](https://github.com/qvotaxon/ai-session-stats/commit/1ba15a9cc20e9fc6c5e0ac25239bf0e1226c496b))
+* show startup page while server launches ([#31](https://github.com/qvotaxon/ai-session-stats/pull/31)) ([4c3fe7b](https://github.com/qvotaxon/ai-session-stats/commit/4c3fe7b1983f69a73798b8960bfc40d30087f779))
 
 ## [1.2.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.1.0...v1.2.0) (2026-11-13)
 
 
 ### Features
 
-* add application log viewer and improve CLI discovery ([#20](https://github.com/qvotaxon/ai-session-stats/issues/20)) ([d697dee](https://github.com/qvotaxon/ai-session-stats/commit/d697deea5bc1efda267513d57ebca5a2a16fd345))
-* add dashboard and MSDC harness version insights ([#25](https://github.com/qvotaxon/ai-session-stats/issues/25)) ([5a5c1d8](https://github.com/qvotaxon/ai-session-stats/commit/5a5c1d84cc56244d4ca4da721efdfdf69c9f0a56))
-* add offline changelog page and tray navigation ([#22](https://github.com/qvotaxon/ai-session-stats/issues/22)) ([6e929a4](https://github.com/qvotaxon/ai-session-stats/commit/6e929a425227ed646d30c7822bf78b063a65e34b))
-* publish manually installable preview releases ([#23](https://github.com/qvotaxon/ai-session-stats/issues/23)) ([d458a0e](https://github.com/qvotaxon/ai-session-stats/commit/d458a0e9c059223d5d4cce8bc485b89d2614be78))
+* add application log viewer and improve CLI discovery ([#20](https://github.com/qvotaxon/ai-session-stats/pull/20)) ([d697dee](https://github.com/qvotaxon/ai-session-stats/commit/d697deea5bc1efda267513d57ebca5a2a16fd345))
+* add dashboard and MSDC harness version insights ([#25](https://github.com/qvotaxon/ai-session-stats/pull/25)) ([5a5c1d8](https://github.com/qvotaxon/ai-session-stats/commit/5a5c1d84cc56244d4ca4da721efdfdf69c9f0a56))
+* add offline changelog page and tray navigation ([#22](https://github.com/qvotaxon/ai-session-stats/pull/22)) ([6e929a4](https://github.com/qvotaxon/ai-session-stats/commit/6e929a425227ed646d30c7822bf78b063a65e34b))
+* publish manually installable preview releases ([#23](https://github.com/qvotaxon/ai-session-stats/pull/23)) ([d458a0e](https://github.com/qvotaxon/ai-session-stats/commit/d458a0e9c059223d5d4cce8bc485b89d2614be78))
 
 
 ### Bug Fixes
 
-* detect Claude harness versions in JSON-escaped hook output ([#26](https://github.com/qvotaxon/ai-session-stats/issues/26)) ([16bb2b2](https://github.com/qvotaxon/ai-session-stats/commit/16bb2b2750ec5dc61e2be96c239cbb87772fc139))
+* detect Claude harness versions in JSON-escaped hook output ([#26](https://github.com/qvotaxon/ai-session-stats/pull/26)) ([16bb2b2](https://github.com/qvotaxon/ai-session-stats/commit/16bb2b2750ec5dc61e2be96c239cbb87772fc139))
 
 ## [1.1.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.6...v1.1.0) (2026-11-12)
 
 
 ### Features
 
-* add a per-user Windows installer that keeps self-update working ([#19](https://github.com/qvotaxon/ai-session-stats/issues/19)) ([cd8770b](https://github.com/qvotaxon/ai-session-stats/commit/cd8770be3e35ff3244a3d02291902f1436db9f94))
+* add a per-user Windows installer that keeps self-update working ([#19](https://github.com/qvotaxon/ai-session-stats/pull/19)) ([cd8770b](https://github.com/qvotaxon/ai-session-stats/commit/cd8770be3e35ff3244a3d02291902f1436db9f94))
 
 
 ### Bug Fixes
 
-* prefer the .cmd shim when locating npm-installed CLIs ([#17](https://github.com/qvotaxon/ai-session-stats/issues/17)) ([4ea038f](https://github.com/qvotaxon/ai-session-stats/commit/4ea038fcea098fcddb5aa15f172dfe96517fa451))
+* prefer the .cmd shim when locating npm-installed CLIs ([#17](https://github.com/qvotaxon/ai-session-stats/pull/17)) ([4ea038f](https://github.com/qvotaxon/ai-session-stats/commit/4ea038fcea098fcddb5aa15f172dfe96517fa451))
 
 ## [1.0.6](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.5...v1.0.6) (2026-11-11)
 
@@ -153,28 +153,28 @@ No user-facing changes.
 
 ### Bug Fixes
 
-* wait longer for the updated server and retry locked directory moves ([#13](https://github.com/qvotaxon/ai-session-stats/issues/13)) ([b021923](https://github.com/qvotaxon/ai-session-stats/commit/b021923c813970152bc16aa18484f04fcdc0f4d1))
+* wait longer for the updated server and retry locked directory moves ([#13](https://github.com/qvotaxon/ai-session-stats/pull/13)) ([b021923](https://github.com/qvotaxon/ai-session-stats/commit/b021923c813970152bc16aa18484f04fcdc0f4d1))
 
 ## [1.0.4](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.3...v1.0.4) (2026-11-10)
 
 
 ### Bug Fixes
 
-* handle release readiness, update errors, and lock cleanup ([#11](https://github.com/qvotaxon/ai-session-stats/issues/11)) ([71c026d](https://github.com/qvotaxon/ai-session-stats/commit/71c026dc04b1612ee00ecb880a926d4a2dba5269))
+* handle release readiness, update errors, and lock cleanup ([#11](https://github.com/qvotaxon/ai-session-stats/pull/11)) ([71c026d](https://github.com/qvotaxon/ai-session-stats/commit/71c026dc04b1612ee00ecb880a926d4a2dba5269))
 
 ## [1.0.3](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.2...v1.0.3) (2026-11-10)
 
 
 ### Bug Fixes
 
-* run tray updates silently in the background ([#9](https://github.com/qvotaxon/ai-session-stats/issues/9)) ([fafa2ad](https://github.com/qvotaxon/ai-session-stats/commit/fafa2adb224a907faf180d15f2e02f742195a927))
+* run tray updates silently in the background ([#9](https://github.com/qvotaxon/ai-session-stats/pull/9)) ([fafa2ad](https://github.com/qvotaxon/ai-session-stats/commit/fafa2adb224a907faf180d15f2e02f742195a927))
 
 ## [1.0.2](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.1...v1.0.2) (2026-11-10)
 
 
 ### Bug Fixes
 
-* handle updater task launch errors and application file locks ([#7](https://github.com/qvotaxon/ai-session-stats/issues/7)) ([585fe55](https://github.com/qvotaxon/ai-session-stats/commit/585fe55f5bb6f931c3d7f64751572887265825de))
+* handle updater task launch errors and application file locks ([#7](https://github.com/qvotaxon/ai-session-stats/pull/7)) ([585fe55](https://github.com/qvotaxon/ai-session-stats/commit/585fe55f5bb6f931c3d7f64751572887265825de))
 
 ## [1.0.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.0.0...v1.0.1) (2026-11-10)
 

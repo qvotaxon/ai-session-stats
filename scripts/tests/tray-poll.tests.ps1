@@ -114,7 +114,7 @@ function Get-RequestParts([string] $Raw) {
 # Runs one poll through New-PollPowerShell against a fresh stand-in server. $Reply is the byte array the server sends;
 # 'hang' keeps the connection open without answering, 'close' closes it without a word, $null sends nothing.
 # $Listen false leaves the port with no listener. Returns what the server saw and what the runspace returned.
-function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $Listen = $true, [int] $LimitSeconds = 20) {
+function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $Listen = $true, [int] $LimitSeconds = 20, $SecondListener = $null) {
     $server = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
     $server.Start()
     $port = $server.LocalEndpoint.Port
@@ -128,8 +128,10 @@ function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $L
     $remotes = New-Object System.Collections.Generic.List[string]
     $held = New-Object System.Collections.Generic.List[object]
     $poll = $null
+    $watchConnections = 0
+    $watchRequests = New-Object System.Collections.Generic.List[string]
     try {
-        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $watch =[System.Diagnostics.Stopwatch]::StartNew()
         $poll = New-PollPowerShell -Port $port -ServerExe $ServerExe
         $handle = $poll.BeginInvoke()
         while (-not $handle.IsCompleted -and $watch.Elapsed.TotalSeconds -lt $LimitSeconds) {
@@ -148,6 +150,13 @@ function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $L
                 } else {
                     $held.Add($client)
                 }
+            } elseif ($null -ne $SecondListener -and $SecondListener.Pending()) {
+                # A second listener (the target of a redirect): record what it receives, answer nothing.
+                $watched = $SecondListener.AcceptTcpClient()
+                $watchConnections++
+                $watchRaw = Read-RawRequest $watched
+                if ($null -ne $watchRaw) { $watchRequests.Add($watchRaw) }
+                $held.Add($watched)
             } else {
                 Start-Sleep -Milliseconds 10
             }
@@ -163,6 +172,7 @@ function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $L
         return [pscustomobject]@{
             Finished = $finished; Output = $output; Errors = $poll.Streams.Error.Count; Elapsed = $watch.Elapsed.TotalSeconds
             Requests = @($requests); Remotes = @($remotes); Stray = $stray; V6Seen = $v6Seen; V6Listening = ($null -ne $v6)
+            WatchConnections = $watchConnections; WatchRequests = @($watchRequests)
         }
     } finally {
         foreach ($client in $held) { $client.Close() }
@@ -265,6 +275,26 @@ try {
     $case = Invoke-PollCase 'close'
     # The HTTP stack may retry a GET on a connection that closed without an answer, so one or more requests arrive here.
     Assert-That ((Test-Unknown $case) -and $case.Requests.Count -ge 1) 'a connection closed without an answer gives unknown'
+
+    # --- A redirect is never followed; the token is only sent to the loopback address of the poll ---
+    foreach ($status in '301 Moved Permanently', '302 Found', '307 Temporary Redirect', '308 Permanent Redirect') {
+        $second = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $second.Start()
+        try {
+            $secondPort = $second.LocalEndpoint.Port
+            $redirect = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nLocation: http://127.0.0.1:$secondPort/api/v1/notifications/pending`r`nContent-Length: 0`r`nConnection: close`r`n`r`n")
+            $case = Invoke-PollCase $redirect -SecondListener $second
+            Assert-That ((Test-Unknown $case) -and $case.Requests.Count -eq 1) "a $status answer with a Location gives unknown"
+            $secondRaw = (@($case.WatchRequests) -join '')
+            Assert-That ($case.WatchConnections -eq 0 -and [string]::IsNullOrEmpty($secondRaw)) "a $status answer is not followed: a second loopback listener receives no connection and no request"
+            Assert-That (-not $secondRaw.Contains($token) -and -not $secondRaw.Contains('X-Session-Insights-Token')) "a $status answer is not followed: no token or token header reaches the second listener"
+        } finally {
+            $second.Stop()
+        }
+    }
+    $noLocation = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 302 Found`r`nContent-Length: 0`r`nConnection: close`r`n`r`n")
+    $case = Invoke-PollCase $noLocation
+    Assert-That ((Test-Unknown $case) -and $case.Requests.Count -eq 1) 'a 3xx answer without a Location gives unknown'
 
     # --- Timeout ---
     $case = Invoke-PollCase 'hang'

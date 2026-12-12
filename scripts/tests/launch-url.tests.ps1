@@ -457,6 +457,11 @@ function Test-PollBody($Function) {
     if ($proxyAssignments.Count -eq 1 -and $handlerCreations.Count -eq 1 -and $clientNews.Count -eq 1) {
         Assert-That ($handlerCreations[0].Extent.EndOffset -le $proxyAssignments[0].Extent.StartOffset -and $proxyAssignments[0].Extent.EndOffset -le $clientNews[0].Extent.StartOffset) "$name sets UseProxy after it creates the handler and before it creates the client"
     }
+    $redirectAssignments = @(Find-Assignments $body '$handler.AllowAutoRedirect')
+    Assert-That ($redirectAssignments.Count -eq 1 -and (Get-FlatText $redirectAssignments[0].Right) -ceq '$false') "$name sets AllowAutoRedirect to false on its handler, so a redirect is never followed"
+    if ($redirectAssignments.Count -eq 1 -and $proxyAssignments.Count -eq 1 -and $clientNews.Count -eq 1) {
+        Assert-That ($proxyAssignments[0].Extent.EndOffset -le $redirectAssignments[0].Extent.StartOffset -and $redirectAssignments[0].Extent.EndOffset -le $clientNews[0].Extent.StartOffset) "$name sets AllowAutoRedirect after UseProxy and before it creates the client"
+    }
     $web = @(Find-Commands $body @('Invoke-WebRequest', 'iwr', 'Invoke-RestMethod', 'irm', 'curl', 'wget', 'New-Object'))
     Assert-That ($web.Count -eq 0) "$name uses no Invoke-WebRequest, Invoke-RestMethod or New-Object"
     $typeNames = @(@(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.TypeExpressionAst] -or $n -is [System.Management.Automation.Language.TypeConstraintAst] } | ForEach-Object { $_.TypeName.FullName }) | Sort-Object -Unique)

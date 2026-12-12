@@ -110,6 +110,27 @@ public sealed class PendingNotificationsTests
     }
 
     [Fact]
+    public async Task A_label_is_never_cut_between_the_two_halves_of_a_surrogate_pair()
+    {
+        // The pair starts at the 64th UTF-16 character, so a plain cut at 64 would keep only its first half.
+        var pairAtTheCut = new string('a', NotificationLimits.MaxLabelLength - 1) + "\U0001F600" + "tail";
+        var pairBeforeTheCut = new string('b', NotificationLimits.MaxLabelLength - 2) + "\U0001F600" + "tail";
+        settings.Enabled.Returns(true);
+        source.GetPendingAsync(Arg.Any<CancellationToken>()).Returns(new List<NotificationIncident>
+        {
+            Incident(pairAtTheCut, NotificationKind.DiskWatcher, NotificationPage.Settings),
+            Incident(pairBeforeTheCut, NotificationKind.DiskWatcher, NotificationPage.Settings),
+        });
+
+        var result = await Handler().Handle(new GetPendingNotificationsQuery(), CancellationToken.None);
+
+        result.Incidents[0].Label.ShouldBe(new string('a', NotificationLimits.MaxLabelLength - 1));
+        result.Incidents[1].Label.ShouldBe(new string('b', NotificationLimits.MaxLabelLength - 2) + "\U0001F600");
+        result.Incidents.ShouldAllBe(item => item.Label.Length <= NotificationLimits.MaxLabelLength);
+        result.Incidents.ShouldAllBe(item => !HasLoneSurrogate(item.Label));
+    }
+
+    [Fact]
     public async Task Every_page_a_typed_value_can_produce_matches_the_page_grammar()
     {
         var id = Guid.NewGuid();
@@ -128,6 +149,23 @@ public sealed class PendingNotificationsTests
     {
         PropertyNames(typeof(PendingNotificationsDto)).ShouldBe(["Enabled", "Incidents"]);
         PropertyNames(typeof(PendingIncidentDto)).ShouldBe(["Id", "Kind", "Label", "Page", "Source"]);
+    }
+
+    private static bool HasLoneSurrogate(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+            {
+                i++;
+            }
+            else if (char.IsSurrogate(value[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string[] PropertyNames(Type type) =>

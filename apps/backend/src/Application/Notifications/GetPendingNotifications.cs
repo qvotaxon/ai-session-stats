@@ -30,7 +30,21 @@ public sealed class GetPendingNotificationsQueryHandler(INotificationIncidentSou
     private static PendingIncidentDto ToDto(NotificationIncident incident) => new(
         incident.Id.ToString("D"),
         incident.Kind.ToWire(),
-        incident.Label.Length > NotificationLimits.MaxLabelLength ? incident.Label[..NotificationLimits.MaxLabelLength] : incident.Label,
+        Truncate(incident.Label),
         incident.Source.ToWire(),
         incident.Page.ToWire());
+
+    // The cap counts UTF-16 characters, as the tray does. A cut that would leave only the first half of a surrogate pair drops that half.
+    private static string Truncate(string label)
+    {
+        if (label.Length <= NotificationLimits.MaxLabelLength)
+        {
+            return label;
+        }
+
+        var length = char.IsHighSurrogate(label[NotificationLimits.MaxLabelLength - 1])
+            ? NotificationLimits.MaxLabelLength - 1
+            : NotificationLimits.MaxLabelLength;
+        return label[..length];
+    }
 }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Mediator;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Notifications;
 using SessionInsights.Domain.Sessions;
 
 namespace SessionInsights.Application.Terminals;
@@ -39,15 +40,15 @@ public sealed record TerminalOption(string Id, string Label);
 
 public sealed record TerminalOptionDto(string Id, string Label, bool Available);
 
-public sealed record SettingsDto(string Terminal, IReadOnlyList<TerminalOptionDto> Terminals);
+public sealed record SettingsDto(string Terminal, IReadOnlyList<TerminalOptionDto> Terminals, NotificationSettingsDto Notifications);
 
 public sealed record GetSettingsQuery : IQuery<SettingsDto>;
 
-public sealed class GetSettingsQueryHandler(ITerminalSettings settings, ITerminalLauncher launcher)
+public sealed class GetSettingsQueryHandler(ITerminalSettings settings, ITerminalLauncher launcher, INotificationSettings notifications)
     : IQueryHandler<GetSettingsQuery, SettingsDto>
 {
     public ValueTask<SettingsDto> Handle(GetSettingsQuery query, CancellationToken cancellationToken) =>
-        ValueTask.FromResult(SettingsMapper.Build(settings, launcher));
+        ValueTask.FromResult(SettingsMapper.Build(settings, launcher, notifications));
 }
 
 public sealed record UpdateSettingsCommand(string Terminal) : ICommand<SettingsDto>, IValidatable
@@ -55,24 +56,25 @@ public sealed record UpdateSettingsCommand(string Terminal) : ICommand<SettingsD
     public string? Validate() => TerminalOptions.IsValid(Terminal) ? null : "terminal is not a supported option.";
 }
 
-public sealed class UpdateSettingsCommandHandler(ITerminalSettings settings, ITerminalLauncher launcher)
+public sealed class UpdateSettingsCommandHandler(ITerminalSettings settings, ITerminalLauncher launcher, INotificationSettings notifications)
     : ICommandHandler<UpdateSettingsCommand, SettingsDto>
 {
     public ValueTask<SettingsDto> Handle(UpdateSettingsCommand command, CancellationToken cancellationToken)
     {
         settings.SetTerminal(command.Terminal);
-        return ValueTask.FromResult(SettingsMapper.Build(settings, launcher));
+        return ValueTask.FromResult(SettingsMapper.Build(settings, launcher, notifications));
     }
 }
 
 internal static class SettingsMapper
 {
-    public static SettingsDto Build(ITerminalSettings settings, ITerminalLauncher launcher)
+    public static SettingsDto Build(ITerminalSettings settings, ITerminalLauncher launcher, INotificationSettings notifications)
     {
         var available = launcher.Available();
         return new SettingsDto(
             settings.Terminal,
-            [.. TerminalOptions.All.Select(o => new TerminalOptionDto(o.Id, o.Label, available.Contains(o.Id)))]);
+            [.. TerminalOptions.All.Select(o => new TerminalOptionDto(o.Id, o.Label, available.Contains(o.Id)))],
+            new NotificationSettingsDto(notifications.Enabled));
     }
 }
 

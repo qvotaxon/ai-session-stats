@@ -52,7 +52,9 @@ public static class DependencyInjection
         services.AddSingleton<ITerminalSettings, TerminalSettingsStore>();
         services.AddSingleton<ITerminalLauncher, TerminalLauncher>();
         services.AddSingleton<INotificationIncidentSource, NullNotificationIncidentSource>();
-        services.AddSingleton<INotificationSettings, DefaultNotificationSettings>();
+        services.AddSingleton<NotificationSettingsStore>();
+        services.AddSingleton<INotificationSettings>(sp => sp.GetRequiredService<NotificationSettingsStore>());
+        services.AddSingleton<INotificationSettingsWriter>(sp => sp.GetRequiredService<NotificationSettingsStore>());
         return services;
     }
 }

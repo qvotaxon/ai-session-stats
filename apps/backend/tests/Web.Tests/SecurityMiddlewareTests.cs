@@ -217,6 +217,19 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
     [Fact]
     public async Task Foreign_host_is_forbidden() => (await Status(Get("/health", host: "evil.example"))).ShouldBe(HttpStatusCode.Forbidden);
 
+    [Theory]
+    [InlineData("127.0.0.1:5180")]
+    [InlineData("127.0.0.1")]
+    [InlineData("localhost:5180")]
+    [InlineData("[::1]:5180")]
+    public async Task Loopback_hosts_are_allowed(string host) => (await Status(Get("/health", host: host))).ShouldBe(HttpStatusCode.OK);
+
+    [Theory]
+    [InlineData("127.0.0.2:5180")]
+    [InlineData("127.0.0.1.evil.example:5180")]
+    [InlineData("0.0.0.0:5180")]
+    public async Task Other_hosts_are_forbidden(string host) => (await Status(Get("/health", host: host))).ShouldBe(HttpStatusCode.Forbidden);
+
     [Fact]
     public async Task Foreign_origin_is_forbidden() =>
         (await Status(Get("/api/v1/sessions", withToken: true, origin: "https://evil.example"))).ShouldBe(HttpStatusCode.Forbidden);

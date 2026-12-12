@@ -402,7 +402,9 @@ manual from automatic compaction.
 `response`; 158 events, `actor` always `human_response`), and the time to answer
 is `tool.execution_start` to `tool.execution_complete` of that call: median
 79 s, 90th percentile 586 s. Of 239 calls only 158 have a recorded human
-response; the other 81 were not explained.
+response; the other 81 were not explained. A later structure-only count
+(2026-12-12) shows they cluster on the old `question` shapes and on unstable
+builds (details in the #254 section below).
 
 The call has two argument shapes. A later structure-only count (2026-12-12,
 240 calls over 105 sessions) found 194 calls with the keys `message` and
@@ -465,8 +467,8 @@ such responses, all with the same `actions` list and `recommendedAction`.
 - Time to answer is `exit_plan_mode` start to `human_response.recorded`:
   10.4 s (approval, first session), 581 s (exit without running, second
   session), 46.05 s (rejection) and 26.05 s (`interactive` answer) in the
-  1.0.125 session, and 179 s (autopilot) in the 1.0.124 session of
-  2026-12-12; all timestamps are taken from the file. The 179 s is not a
+  1.0.125 session, and 179.3 s (autopilot) in the 1.0.124 session of
+  2026-12-12; all timestamps are taken from the file. The 179.3 s is not a
   decision time: see the next section.
 
 **Subagents.** `subagent.started.data.toolCallId` equals a
@@ -509,18 +511,21 @@ corrects the reading of the rows without `decisionSource`:
   "denied-no-approval-rule-and-could-not-request-from-user"` (two on 1.0.124,
   one on 1.0.117) and the tool call that follows ends with `success == false`
   and `error.code == "denied"` (a human refusal records `rejected`, see the
-  first interactive session). The fourth (1.0.103) has `result.kind ==
+  first interactive session). The fourth (1.0.103-unstable) has `result.kind ==
   "denied-interactively-by-user"` with the same source and also a `denied`
   error code; that one is still unexplained. So the kind that was
   not explained before is explained for the 1.0.117 row (same kind, source and
   code, although that request was made in `interactive` mode) but not for the
-  1.0.103 row.
-- In `autopilot` mode a permission request that would prompt is denied
-  without a prompt: the two requests in the 2026-12-12 autopilot session were
-  completed 0.002 s after they were requested, with `unattended_fallback`
-  (the 1.0.117 row took 0.003 s and the 1.0.103 row 0.012 s, which is where the
-  0.01 s in the table comes from). Permission requests therefore never wait for a
-  human in autopilot (two requests in one session, so this is a sample).
+  1.0.103-unstable row.
+- In the one 2026-12-12 autopilot session (`permissionMode == "manual"`; the
+  "Enable autopilot mode" submenu entry chosen is not recorded) two requests
+  that would prompt were denied without a prompt: each was completed 0.002 s
+  after it was requested, with `unattended_fallback`. The same source also
+  denied without a prompt outside autopilot: the 1.0.117 row (0.003 s) and the
+  1.0.103-unstable row (0.012 s, which is where the 0.01 s in the table comes
+  from) were both in `agentMode == "interactive"` with `permissionMode ==
+  "manual"`. So a fast denial depends on neither mode alone. Whether other
+  autopilot submenu entries behave the same was not observed.
 - **A missing `decisionSource` is not always an older format.** After an
   `abort` the open request is completed with `result.kind == "cancelled"`,
   `result.reason == "Session aborted"` and **no** `decisionSource`. Three such
@@ -655,7 +660,7 @@ report where it is mentioned; the file shows the recorded values.
 | Step | Evidence in the file | Time |
 | --- | --- | --- |
 | Plan mode on | `session.mode_changed` `interactive` to `plan`; `user.message` with `agentMode == "plan"`, `delivery == "idle"` | |
-| First plan | the agent creates the plan file, then an `exit_plan_mode` call (arguments `summary`, `recommendedAction`) | |
+| First plan | the agent creates the plan file, and about 3 s later, in the next turn, starts an `exit_plan_mode` call (arguments `summary`, `recommendedAction`) | |
 | Plan rejected ("Suggest changes") | `human_response.recorded` with `approved == false` and `feedback`; no `selectedAction`, no `autoApproveEdits`; no `session.mode_changed`; the tool call completes with `success == true` | 46.05 s from call start |
 | Agent works again | a new `assistant.turn_start` (same `interactionId`, a new `turnId`) with no new `user.message`; the agent edits the same plan file | 16.7 s from the rejection to the next `exit_plan_mode` call |
 | Revised plan | a second `exit_plan_mode` call with its own `toolCallId` and its own `requestId` | |
@@ -669,8 +674,8 @@ report where it is mentioned; the file shows the recorded values.
 | --- | --- | --- |
 | Plan mode on | `session.mode_changed` `interactive` to `plan`; `user.message` with `agentMode == "plan"` | |
 | Question | `ask_user` call with `message` and `requestedSchema`; `human_response.recorded` with `responseKind == "ask_user"`. The answer was typed, so it sits in the enum property's key but outside its `enum` | 44.2 s |
-| Plan | the agent creates the plan file, then an `exit_plan_mode` call | |
-| Autopilot approved | `human_response.recorded` with `approved == true`, `selectedAction == "autopilot"`, `autoApproveEdits == true`; `session.mode_changed` `plan` to `autopilot` | 179.3 s from call start |
+| Plan | the agent creates the plan file and starts the `exit_plan_mode` call 1 ms later, in the same turn | |
+| Autopilot approved | `session.mode_changed` `plan` to `autopilot` (written 14 ms before the response), then `human_response.recorded` with `approved == true`, `selectedAction == "autopilot"`, `autoApproveEdits == true` | 179.3 s from call start |
 | Writes in autopilot | two `permission.requested` (`kind: write`, `agentMode: autopilot`, `permissionMode: manual`); each completed 0.002 s later with `result.kind == "denied-no-approval-rule-and-could-not-request-from-user"` and `decisionSource == "unattended_fallback"`; each tool call ends `success == false` with `error.code == "denied"` | 0.002 s each |
 | End | `session.task_complete` (`success == true`), then `session.shutdown` | |
 
@@ -687,39 +692,54 @@ says otherwise):
   `exit_plan_mode` call. Choosing autopilot is reported to open an
   "Enable autopilot mode" submenu inside the same call; the file shows only one
   long call and then the response. The chosen submenu entry is not recorded as
-  such. It is visible only indirectly: later `permission.requested` events
+  such, and no trace of it was observed. Later `permission.requested` events
   carry `permissionMode` and `assistedApprovalAssessment` (keys `status` and
-  `reason`; here `permissionMode == "manual"`, `status == "not-run"` and
-  `reason == "inactive"`). With one session, what these values would be for
-  other submenu entries is not known. The submenu itself comes from the
-  reviewer's profile of the CLI's behaviour; it was neither read from the file
-  nor re-checked in the CLI code here.
+  `reason`), but they hold the same values on the autopilot requests
+  (`permissionMode == "manual"`, `status == "not-run"`, `reason == "inactive"`)
+  as on the non-autopilot request in the 1.0.125 session, so they say nothing
+  about the entry chosen. Whether other submenu entries change these keys is
+  untested. The 179.3 s wait is observed; that it is spent in a submenu is the
+  owner's report (via the reviewer's profile), not shown in the file, and was
+  not re-checked in the CLI code here.
 - **`assistant.turn_start.agentMode` stays stale after a mode change.** In both
   sessions every `turn_start` says `plan`, also after `plan` to `interactive`
   and `plan` to `autopilot`, while `permission.requested.agentMode` shows the new
   mode. Read the live mode from the last `session.mode_changed`.
-- **Permission requests do not wait in autopilot.** A request that would prompt
-  is denied in 0.002 s with no prompt (two requests, one session). See Q4
-  (Copilot) for the result kind and the abort case.
-- **After an abort, nothing completes.** `permission.completed` is written with
-  `cancelled` and no `decisionSource`, and the tool start of that request never
-  gets a `tool.execution_complete`.
+- **In this one autopilot session, permission requests did not wait.** Two
+  requests that would prompt were denied in 0.002 s with no prompt
+  (`permissionMode == "manual"`; other submenu entries not observed). See Q4
+  (Copilot) for the result kind, the interactive-mode fast denials and the abort
+  case.
+- **After an abort, the request is cancelled and the tool call stays open.**
+  `permission.completed` is written with `cancelled` and no `decisionSource`,
+  but the tool start of that request never gets a `tool.execution_complete`.
 
 ## What this means for #254 (detecting that a session waits for input)
 
 Copilot, from the structure above (a pointer for #254, not a design):
 
-- A session waits while an `ask_user` or `exit_plan_mode` call has started and
-  its `human_response.recorded` has not arrived yet. The window ends at that
-  event, not at `tool.execution_complete` (they are a few milliseconds apart).
+- On builds that write the event, a session waits while an `ask_user` or
+  `exit_plan_mode` call has started and its `human_response.recorded` has not
+  arrived yet. The window ends at that event, not at `tool.execution_complete`
+  (they are a few milliseconds apart). All 5 `exit_plan_mode` calls have the
+  event. A later structure-only count (2026-12-12) found 83 of 240 `ask_user`
+  starts with no matching `human_response.recorded`, all on the `question` +
+  `choices` or `question` shape (`0.0.0` builds 17, a `1.0.92` unstable build
+  29) or on unstable builds (`1.0.95` 26, `1.0.103` 10), plus 1 call on 1.0.105.
+  81 of the 83 still end with `tool.execution_complete` and `success == true`
+  and 2 never complete. So where no event arrives, fall back to
+  `tool.execution_complete`, an `abort` or the session end as the end of the
+  window.
 - An approval has `selectedAction` (all four approvals seen) and, in all four, a
   mode change. A rejection has `approved == false` plus `feedback` and no mode
   change. Four approvals and one rejection is a small sample.
 - After a rejection the agent works again (16.7 s seen, once) and a new
   `exit_plan_mode` call opens a new waiting window.
-- Permission requests do not wait in autopilot (denied in 0.002 s). In
-  `manual` and `interactive` mode they do wait, from `permission.requested` to
-  `permission.completed` (Q4).
+- Outside autopilot a request usually waits until `permission.completed`, but
+  `unattended_fallback` can deny without a prompt also in interactive mode (2
+  rows: 0.003 s and 0.012 s). Treat `permission.completed` as the end and do not
+  infer a wait from the mode alone. In the one autopilot session seen, two
+  requests were denied in 0.002 s.
 - After an `abort`, an open `tool.execution_start` is not a wait: it never
   completes. Treat the `abort` as closing the open windows.
 - A newer `input-request-journal` folder exists in the session folder of 1 of
@@ -824,7 +844,7 @@ are invented):
 {"type":"session.mode_changed","id":"e-11","data":{"previousMode":"plan","newMode":"interactive"}}
 {"type":"human_response.recorded","id":"e-12","data":{"requestId":"r-4","toolCallId":"tc-4","actor":"human_response",
  "response":{"responseKind":"exit_plan_mode","actions":["autopilot","interactive","exit_only"],
-  "approved":false,"feedback":"<text removed>"}}}
+  "approved":false,"feedback":"<text removed>","...":"summary, planContent and recommendedAction removed"}}}
 {"type":"human_response.recorded","id":"e-13","data":{"requestId":"r-5","toolCallId":"tc-5","actor":"human_response",
  "response":{"responseKind":"exit_plan_mode","actions":["autopilot","interactive","exit_only"],
   "approved":true,"selectedAction":"interactive","autoApproveEdits":false}}}
@@ -856,10 +876,12 @@ are invented):
   an exit apart from an approval to run; `selectedAction` does. `approved` is
   false for the one plan rejection observed (1.0.125), which is a signal, but
   from one session only.
-- **Copilot: the choice made in the "Enable autopilot mode" submenu.** It
-  waits inside the `exit_plan_mode` call and is recorded nowhere as such; only
-  `permissionMode` and `assistedApprovalAssessment` on later permission
-  requests hint at it.
+- **Copilot: the choice made in the "Enable autopilot mode" submenu.** The
+  owner reports that it waits inside the `exit_plan_mode` call (the 179.3 s
+  wait itself is observed; the submenu is not shown in the file). No trace of
+  the chosen entry was observed: `permissionMode` and
+  `assistedApprovalAssessment` on later requests hold the same values on
+  autopilot and non-autopilot requests.
 - **Copilot: a rejection with an empty `feedback`, and a plan-screen Esc.**
   Neither was observed (see "What could not be determined").
 - **Plan mode or manual compaction on a larger sample.** Claude: one session

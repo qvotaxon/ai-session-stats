@@ -9,6 +9,7 @@
 param([string] $UpdaterPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'update-release.ps1'))
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'use-windows-powershell-modules.ps1')
 $isWindowsHost = $env:OS -eq 'Windows_NT'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-flow-test-' + [guid]::NewGuid().ToString('N'))
 $installPath = Join-Path $testRoot 'app'

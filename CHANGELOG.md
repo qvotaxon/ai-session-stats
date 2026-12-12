@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.9.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.4...v1.9.0) (2026-12-12)
+
+
+### Features
+
+* add the app shell with grouped sidebar, command palette and shortcuts ([#395](https://github.com/qvotaxon/ai-session-stats/pull/395)) ([0580559](https://github.com/qvotaxon/ai-session-stats/commit/0580559e9a7b415861da7f1c24b30eb6c68ebd83))
+* apply the design-system tokens and bundle the fonts ([#393](https://github.com/qvotaxon/ai-session-stats/pull/393)) ([ee9c280](https://github.com/qvotaxon/ai-session-stats/commit/ee9c2804d16e258308bc7f60d83c27003edf75fb))
+* define metric thresholds in docs/metrics.md and use them on Home ([#406](https://github.com/qvotaxon/ai-session-stats/pull/406)) ([d24bc08](https://github.com/qvotaxon/ai-session-stats/commit/d24bc08d2dde069f7ff8a15ab4c8a25f7db4110d))
+* restyle Settings, Changelog and Application log in the new design ([#396](https://github.com/qvotaxon/ai-session-stats/pull/396)) ([a781e0b](https://github.com/qvotaxon/ai-session-stats/commit/a781e0bd222c6752a3443a499cb54b084476f7bb))
+* restyle the Evolve and Harness pages to the design system ([#397](https://github.com/qvotaxon/ai-session-stats/pull/397)) ([3c9fbb8](https://github.com/qvotaxon/ai-session-stats/commit/3c9fbb8a78143977f7e45d9538a3882a6623a49e))
+* restyle the home page ([#402](https://github.com/qvotaxon/ai-session-stats/pull/402)) ([6f77d1d](https://github.com/qvotaxon/ai-session-stats/commit/6f77d1d1c3b0e72c959454982d7d27d95411a555))
+* restyle the sessions list and session detail ([#401](https://github.com/qvotaxon/ai-session-stats/pull/401)) ([dc53fde](https://github.com/qvotaxon/ai-session-stats/commit/dc53fde0308ea2ecac5b1444e15904512cab0fa3))
+* warn when the Claude status line is changed and offer opt-in deny rules ([#440](https://github.com/qvotaxon/ai-session-stats/pull/440)) ([26741b8](https://github.com/qvotaxon/ai-session-stats/commit/26741b88115932f5d9b2f2e73ba3e593e1e70db0))
+
+
+### Bug Fixes
+
+* align menu item sizes and make native controls dark ([#403](https://github.com/qvotaxon/ai-session-stats/pull/403)) ([a4e38e7](https://github.com/qvotaxon/ai-session-stats/commit/a4e38e7297c63ae3b7cfa28f4d6fb9fbf098acd9))
+* compute release checksums without Get-FileHash so the install and update scripts also run from Git Bash ([#456](https://github.com/qvotaxon/ai-session-stats/pull/456)) ([d57c1cc](https://github.com/qvotaxon/ai-session-stats/commit/d57c1cce793a2f07d8ee85406b0f33aa39d6b51a))
+* count only human prompts as user turns and count refused Copilot permissions ([#426](https://github.com/qvotaxon/ai-session-stats/pull/426)) ([ca53df0](https://github.com/qvotaxon/ai-session-stats/commit/ca53df0d004b373ff1433dd2809ead0e3d32c246))
+* count only the main agent's turns as Copilot assistant turns ([#442](https://github.com/qvotaxon/ai-session-stats/pull/442)) ([95263e7](https://github.com/qvotaxon/ai-session-stats/commit/95263e7d7a30d38070c6245f7cbe1925302b2d68))
+* **frontend:** follow-ups from the Session Insights restyle ([#407](https://github.com/qvotaxon/ai-session-stats/pull/407)) ([b8b1a14](https://github.com/qvotaxon/ai-session-stats/commit/b8b1a149780694c6061fcf24d07e62c3e6dcd9f1))
+* leave the reply to a report prompt out of Claude session metrics ([#444](https://github.com/qvotaxon/ai-session-stats/pull/444)) ([7bd51c5](https://github.com/qvotaxon/ai-session-stats/commit/7bd51c5b6a9ffd4005aa94a87e6904a3e28aa285))
+* take the typed block of an IDE-opened Claude prompt, not the IDE context block ([#429](https://github.com/qvotaxon/ai-session-stats/pull/429)) ([20953fc](https://github.com/qvotaxon/ai-session-stats/commit/20953fca36aff5fd17eba840cf31aba6d92173b9))
+
 ## [1.8.4](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.3...v1.8.4) (2026-12-10)
 
 

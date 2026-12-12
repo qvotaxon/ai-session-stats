@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-04).
+Superseded by ADR-0022 (2026-12-12). See [ADR-0022](0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md).
 
 ## Prologue (Summary)
 

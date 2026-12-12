@@ -303,6 +303,17 @@ Assert ($installer -notmatch 'tools[^"\r\n]*"; DestDir: "\{app\}') 'Setup instal
 Assert ($installer -match 'Name: "\{localappdata\}\\SessionInsights\\tools"') 'Uninstall does not remove the verifier tools.'
 $notices = Get-Content (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Raw
 Assert ($notices -match 'MIT License' -and $notices -match 'GitHub CLI') 'The third-party notice does not carry the gh licence.'
+# The runtime and framework packs the publish restored carry notice files (#454). They go into the tools folder,
+# which Setup installs and the updater replaces as a whole, next to the gh licence.
+$packs = @{ 'Microsoft.NETCore.App.Runtime.win-x64' = 'dotnet-runtime'; 'Microsoft.AspNetCore.App.Runtime.win-x64' = 'aspnetcore' }
+foreach ($pack in $packs.Keys) {
+    Assert ($workflow -match "(?m)^\s+ship $([regex]::Escape($pack)) $([regex]::Escape($packs[$pack]))\s*$") "The packaging workflow does not ship the notice files of the $pack pack."
+    foreach ($shipped in "LICENSE-$($packs[$pack]).txt", "THIRD-PARTY-NOTICES-$($packs[$pack]).txt") {
+        Assert ($notices -match [regex]::Escape($shipped)) "The third-party notice does not say where $shipped is shipped."
+    }
+}
+Assert ($workflow -match [regex]::Escape('runtimepack.$id/') -and $workflow -match 'release/app/SessionInsights\.Web\.deps\.json') 'The packaging workflow does not take the pack version from the publish output.'
+Assert ($workflow -match [regex]::Escape('cp "$license" "release/tools/LICENSE-$short.txt"') -and $workflow -match [regex]::Escape('cp "$notices" "release/tools/THIRD-PARTY-NOTICES-$short.txt"')) 'The packaging workflow does not copy the pack notice files into the tools folder.'
 $updaterText = Get-Content (Join-Path $root 'scripts/update-release.ps1') -Raw
 Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The updater does not look for the verifier outside the app folder.'
 $healthIndex = $updaterText.IndexOf('did not become healthy')

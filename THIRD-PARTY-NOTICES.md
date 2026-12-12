@@ -57,7 +57,12 @@ example ICU and the Unicode data files, zlib-ng, Brotli, and others). Their noti
 - https://github.com/dotnet/aspnetcore/blob/v10.0.16/THIRD-PARTY-NOTICES.txt
 
 Those files are long and change with each runtime release, so this file points to them instead of copying
-them. The release archive does not yet carry them.
+them. The release build copies the licence file and the `THIRD-PARTY-NOTICES.TXT` of both packs it used into
+the `tools` folder of the release archive (Setup installs that folder, and the updater replaces it with each
+update), next to this file, under these names:
+
+- `LICENSE-dotnet-runtime.txt` and `THIRD-PARTY-NOTICES-dotnet-runtime.txt` (the .NET runtime pack)
+- `LICENSE-aspnetcore.txt` and `THIRD-PARTY-NOTICES-aspnetcore.txt` (the ASP.NET Core pack)
 
 ## GitHub CLI (`gh`)
 

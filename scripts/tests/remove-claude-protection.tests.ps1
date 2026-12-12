@@ -70,18 +70,70 @@ try {
     Assert ($removeText -match "SessionInsights\.Web\.exe" -and $removeText -match "'--remove-claude-protection'") 'The removal script does not run the exe with the one-shot flag.'
     Assert ($removeText -match "uninstall\.log") 'The removal script does not log to the uninstall log.'
 
-    # 6. The uninstall script removes the rules only when asked, and before it can fail on anything else.
+    # 6. The uninstall script removes the rules by default (an old installer's uninstall command has no switch), unless it is
+    #    told to keep them, and does so before anything that can throw. It is never run whole here, because it would unregister
+    #    the real scheduled tasks: a copy cut off before that part runs against stand-ins in the scratch folder.
     $uninstallText = Get-Content -LiteralPath (Join-Path $scriptsRoot 'uninstall-task.ps1') -Raw
-    Assert ($uninstallText -match '\[switch\] \$RemoveClaudeProtection') 'uninstall-task.ps1 has no -RemoveClaudeProtection switch.'
-    Assert ($uninstallText -match 'if \(\$RemoveClaudeProtection -and') 'uninstall-task.ps1 does not gate the removal on the switch.'
-    Assert ($uninstallText.IndexOf('remove-claude-protection.ps1') -lt $uninstallText.IndexOf('Get-ScheduledTask')) 'The removal must come before the steps that can throw.'
+    Assert ($uninstallText -match '\[switch\] \$KeepClaudeProtection') 'uninstall-task.ps1 has no -KeepClaudeProtection switch.'
+    Assert ($uninstallText -notmatch 'RemoveClaudeProtection') 'uninstall-task.ps1 still has the old -RemoveClaudeProtection switch.'
+    $cut = $uninstallText.IndexOf('if (Get-ScheduledTask')
+    Assert ($cut -gt 0 -and $uninstallText.IndexOf('remove-claude-protection.ps1') -lt $cut) 'The removal must come before the steps that can throw.'
+    $head = $uninstallText.Substring(0, $cut)
 
-    # 7. Only the uninstaller passes the switch, never an update or a reinstall.
+    $trial = Join-Path $scratch 'trial'
+    New-Item -ItemType Directory -Force -Path (Join-Path $trial 'app') | Out-Null
+    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
+    $trialLog = Join-Path $trial 'uninstall.log'
+    $called = Join-Path $trial 'called.txt'
+    $standIn = "Set-Content -LiteralPath '$called' -Value 'yes'"
+    function Invoke-Head([string[]] $extra = @()) {
+        Remove-Item -LiteralPath $called, $trialLog, (Join-Path $trial 'continued.txt') -Force -ErrorAction SilentlyContinue
+        & powershell.exe -NoProfile -File (Join-Path $trial 'uninstall-head.ps1') -InstallPath (Join-Path $trial 'app') @extra | Out-Null
+        return $LASTEXITCODE
+    }
+
+    # 6a. An uninstall command with no switch, as an installer from before this change recorded it, removes the rules.
+    Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value $standIn
+    Assert ((Invoke-Head) -eq 0) 'The uninstall head failed with no switch.'
+    Assert (Test-Path -LiteralPath $called) 'An uninstall with no switch did not remove the rules.'
+    Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after the removal.'
+
+    # 6b. An update or a reinstall passes -KeepClaudeProtection and leaves them.
+    Assert ((Invoke-Head @('-KeepClaudeProtection')) -eq 0) 'The uninstall head failed with -KeepClaudeProtection.'
+    Assert (-not (Test-Path -LiteralPath $called)) '-KeepClaudeProtection still removed the rules.'
+    Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on with -KeepClaudeProtection.'
+
+    # 6c. A removal script that is missing never stops the uninstall; the skip is logged without a path.
+    Remove-Item -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Force
+    Assert ((Invoke-Head) -eq 0) 'A missing removal script stopped the uninstall.'
+    Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after a missing removal script.'
+    $skipLog = Get-Content -LiteralPath $trialLog -Raw
+    Assert ($skipLog -match 'skipped, the removal script is not there') 'A missing removal script is not logged.'
+    Assert ($skipLog -notmatch [regex]::Escape($scratch)) 'The log names a path.'
+
+    # 6d. A removal script that does not parse, or throws, never stops the uninstall either.
+    foreach ($broken in @('if ( {{{ not powershell', 'throw "boom in $PSScriptRoot"')) {
+        Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value $broken
+        Assert ((Invoke-Head) -eq 0) 'A broken removal script stopped the uninstall.'
+        Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after a broken removal script.'
+        $brokenLog = Get-Content -LiteralPath $trialLog -Raw
+        Assert ($brokenLog -match 'skipped, the removal script failed') 'A broken removal script is not logged.'
+        Assert ($brokenLog -notmatch [regex]::Escape($scratch) -and $brokenLog -notmatch 'boom') 'The log of a broken removal script names a path or the error text.'
+    }
+
+    # 7. Every caller of uninstall-task.ps1 that is not the uninstall passes -KeepClaudeProtection, and the uninstall command has no switch.
     $installer = Get-Content -LiteralPath (Join-Path $scriptsRoot 'installer/SessionInsights.iss') -Raw
-    Assert ($installer -match '(?m)^\[UninstallRun\][^\[]*uninstall-task\.ps1"" -InstallPath ""\{app\}"" -RemoveClaudeProtection"') 'The uninstaller does not pass -RemoveClaudeProtection.'
-    Assert (([regex]::Matches($installer, 'RemoveClaudeProtection')).Count -eq 1) 'The installer passes -RemoveClaudeProtection somewhere other than the uninstall.'
-    Assert ((Get-Content -LiteralPath (Join-Path $scriptsRoot 'update.ps1') -Raw) -notmatch 'RemoveClaudeProtection') 'The update script removes the rules.'
-    Assert ((Get-Content -LiteralPath (Join-Path $scriptsRoot 'update-release.ps1') -Raw) -notmatch 'RemoveClaudeProtection') 'The release updater removes the rules.'
+    Assert ($installer -match '(?m)^\[UninstallRun\][^\[]*uninstall-task\.ps1"" -InstallPath ""\{app\}"""; Flags') 'The [UninstallRun] command is not the plain uninstall-task.ps1 call.'
+    Assert ($installer -notmatch 'RemoveClaudeProtection') 'The installer still mentions the old switch.'
+    Assert ($installer -match "RunScript\('uninstall-task\.ps1', '[^\r\n]*-KeepClaudeProtection'\)") 'PrepareToInstall removes the rules when it stops an existing install.'
+    $callers = Get-ChildItem -LiteralPath $scriptsRoot -Filter '*.ps1' -File | Where-Object { $_.Name -ne 'uninstall-task.ps1' }
+    foreach ($file in $callers) {
+        foreach ($line in (Get-Content -LiteralPath $file.FullName | Where-Object { $_ -match "uninstall-task\.ps1'?\)?\s+-" })) {
+            Assert ($line -match '-KeepClaudeProtection') "$($file.Name) calls uninstall-task.ps1 without -KeepClaudeProtection."
+        }
+    }
+    Assert ((Get-Content -LiteralPath (Join-Path $scriptsRoot 'update.ps1') -Raw) -match "uninstall-task\.ps1'\) -InstallPath \`$InstallPath -KeepClaudeProtection") 'update.ps1 does not keep the rules.'
+    Assert ((Get-Content -LiteralPath (Join-Path $scriptsRoot 'update-release.ps1') -Raw) -notmatch 'uninstall-task') 'The release updater runs uninstall-task.ps1.'
 
     # 8. The script ships next to uninstall-task.ps1, where the uninstaller runs it from.
     $workflow = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/package-release.yml') -Raw

@@ -47,7 +47,7 @@ Name: "{autoprograms}\Session Insights"; Filename: "{sys}\conhost.exe"; Paramete
 Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\start-session-insights.ps1"""; Description: "Open Session Insights"; Flags: postinstall skipifsilent nowait
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-task.ps1"" -InstallPath ""{app}"" -RemoveClaudeProtection"; Flags: runhidden waituntilterminated; RunOnceId: "StopSessionInsights"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-task.ps1"" -InstallPath ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSessionInsights"
 
 [UninstallDelete]
 ; The updater adds files Setup never logged.
@@ -71,7 +71,8 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if RunScript('uninstall-task.ps1', '-InstallPath "' + ExpandConstant('{app}') + '"') <> 0 then
+  // -KeepClaudeProtection: this is an install over an existing one, not an uninstall, so the user's Claude Code deny rules stay.
+  if RunScript('uninstall-task.ps1', '-InstallPath "' + ExpandConstant('{app}') + '" -KeepClaudeProtection') <> 0 then
     Result := 'The running Session Insights could not be stopped. Close it and run Setup again.';
 end;
 

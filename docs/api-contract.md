@@ -130,7 +130,11 @@ boundary for shell commands. All three methods need the API token and are `Cache
   --remove-claude-protection` (no web host). It removes whichever of the exact rules are present
   (also when only some are), writes nothing if the file is unreadable or invalid, and exits with
   `0` done or nothing to do, `1` not changed (unreadable or invalid file), `2` the file changed
-  meanwhile, `3` unexpected. An update or a reinstall never runs it.
+  meanwhile, `3` unexpected. `uninstall-task.ps1` runs it by default, so the uninstall command
+  that Setup recorded at install time (which has no switch, and which the tray updater never
+  refreshes) removes the rules. Every caller that is not an uninstall (Setup over an existing
+  install, `update.ps1`) passes `-KeepClaudeProtection`, and the tray updater does not run
+  `uninstall-task.ps1` at all.
 - The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
   `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
   checking that it still has the content that was read. The formatting of the file may change. No

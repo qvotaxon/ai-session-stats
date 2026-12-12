@@ -30,7 +30,7 @@ $trayInstalled = [bool](Get-ScheduledTask -TaskName 'SessionInsightsTray' -Error
 
 # Uninstall first: the running server locks the published DLLs.
 Write-Host '==> Uninstall task' -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot 'uninstall-task.ps1') -InstallPath $InstallPath
+& (Join-Path $PSScriptRoot 'uninstall-task.ps1') -InstallPath $InstallPath -KeepClaudeProtection
 
 Write-Host '==> Install task' -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot 'install-task.ps1') -InstallPath $InstallPath

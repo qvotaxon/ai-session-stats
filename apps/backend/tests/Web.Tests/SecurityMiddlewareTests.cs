@@ -22,11 +22,26 @@ namespace SessionInsights.Web.Tests;
 
 public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    private static readonly string[] SettingNames =
+    [
+        "SessionInsights__DataRoot",
+        "SessionInsights__CopilotRoot",
+        "SessionInsights__ClaudeRoot",
+        "SessionInsights__StaticFilesPath",
+    ];
+
     private readonly string root = Path.Combine(Path.GetTempPath(), "si-web-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly Dictionary<string, string?> previous = [];
 
     public SecurityFixture()
     {
         // The composition root reads configuration eagerly, so point every root at an empty temp folder via the environment.
+        // Environment variables are process-wide, so the previous values are put back when the fixture is disposed.
+        foreach (var name in SettingNames)
+        {
+            previous[name] = Environment.GetEnvironmentVariable(name);
+        }
+
         Directory.CreateDirectory(root);
         Environment.SetEnvironmentVariable("SessionInsights__DataRoot", Path.Combine(root, "data"));
         Environment.SetEnvironmentVariable("SessionInsights__CopilotRoot", Path.Combine(root, "copilot"));
@@ -52,6 +67,11 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         base.Dispose(disposing);
         if (disposing)
         {
+            foreach (var (name, value) in previous)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
             try
             {
                 Directory.Delete(root, true);

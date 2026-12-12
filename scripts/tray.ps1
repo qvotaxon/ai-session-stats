@@ -5,7 +5,8 @@
 [CmdletBinding()]
 param(
     [int] $Port = 5180,
-    [string] $TaskName = 'SessionInsights'
+    [string] $TaskName = 'SessionInsights',
+    [switch] $ClearNotifications
 )
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -212,7 +213,18 @@ function Complete-NotificationPoll {
     if ($answer -is [pscustomobject] -and $answer.Enabled -is [bool] -and $answer.Incidents -is [array]) { $script:pollOutcome = $answer }
 }
 
-# --- Toast pieces (ADR-0022). Nothing below shows, removes or clears a toast, and nothing below touches the token. ---
+# --- Toast pieces (ADR-0022). The Windows Runtime calls that show, remove and clear a toast sit in small named functions
+# below (Invoke-ToastShow, Invoke-ToastRemove, Invoke-ToastClear); the decisions around them are plain functions. Nothing
+# below touches the token. ---
+
+# The application id Windows knows this app's Start menu shortcut by; Setup gives the shortcut the same id.
+$script:toastAumid = 'SessionInsights.Desktop'
+
+# What the tick keeps of the toasts: the Tag and Group of every toast this tray run showed for an incident that is still
+# listed, and the switch as the last successful poll reported it ($null until one did). Nothing is stored on disk: after a
+# restart a still-open incident is shown again, and the new toast replaces the old one by its Tag.
+$script:toastShown = @{}
+$script:toastLastEnabled = $null
 
 # What the tick keeps of the status file: the state last attempted and when. A state is written when it changes and again
 # before the server stops trusting the file; a failed attempt waits for the same interval, so a locked file is not hit on
@@ -374,6 +386,167 @@ function Update-NotificationStatus([string] $State, [DateTime] $Now = [DateTime]
     } catch { }
 }
 
+# The Windows notification for a toast document, with the Tag and Group that make a repeat replace the earlier toast, and
+# expiring on reboot. $null when Windows will not take the document or the values. It shows nothing.
+function New-ToastNotification($Xml, [string] $Tag, [string] $Group) {
+    try {
+        $notification = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]::new($Xml)
+        $notification.Tag = $Tag
+        $notification.Group = $Group
+        $notification.ExpiresOnReboot = $true
+        return $notification
+    } catch {
+        return $null
+    }
+}
+
+# Shows one toast. True when Windows took it, false on any failure; it never throws and never logs.
+function Invoke-ToastShow($Xml, [string] $Tag, [string] $Group, [string] $Aumid) {
+    try {
+        $notification = New-ToastNotification -Xml $Xml -Tag $Tag -Group $Group
+        if ($null -eq $notification) { return $false }
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($Aumid).Show($notification)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Removes one toast of this application from the notification history by its Tag and Group. True when Windows accepted the
+# call, false on any failure; it never throws.
+function Invoke-ToastRemove([string] $Tag, [string] $Group, [string] $Aumid) {
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [Windows.UI.Notifications.ToastNotificationManager]::History.Remove($Tag, $Group, $Aumid)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Clears every toast of this application from the notification history. True when Windows accepted the call, false on any
+# failure; it never throws.
+function Invoke-ToastClear([string] $Aumid) {
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($Aumid)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# What to do with the toasts for one poll answer, from the answer, the toasts this run showed (Tag to Group) and the switch
+# as the last successful poll reported it. Pure: it reads its arguments only. An unknown answer ($null or anything that is
+# not a switch with a list) plans nothing, so nothing is removed or cleared on it. With the switch on, an incident not yet
+# shown is shown, and a shown incident the answer no longer lists is removed. With the switch off nothing is shown, and the
+# toasts are cleared once, when the switch was last reported on.
+function Get-ToastPlan($Outcome, $Shown, $LastEnabled) {
+    $plan = [pscustomobject]@{ Show = @(); Remove = @(); Clear = $false }
+    if ($Outcome -isnot [pscustomobject] -or $Outcome.Enabled -isnot [bool] -or $Outcome.Incidents -isnot [array]) { return $plan }
+    if (-not $Outcome.Enabled) {
+        $plan.Clear = ($LastEnabled -is [bool] -and $LastEnabled)
+        return $plan
+    }
+    $listed = @{}
+    foreach ($entry in $Outcome.Incidents) {
+        $identity = Get-ToastIdentity $entry
+        if ($null -eq $identity -or $listed.ContainsKey($identity.Tag)) { continue }
+        $listed[$identity.Tag] = $identity.Group
+        if (-not $Shown.ContainsKey($identity.Tag)) {
+            $plan.Show += [pscustomobject]@{ Entry = $entry; Tag = $identity.Tag; Group = $identity.Group }
+        }
+    }
+    foreach ($shownTag in @($Shown.Keys)) {
+        if (-not $listed.ContainsKey($shownTag)) {
+            $plan.Remove += [pscustomobject]@{ Tag = $shownTag; Group = $Shown[$shownTag] }
+        }
+    }
+    return $plan
+}
+
+# Applies one poll answer to the toasts. Unknown ($null) or no registration changes nothing. Each Windows call is guarded on
+# its own, so a failure never reaches the tick and never stops the next call; a show or remove that failed is not counted as
+# done and is tried again with the next answer, and a failed clear is tried again while the switch stays off.
+function Update-Toasts($Outcome, [bool] $Registered) {
+    try {
+        if ($null -eq $Outcome -or -not $Registered) { return }
+        $plan = Get-ToastPlan -Outcome $Outcome -Shown $script:toastShown -LastEnabled $script:toastLastEnabled
+        $cleared = $true
+        if ($plan.Clear) {
+            $cleared = $false
+            try {
+                if ((Invoke-ToastClear -Aumid $script:toastAumid) -eq $true) {
+                    $cleared = $true
+                    $script:toastShown = @{}
+                }
+            } catch { }
+        }
+        foreach ($gone in @($plan.Remove)) {
+            try {
+                if ((Invoke-ToastRemove -Tag $gone.Tag -Group $gone.Group -Aumid $script:toastAumid) -eq $true) { $script:toastShown.Remove($gone.Tag) }
+            } catch { }
+        }
+        foreach ($next in @($plan.Show)) {
+            try {
+                $xml = New-ToastXml $next.Entry
+                if ($null -eq $xml) { continue }
+                if ((Invoke-ToastShow -Xml $xml -Tag $next.Tag -Group $next.Group -Aumid $script:toastAumid) -eq $true) { $script:toastShown[$next.Tag] = $next.Group }
+            } catch { }
+        }
+        if ($cleared -and $Outcome -is [pscustomobject] -and $Outcome.Enabled -is [bool]) { $script:toastLastEnabled = [bool]$Outcome.Enabled }
+    } catch { }
+}
+
+# The document of the test toast: fixed text and the settings page link, nothing from the server or from any incident.
+# Built node by node, like the incident document, so it has the same shape.
+function New-TestToastXml {
+    try {
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $document = [Windows.Data.Xml.Dom.XmlDocument]::new()
+        $toast = $document.CreateElement('toast')
+        $toast.SetAttribute('launch', 'session-insights:open?page=settings')
+        $toast.SetAttribute('activationType', 'protocol')
+        [void] $document.AppendChild($toast)
+        $visual = $document.CreateElement('visual')
+        [void] $toast.AppendChild($visual)
+        $binding = $document.CreateElement('binding')
+        $binding.SetAttribute('template', 'ToastGeneric')
+        [void] $visual.AppendChild($binding)
+        foreach ($line in @('Test notification', 'Session Insights', 'Click to open the notification settings.')) {
+            $textElement = $document.CreateElement('text')
+            [void] $textElement.AppendChild($document.CreateTextNode($line))
+            [void] $binding.AppendChild($textElement)
+        }
+    } catch {
+        return $null
+    }
+    return $document
+}
+
+# Shows the test toast. It never looks at the poll result or the switch, so it works with the switch off. Shown when Windows
+# took it, NotRegistered when the registration is absent (nothing is shown), Failed otherwise.
+function Invoke-TestNotification([bool] $Registered) {
+    try {
+        if (-not $Registered) { return 'NotRegistered' }
+        $xml = New-TestToastXml
+        if ($null -eq $xml) { return 'Failed' }
+        if ((Invoke-ToastShow -Xml $xml -Tag 'test-notification' -Group 'test' -Aumid $script:toastAumid) -eq $true) { return 'Shown' }
+        return 'Failed'
+    } catch {
+        return 'Failed'
+    }
+}
+
+# For the uninstaller: clears this application's toasts and ends, with no tray icon, no timer and no poll. It exits with 0
+# whatever Windows answered, so an uninstall never fails on it. The switch name is a permanent contract: an uninstaller of an
+# earlier version runs this script from the installed folder.
+if ($ClearNotifications) {
+    [void] (Invoke-ToastClear -Aumid $script:toastAumid)
+    exit 0
+}
+
 # Draws a small bar-chart icon so the tray entry is recognisable without shipping an .ico file.
 function New-TrayIcon([System.Drawing.Color] $accent) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32
@@ -403,6 +576,7 @@ $menu.ShowItemToolTips = $true
 $open = $menu.Items.Add('Open dashboard')
 $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
 $changelog = $menu.Items.Add('Open changelog')
+$testNotification = $menu.Items.Add('Show a test notification')
 $restart = $menu.Items.Add('Restart server')
 $versionItem = $menu.Items.Add('Installed version: checking...')
 $versionItem.Enabled = $false
@@ -416,6 +590,14 @@ $notify.ContextMenuStrip = $menu
 $open.add_Click({ Open-Dashboard })
 $changelog.add_Click({ Open-Dashboard -Path 'changelog' })
 $notify.add_Click({ if ($_.Button -eq 'Left') { Open-Dashboard } })
+$testNotification.add_Click({
+    $outcome = Invoke-TestNotification -Registered (Test-NotificationRegistration -AppFolder $PSScriptRoot)
+    if ($outcome -ceq 'NotRegistered') {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Notifications are not set up for this installation. Run Setup again to turn them on.', [System.Windows.Forms.ToolTipIcon]::Warning)
+    } elseif ($outcome -cne 'Shown') {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Windows could not show the test notification.', [System.Windows.Forms.ToolTipIcon]::Error)
+    }
+})
 $restart.add_Click({
     $script:serverUp = $false
     $notify.Icon = $downIcon
@@ -566,8 +748,15 @@ $pollTimer.add_Tick({
         }
         # A healthy probe starts the notification poll (it skips itself while one is running).
         if ($up) { [void] (Start-NotificationPoll -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) }
+        # The status file for the dashboard: written when the state changed and again before the server stops trusting it.
+        Update-NotificationStatus -State (Get-WindowsNotificationState -AppFolder $PSScriptRoot -Aumid $script:toastAumid)
     }
+    $pollWasRunning = [bool] $script:notificationPoll
     Complete-NotificationPoll
+    # A poll that just finished: show, remove or clear toasts from its answer ($null, unknown, changes nothing).
+    if ($pollWasRunning -and -not $script:notificationPoll) {
+        Update-Toasts -Outcome $script:pollOutcome -Registered (Test-NotificationRegistration -AppFolder $PSScriptRoot)
+    }
 
     if ($script:updateCheck -and $script:updateCheckHandle.IsCompleted) {
         try {

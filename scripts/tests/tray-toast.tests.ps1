@@ -4,9 +4,11 @@
   check, the Windows state and the status file the tray writes for the dashboard.
 .DESCRIPTION
   Windows PowerShell 5.1 only (the edition is asserted). The functions are taken from scripts/tray.ps1 by AST, so the tray
-  itself (a WinForms script that cannot be dot-sourced) is not run. Nothing is shown, removed or cleared. Everything stays on
-  this machine: the data folder and the registry key are throwaway ones that the test removes, and the entry point runs
-  in-process with its listener lookup stubbed. Assertion messages never carry a token or an address.
+  itself (a WinForms script that cannot be dot-sourced) is not run. Nothing real is shown, removed or cleared: the three
+  Windows calls (show, remove, clear) are replaced by recording stubs, and the decisions around them are tested for real.
+  The one real run of tray.ps1 is a copy with a throwaway application id, started with -ClearNotifications. Everything
+  stays on this machine: the data folder and the registry key are throwaway ones that the test removes, and the entry point
+  runs in-process with its listener lookup stubbed. Assertion messages never carry a token or an address.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -49,7 +51,8 @@ $trayAst = Read-ScriptAst $trayPath
 $script:functionNames = @(
     'ConvertTo-DashboardRoute', 'New-ToastXml', 'Get-ToastIdentity', 'Get-NotificationDataRoot', 'Get-ProtocolCommandValue',
     'Test-NotificationRegistration', 'ConvertTo-WindowsStateName', 'Get-WindowsNotificationState', 'Write-NotificationStateFile',
-    'Test-StatusWriteDue', 'Update-NotificationStatus')
+    'Test-StatusWriteDue', 'Update-NotificationStatus', 'New-ToastNotification', 'Invoke-ToastShow', 'Invoke-ToastRemove',
+    'Invoke-ToastClear', 'Get-ToastPlan', 'Update-Toasts', 'New-TestToastXml', 'Invoke-TestNotification')
 $script:functionAsts = @{}
 foreach ($functionName in $script:functionNames) {
     $found = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $functionName })
@@ -65,6 +68,9 @@ foreach ($functionName in $script:functionNames) {
 }
 $script:statusLastState = $null
 $script:statusLastAttempt = [DateTime]::MinValue
+$script:toastAumid = 'SessionInsights.Desktop'
+$script:toastShown = @{}
+$script:toastLastEnabled = $null
 
 # --- Made-up inputs ---
 $script:idOne = '3f2b8f0e-1c2d-4e5f-8a9b-0c1d2e3f4a5b'
@@ -519,6 +525,396 @@ try {
     Assert-That ($angleStrings.Count -eq 0) 'the toast function holds no string with a markup character'
     $expandable = @(Find-Nodes $toastAst { param($n) $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] })
     Assert-That ($expandable.Count -eq 0) 'the toast function builds no interpolated string, so no entry field is spliced into text'
+
+    # --- Part 9: the real Windows wrappers never throw ---
+    $throwawayAumid = 'SessionInsightsToastTest.' + [guid]::NewGuid().ToString('N')
+    $wrapperThrew = $false
+    $wrapperResults = @()
+    try {
+        $wrapperResults += (Invoke-ToastShow -Xml 'not a document' -Tag 't' -Group 'g' -Aumid $throwawayAumid)
+        $wrapperResults += (Invoke-ToastShow -Xml $null -Tag 't' -Group 'g' -Aumid $throwawayAumid)
+        $wrapperResults += (Invoke-ToastRemove -Tag 't' -Group 'g' -Aumid $throwawayAumid)
+        $wrapperResults += (Invoke-ToastClear -Aumid $throwawayAumid)
+        $wrapperResults += (Invoke-ToastRemove -Tag ('x' * 500) -Group ("bad`0") -Aumid ("bad`0" * 40))
+        $wrapperResults += (Invoke-ToastClear -Aumid ("bad`0" * 40))
+    } catch { $wrapperThrew = $true }
+    Assert-That (-not $wrapperThrew) 'the show, remove and clear wrappers do not throw for a bad document, a bad Tag or a bad application id'
+    Assert-That ($wrapperResults.Count -eq 6 -and @($wrapperResults | Where-Object { $_ -isnot [bool] }).Count -eq 0) 'each wrapper returns only a boolean'
+    Assert-That ($wrapperResults[0] -eq $false -and $wrapperResults[1] -eq $false) 'showing something that is not a toast document fails (false)'
+
+    # The notification carries the Tag and Group (so a repeat replaces the earlier toast) and expires on reboot.
+    $note = New-ToastNotification -Xml (New-ToastXml (New-TestEntry)) -Tag 'abcd1234abcd1234' -Group 'session-waiting'
+    Assert-That ($null -ne $note -and $note.Tag -ceq 'abcd1234abcd1234' -and $note.Group -ceq 'session-waiting') 'the notification carries the Tag and the Group it was given, so the same Tag replaces'
+    Assert-That ($null -ne $note -and $note.ExpiresOnReboot -eq $true) 'the notification expires on reboot'
+    Assert-That ($null -eq (New-ToastNotification -Xml $null -Tag 'a' -Group 'b') -and $null -eq (New-ToastNotification -Xml 'text' -Tag 'a' -Group 'b')) 'no notification is built from something that is not a toast document'
+
+    # --- Part 10: the Windows Runtime display calls live only in the named functions ---
+    $trayText = [System.IO.File]::ReadAllText($trayPath)
+    $winrtNames = @('Get-WindowsNotificationState', 'New-ToastNotification', 'Invoke-ToastShow', 'Invoke-ToastRemove', 'Invoke-ToastClear')
+    $totalMentions = [regex]::Matches($trayText, [regex]::Escape('Windows.UI.Notifications')).Count
+    $insideMentions = 0
+    foreach ($winrtName in $winrtNames) { $insideMentions += [regex]::Matches($script:functionAsts[$winrtName].Extent.Text, [regex]::Escape('Windows.UI.Notifications')).Count }
+    Assert-That ($totalMentions -gt 0 -and $totalMentions -eq $insideMentions) 'the Windows notification types are named only inside the five named functions (the state read, the notification builder, show, remove, clear)'
+    function Test-InsideFunction($Node, [string[]] $Names) {
+        foreach ($insideName in $Names) {
+            $container = $script:functionAsts[$insideName]
+            if ($Node.Extent.StartOffset -ge $container.Extent.StartOffset -and $Node.Extent.EndOffset -le $container.Extent.EndOffset) { return $true }
+        }
+        return $false
+    }
+    $showCalls = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'Show' })
+    Assert-That ($showCalls.Count -eq 1 -and (Test-InsideFunction $showCalls[0] @('Invoke-ToastShow'))) 'the one Show call of a notifier is inside Invoke-ToastShow'
+    $historyUses = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.MemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'History' })
+    Assert-That ($historyUses.Count -eq 2 -and @($historyUses | Where-Object { -not (Test-InsideFunction $_ @('Invoke-ToastRemove', 'Invoke-ToastClear')) }).Count -eq 0) 'the notification history is used only inside Invoke-ToastRemove and Invoke-ToastClear'
+    $removeCalls = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'Remove' -and $n.Expression.Extent.Text -match 'History' })
+    Assert-That ($removeCalls.Count -eq 1 -and (Test-InsideFunction $removeCalls[0] @('Invoke-ToastRemove')) -and $removeCalls[0].Arguments.Count -eq 3 -and $removeCalls[0].Arguments[0].Extent.Text -ceq '$Tag' -and $removeCalls[0].Arguments[1].Extent.Text -ceq '$Group') 'a toast is removed from the history by its Tag and Group, in Invoke-ToastRemove only'
+    $clearCalls = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'Clear' -and $n.Expression.Extent.Text -match 'History' })
+    Assert-That ($clearCalls.Count -eq 1 -and (Test-InsideFunction $clearCalls[0] @('Invoke-ToastClear')) -and $clearCalls[0].Arguments.Count -eq 1 -and $clearCalls[0].Arguments[0].Extent.Text -ceq '$Aumid') 'the history is cleared for the application id given, in Invoke-ToastClear only'
+    $notifierCalls = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'CreateToastNotifier' })
+    Assert-That ($notifierCalls.Count -eq 2 -and @($notifierCalls | Where-Object { -not (Test-InsideFunction $_ @('Invoke-ToastShow', 'Get-WindowsNotificationState')) }).Count -eq 0) 'a notifier is created only to read the setting and to show'
+    $aumidLiterals = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq 'SessionInsights.Desktop' })
+    Assert-That ($aumidLiterals.Count -eq 1 -and $aumidLiterals[0].Parent.Parent.Extent.Text -match '^\$script:toastAumid\s*=') 'the application id literal SessionInsights.Desktop appears once, as the script-level toast application id'
+    foreach ($displayName in 'Invoke-ToastShow', 'Invoke-ToastRemove', 'Invoke-ToastClear') {
+        $paramNames = @($script:functionAsts[$displayName].Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+        Assert-That ($paramNames -ccontains 'Aumid' -and $script:functionAsts[$displayName].Extent.Text -cnotmatch '\$script:') "$displayName takes the application id as a parameter and reads no script variable"
+    }
+    # Each wrapper runs its Windows call inside a try block and answers true or false, never a Windows object.
+    foreach ($displayName in 'Invoke-ToastShow', 'Invoke-ToastRemove', 'Invoke-ToastClear', 'New-ToastNotification') {
+        $tries = @(Find-Nodes $script:functionAsts[$displayName] { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] })
+        Assert-That ($tries.Count -ge 1 -and $tries[0].CatchClauses.Count -ge 1) "$displayName guards its Windows call with try and catch"
+    }
+
+    # --- Part 11: which toasts are shown, removed or cleared (recording stubs for the three Windows calls) ---
+    $script:calls = New-Object System.Collections.Generic.List[string]
+    $script:shownXml = New-Object System.Collections.Generic.List[string]
+    $script:showResult = $true
+    $script:removeResult = $true
+    $script:clearResult = $true
+    $script:throwOn = ''
+    function Invoke-ToastShow($Xml, [string] $Tag, [string] $Group, [string] $Aumid) {
+        $script:calls.Add("show|$Tag|$Group|$Aumid")
+        $script:shownXml.Add($Xml.GetXml())
+        if ($script:throwOn -ceq 'show') { throw 'a stubbed Windows failure' }
+        return $script:showResult
+    }
+    function Invoke-ToastRemove([string] $Tag, [string] $Group, [string] $Aumid) {
+        $script:calls.Add("remove|$Tag|$Group|$Aumid")
+        if ($script:throwOn -ceq 'remove') { throw 'a stubbed Windows failure' }
+        return $script:removeResult
+    }
+    function Invoke-ToastClear([string] $Aumid) {
+        $script:calls.Add("clear|$Aumid")
+        if ($script:throwOn -ceq 'clear') { throw 'a stubbed Windows failure' }
+        return $script:clearResult
+    }
+    function Reset-ToastRun {
+        $script:toastShown = @{}
+        $script:toastLastEnabled = $null
+        $script:calls.Clear()
+        $script:shownXml.Clear()
+        $script:showResult = $true
+        $script:removeResult = $true
+        $script:clearResult = $true
+        $script:throwOn = ''
+    }
+    function New-Outcome([bool] $Enabled, [object[]] $Entries = @()) { return [pscustomobject]@{ Enabled = $Enabled; Incidents = $Entries } }
+    function Get-ToastTag($Entry) { return (Get-ToastIdentity $Entry).Tag }
+    $aumid = $script:toastAumid
+    $entryA = New-TestEntry -Label 'project-a' -Id $script:idOne -Kind 'session-waiting'
+    $entryB = New-TestEntry -Label 'project-b' -Id $script:idTwo -Kind 'disk-watcher' -Source 'copilot'
+    $entryC = New-TestEntry -Label 'project-c' -Id '11111111-2222-4333-8444-555555555555' -Kind 'session-waiting'
+    $tagA = Get-ToastTag $entryA
+    $tagB = Get-ToastTag $entryB
+    $tagC = Get-ToastTag $entryC
+    $registered = $true
+
+    # Show: a validated incident is shown with its Tag and kind as Group, and the document is the one New-ToastXml builds.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "show|$tagA|session-waiting|$aumid") 'a listed incident is shown once, with its Tag, its kind as Group and the toast application id'
+    Assert-That ($script:shownXml.Count -eq 1 -and $script:shownXml[0] -ceq (New-ToastXml $entryA).GetXml()) 'the document shown is exactly the one New-ToastXml builds for the incident'
+    Assert-That ($script:toastShown.ContainsKey($tagA) -and $script:toastShown[$tagA] -ceq 'session-waiting') 'the shown incident is remembered in memory by Tag and Group'
+    Assert-That ($script:toastLastEnabled -eq $true) 'the switch as the poll reported it is remembered'
+
+    # The same incident again: no repeat show, so the toast is not re-raised every poll.
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    Assert-That ($script:calls.Count -eq 0) 'the same incident on the next poll is not shown again and nothing is removed'
+
+    # A new incident next to the old one: only the new one is shown.
+    Update-Toasts -Outcome (New-Outcome $true @($entryA, $entryB)) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "show|$tagB|disk-watcher|$aumid") 'a new incident is shown, the old one is left alone'
+
+    # An ended incident: removed from the history by Tag and Group, the others stay.
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $true @($entryB)) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "remove|$tagA|session-waiting|$aumid") 'an incident the successful poll no longer lists is removed by its Tag and Group, nothing else is'
+    Assert-That (-not $script:toastShown.ContainsKey($tagA) -and $script:toastShown.ContainsKey($tagB)) 'the removed incident is forgotten, the listed one is kept'
+
+    # An empty list after a successful poll removes every toast that was shown.
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $true @()) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "remove|$tagB|disk-watcher|$aumid" -and $script:toastShown.Count -eq 0) 'an empty list from a successful poll removes the remaining toast'
+
+    # Unknown (the poll answered nothing usable): nothing is shown, removed or cleared, and nothing is forgotten.
+    Reset-ToastRun
+    $script:toastShown = @{ $tagA = 'session-waiting'; $tagB = 'disk-watcher' }
+    $script:toastLastEnabled = $true
+    Update-Toasts -Outcome $null -Registered $registered
+    Assert-That ($script:calls.Count -eq 0) 'an unknown poll result shows, removes and clears nothing'
+    Assert-That ($script:toastShown.Count -eq 2 -and $script:toastLastEnabled -eq $true) 'an unknown poll result changes no remembered state'
+    $unknownPlan = Get-ToastPlan -Outcome $null -Shown $script:toastShown -LastEnabled $true
+    Assert-That (@($unknownPlan.Show).Count -eq 0 -and @($unknownPlan.Remove).Count -eq 0 -and $unknownPlan.Clear -eq $false) 'the plan for an unknown result is empty, not an empty list of incidents'
+    foreach ($garbage in 'text', 5, (New-Object psobject), ([pscustomobject]@{ Enabled = 'yes'; Incidents = @() }), ([pscustomobject]@{ Enabled = $false })) {
+        $garbagePlan = Get-ToastPlan -Outcome $garbage -Shown $script:toastShown -LastEnabled $true
+        Assert-That (@($garbagePlan.Show).Count -eq 0 -and @($garbagePlan.Remove).Count -eq 0 -and $garbagePlan.Clear -eq $false) 'a malformed poll result gives an empty plan'
+    }
+
+    # The switch off: nothing is shown. On to off clears everything of this application once, and forgets it all.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA, $entryB)) -Registered $registered
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "clear|$aumid") 'turning the switch from on to off clears the toasts of this application, once'
+    Assert-That ($script:toastShown.Count -eq 0 -and $script:toastLastEnabled -eq $false) 'after the clear nothing is remembered as shown and the switch is remembered as off'
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $registered
+    Update-Toasts -Outcome (New-Outcome $false @($entryA)) -Registered $registered
+    Assert-That ($script:calls.Count -eq 0) 'while the switch stays off nothing is shown and nothing is cleared again, even if incidents are listed'
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "show|$tagA|session-waiting|$aumid") 'turning the switch on again shows the listed incident'
+
+    # A first poll that already says off (a fresh tray) shows nothing and clears nothing.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $false @($entryA)) -Registered $registered
+    Assert-That ($script:calls.Count -eq 0 -and $script:toastLastEnabled -eq $false) 'a first successful poll with the switch off shows nothing'
+    # An unknown result between on and off does not count as a change: the clear waits for a successful poll.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    $script:calls.Clear()
+    Update-Toasts -Outcome $null -Registered $registered
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "clear|$aumid") 'an unknown poll between on and off changes nothing; the clear comes with the next successful poll that says off'
+
+    # A clear that fails is retried by the next successful poll that still says off.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    $script:calls.Clear()
+    $script:clearResult = $false
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $registered
+    $script:clearResult = $true
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "clear|$aumid;clear|$aumid" -and $script:toastShown.Count -eq 0) 'a failed clear is tried again on the next successful poll'
+
+    # Restart: nothing is stored, so the first successful poll shows a still-open incident again, with the same Tag.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    $firstRunCalls = $script:calls -join ';'
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq $firstRunCalls -and $firstRunCalls -ceq "show|$tagA|session-waiting|$aumid") 'after a restart the first successful poll shows a still-open incident again with the same Tag, so it replaces the old toast'
+    $stored = @(Find-Nodes $script:functionAsts['Update-Toasts'] { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Set-Content', 'Out-File', 'Add-Content', 'Export-Clixml', 'Set-ItemProperty', 'New-ItemProperty') -contains $n.GetCommandName() })
+    $storedCalls = @(Find-Nodes $script:functionAsts['Update-Toasts'] { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and @('WriteAllText', 'WriteAllLines', 'WriteAllBytes', 'SetValue', 'CreateSubKey') -contains $n.Member.Value })
+    Assert-That ($stored.Count -eq 0 -and $storedCalls.Count -eq 0) 'the notified set is kept in memory only: Update-Toasts writes no file or registry value'
+
+    # No registration: no toast and no state change, however the poll answered.
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $false
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $false
+    Assert-That ($script:calls.Count -eq 0 -and $script:toastShown.Count -eq 0 -and $null -eq $script:toastLastEnabled) 'without the registration nothing is shown, removed or cleared'
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $true
+    Assert-That (($script:calls -join ';') -ceq "show|$tagA|session-waiting|$aumid") 'once the registration is present the incident is shown'
+
+    # Same incident listed twice, and entries that fail validation.
+    Reset-ToastRun
+    $badEntry = New-TestEntry -Id 'not-a-guid'
+    Update-Toasts -Outcome (New-Outcome $true @($entryA, $entryA, $badEntry, $null, 'text')) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "show|$tagA|session-waiting|$aumid") 'an incident listed twice is shown once, and an entry that fails validation is skipped'
+    $unbuildable = New-TestEntry -Page 'Sessions'
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($unbuildable)) -Registered $registered
+    Assert-That ($script:calls.Count -eq 0 -and $script:toastShown.Count -eq 0) 'an incident whose toast document cannot be built is not shown and not remembered'
+
+    # Failures: a show that fails is not remembered and is tried again; a remove that fails is tried again.
+    Reset-ToastRun
+    $script:showResult = $false
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    Assert-That ($script:toastShown.Count -eq 0) 'a show that failed is not remembered as shown'
+    $script:showResult = $true
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $true @($entryA)) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "show|$tagA|session-waiting|$aumid") 'a show that failed is tried again on the next poll'
+    $script:removeResult = $false
+    $script:calls.Clear()
+    Update-Toasts -Outcome (New-Outcome $true @()) -Registered $registered
+    Update-Toasts -Outcome (New-Outcome $true @()) -Registered $registered
+    Assert-That (($script:calls -join ';') -ceq "remove|$tagA|session-waiting|$aumid;remove|$tagA|session-waiting|$aumid" -and $script:toastShown.ContainsKey($tagA)) 'a remove that failed keeps the incident and is tried again'
+
+    # Overlapping or failing Windows calls never throw into the tick, and one failure does not stop the others.
+    $threw = $false
+    foreach ($failing in 'show', 'remove', 'clear') {
+        Reset-ToastRun
+        $script:throwOn = $failing
+        try {
+            Update-Toasts -Outcome (New-Outcome $true @($entryA, $entryB)) -Registered $registered
+            Update-Toasts -Outcome (New-Outcome $true @($entryB)) -Registered $registered
+            Update-Toasts -Outcome (New-Outcome $false @()) -Registered $registered
+            Update-Toasts -Outcome (New-Outcome $true @($entryC)) -Registered $registered
+        } catch { $threw = $true }
+    }
+    Assert-That (-not $threw) 'a Windows call that throws (show, remove or clear) never throws out of Update-Toasts'
+    Reset-ToastRun
+    $script:throwOn = 'show'
+    Update-Toasts -Outcome (New-Outcome $true @($entryA, $entryB)) -Registered $registered
+    Assert-That ($script:calls.Count -eq 2) 'a show that throws for one incident does not stop the next incident from being tried'
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $true @($entryA, $entryB)) -Registered $registered
+    $script:calls.Clear()
+    $script:throwOn = 'remove'
+    Update-Toasts -Outcome (New-Outcome $true @($entryC)) -Registered $registered
+    Assert-That ($script:calls.Count -eq 3 -and @($script:calls | Where-Object { $_ -like 'show|*' }).Count -eq 1) 'a remove that throws does not stop the other removes or the show'
+    $updateAst = $script:functionAsts['Update-Toasts']
+    $windowsCalls = @(Find-Nodes $updateAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Invoke-ToastShow', 'Invoke-ToastRemove', 'Invoke-ToastClear') -contains $n.GetCommandName() })
+    $unguarded = @($windowsCalls | Where-Object {
+        $call = $_
+        @(Find-Nodes $updateAst { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $call.Extent.StartOffset -ge $n.Body.Extent.StartOffset -and $call.Extent.EndOffset -le $n.Body.Extent.EndOffset -and $n.CatchClauses.Count -ge 1 }).Count -lt 2
+    })
+    Assert-That ($windowsCalls.Count -eq 3 -and $unguarded.Count -eq 0) 'each of the three Windows calls in Update-Toasts sits inside its own try and the function-wide try'
+
+    # The plan is a pure decision: it reads its arguments only.
+    Assert-That ($script:functionAsts['Get-ToastPlan'].Extent.Text -cnotmatch '\$script:' -and @(Find-Nodes $script:functionAsts['Get-ToastPlan'] { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Invoke-ToastShow', 'Invoke-ToastRemove', 'Invoke-ToastClear') -contains $n.GetCommandName() }).Count -eq 0) 'Get-ToastPlan reads no script variable and calls no Windows function'
+
+    # --- Part 12: the test item ---
+    Reset-ToastRun
+    Update-Toasts -Outcome (New-Outcome $false @()) -Registered $true
+    $testParams = @($script:functionAsts['Invoke-TestNotification'].Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+    Assert-That (($testParams -join ',') -ceq 'Registered') 'Invoke-TestNotification takes only whether the registration is present: no switch value, no incident, no text'
+    Assert-That ($script:functionAsts['New-TestToastXml'].Parameters.Count -eq 0 -and $null -eq $script:functionAsts['New-TestToastXml'].Body.ParamBlock) 'the test document takes no parameter, so no incident or server text can reach it'
+    foreach ($fixedName in 'New-TestToastXml', 'Invoke-TestNotification') {
+        $scriptVariables = @(Find-Nodes $script:functionAsts[$fixedName] { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -cmatch '^script:' } | ForEach-Object { $_.VariablePath.UserPath })
+        $unexpected = @($scriptVariables | Where-Object { $_ -cne 'script:toastAumid' })
+        Assert-That ($unexpected.Count -eq 0) "$fixedName reads no script state but the application id (not the poll result, the switch or the notified set)"
+    }
+    $testXml = New-TestToastXml
+    $testParsed = ConvertTo-SystemXml $testXml
+    $testTexts = if ($testParsed) { @($testParsed.SelectNodes('//text') | ForEach-Object { $_.InnerText }) } else { @() }
+    Assert-That ($null -ne $testParsed -and $testTexts.Count -eq 3 -and $testTexts[0] -ceq 'Test notification' -and $testTexts[1] -ceq 'Session Insights' -and $testTexts[2] -ceq 'Click to open the notification settings.') 'the test document holds exactly the fixed text'
+    Assert-That ($null -ne $testParsed -and $testParsed.DocumentElement.GetAttribute('launch') -ceq 'session-insights:open?page=settings' -and $testParsed.DocumentElement.GetAttribute('activationType') -ceq 'protocol' -and $testParsed.DocumentElement.Attributes.Count -eq 2) 'the test document opens the settings page through the same protocol link the real toasts use'
+    Assert-That ($null -ne $testParsed -and (Test-EntryAccepts $testParsed.DocumentElement.GetAttribute('launch'))) 'the entry point accepts the test toast link'
+    $testElements = if ($testParsed) { @($testParsed.SelectNodes('//*') | ForEach-Object { $_.Name }) } else { @() }
+    Assert-That (($testElements -join ',') -ceq 'toast,visual,binding,text,text,text') 'the test document has the same shape as an incident document'
+    $testNotification = New-ToastNotification -Xml $testXml -Tag 'test-notification' -Group 'test'
+    Assert-That ($null -ne $testNotification) 'Windows accepts the test document as a toast, not shown'
+
+    # Shown with the switch off, shown with it on, never any incident data, never a poll.
+    foreach ($switchState in $false, $true, $null) {
+        Reset-ToastRun
+        $script:toastLastEnabled = $switchState
+        $script:toastShown = @{ $tagA = 'session-waiting' }
+        $outcomeResult = Invoke-TestNotification -Registered $true
+        $shownTest = $script:shownXml.Count -eq 1 -and $script:shownXml[0] -ceq $testXml.GetXml()
+        Assert-That ($outcomeResult -ceq 'Shown' -and ($script:calls -join ';') -ceq "show|test-notification|test|$aumid" -and $shownTest) "the test item shows the fixed toast with the fixed Tag and Group (the switch is remembered as: $switchState)"
+        Assert-That ($script:toastShown.Count -eq 1 -and $script:toastShown.ContainsKey($tagA) -and $script:toastLastEnabled -eq $switchState) "the test item changes no remembered incident or switch state ($switchState)"
+    }
+    Reset-ToastRun
+    $script:showResult = $false
+    Assert-That ((Invoke-TestNotification -Registered $true) -ceq 'Failed') 'a test toast Windows would not show is reported as Failed'
+    Reset-ToastRun
+    $script:throwOn = 'show'
+    $testThrew = $false
+    $testThrowResult = $null
+    try { $testThrowResult = Invoke-TestNotification -Registered $true } catch { $testThrew = $true }
+    Assert-That (-not $testThrew -and $testThrowResult -ceq 'Failed') 'a throwing Windows call is reported as Failed, not thrown'
+    Reset-ToastRun
+    Assert-That ((Invoke-TestNotification -Registered $false) -ceq 'NotRegistered' -and $script:calls.Count -eq 0) 'without the registration the test item shows nothing and answers NotRegistered, so the tray can tell the user'
+
+    # The tray menu: the item, its place, its handler.
+    $menuAdds = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$menu.Items' -and $n.Arguments.Count -eq 1 -and $n.Arguments[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] })
+    $menuLabels = @($menuAdds | Sort-Object { $_.Extent.StartOffset } | ForEach-Object { $_.Arguments[0].Value })
+    $testIndex = [array]::IndexOf($menuLabels, 'Show a test notification')
+    Assert-That ($testIndex -ge 0 -and @($menuLabels | Where-Object { $_ -ceq 'Show a test notification' }).Count -eq 1) 'the tray menu has one item "Show a test notification"'
+    Assert-That ($testIndex -gt [array]::IndexOf($menuLabels, 'Open changelog') -and $testIndex -lt [array]::IndexOf($menuLabels, 'Quit Session Insights')) 'the test item sits with the open actions, before the version and update items and the quit item'
+    Assert-That (-not $trayText.Contains('Show a test notification...')) 'the test item label follows the menu''s sentence case with no ellipsis'
+    $testItemAssign = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Right.Extent.Text -ceq "`$menu.Items.Add('Show a test notification')" })
+    $testItemVariable = if ($testItemAssign.Count -eq 1) { $testItemAssign[0].Left.Extent.Text } else { '' }
+    $testHandlers = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'add_Click' -and $testItemVariable -and $n.Expression.Extent.Text -ceq $testItemVariable })
+    Assert-That ($testItemAssign.Count -eq 1 -and $testHandlers.Count -eq 1) 'the test item has one click handler'
+    if ($testHandlers.Count -eq 1) {
+        $handlerText = $testHandlers[0].Arguments[0].Extent.Text
+        $handlerCommands = @(Find-Nodes $testHandlers[0] { param($n) $n -is [System.Management.Automation.Language.CommandAst] } | ForEach-Object { $_.GetCommandName() })
+        Assert-That (@($handlerCommands | Where-Object { $_ -ceq 'Invoke-TestNotification' }).Count -eq 1 -and @($handlerCommands | Where-Object { $_ -ceq 'Open-Dashboard' -or $_ -ceq 'Get-LaunchUrl' -or $_ -ceq 'Read-ApiToken' }).Count -eq 0) 'the test item handler runs Invoke-TestNotification and never opens the dashboard or builds an address'
+        Assert-That ($handlerText -cnotmatch 'pollOutcome|toastLastEnabled|toastShown|Enabled') 'the test item handler does not look at the poll result or the switch, so it works with the switch off'
+        Assert-That ($handlerText -cmatch 'Run Setup again' -and $handlerText -cmatch 'NotRegistered') 'when the registration is missing the handler shows a balloon that tells the user to run Setup again'
+        Assert-That (@(Find-Nodes $testHandlers[0] { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'ShowBalloonTip' }).Count -eq 2) 'the handler shows a balloon for NotRegistered and one for a failed show, and stays silent only after a shown toast'
+    }
+    Assert-That (@(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Open-Dashboard' }).Count -eq 3) 'Open-Dashboard is still called exactly three times'
+
+    # --- Part 13: the tick ---
+    $tickCalls = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'add_Tick' -and $n.Expression.Extent.Text -ceq '$pollTimer' })
+    Assert-That ($tickCalls.Count -eq 1) 'the poll timer has one tick handler'
+    if ($tickCalls.Count -eq 1) {
+        $tick = $tickCalls[0]
+        $tickCommands = @(Find-Nodes $tick { param($n) $n -is [System.Management.Automation.Language.CommandAst] })
+        $names = @($tickCommands | ForEach-Object { $_.GetCommandName() })
+        $completeCalls = @($tickCommands | Where-Object { $_.GetCommandName() -ceq 'Complete-NotificationPoll' })
+        $toastCalls = @($tickCommands | Where-Object { $_.GetCommandName() -ceq 'Update-Toasts' })
+        Assert-That ($completeCalls.Count -eq 1 -and $toastCalls.Count -eq 1 -and $toastCalls[0].Extent.StartOffset -gt $completeCalls[0].Extent.StartOffset) 'the tick applies the toasts once, after it has taken the finished poll'
+        $outcomeArgs = @($toastCalls[0].CommandElements | Where-Object { $_.Extent.Text -ceq '$script:pollOutcome' })
+        Assert-That ($outcomeArgs.Count -eq 1) 'the tick hands Update-Toasts the poll outcome and nothing derived from it'
+        $guardIf = @(Find-Nodes $tick { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item2.Extent.Text -match 'Update-Toasts' })
+        Assert-That ($guardIf.Count -ge 1 -and $guardIf[0].Clauses[0].Item1.Extent.Text -match 'notificationPoll') 'the tick applies the toasts only when a poll just finished, not on every tick'
+        Assert-That (@($names | Where-Object { @('Invoke-ToastShow', 'Invoke-ToastRemove', 'Invoke-ToastClear', 'Invoke-TestNotification') -ccontains $_ }).Count -eq 0) 'the tick calls no Windows toast function directly'
+        $statusCalls = @($tickCommands | Where-Object { $_.GetCommandName() -ceq 'Update-NotificationStatus' })
+        $stateCalls = @($tickCommands | Where-Object { $_.GetCommandName() -ceq 'Get-WindowsNotificationState' })
+        Assert-That ($statusCalls.Count -eq 1 -and $stateCalls.Count -eq 1) 'the tick writes the status file from the Windows state, once'
+        Assert-That ($stateCalls.Count -eq 1 -and $stateCalls[0].Extent.Text -match '\$script:toastAumid' -and $stateCalls[0].Extent.Text -match '\$PSScriptRoot') 'the Windows state is read for this folder and the toast application id'
+        Assert-That ($tick.Extent.Text -cnotmatch '(?i)token') 'the tick handler never mentions a token'
+    }
+    foreach ($statusName in 'Update-Toasts', 'Invoke-TestNotification', 'Update-NotificationStatus') {
+        Assert-That (@(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq $statusName }).Count -ge 1) "$statusName is called from the tray"
+    }
+
+    # --- Part 14: -ClearNotifications, the uninstaller's switch (a permanent contract) ---
+    $clearParams = @($trayAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'ClearNotifications' })
+    Assert-That ($clearParams.Count -eq 1 -and $clearParams[0].StaticType -eq [System.Management.Automation.SwitchParameter]) 'CONTRACT: tray.ps1 declares a switch parameter named ClearNotifications (an uninstaller of any earlier version may call it)'
+    Assert-That ($clearParams.Count -eq 1 -and $clearParams[0].DefaultValue -eq $null -and $clearParams[0].Attributes.Count -eq 1) 'CONTRACT: ClearNotifications is a plain switch with no default and no other attribute'
+    $clearBlocks = @($trayAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses.Count -eq 1 -and $_.Clauses[0].Item1.Extent.Text -ceq '$ClearNotifications' })
+    Assert-That ($clearBlocks.Count -eq 1) 'CONTRACT: tray.ps1 branches on ClearNotifications once, at script level'
+    if ($clearBlocks.Count -eq 1) {
+        $clearBody = $clearBlocks[0].Clauses[0].Item2
+        $clearStatements = @($clearBody.Statements)
+        $clearCommandsInBody = @(Find-Nodes $clearBody { param($n) $n -is [System.Management.Automation.Language.CommandAst] } | ForEach-Object { $_.GetCommandName() })
+        $exits = @(Find-Nodes $clearBody { param($n) $n -is [System.Management.Automation.Language.ExitStatementAst] })
+        Assert-That ($clearStatements.Count -eq 2 -and $clearCommandsInBody.Count -eq 1 -and $clearCommandsInBody[0] -ceq 'Invoke-ToastClear' -and $exits.Count -eq 1 -and $clearStatements[1] -is [System.Management.Automation.Language.ExitStatementAst]) 'CONTRACT: the ClearNotifications branch clears the toasts of this application and exits, and does nothing else'
+        Assert-That ($exits.Count -eq 1 -and $exits[0].Pipeline.Extent.Text -ceq '0') 'CONTRACT: the ClearNotifications branch exits with 0 even if Windows refused the clear, so an uninstall never fails on it'
+        Assert-That ($clearBody.Extent.Text -match '\$script:toastAumid') 'the ClearNotifications branch clears the toast application id of the tray'
+        $branchStart = $clearBlocks[0].Extent.StartOffset
+        $firstTrayThing = @('$notify = New-Object', '$menu = New-Object', '$timer = New-Object', '$pollTimer = New-Object', '[System.Windows.Forms.Application]::Run()', '[void] (Start-NotificationPoll', '& $startProbe', '& $script:startUpdateCheck') | ForEach-Object { $trayText.IndexOf($_) }
+        Assert-That (@($firstTrayThing | Where-Object { $_ -lt 0 }).Count -eq 0 -and @($firstTrayThing | Where-Object { $_ -lt $branchStart }).Count -eq 0) 'CONTRACT: the ClearNotifications branch comes before the tray icon, the menu, every timer and the first probe or poll'
+        $clearFunctionEnd = $script:functionAsts['Invoke-ToastClear'].Extent.EndOffset
+        Assert-That ($branchStart -gt $clearFunctionEnd) 'the ClearNotifications branch comes after Invoke-ToastClear is defined'
+    }
+    # Run for real: a copy of tray.ps1 with a throwaway application id, so no real toast is touched. A tray that started would
+    # run until it is killed; the switch must end the process by itself, with exit code 0.
+    $clearRun = Join-Path $tempRoot 'clear-run'
+    New-Item -ItemType Directory -Path $clearRun | Out-Null
+    $copyText = $trayText.Replace("'SessionInsights.Desktop'", "'$throwawayAumid'")
+    Assert-That ($copyText -cne $trayText -and $copyText -cnotmatch 'SessionInsights\.Desktop') 'test setup: the copy of tray.ps1 uses the throwaway application id'
+    $copyPath = Join-Path $clearRun 'tray.ps1'
+    [System.IO.File]::WriteAllText($copyPath, $copyText, [System.Text.UTF8Encoding]::new($true))
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $startInfo.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $copyPath + '" -ClearNotifications'
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.WorkingDirectory = $clearRun
+    $clearProcess = [System.Diagnostics.Process]::Start($startInfo)
+    $ended = $clearProcess.WaitForExit(90000)
+    if (-not $ended) { try { $clearProcess.Kill() } catch { } }
+    $clearExit = if ($ended) { $clearProcess.ExitCode } else { -1 }
+    $clearProcess.Dispose()
+    Assert-That ($ended) 'tray.ps1 -ClearNotifications ends by itself (no tray was started)'
+    Assert-That ($ended -and $clearExit -eq 0) 'tray.ps1 -ClearNotifications exits with 0'
 } finally {
     $env:SessionInsights__DataRoot = $savedDataRoot
     try { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($registryRoot, $false) } catch { }

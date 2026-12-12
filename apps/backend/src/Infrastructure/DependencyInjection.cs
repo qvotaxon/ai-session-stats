@@ -2,9 +2,11 @@ using System;
 using System.IO.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Logs;
 using SessionInsights.Application.Notifications;
+using SessionInsights.Infrastructure.Claude;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Infrastructure.Logs;
 using SessionInsights.Infrastructure.Notifications;
@@ -37,6 +39,11 @@ public static class DependencyInjection
         services.AddSingleton<IHarnessUpdates>(sp => sp.GetRequiredService<HarnessUpdates>());
         services.AddHostedService(sp => sp.GetRequiredService<HarnessUpdates>());
         services.AddSingleton<IClaudeAllowanceReader, ClaudeAllowanceReader>();
+        services.AddSingleton<IInstallLayout>(sp =>
+            new InstallLayout(sp.GetRequiredService<IFileSystem>(), sp.GetRequiredService<IOptions<SessionInsightsOptions>>(), AppContext.BaseDirectory));
+        services.AddSingleton<IClaudeStatusLineChecker, ClaudeStatusLineChecker>();
+        services.AddHostedService<StatusLineStartupCheck>();
+        services.AddSingleton<IClaudeProtection, ClaudeProtection>();
         services.AddHostedService<SessionIndexWarmer>();
 
         services.AddSingleton<ReportActivityTracker>();

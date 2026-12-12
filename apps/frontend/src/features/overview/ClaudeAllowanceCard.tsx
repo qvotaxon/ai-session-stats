@@ -1,11 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { Gauge, TriangleAlert } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
-import { overviewApi, type ClaudeAllowance } from "@/features/overview/api";
+import { useClaudeAllowance, type ClaudeAllowance } from "@/features/overview/api";
 import { allowanceLevel, formatTenths, remainingTenths } from "@/features/overview/metricThresholds";
 import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
 import { formatDateTime } from "@/lib/format";
@@ -13,13 +12,6 @@ import { formatDateTime } from "@/lib/format";
 type AllowanceWindowValue = NonNullable<ClaudeAllowance["fiveHour"]>;
 
 const STATUS_TEXT = { warning: "Low", destructive: "Very low" } as const;
-
-const useClaudeAllowance = () =>
-  useQuery({
-    queryKey: ["claude", "allowance"],
-    queryFn: ({ signal }) => overviewApi.claudeAllowance(signal),
-    refetchInterval: 15_000,
-  });
 
 const AllowanceWindow = ({ label, value }: { label: string; value: AllowanceWindowValue }) => {
   const remaining = remainingTenths(value.usedPercentage);

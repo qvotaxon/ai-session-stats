@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Abstractions;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -15,6 +17,7 @@ using Serilog;
 using SessionInsights.Application;
 using SessionInsights.Application.Common;
 using SessionInsights.Infrastructure;
+using SessionInsights.Infrastructure.Claude;
 using SessionInsights.Infrastructure.Security;
 using SessionInsights.ServiceDefaults;
 using SessionInsights.Web.Middleware;
@@ -26,6 +29,13 @@ var builder = WebApplication.CreateBuilder(args);
 // Composition root: the only place that reads IConfiguration. Everything else receives IOptions<SessionInsightsOptions>.
 var bootstrap = new SessionInsightsOptions();
 builder.Configuration.GetSection(SessionInsightsOptions.SectionName).Bind(bootstrap);
+
+// One-shot mode for the uninstaller: no web host, no logger, just the removal and an exit code.
+if (args.Contains(ClaudeProtectionCommand.Flag))
+{
+    return ClaudeProtectionCommand.Run(new FileSystem(), bootstrap, System.AppContext.BaseDirectory, System.Console.Out);
+}
+
 builder.Services.Configure<SessionInsightsOptions>(builder.Configuration.GetSection(SessionInsightsOptions.SectionName));
 builder.Services.AddOptions<SessionInsightsOptions>()
     .Validate(o => o.HasValidHarnessNames(), "HarnessPluginName and HarnessMarketplace must start with a letter or digit and contain only letters, digits, '.', '_' or '-'.")
@@ -52,6 +62,9 @@ builder.Host.UseSerilog((context, services, logger) => logger
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, bootstrap.Port));
 
 builder.AddServiceDefaults();
+builder.Services.AddSingleton(new StatusLineExpectation(
+    typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(a => a.Key == "StatusLineScriptSha256").Value ?? string.Empty));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddControllers();
@@ -117,6 +130,7 @@ app.MapFallback(context =>
 });
 
 app.Run();
+return 0;
 
 static string? ResolveStaticFilesPath(string? configured, IHostEnvironment environment)
 {

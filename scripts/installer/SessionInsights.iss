@@ -71,7 +71,8 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if RunScript('uninstall-task.ps1', '-InstallPath "' + ExpandConstant('{app}') + '"') <> 0 then
+  // -KeepClaudeProtection: this is an install over an existing one, not an uninstall, so the user's Claude Code deny rules stay.
+  if RunScript('uninstall-task.ps1', '-InstallPath "' + ExpandConstant('{app}') + '" -KeepClaudeProtection') <> 0 then
     Result := 'The running Session Insights could not be stopped. Close it and run Setup again.';
 end;
 

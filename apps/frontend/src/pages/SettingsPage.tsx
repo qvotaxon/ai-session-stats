@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { KeyboardCard } from "@/features/settings/components/KeyboardCard";
 import { NotificationsCard } from "@/features/settings/components/NotificationsCard";
+import { ProtectionCard } from "@/features/settings/components/ProtectionCard";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
 import { TerminalCard } from "@/features/settings/components/TerminalCard";
 
@@ -14,6 +15,7 @@ const SettingsPage = () => (
       <TerminalCard />
       <NotificationsCard />
       <KeyboardCard />
+      <ProtectionCard />
       <SettingsCard title="About and diagnostics">
         <SettingsRow title="Release history" description="What changed in each version, included with this build.">
           <Button variant="outline" asChild>

@@ -72,8 +72,21 @@ const claudeAllowanceSchema = z.object({
   message: z.string().nullable(),
 });
 
+const claudeStatusLineSchema = z.object({
+  status: z.enum([
+    "ok",
+    "scriptChanged",
+    "statusLineMissing",
+    "statusLineDifferent",
+    "settingsUnreadable",
+    "notInstalled",
+  ]),
+  message: z.string().nullable(),
+});
+
 export type Overview = z.infer<typeof overviewSchema>;
 export type ClaudeAllowance = z.infer<typeof claudeAllowanceSchema>;
+export type ClaudeStatusLineCheck = z.infer<typeof claudeStatusLineSchema>;
 
 export const overviewApi = {
   async get(signal?: AbortSignal) {
@@ -88,6 +101,10 @@ export const overviewApi = {
     const { data } = await apiClient.get<unknown>("/claude/allowance", { signal });
     return claudeAllowanceSchema.parse(data);
   },
+  async claudeStatusLine(signal?: AbortSignal) {
+    const { data } = await apiClient.get<unknown>("/claude/statusline", { signal });
+    return claudeStatusLineSchema.parse(data);
+  },
   async updates(signal?: AbortSignal) {
     const { data } = await apiClient.get<unknown>("/harness/updates", { signal });
     return z.array(harnessUpdateSchema).parse(data);
@@ -100,6 +117,13 @@ export const overviewApi = {
     await apiClient.post("/harness/updates/check");
   },
 };
+
+export const useClaudeAllowance = () =>
+  useQuery({
+    queryKey: ["claude", "allowance"],
+    queryFn: ({ signal }) => overviewApi.claudeAllowance(signal),
+    refetchInterval: 15_000,
+  });
 
 export const useHarnessUpdates = () =>
   useQuery({

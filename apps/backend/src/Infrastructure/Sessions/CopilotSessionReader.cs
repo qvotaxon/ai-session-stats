@@ -160,7 +160,8 @@ internal sealed class CopilotSessionReader(
 
                         break;
 
-                    case "assistant.turn_start" when !inWindow:
+                    // The main agent's turns only: a turn with an agentId belongs to a subagent.
+                    case "assistant.turn_start" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")):
                         acc.AssistantTurns++;
                         break;
 

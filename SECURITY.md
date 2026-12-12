@@ -30,7 +30,7 @@ In scope:
 - the backend API and its loopback access control;
 - handling of the local access token;
 - handling of local files the tool reads, writes or deletes;
-- the opt-in that writes fixed `Edit` deny rules into `permissions.deny` of the user's own Claude Code settings, and their removal at uninstall ([ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md)): a write of anything other than the three rules, a write without the user's confirmation, a removal of anything other than the three exact rule strings, or a copy of the settings left behind other than the best-effort temp file that the ADR describes;
+- the opt-in that writes fixed `Edit` deny rules into `permissions.deny` of the user's own Claude Code settings, and their removal at uninstall ([ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md)): a write of anything other than the three rules, a write without the user's confirmation, a removal of anything other than the three exact rule strings and the empty `deny` list or `permissions` object they leave, or a copy of the settings left behind other than the best-effort temp file that the ADR describes;
 - the drift check, which reads only the `statusLine` key of that file and compares the installed `claude-statusline.ps1` with the hash of the release ([ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md));
 - the installer and tray scripts;
 - the update mechanism;

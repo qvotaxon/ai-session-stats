@@ -211,6 +211,23 @@ public sealed class ClaudeSessionReaderTests
 
         session.UserTurns.ShouldBe(2);
         session.SkillPrompts.Select(p => p.Text).ShouldBe(["Add a login page", "Run the tests"]);
+        session.Interruptions.ShouldBe(2, "the two markers of the main file count; the two of the subagent file do not");
+    }
+
+    [Fact]
+    public void Parse_counts_an_interrupt_after_a_refused_tool_as_both()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "Add a login page"),
+            Assistant(1, "m1", """{"type":"tool_use","id":"t1","name":"Bash"}"""),
+            $$$"""{"type":"user","timestamp":"{{{Ts(2)}}}","permissionDecision":{"decision":"reject","source":"user_reject"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true}]}}""",
+            Blocks(3, InterruptForm2));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "Bash", 1)]);
+        session.Interruptions.ShouldBe(1);
     }
 
     [Fact]

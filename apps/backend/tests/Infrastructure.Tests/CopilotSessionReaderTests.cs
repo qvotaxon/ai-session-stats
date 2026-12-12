@@ -318,6 +318,42 @@ public sealed class CopilotSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_user_aborts_as_interruptions()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("abort", Ts(2), """{"reason":"user_initiated"}"""),
+            Json("abort", Ts(3), """{"reason":"user_abort"}"""),
+            Json("abort", Ts(4), """{"reason":"other"}"""),
+            // synthetic: kills M18
+            Json("abort", Ts(5), """{"reason":"user_initiated"}""", "agent-z"),
+            Json("abort", Ts(6), "{}"),
+            Json("user.message", Ts(7), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("abort", Ts(8), """{"reason":"user_initiated"}"""));
+
+        Reader().Parse(group, Now)!.Interruptions.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Parse_counts_an_abort_after_a_rejected_tool_as_both()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(2, 1), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""),
+            Json("abort", Ts(3), """{"reason":"user_initiated"}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "powershell", 1)]);
+        session.Interruptions.ShouldBe(1);
+    }
+
+    [Fact]
     public void Parse_takes_the_title_and_fork_flag_from_human_messages_only()
     {
         var titled = Path.Combine(Path.GetTempPath(), "copilot-a", "events.jsonl");

@@ -188,6 +188,75 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_only_human_prompts_as_user_turns()
+    {
+        var id = NewId();
+        var root = Path.Combine(Path.GetTempPath(), "claude");
+        var main = Path.Combine(root, $"{id}.jsonl");
+        var subagent = Path.Combine(root, id, "subagents", "agent-1.jsonl");
+        WriteLines(fs, main, [
+            User(0, "Add a login page"),
+            Plain(1, "Summary of earlier work", CompactSummary),
+            Blocks(2, InterruptForm1),
+            Blocks(3, InterruptForm2),
+            Plain(4, SlashWrapper),
+            Plain(5, "<command-message>clear</command-message><command-name>/clear</command-name>", HumanOrigin),
+            Plain(6, "<local-command-stdout>ok</local-command-stdout>"),
+            // synthetic: kills M24
+            Plain(7, "<bash-stdout>done</bash-stdout>"),
+            Plain(8, "Run the tests", Headless)]);
+        WriteLines(fs, subagent, [Blocks(9, InterruptForm1), Blocks(10, InterruptForm2)]);
+
+        var session = Reader().Parse(new SessionFileGroup(id, "", [main, subagent]), Now)!;
+
+        session.UserTurns.ShouldBe(2);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Add a login page", "Run the tests"]);
+    }
+
+    [Fact]
+    public void Parse_flags_a_headless_report_fork_followed_by_non_prompt_rows()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "Add a login page", extra: Cli),
+            Plain(1, ReportConstants.Prompt, Headless),
+            Blocks(2, InterruptForm1),
+            Plain(3, "Summary of earlier work", CompactSummary),
+            Plain(4, SlashWrapper));
+
+        Reader().Parse(group, Now)!.LooksLikeReportFork.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("compaction summary")]
+    [InlineData("interrupt marker")]
+    public void Parse_flags_a_report_fork_whose_first_row_is_not_a_prompt(string leadingRow)
+    {
+        var leading = leadingRow == "compaction summary"
+            ? Plain(0, "Summary of earlier work", CompactSummary)
+            : Blocks(0, InterruptForm1);
+        var group = Write(NewId(), leading, User(1, ReportConstants.Prompt, extra: Cli), Assistant(2, "m1"));
+
+        Reader().Parse(group, Now)!.LooksLikeReportFork.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Parse_does_not_take_the_title_from_a_compaction_summary()
+    {
+        var group = Write(NewId(), Plain(0, "Summary of earlier work", CompactSummary), User(1, "Plan the release"), Assistant(2, "m1"));
+
+        Reader().Parse(group, Now)!.Title.ShouldBe("Plan the release");
+    }
+
+    [Fact]
+    public void Parse_does_not_take_the_title_from_an_interrupt_marker()
+    {
+        var group = Write(NewId(), Blocks(0, InterruptForm1), User(1, "Plan the release"), Assistant(2, "m1"));
+
+        Reader().Parse(group, Now)!.Title.ShouldBe("Plan the release");
+    }
+
+    [Fact]
     public void Parse_flags_a_report_fork_by_first_human_message()
     {
         var id = NewId();

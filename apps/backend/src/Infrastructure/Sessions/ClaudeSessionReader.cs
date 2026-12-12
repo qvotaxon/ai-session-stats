@@ -82,7 +82,7 @@ internal sealed class ClaudeSessionReader(
         var acc = new SessionAccumulator();
         var skillPrompts = new List<SkillPrompt>();
         var messages = new Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)>(StringComparer.Ordinal);
-        var toolUses = new Dictionary<string, (string Name, DateTimeOffset? At)>(StringComparer.Ordinal);
+        var toolUses = new Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)>(StringComparer.Ordinal);
         var seenResults = new HashSet<string>(StringComparer.Ordinal);
 
         string? cwd = null, aiTitle = null, customTitle = null, recap = null, firstHuman = null, firstTitleSource = null, lastHuman = null, lastHumanEntrypoint = null;
@@ -95,7 +95,7 @@ internal sealed class ClaudeSessionReader(
         for (var i = 0; i < group.Files.Count; i++)
         {
             var isMainFile = i == 0;
-            DateTimeOffset? firstAt = null;
+            DateTimeOffset? firstAt = null, fileLastAt = null;
             using var stream = fs.File.OpenRead(group.Files[i]);
             foreach (var doc in JsonLines.Read(stream, WantsLine))
             {
@@ -106,6 +106,11 @@ internal sealed class ClaudeSessionReader(
                     acc.Seen(at);
                     firstAt ??= at;
 
+                    // A row without a timestamp takes the time of the row before it in the same file.
+                    var rowAt = at ?? fileLastAt;
+                    fileLastAt = rowAt;
+                    var inReportTurn = reportTurns.Contains(isMainFile, rowAt);
+
                     switch (root.Str("type"))
                     {
                         case "user":
@@ -114,7 +119,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, reportTurns, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
+                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, reportTurns, inReportTurn, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
                             break;
 
                         case "assistant":
@@ -123,11 +128,11 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleAssistant(root, at, isMainFile, reportTurns.Contains(isMainFile, at), acc, messages, toolUses);
+                            HandleAssistant(root, at, isMainFile, inReportTurn, acc, messages, toolUses);
                             break;
 
-                        case "attachment" when reportTurns.Contains(isMainFile, at):
-                        case "system" when root.Str("subtype") == "stop_hook_summary" && reportTurns.Contains(isMainFile, at):
+                        case "attachment" when inReportTurn:
+                        case "system" when root.Str("subtype") == "stop_hook_summary" && inReportTurn:
                             break;
 
                         case "attachment":
@@ -177,10 +182,15 @@ internal sealed class ClaudeSessionReader(
                             apiDuration = root.Num("totalAPIDuration");
                             break;
                     }
+
+                    if (isMainFile)
+                    {
+                        reportTurns.Seen(at);
+                    }
                 }
             }
 
-            if (!isMainFile && reportTurns.Contains(isMainFile, firstAt))
+            if (!isMainFile && reportTurns.Contains(false, firstAt))
             {
                 reportSubagentFiles++;
             }
@@ -336,10 +346,11 @@ internal sealed class ClaudeSessionReader(
         DateTimeOffset? at,
         bool isMainFile,
         SessionAccumulator acc,
-        Dictionary<string, (string Name, DateTimeOffset? At)> toolUses,
+        Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> toolUses,
         HashSet<string> seenResults,
         List<SkillPrompt> skillPrompts,
         ReportTurns reportTurns,
+        bool inReportTurn,
         ref string? firstHuman,
         ref string? firstTitleSource,
         ref string? lastHuman,
@@ -350,7 +361,10 @@ internal sealed class ClaudeSessionReader(
         var content = message.Get("content");
         string? toolNameForDenial = null;
         var hasToolResult = false;
-        var inReportTurn = reportTurns.Contains(isMainFile, at);
+
+        // A tool call belongs to the report turn when the row that started it did, as for Copilot (decided by the start of the
+        // call). A result whose start is unknown falls back to the result row.
+        bool? toolInReportTurn = null;
 
         if (content is { ValueKind: JsonValueKind.Array } blocks)
         {
@@ -371,8 +385,10 @@ internal sealed class ClaudeSessionReader(
                 toolUses.TryGetValue(id, out var use);
                 var name = use.Name ?? "unknown";
                 toolNameForDenial ??= name;
+                var callInReportTurn = use.Name is null ? inReportTurn : use.InReportTurn;
+                toolInReportTurn ??= callInReportTurn;
                 var duration = use.At is { } s && at is { } e ? (long)(e - s).TotalMilliseconds : 0;
-                if (!inReportTurn)
+                if (!callInReportTurn)
                 {
                     acc.Tool(name, b.Bool("is_error") != true, duration, at, isMainFile, use.At);
                 }
@@ -380,7 +396,7 @@ internal sealed class ClaudeSessionReader(
         }
 
         var decision = root.Get("permissionDecision").Str("decision");
-        if (!inReportTurn && ((decision is not null && !decision.Equals("accept", StringComparison.OrdinalIgnoreCase)) || root.Get("toolDenialKind") is not null))
+        if (!(toolInReportTurn ?? inReportTurn) && ((decision is not null && !decision.Equals("accept", StringComparison.OrdinalIgnoreCase)) || root.Get("toolDenialKind") is not null))
         {
             acc.Guard(GuardKind.PermissionDenial, toolNameForDenial ?? "unknown", at);
         }
@@ -457,29 +473,31 @@ internal sealed class ClaudeSessionReader(
     // The report turns of the main transcript. Main-transcript rows are inside a turn while it is open; subagent rows have no
     // marker of their own, so they are inside when their timestamp lies in the time window of a turn (start inclusive, end
     // exclusive, open-ended when the report is the last turn). The main transcript is read first, so the windows are known.
+    // A report prompt or next human prompt without a timestamp takes the last timestamp seen before it in the main transcript:
+    // the window then starts just after it, or ends just after it, so every row with a known time still lies on the right side.
     private sealed class ReportTurns
     {
         private readonly List<Window> windows = [];
         private Window? current;
         private bool isOpen;
+        private DateTimeOffset? lastSeen;
+
+        public void Seen(DateTimeOffset? at) => lastSeen = at ?? lastSeen;
 
         public void Open(DateTimeOffset? at)
         {
             Close(at);
             isOpen = true;
-            if (at is { } start)
-            {
-                current = new Window(start);
-                windows.Add(current);
-            }
+            current = new Window(at ?? lastSeen?.AddTicks(1) ?? DateTimeOffset.MinValue);
+            windows.Add(current);
         }
 
         public void Close(DateTimeOffset? at)
         {
             isOpen = false;
-            if (current is not null && at is not null)
+            if (current is not null)
             {
-                current.End = at;
+                current.End = at ?? lastSeen?.AddTicks(1) ?? current.Start;
             }
 
             current = null;
@@ -505,7 +523,7 @@ internal sealed class ClaudeSessionReader(
         bool inReportTurn,
         SessionAccumulator acc,
         Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)> messages,
-        Dictionary<string, (string Name, DateTimeOffset? At)> toolUses)
+        Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> toolUses)
     {
         var message = root.Get("message");
         var model = message.Str("model");
@@ -526,7 +544,7 @@ internal sealed class ClaudeSessionReader(
             }
         }
 
-        if (inReportTurn || message.Get("content") is not { ValueKind: JsonValueKind.Array } blocks)
+        if (message.Get("content") is not { ValueKind: JsonValueKind.Array } blocks)
         {
             return;
         }
@@ -539,7 +557,8 @@ internal sealed class ClaudeSessionReader(
                 continue;
             }
 
-            if (!toolUses.TryAdd(toolId, (name, at)))
+            // The use is always registered, with the report turn flag of the row that made it, so its result is counted by that flag.
+            if (!toolUses.TryAdd(toolId, (name, at, inReportTurn)) || inReportTurn)
             {
                 continue;
             }

@@ -123,7 +123,7 @@ The response is `Cache-Control: no-store`.
     "items": [{ "kind":"blockedHook|permissionDenial|hookFailure","name":"","count":0 }] },
   "subagents": { "total":0, "byType": [{ "name":"","count":0 }] },
   "skills": [{ "name":"","count":0 }],
-  "turns": { "user":0, "assistant":0 },
+  "turns": { "user":0, "assistant":0, "interruptions":0 },
   "api": { "requestCount":0, "totalApiDurationMs":0 },
   "cost": { "premiumRequests": 0, "nanoAiu": 0 },
   "codeChanges": { "linesAdded":0, "linesRemoved":0, "filesModified":0 },

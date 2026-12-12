@@ -198,7 +198,7 @@ unreadable or different is `scriptChanged`, which is reported before the setting
   "notes": ["string"]
 }
 ```
-`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token and request counts. For Claude, only the main transcript is filtered: the tokens, tokens by model and API requests of a subagent started inside a report turn, and an interrupt marker, tool calls and permission denials inside a report turn, still count (see [metrics.md](metrics.md#assistant-turns)). What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
+`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token, request, tool call, hook, guard, subagent, skill and interruption counts, for both CLIs. For Claude a subagent row belongs to the report turn when its timestamp lies in the time window of the turn (see [metrics.md](metrics.md#assistant-turns)); the one difference between the CLIs is where a report turn ends, because a Claude slash command leaves it open and a Copilot `/command` message ends it. What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:
 ```json

@@ -2,10 +2,11 @@
 
 - Status: Findings recorded, with open gaps listed under "What could not be determined"
 - Date: 2026-12-11
+- Updated: 2026-12-12 (#418): two more owner-run Copilot CLI sessions (1.0.124 and 1.0.125) added, covering a plan rejection, the `interactive` plan choice and permission facts. See "Two further owner-run Copilot sessions (2026-12-12)".
 - Issue: qvotaxon/ai-session-stats#249
 - Epic: qvotaxon/ai-session-stats#247
 - Builds on: `docs/investigations/ai-usage-data-inventory.md` (#66)
-- Feeds: #254 (per-prompt timeline) and #256 (live per-session state)
+- Feeds: #254 (per-prompt timeline), #256 (live per-session state), #408
 - Scope: read-only investigation. No product code is changed and nothing is implemented here.
 
 ## Goal
@@ -29,10 +30,10 @@ quoted, and the sample lines further down are synthetic.
 | Claude Code transcripts, first pass | 160 main transcripts and 1,691 subagent transcripts (1,851 files in all), about 246,000 lines. Unless a count says otherwise, counts come from this pass. |
 | Claude Code transcripts, recount | A second pass (after the interactive sessions below were added) covered 163 main and 1,697 subagent files (1,860). It was used for the prompt-chain, ordering and `permissionDecision` counts, which say so. The lines span 2026-10-28 to 2026-12-11. |
 | Claude Code versions seen in the `version` field | 2.1.302, 2.1.322, 2.1.332, 2.1.334, 2.1.335. The CLI installed for the live checks reported 2.1.334. Version 2.1.335 is in the history (one main transcript, 449 conversation lines) although it is newer than the installed CLI; why was not determined. |
-| Copilot CLI session state | 101 sessions (`events.jsonl`), about 189,000 events, from the first pass; the two interactive sessions below are separate. |
-| Copilot CLI versions seen in `session.start` | 1.0.92 to 1.0.121 in the 101-session history, including `unstable` builds and `0.0.0`; the first interactive session records 1.0.121 and the second records 1.0.124. The installed CLI reported 1.0.121 at the first pass and 1.0.124 later. |
+| Copilot CLI session state | 101 sessions (`events.jsonl`), about 189,000 events, from the first pass; the interactive sessions below are separate. A later structure-only count on 2026-12-12 found 105 session folders with an `events.jsonl` (130 folders in the store). Counts marked "later count" come from that pass; all other Copilot counts are first-pass. |
+| Copilot CLI versions seen in `session.start` | 1.0.92 to 1.0.121 in the 101-session history, including `unstable` builds and `0.0.0`; the first interactive session records 1.0.121 and the second records 1.0.124. The installed CLI reported 1.0.121 at the first pass and 1.0.124 later. Two further interactive sessions on 2026-12-12 record 1.0.124 and 1.0.125, so the whole range seen is now 1.0.92 to 1.0.125. |
 | Headless live runs | Three short `claude -p` runs in an empty throw-away repository (plan mode, `ExitPlanMode`, `/compact`). Their transcripts were read for structure only. |
-| Interactive live sessions | One Claude Code session (2.1.334) and two Copilot CLI sessions (`session.start` 1.0.121 and 1.0.124), run by the owner in a throw-away repository with invented prompts, to cover plan approval, plan rejection (Claude Code) or exit without running the plan (Copilot CLI), and manual compaction. No Copilot plan rejection was observed: the "suggest changes" answer was not exercised. Described in "Owner-run interactive sessions" below. |
+| Interactive live sessions | One Claude Code session (2.1.334) and two Copilot CLI sessions (`session.start` 1.0.121 and 1.0.124), run by the owner in a throw-away repository with invented prompts, to cover plan approval, plan rejection (Claude Code) or exit without running the plan (Copilot CLI), and manual compaction. No Copilot plan rejection was observed in these two. Two further Copilot CLI sessions on 2026-12-12 (`session.start` 1.0.124 and 1.0.125, throw-away repository, invented prompts) did show a plan rejection ("Suggest changes") and the `interactive` choice. Described in "Owner-run interactive sessions" and "Two further owner-run Copilot sessions (2026-12-12)" below. |
 
 Limits that apply to every answer:
 
@@ -403,37 +404,70 @@ is `tool.execution_start` to `tool.execution_complete` of that call: median
 79 s, 90th percentile 586 s. Of 239 calls only 158 have a recorded human
 response; the other 81 were not explained.
 
+The call has two argument shapes. A later structure-only count (2026-12-12,
+240 calls over 105 sessions) found 194 calls with the keys `message` and
+`requestedSchema` (an elicitation form), on 1.0.94 to 1.0.124 builds (the
+1.0.125 session has no `ask_user` call), and 46 older calls on a `1.0.92`
+`unstable` build and on `0.0.0` builds: 45 with `question` and `choices` and 1
+with `question` only. The form's `requestedSchema` is an object with a
+`properties` map; a property has `type` and `title`, and a chosen-from-a-list
+property also has an `enum` and a `default`. The answer's `human_response.recorded`
+`response` then has `responseKind == "ask_user"`, `content` (an object keyed by
+the schema's property names), `message` and `requestedSchema`. A free-typed
+answer to the enum property is not stored in a separate field: it lands in the
+same `content` key as a chosen value and can only be told apart because it is
+outside that property's `enum` (observed once, in one 1.0.124 session; both
+that and the shape split are structure counts, not a claim about how often it
+happens). In that session, `ask_user` start to `human_response.recorded` took
+44.2 s.
+
 **Plan mode.** The 101-session history has none: there is no plan-related tool
 among its 20,906 tool starts and `user.message.data.agentMode` is only ever
-`interactive` (46 rows). The Copilot CLI versions of the owner-run sessions
-(`session.start` 1.0.121 and 1.0.124) do have a plan mode, and the sessions
+`interactive` (46 rows). The Copilot CLI versions of the four owner-run sessions
+(`session.start` 1.0.121 and 1.0.124 on 2026-12-11, 1.0.124 and 1.0.125 on
+2026-12-12) do have a plan mode, and the sessions
 record it (below): `session.mode_changed`
 events (`previousMode`, `newMode` of `interactive`, `plan` or `autopilot`),
 `user.message` with `agentMode == "plan"`, an `exit_plan_mode` tool call, and a
 `human_response.recorded` event whose `response` has `responseKind ==
-"exit_plan_mode"`, `approved`, `selectedAction`, `autoApproveEdits`.
+"exit_plan_mode"`, `approved`, and, per answer, `selectedAction` and
+`autoApproveEdits` or `feedback` (see the table). The four sessions hold five
+such responses, all with the same `actions` list and `recommendedAction`.
 
-- `selectedAction` is the field that says which way the plan review was
-  answered. The `actions` list in the response held `autopilot`, `interactive`
-  and `exit_only` in both sessions. Observed values: `autopilot` (plan approved,
-  mode changes `plan` to `autopilot`, `autoApproveEdits: true`, the agent then
-  executes the plan) and `exit_only` (mode changes `plan` to `interactive`,
-  `autoApproveEdits: false`, the agent does not execute the plan).
-- **`approved` is `true` for `exit_only` too**, so it does not tell exit from
-  approval. Use `selectedAction` for that. Whether `approved` is `false` for a
-  "suggest changes" answer is untested, so this is not shown to be, or not to
-  be, a rejection flag. That `exit_only` is option 3 of the review is an
-  inference (see "What could not be determined").
-- The response had no feedback or comment field in either session (keys:
-  `responseKind`, `summary`, `planContent`, `actions`, `recommendedAction`,
-  `approved`, `selectedAction`, `autoApproveEdits`).
-- Not exercised: `selectedAction == "interactive"` and any "suggest changes"
-  answer. How a "suggest changes" answer would be recorded was not observed.
-  A true plan rejection with feedback is therefore **not tested**, not shown
-  to be unavailable.
+| Answer (as the owner reported it, where known) | `approved` | `selectedAction` | `autoApproveEdits` | Other keys | Mode change | Sessions |
+| --- | --- | --- | --- | --- | --- | --- |
+| Approve and run (autopilot) | `true` | `autopilot` | `true` | | `plan` to `autopilot` | 2 (1.0.121, 1.0.124) |
+| Exit without running | `true` | `exit_only` | `false` | | `plan` to `interactive` | 1 (1.0.124) |
+| Interactive | `true` | `interactive` | `false` | | `plan` to `interactive` | 1 (1.0.125) |
+| Suggest changes (plan rejected) | `false` | absent | absent | `feedback` (a string; its text is never quoted here) | none | 1 (1.0.125) |
+
+- `selectedAction` is the field that says which way an approved plan review was
+  answered. In all five responses the `actions` list was `autopilot`,
+  `interactive`, `exit_only` and `recommendedAction` was `autopilot`. Observed
+  values: `autopilot` (plan approved, mode changes `plan` to `autopilot`,
+  `autoApproveEdits: true`, the agent then executes the plan), `exit_only`
+  (mode changes `plan` to `interactive`, `autoApproveEdits: false`, the agent
+  does not execute the plan) and `interactive` (mode changes `plan` to
+  `interactive`, `autoApproveEdits: false`; seen once, on 1.0.125, so it is
+  an observation on one session, not a general rule). That `exit_only` is
+  option 3 of the review is an inference (see "What could not be determined").
+- **`approved` is `true` for `exit_only` and `interactive` too**, so it does not
+  tell an exit from an approval to run. Use `selectedAction` for that.
+- **A rejected plan** ("Suggest changes", as the owner reported the choice) is
+  recorded as an `exit_plan_mode` response with `approved == false` and a
+  `feedback` key, **without** `selectedAction` and **without**
+  `autoApproveEdits`. No `session.mode_changed` follows (the mode stays
+  `plan`), and the tool call still completes with `success == true`, so a
+  rejection is not an error result, unlike Claude's `user_reject`. The feedback
+  string was non-empty. This comes from **one session** on 1.0.125; the key set
+  of a rejection on other versions is not verified (see "What could not be
+  determined").
 - Time to answer is `exit_plan_mode` start to `human_response.recorded`:
-  10.4 s (approval, first session) and 581 s (exit without running, second
-  session), both timestamps taken from the file.
+  10.4 s (approval, first session), 581 s (exit without running, second
+  session), 46.05 s (rejection) and 26.05 s (`interactive` answer) in the
+  1.0.125 session, and 179 s (autopilot) in the 1.0.124 session of
+  2026-12-12; all timestamps are taken from the file. The 179 s is not a
+  decision time: see the next section.
 
 **Subagents.** `subagent.started.data.toolCallId` equals a
 `tool.execution_start.data.toolCallId` for all 342 subagents. Child events have
@@ -465,12 +499,49 @@ Requests have `data.permissionRequest.kind` (`read`, `shell`, `mcp`, `write`,
 `permission.completed.data.result.kind` includes `approved`,
 `approved-for-location`, `denied-interactively-by-user`, `cancelled`. Tool
 execution time is separate (`tool.execution_start` to `_complete`), so blocked
-time and execution time can be told apart. The 8 events without
-`decisionSource` look like an older format and should be treated as unknown.
+time and execution time can be told apart.
+
+A later structure-only count (2026-12-12, 105 sessions) found more values and
+corrects the reading of the rows without `decisionSource`:
+
+- `decisionSource == "unattended_fallback"` is on 4 completions now (the table
+  above has the 2 of the first pass). Three have `result.kind ==
+  "denied-no-approval-rule-and-could-not-request-from-user"` (two on 1.0.124,
+  one on 1.0.117) and the tool call that follows ends with `success == false`
+  and `error.code == "denied"` (a human refusal records `rejected`, see the
+  first interactive session). The fourth (1.0.103) has `result.kind ==
+  "denied-interactively-by-user"` with the same source and also a `denied`
+  error code; that one is still unexplained. So the kind that was
+  not explained before is explained for the 1.0.117 row (same kind, source and
+  code, although that request was made in `interactive` mode) but not for the
+  1.0.103 row.
+- In `autopilot` mode a permission request that would prompt is denied
+  without a prompt: the two requests in the 2026-12-12 autopilot session were
+  completed 0.002 s after they were requested, with `unattended_fallback`
+  (the 1.0.117 row took 0.003 s and the 1.0.103 row 0.012 s, which is where the
+  0.01 s in the table comes from). Permission requests therefore never wait for a
+  human in autopilot (two requests in one session, so this is a sample).
+- **A missing `decisionSource` is not always an older format.** After an
+  `abort` the open request is completed with `result.kind == "cancelled"`,
+  `result.reason == "Session aborted"` and **no** `decisionSource`. Three such
+  rows exist: two on 1.0.97 and one on 1.0.125. Two of them (one on 1.0.97, the
+  one on 1.0.125) have an `abort` event with `reason == "user_initiated"`
+  between request and completion; the third, on 1.0.97, has no `abort` event in
+  between (cause not determined). The tool start belonging to the aborted
+  request never completes: the one open `create` call in the 1.0.125 session
+  is exactly that. An open `tool.execution_start` after an `abort` is a call
+  that was cut off, **not** a call that is waiting, and must not be read as
+  waiting. The other 6 completions without `decisionSource` are `approved` on
+  `0.0.0` builds, where `permissionMode` is also absent on the request; only
+  those 6 still fit an older or different format. All 9 rows should be treated
+  as unknown by `decisionSource`, and told apart by `result.kind`.
+- In the `abort` case the request-to-completion time is the time until the
+  user pressed the abort key (2.3 s in the 1.0.125 session), not a decision
+  time.
 
 ### Q6 (Copilot). Stability across the versions seen
 
-Field presence changes a lot between 1.0.92 and 1.0.121 in the 101-session history (the second interactive session adds 1.0.124, so the whole range seen is 1.0.92 to 1.0.124):
+Field presence changes a lot between 1.0.92 and 1.0.121 in the 101-session history (the interactive sessions add 1.0.124 and 1.0.125, so the whole range seen is 1.0.92 to 1.0.125):
 
 | Signal | Versions where it was seen |
 | --- | --- |
@@ -479,7 +550,9 @@ Field presence changes a lot between 1.0.92 and 1.0.121 in the 101-session histo
 | `model.*` events with `ttftMs` and `responseUsage` | 1.0.94 to 1.0.105 only |
 | `external_tool.*` | up to 1.0.108 |
 | `data.delivery` on `user.message` | present on all 1,232 human prompt rows; absent on 124 of the 365 non-human rows |
-| `decisionSource` | absent on 8 of 239 completions |
+| `decisionSource` | absent on 8 of 239 completions (first pass); 9 of 243 in a later count, 3 of them `cancelled` after an abort (see Q4), 6 `approved` on `0.0.0` builds |
+| `ask_user` arguments | `question` + `choices` (and once `question` only) on a 1.0.92 `unstable` build and `0.0.0` builds; `message` + `requestedSchema` from 1.0.94 to 1.0.124 (later count) |
+| `exit_plan_mode` response | seen on 1.0.121, 1.0.124 and 1.0.125 only; the key set per answer is in the Plan mode table and rests on 1 to 2 sessions per row |
 
 Needs a version guard: all of the above. The `usage_record` event is the most
 consistent token source (10,797 events across the range).
@@ -489,7 +562,8 @@ consistent token source (10,797 events across the range).
 To close the gaps the headless runs could not, the owner ran one session per
 CLI in a throw-away repository with invented prompts (Claude Code 2.1.334 and
 Copilot CLI, 2026-12-11), followed by a second Copilot session to cover the
-plan-review options. The owner reported Claude Code 2.1.334 and Copilot CLI
+plan-review options. Two more Copilot sessions on 2026-12-12 are described in
+the next section. The owner reported Claude Code 2.1.334 and Copilot CLI
 1.0.124. The file of the first Copilot session records `session.start`
 1.0.121, and the second records 1.0.124.
 
@@ -559,9 +633,103 @@ Copilot CLI, in file order:
 
 What this does not prove: a single session shows what is recorded, not that it
 is recorded the same way every time. Claude plan approval, rejection and manual
-compaction each come from one Claude session; Copilot plan mode comes from two
-sessions and Copilot manual compaction from one of them. Whether a Claude plan rejection with
+compaction each come from one Claude session; Copilot plan mode comes from four
+sessions (two of them in the next section) and Copilot manual compaction from
+one of them. Whether a Claude plan rejection with
 typed feedback differs from one without was not tested.
+
+## Two further owner-run Copilot sessions (2026-12-12)
+
+The owner ran two more interactive Copilot CLI sessions in a throw-away
+repository with invented prompts (`session.start` 1.0.124 and 1.0.125), to cover
+the plan-review answers the first two did not. The two files were found by
+version and start time. Only structure was read: key names, enum values from the
+CLI's fixed vocabularies, counts, order and durations. No prompt, answer, plan
+text or feedback text was read or is quoted, and `edit-survival-pending.json`
+(which holds edit before and after text) was not opened. Times are the files'
+own timestamps. Which choice the owner made in each prompt is the owner's
+report where it is mentioned; the file shows the recorded values.
+
+**Feedback session (1.0.125), in file order:**
+
+| Step | Evidence in the file | Time |
+| --- | --- | --- |
+| Plan mode on | `session.mode_changed` `interactive` to `plan`; `user.message` with `agentMode == "plan"`, `delivery == "idle"` | |
+| First plan | the agent creates the plan file, then an `exit_plan_mode` call (arguments `summary`, `recommendedAction`) | |
+| Plan rejected ("Suggest changes") | `human_response.recorded` with `approved == false` and `feedback`; no `selectedAction`, no `autoApproveEdits`; no `session.mode_changed`; the tool call completes with `success == true` | 46.05 s from call start |
+| Agent works again | a new `assistant.turn_start` (same `interactionId`, a new `turnId`) with no new `user.message`; the agent edits the same plan file | 16.7 s from the rejection to the next `exit_plan_mode` call |
+| Revised plan | a second `exit_plan_mode` call with its own `toolCallId` and its own `requestId` | |
+| `interactive` chosen | `session.mode_changed` `plan` to `interactive` (written 3 ms before the response), then `human_response.recorded` with `approved == true`, `selectedAction == "interactive"`, `autoApproveEdits == false` | 26.05 s from call start |
+| Permission asked, then abort | `permission.requested` (`kind: write`, `agentMode: interactive`, `permissionMode: manual`); 2.3 s later an `abort` with `reason == "user_initiated"`, and `permission.completed` with `result.kind == "cancelled"`, `result.reason == "Session aborted"`, no `decisionSource` | 2.3 s |
+| Exit | the tool start of the write never completes; `session.shutdown` about 7 s after the abort | |
+
+**Autopilot session (1.0.124), in file order:**
+
+| Step | Evidence in the file | Time |
+| --- | --- | --- |
+| Plan mode on | `session.mode_changed` `interactive` to `plan`; `user.message` with `agentMode == "plan"` | |
+| Question | `ask_user` call with `message` and `requestedSchema`; `human_response.recorded` with `responseKind == "ask_user"`. The answer was typed, so it sits in the enum property's key but outside its `enum` | 44.2 s |
+| Plan | the agent creates the plan file, then an `exit_plan_mode` call | |
+| Autopilot approved | `human_response.recorded` with `approved == true`, `selectedAction == "autopilot"`, `autoApproveEdits == true`; `session.mode_changed` `plan` to `autopilot` | 179.3 s from call start |
+| Writes in autopilot | two `permission.requested` (`kind: write`, `agentMode: autopilot`, `permissionMode: manual`); each completed 0.002 s later with `result.kind == "denied-no-approval-rule-and-could-not-request-from-user"` and `decisionSource == "unattended_fallback"`; each tool call ends `success == false` with `error.code == "denied"` | 0.002 s each |
+| End | `session.task_complete` (`success == true`), then `session.shutdown` | |
+
+What these two sessions add (each point rests on these two sessions unless it
+says otherwise):
+
+- **A revised plan is linked to the first only by order and context.** The
+  second `exit_plan_mode` call has its own `toolCallId` and `requestId` and a
+  different `turnId`; the `interactionId` is the same in both turns, and both
+  plan versions are in the same plan file (the plan is written once and then
+  edited). No field in the second call or in its response points back to the
+  first.
+- **The autopilot wait is not a decision time.** The 179.3 s covers the whole
+  `exit_plan_mode` call. Choosing autopilot is reported to open an
+  "Enable autopilot mode" submenu inside the same call; the file shows only one
+  long call and then the response. The chosen submenu entry is not recorded as
+  such. It is visible only indirectly: later `permission.requested` events
+  carry `permissionMode` and `assistedApprovalAssessment` (keys `status` and
+  `reason`; here `permissionMode == "manual"`, `status == "not-run"` and
+  `reason == "inactive"`). With one session, what these values would be for
+  other submenu entries is not known. The submenu itself comes from the
+  reviewer's profile of the CLI's behaviour; it was neither read from the file
+  nor re-checked in the CLI code here.
+- **`assistant.turn_start.agentMode` stays stale after a mode change.** In both
+  sessions every `turn_start` says `plan`, also after `plan` to `interactive`
+  and `plan` to `autopilot`, while `permission.requested.agentMode` shows the new
+  mode. Read the live mode from the last `session.mode_changed`.
+- **Permission requests do not wait in autopilot.** A request that would prompt
+  is denied in 0.002 s with no prompt (two requests, one session). See Q4
+  (Copilot) for the result kind and the abort case.
+- **After an abort, nothing completes.** `permission.completed` is written with
+  `cancelled` and no `decisionSource`, and the tool start of that request never
+  gets a `tool.execution_complete`.
+
+## What this means for #254 (detecting that a session waits for input)
+
+Copilot, from the structure above (a pointer for #254, not a design):
+
+- A session waits while an `ask_user` or `exit_plan_mode` call has started and
+  its `human_response.recorded` has not arrived yet. The window ends at that
+  event, not at `tool.execution_complete` (they are a few milliseconds apart).
+- An approval has `selectedAction` (all four approvals seen) and, in all four, a
+  mode change. A rejection has `approved == false` plus `feedback` and no mode
+  change. Four approvals and one rejection is a small sample.
+- After a rejection the agent works again (16.7 s seen, once) and a new
+  `exit_plan_mode` call opens a new waiting window.
+- Permission requests do not wait in autopilot (denied in 0.002 s). In
+  `manual` and `interactive` mode they do wait, from `permission.requested` to
+  `permission.completed` (Q4).
+- After an `abort`, an open `tool.execution_start` is not a wait: it never
+  completes. Treat the `abort` as closing the open windows.
+- A newer `input-request-journal` folder exists in the session folder of 1 of
+  the 130 session folders in the store (105 of them hold an `events.jsonl`), in
+  the 1.0.124 session of 2026-12-12; it holds one small JSON file, which was not
+  opened because it may hold input text. That session ended normally with every
+  call complete, so the folder's presence alone does not mean a session
+  is waiting; what the file holds was not determined.
+- The live mode of a session is the last `session.mode_changed`
+  (`assistant.turn_start.agentMode` is stale).
 
 ## Field map (abridged, structure only)
 
@@ -641,7 +809,9 @@ Copilot, human prompt, usage record and permission pair:
 {"type":"abort","id":"e-5","data":{"reason":"user_initiated"}}
 ```
 
-Copilot, plan mode and manual compaction (synthetic):
+Copilot, plan mode (approval, exit, a rejection, `interactive`), two permission
+results and manual compaction (synthetic; ids and the `<text removed>` marker
+are invented):
 
 ```json
 {"type":"session.mode_changed","id":"e-6","data":{"previousMode":"interactive","newMode":"plan"}}
@@ -652,6 +822,16 @@ Copilot, plan mode and manual compaction (synthetic):
  "response":{"responseKind":"exit_plan_mode","actions":["autopilot","interactive","exit_only"],
   "approved":true,"selectedAction":"exit_only","autoApproveEdits":false}}}
 {"type":"session.mode_changed","id":"e-11","data":{"previousMode":"plan","newMode":"interactive"}}
+{"type":"human_response.recorded","id":"e-12","data":{"requestId":"r-4","toolCallId":"tc-4","actor":"human_response",
+ "response":{"responseKind":"exit_plan_mode","actions":["autopilot","interactive","exit_only"],
+  "approved":false,"feedback":"<text removed>"}}}
+{"type":"human_response.recorded","id":"e-13","data":{"requestId":"r-5","toolCallId":"tc-5","actor":"human_response",
+ "response":{"responseKind":"exit_plan_mode","actions":["autopilot","interactive","exit_only"],
+  "approved":true,"selectedAction":"interactive","autoApproveEdits":false}}}
+{"type":"permission.completed","id":"e-14","data":{"requestId":"r-6","toolCallId":"tc-6",
+ "result":{"kind":"denied-no-approval-rule-and-could-not-request-from-user"},"decisionSource":"unattended_fallback"}}
+{"type":"permission.completed","id":"e-15","data":{"requestId":"r-7","toolCallId":"tc-7",
+ "result":{"kind":"cancelled","reason":"Session aborted"}}}
 {"type":"session.compaction_complete","id":"e-9","data":{"trigger":"manual","outcome":"applied","success":true,
  "preCompactionTokens":40000,"postCompactionTokens":36000}}
 ```
@@ -661,26 +841,30 @@ Copilot, plan mode and manual compaction (synthetic):
 | # | Question | Claude | Copilot |
 | --- | --- | --- | --- |
 | 1 | Prompt start, first request, context size | Yes: `user` row with `origin.kind == "human"` and the rules above; first `assistant` in the `parentUuid` chain; input + cache read + cache write | Yes: `user.message` with no `agentId` or `source`; first `session.usage_record` after it; `inputTokens` probably includes cache read |
-| 2 | Compaction, interrupt, question, plan mode | Compaction (`trigger` auto or manual), interrupt, question (`AskUserQuestion`): yes. Plan approval and rejection: both visible on the `ExitPlanMode` result (`user_temporary` against `user_reject`), from one interactive session | Compaction (`trigger` threshold or manual), interrupt (`abort`), question (`ask_user`): yes. Plan mode exists; approval (`selectedAction: autopilot`) and exit without running (`exit_only`, `approved` still true) are visible in `human_response.recorded` plus the mode change. No Copilot plan rejection was observed: a "suggest changes" answer was not exercised |
+| 2 | Compaction, interrupt, question, plan mode | Compaction (`trigger` auto or manual), interrupt, question (`AskUserQuestion`): yes. Plan approval and rejection: both visible on the `ExitPlanMode` result (`user_temporary` against `user_reject`), from one interactive session | Compaction (`trigger` threshold or manual), interrupt (`abort`), question (`ask_user`): yes. Plan mode exists; approval (`selectedAction` `autopilot` or `interactive`) and exit without running (`exit_only`) all have `approved` true and are visible in `human_response.recorded` plus the mode change. A rejection ("Suggest changes") is `approved` false plus `feedback`, with no `selectedAction` and no mode change (one session, 1.0.125) |
 | 3 | Subagents | Timestamps present, order not guaranteed; tie by `toolUseResult.agentId` and `promptId` | Same file; tie by `toolCallId` and `parentId`; order nearly sorted |
 | 4 | Blocked time | Not separable; upper bound only; #78 sources untested | Yes: request to completion, split by `decisionSource` |
 | 5 | Copilot | n/a | see above |
-| 6 | Version stability | Mostly stable on 2.1.302 to 2.1.335, with exceptions: `sentAtMs`, `turnPromptId` and `interruptedMessageId` are not stable, and the compaction fields were seen in only 2 of the 5 versions (3 samples too small to show absence); older versions untested | Large drift 1.0.92 to 1.0.124; guard everything |
+| 6 | Version stability | Mostly stable on 2.1.302 to 2.1.335, with exceptions: `sentAtMs`, `turnPromptId` and `interruptedMessageId` are not stable, and the compaction fields were seen in only 2 of the 5 versions (3 samples too small to show absence); older versions untested | Large drift 1.0.92 to 1.0.125; guard everything |
 
 ## Signals that are not available
 
 - **Claude: time blocked on a permission prompt**, separate from tool
   execution. Not recorded (Q4).
 - **Copilot: `approved` as a flag that separates exit from approval.**
-  `approved` is true for `exit_only` too, so it does not tell exit apart from
-  approval; `selectedAction` does. Whether `approved` is false for a "suggest
-  changes" answer is untested, so no Copilot plan-refusal signal was observed
-  (a refused shell permission is recorded, see Q5).
-- **Copilot: a "suggest changes" plan answer.** Not tested, so whether it is
-  recorded, and how, is unknown.
+  `approved` is true for `exit_only` and `interactive` too, so it does not tell
+  an exit apart from an approval to run; `selectedAction` does. `approved` is
+  false for the one plan rejection observed (1.0.125), which is a signal, but
+  from one session only.
+- **Copilot: the choice made in the "Enable autopilot mode" submenu.** It
+  waits inside the `exit_plan_mode` call and is recorded nowhere as such; only
+  `permissionMode` and `assistedApprovalAssessment` on later permission
+  requests hint at it.
+- **Copilot: a rejection with an empty `feedback`, and a plan-screen Esc.**
+  Neither was observed (see "What could not be determined").
 - **Plan mode or manual compaction on a larger sample.** Claude: one session
-  for both. Copilot: two sessions for plan mode and one session for manual
-  compaction.
+  for both. Copilot: four sessions for plan mode (one rejection) and one
+  session for manual compaction.
 - **Claude and Copilot: a correction or a clarifying question that is plain
   text.** Needs text classification, which is out of scope (a separate issue).
 - **Claude: per-tool execution duration.** Only `Glob` records it.
@@ -700,9 +884,20 @@ Copilot, plan mode and manual compaction (synthetic):
 - The meaning of `user_abort` against `user_initiated` in Copilot.
 - Anything about Claude 2.0.x or Copilot versions older than 1.0.92.
 - Which plan-review option the owner picked in the second Copilot session
-  (`exit_only` is read; that it is option 3 is inferred), whether the
+  (`exit_only` is read; that it is option 3 is inferred), and whether the
   owner's "reject a plan" step in the first Copilot session was the shell
-  permission refusal, and how a "suggest changes" answer is recorded.
+  permission refusal.
+- Still open after the 2026-12-12 sessions: how an Esc on the plan screen is
+  recorded (not observed); `autopilot_fleet`, which the reviewer found defined
+  in the CLI bundle (from the CLI code, not from a session file; not re-checked
+  here) but which no recorded `actions` list ever offered (all five lists
+  held the same three values); a rejection with an empty `feedback` (the one
+  observed was non-empty); whether the key sets of a rejection and of the
+  `interactive` answer hold across versions (each is one session, on 1.0.125);
+  which entry of the "Enable autopilot mode" submenu was chosen; and the cause
+  of the 1.0.97 `cancelled` row without an `abort` event, of the 1.0.103
+  `unattended_fallback` row with `denied-interactively-by-user`, and what the
+  `input-request-journal` file holds.
 - Whether the second Claude plan approval was an extra step or part of the
   owner's "reject" step (the file shows approve, reject, question, approve,
   compact).
@@ -721,4 +916,4 @@ Copilot, plan mode and manual compaction (synthetic):
 Only structure, counts and time differences were taken from the author's own
 session files, under ADR-0017. No prompt, response or tool text, path, name or
 identifier from a real session is in this document or in the pull request. The
-throw-away headless runs and the owner-run interactive sessions used a throw-away repository and invented prompts; only structure was recorded from them.
+throw-away headless runs and the owner-run interactive sessions used a throw-away repository and invented prompts; only structure was recorded from them. For the two sessions of 2026-12-12 and the later recounts, only key names, enum values from the CLI's fixed vocabularies, counts, order and durations were read, no session id, time or path is recorded here, and the file that holds edit before and after text was not opened.

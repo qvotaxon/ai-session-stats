@@ -154,7 +154,10 @@ function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $L
         }
         $finished = $handle.IsCompleted
         $output = @()
-        if ($finished) { $output = @($poll.EndInvoke($handle)) } else { $poll.Stop() }
+        if ($finished) {
+            # A runspace that stops on an error makes EndInvoke throw; that poll gave no result, which is unknown.
+            try { $output = @($poll.EndInvoke($handle)) } catch { $output = @() }
+        } else { $poll.Stop() }
         $stray = if ($Listen) { $server.Pending() } else { $false }
         $v6Seen = if ($null -ne $v6) { $v6.Pending() } else { $false }
         return [pscustomobject]@{
@@ -370,6 +373,21 @@ try {
     Assert-That ((Test-Unknown $case) -and $env:PollTestTokenReads -ceq '0') 'no listener: zero token reads (stub Read-ApiToken in the runspace)'
     $case = Invoke-PollCase (New-HttpReply '200 OK' $mixed)
     Assert-That ($env:PollTestTokenReads -ceq '1' -and $case.Requests.Count -eq 1) 'an installed listener: one token read and one request (stub Read-ApiToken in the runspace)'
+
+    # The runspace stops on an error, so a missing function ends the poll as unknown before anything is sent. The session
+    # state comes from the real New-PollPowerShell; the Get-ListenerState entry is then removed from that state object.
+    $script:pollSessionState = $null
+    $env:PollTestTokenReads = '0'
+    $built = New-PollPowerShell -Port 1 -ServerExe $script:ownExe
+    $built.Dispose()
+    $entries = @($script:pollSessionState.Commands | Where-Object { $_ -is [System.Management.Automation.Runspaces.SessionStateFunctionEntry] -and $_.Name -ceq 'Get-ListenerState' })
+    foreach ($entry in $entries) { $script:pollSessionState.Commands.Remove($entry.Name, $entry) }
+    $remaining = @($script:pollSessionState.Commands | Where-Object { $_ -is [System.Management.Automation.Runspaces.SessionStateFunctionEntry] -and $_.Name -ceq 'Get-ListenerState' })
+    Assert-That ($entries.Count -ge 1 -and $remaining.Count -eq 0) 'test setup: the session state built by New-PollPowerShell no longer holds Get-ListenerState'
+    $case = Invoke-PollCase (New-HttpReply '200 OK' $mixed)
+    Assert-That ((Test-Unknown $case) -and $case.Requests.Count -eq 0 -and -not $case.Stray) 'with a function missing from the runspace the poll ends as unknown and sends nothing (the runspace stops on an error)'
+    Assert-That ($env:PollTestTokenReads -ceq '0') 'with a function missing from the runspace the poll reads no token'
+    $script:pollSessionState = $null
 
     # A refused connection after an Installed answer: the listener check is stubbed, the port has no listener.
     function Get-ListenerState([int] $Port, [string] $ServerExe) { return 'Installed' }

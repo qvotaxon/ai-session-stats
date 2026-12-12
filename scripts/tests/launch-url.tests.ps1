@@ -539,6 +539,13 @@ function Test-PollRunspace($Ast, $PollFunction) {
     $guarded = @($stateAssignments | Where-Object { $assignment = $_; @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n.Clauses[0].Item1) -ceq '$null -eq $script:pollSessionState' -and (Test-Inside $assignment $n.Clauses[0].Item2) }).Count -eq 1 })
     Assert-That ($stateAssignments.Count -eq 2 -and $guarded.Count -eq 1) 'the session state is a script variable, set to $null once and built once inside New-PollPowerShell, then reused'
 
+    # The runspace stops on an error, so a missing function ends the poll as unknown before anything is sent: the session
+    # state carries one variable entry, ErrorActionPreference = Stop, added to its Variables.
+    $variableNews = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'new' -and $n.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.Expression.TypeName.FullName -match 'SessionStateVariableEntry$' })
+    $variableAdds = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$state.Variables' })
+    $stopEntry = $variableNews.Count -eq 1 -and $variableNews[0].Arguments.Count -ge 2 -and $variableNews[0].Arguments[0].Extent.Text -ceq "'ErrorActionPreference'" -and $variableNews[0].Arguments[1].Extent.Text -ceq "'Stop'"
+    Assert-That ($stopEntry -and $variableAdds.Count -eq 1 -and $variableAdds[0].Arguments.Count -eq 1 -and (Test-Inside $variableNews[0] $variableAdds[0])) 'the session state in New-PollPowerShell carries one variable entry, ErrorActionPreference = Stop, so the runspace stops on an error'
+
     # What the runspace is given: the command, and two parameters that are not data of the request.
     $created = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'Create' -and $n.Expression.TypeName.FullName -match 'powershell$' })
     Assert-That ($created.Count -eq 1 -and $created[0].Arguments.Count -eq 1 -and $created[0].Arguments[0].Extent.Text -ceq '$script:pollSessionState') 'New-PollPowerShell creates its one PowerShell from the shared session state'

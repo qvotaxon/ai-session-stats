@@ -167,6 +167,8 @@ function New-PollPowerShell([int] $Port, [string] $ServerExe) {
         foreach ($definition in $definitions.GetEnumerator()) {
             $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($definition.Key, $definition.Value.ToString()))
         }
+        # The runspace stops on an error, so a missing function ends the poll as unknown before anything is sent.
+        $state.Variables.Add([System.Management.Automation.Runspaces.SessionStateVariableEntry]::new('ErrorActionPreference', 'Stop', $null))
         $script:pollSessionState = $state
     }
     return [powershell]::Create($script:pollSessionState).AddCommand('Invoke-NotificationPoll').AddParameter('Port', $Port).AddParameter('ServerExe', $ServerExe)

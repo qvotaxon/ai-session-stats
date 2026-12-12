@@ -231,6 +231,7 @@ internal sealed class ClaudeSessionReader(
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
             UserTurns = humanTurns,
+            Interruptions = acc.Interruptions,
             AssistantTurns = messages.Values.Count(m => m.Main),
             ApiRequestCount = messages.Count,
             ApiDurationMs = apiDuration,
@@ -327,7 +328,14 @@ internal sealed class ClaudeSessionReader(
         }
 
         text = text.Trim();
-        if (root.Bool("isCompactSummary") == true || text is InterruptedByUser or InterruptedForToolUse)
+        if (text is InterruptedByUser or InterruptedForToolUse)
+        {
+            // Subagent files returned above, so only main-transcript interruptions count.
+            acc.Interruptions++;
+            return;
+        }
+
+        if (root.Bool("isCompactSummary") == true)
         {
             return;
         }

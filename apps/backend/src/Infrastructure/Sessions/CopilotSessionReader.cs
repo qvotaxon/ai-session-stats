@@ -21,7 +21,7 @@ internal sealed class CopilotSessionReader(
     private static readonly HashSet<string> WantedTypes =
     [
         "session.start", "session.shutdown", "user.message", "assistant.turn_start", "tool.execution_start", "tool.execution_complete",
-        "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete",
+        "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete", "abort",
     ];
 
     private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
@@ -144,6 +144,11 @@ internal sealed class CopilotSessionReader(
 
                         }
 
+                        break;
+
+                    // An interruption by the user: the main agent only, and never inside a report turn.
+                    case "abort" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")) && data.Str("reason") is "user_initiated" or "user_abort":
+                        acc.Interruptions++;
                         break;
 
                     case "session.compaction_complete":
@@ -345,6 +350,7 @@ internal sealed class CopilotSessionReader(
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
             UserTurns = acc.UserTurns,
+            Interruptions = acc.Interruptions,
             AssistantTurns = acc.AssistantTurns,
             ApiRequestCount = shutdown.Entries.Sum(e => e.Requests) + pendingRequests,
             ApiDurationMs = shutdownCount > 0 ? apiDuration + pendingApiDuration : pendingApiDuration,

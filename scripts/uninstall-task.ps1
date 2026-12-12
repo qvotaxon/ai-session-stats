@@ -10,7 +10,9 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string] $InstallPath = (Join-Path $env:LOCALAPPDATA 'SessionInsights\app'),
-    [switch] $KeepClaudeProtection
+    [switch] $KeepClaudeProtection,
+    # For tests only: write the notice of a failed removal to this file instead of showing it.
+    [string] $NoticeFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,9 +22,13 @@ $taskName = 'SessionInsights'
 # (the script is missing, does not parse or fails) is logged without a path and never stops the uninstall.
 if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Claude Code settings', 'Remove the Session Insights deny rules')) {
     $removal = Join-Path $PSScriptRoot 'remove-claude-protection.ps1'
+    $removed = $false
     try {
         if (Test-Path -LiteralPath $removal -PathType Leaf) {
-            & $removal -InstallPath $InstallPath
+            # The removal script always exits 0 and reports its outcome as one line on the pipeline.
+            $outcome = @(& $removal -InstallPath $InstallPath) |
+                Where-Object { $_ -is [string] -and $_ -like 'ClaudeProtectionRemoval=*' } | Select-Object -Last 1
+            $removed = $outcome -eq 'ClaudeProtectionRemoval=ok'
         }
         else {
             throw 'missing'
@@ -33,6 +39,32 @@ if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Claude Code setting
         try {
             Add-Content -LiteralPath (Join-Path (Split-Path -Parent $InstallPath) 'uninstall.log') -ErrorAction Stop `
                 -Value ('{0:u} Claude Code deny rules: skipped, {1}.' -f (Get-Date), $reason)
+        }
+        catch { }
+    }
+
+    # The uninstall log goes with the data folder moments later (ADR-0004), so a failed removal also gets a notice that the
+    # user sees after the uninstall (#453). It is shown by its own process that nobody waits for: this script runs inside
+    # the uninstaller, which waits for it and may be silent, so a dialog here must never block it. The notice names no
+    # path and no rule text, and leaves no file behind.
+    if (-not $removed) {
+        $notice = 'While uninstalling, Session Insights could not remove the deny rules it adds to your Claude Code settings ' +
+            '(the "Protect Claude Code settings" option on its Settings page). If you turned that option on, remove the three ' +
+            'Edit rules yourself: two for the SessionInsights app and tools folders, and one for your Claude Code settings.json. ' +
+            'In Claude Code, run /permissions and delete them under Deny, or edit settings.json by hand if Claude Code cannot read it.'
+        try {
+            if ($NoticeFile) {
+                Set-Content -LiteralPath $NoticeFile -Value $notice -ErrorAction Stop
+            }
+            else {
+                # A hidden topmost form owns the box, so it is not left behind other windows. (DefaultDesktopOnly is not used:
+                # it gave a box that Windows did not report as a visible window of the process.)
+                $show = "Add-Type -AssemblyName System.Windows.Forms; `$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = `$true }; " +
+                    "[void] [System.Windows.Forms.MessageBox]::Show(`$owner, '" + $notice.Replace("'", "''") + "', 'Session Insights', 'OK', 'Warning')"
+                $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($show))
+                Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -WindowStyle Hidden `
+                    -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -ErrorAction Stop
+            }
         }
         catch { }
     }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-12). Becomes Accepted when the #446 pull request merges.
+Accepted (2026-12-12)
 
 ## Prologue (Summary)
 
@@ -78,3 +78,12 @@ Follow-ups:
 - If Claude Code changes how it matches permission rules (path form, case or link handling), the rule format and the live check of 2026-12-12 must be repeated. Trigger: a Claude Code release that changes its permissions documentation. > TODO: confirm who watches this.
 - Where a failed removal at uninstall is reported, since `uninstall.log` is deleted with the data folder. Tracked in #453.
 - A per-machine install is reconsidered only if a code-signing certificate exists; that is a new ADR.
+
+## Amendment 2026-12-12: report a failed rule removal at uninstall (#453)
+
+- `remove-claude-protection.ps1` reports its outcome as one line, `ClaudeProtectionRemoval=ok` or `ClaudeProtectionRemoval=failed`, and still always exits 0.
+- On any outcome other than ok, `uninstall-task.ps1` starts a separate hidden Windows PowerShell that the uninstall does not wait for. It shows a warning message box that names no path and no rule text, leaves no file, and tells the user to remove the three Edit rules (two for the app and tools folders, one for settings.json) with /permissions, or by hand.
+- The notice lives in the app-folder scripts, so tray-updated installs whose uninstaller came from an older Setup get it too.
+- The negative consequence "no lasting notice" and the #453 follow-up are therefore resolved.
+- A silent uninstall still shows the box afterwards.
+- A real uninstall with a failing removal was not run. > TODO: confirm

@@ -511,6 +511,18 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_keeps_the_report_turn_open_across_an_interrupt_marker()
+    {
+        var group = Write(NewId(), User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Blocks(3, InterruptForm1), Assistant(4, "m2", output: 7));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(1);
+        session.Tokens.Output.ShouldBe(10);
+        session.Interruptions.ShouldBe(1);
+    }
+
+    [Fact]
     public void Parse_counts_replies_again_after_the_next_human_prompt_following_a_report_prompt()
     {
         var group = Write(

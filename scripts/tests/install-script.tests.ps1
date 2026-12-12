@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'use-windows-powershell-modules.ps1')
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $installScript = Join-Path $root 'scripts/install.ps1'
 

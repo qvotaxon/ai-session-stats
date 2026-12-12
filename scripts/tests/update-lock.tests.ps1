@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'use-windows-powershell-modules.ps1')
 $updater = Join-Path (Split-Path -Parent $PSScriptRoot) 'update-release.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-lock-test-' + [guid]::NewGuid().ToString('N'))
 $installPath = Join-Path $testRoot 'app'

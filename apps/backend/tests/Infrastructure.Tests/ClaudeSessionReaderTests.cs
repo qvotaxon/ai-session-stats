@@ -262,6 +262,114 @@ public sealed class ClaudeSessionReaderTests
         session.SkillPrompts.Select(p => p.Text).ShouldBe(["First typed block", "Typed before the IDE block"]);
     }
 
+    // The typed block of an IDE-opened prompt is judged like a single-block prompt (owner-confirmed routing).
+    [Fact]
+    public void Parse_judges_the_typed_block_after_an_ide_block_as_an_interrupt_marker()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, InterruptForm1), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(0);
+        session.Interruptions.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_judges_the_typed_block_after_an_ide_block_as_a_command_row()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, SlashWrapper), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(0);
+        session.Title.ShouldBe("/model");
+    }
+
+    [Fact]
+    public void Parse_judges_the_typed_block_after_an_ide_block_as_a_report_turn()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, ReportConstants.Prompt), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(0);
+        session.LooksLikeReportFork.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Parse_skips_blank_blocks_when_looking_for_the_typed_block()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, "", "Add a login page"), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Add a login page"]);
+        session.Title.ShouldBe("Add a login page");
+    }
+
+    [Fact]
+    public void Parse_treats_an_ide_block_followed_by_a_blank_block_as_ide_only()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, "   "), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe([IdeOpenedFile]);
+    }
+
+    [Theory]
+    [InlineData("<ide_note> typed by user")]
+    [InlineData("<ide_note>typed by user</ide_other>")]
+    public void Parse_keeps_a_typed_block_that_is_not_the_full_shape_of_an_ide_block(string typed)
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, typed), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe([typed]);
+        ShouldNotLeakIdeContext(session);
+    }
+
+    [Fact]
+    public void Parse_keeps_a_typed_block_in_other_letter_case_as_typed()
+    {
+        const string typed = "<IDE_note>typed by user</IDE_note>";
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, typed), Assistant(1, "m1"));
+
+        Reader().Parse(group, Now)!.SkillPrompts.Select(p => p.Text).ShouldBe([typed]);
+    }
+
+    // Known limitation: a typed block of exactly the full shape of an IDE block is taken as IDE context.
+    [Fact]
+    public void Parse_takes_a_typed_block_of_the_full_ide_shape_as_ide_context()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile, "<ide_note>typed by user</ide_note>"), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe([IdeOpenedFile]);
+    }
+
+    [Fact]
+    public void Parse_skips_every_leading_ide_block_and_ignores_leading_whitespace()
+    {
+        var group = Write(
+            NewId(),
+            TextBlocks(0, IdeOpenedFile, IdeSelection, "Add a login page"),
+            TextBlocks(1, "  " + IdeSelection, "Run the tests"),
+            Assistant(2, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(2);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Add a login page", "Run the tests"]);
+        ShouldNotLeakIdeContext(session);
+    }
+
     [Fact]
     public void Parse_counts_only_human_prompts_as_user_turns()
     {

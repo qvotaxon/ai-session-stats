@@ -14,7 +14,10 @@ $launcherPath = Join-Path $scriptsRoot 'start-session-insights.ps1'
 
 $script:failures = New-Object System.Collections.Generic.List[string]
 
+$script:assertionCount = 0
+
 function Assert-That([bool] $Condition, [string] $Message) {
+    $script:assertionCount++
     if (-not $Condition) {
         $script:failures.Add($Message)
         Write-Host "FAIL: $Message"
@@ -362,8 +365,158 @@ function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $
     }
     $script:ownerResult = $true
 
-    foreach ($candidate in @($up[0], $changelog[0], $port[0], $down[0], $downChangelog[0])) {
+    # -Page: a page from the shared grammar gives its route, with the token fragment and no query.
+    $sessionId = '0a1b2c3d-4e5f-6789-abcd-ef0123456789'
+    $pageRoutes = [ordered]@{
+        'sessions'              = 'sessions'
+        'settings'              = 'settings'
+        'changelog'             = 'changelog'
+        "session/$sessionId"    = "sessions/$sessionId"
+    }
+    $pageUrls = @()
+    foreach ($pageName in $pageRoutes.Keys) {
+        $paged = @(Get-LaunchUrl -Port 5180 -Path '' -Page $pageName -ServerUp $true -StartingPageUri $starting *>&1)
+        $pageUrls += $paged[0]
+        Assert-That ($paged.Count -eq 1 -and $paged[0] -ceq "http://127.0.0.1:5180/$($pageRoutes[$pageName])#token=$valid") "$Label up, -Page ${pageName}: its route with the token fragment"
+    }
+    # An invalid -Page gives what -Path '' gives, even when -Path asks for something else.
+    $rootUrl = "http://127.0.0.1:5180/#token=$valid"
+    foreach ($badPage in @('Sessions', 'sessions/', 'x', 'sessions?a=b', "session/$sessionId/x", '%73essions', 'machine')) {
+        $badPaged = @(Get-LaunchUrl -Port 5180 -Path '' -Page $badPage -ServerUp $true -StartingPageUri $starting *>&1)
+        Assert-That ($badPaged.Count -eq 1 -and $badPaged[0] -ceq $rootUrl) "$Label up, invalid -Page ${badPage}: same as -Path ''"
+    }
+    $badPagedChangelog = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -Page 'Settings' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($badPagedChangelog.Count -eq 1 -and $badPagedChangelog[0] -ceq $rootUrl) "$Label up, invalid -Page with -Path changelog: same as -Path ''"
+    # An empty -Page leaves -Path as it was.
+    $emptyPaged = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -Page '' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($emptyPaged.Count -eq 1 -and $emptyPaged[0] -ceq "http://127.0.0.1:5180/changelog#token=$valid") "$Label up, empty -Page: -Path decides"
+    # With the server down, a page never carries the token; only the changelog adds its path to the startup page.
+    $downSettings = @(Get-LaunchUrl -Port 5180 -Path '' -Page 'settings' -ServerUp $false -StartingPageUri $starting *>&1)
+    Assert-That ($downSettings.Count -eq 1 -and $downSettings[0] -ceq "$starting#port=5180") "$Label down, -Page settings: starting page with the port only"
+    $downPageChangelog = @(Get-LaunchUrl -Port 5180 -Path '' -Page 'changelog' -ServerUp $false -StartingPageUri $starting *>&1)
+    Assert-That ($downPageChangelog.Count -eq 1 -and $downPageChangelog[0] -ceq "$starting#port=5180&path=changelog") "$Label down, -Page changelog: starting page with port and path"
+
+    foreach ($candidate in (@($up[0], $changelog[0], $port[0], $down[0], $downChangelog[0], $downSettings[0]) + $pageUrls)) {
         Assert-That (-not $candidate.Contains('?')) "$Label no URL contains a query string"
+    }
+}
+
+# The page grammar: a closed list of names plus session/<GUID D>, matched against the whole raw value, case-sensitively.
+function Invoke-GrammarCases([string] $Label, [string] $FunctionText) {
+    . ([scriptblock]::Create((Use-AppRoot $FunctionText)))
+    $lower = '0a1b2c3d-4e5f-6789-abcd-ef0123456789'
+    $upper = $lower.ToUpperInvariant()
+    $mixed = '0A1b2C3d-4E5f-6789-aBcD-eF0123456789'
+    # Pairs, not a hashtable: hashtable keys ignore case, and the upper-case id must stay a separate case.
+    $allowed = @(
+        , @('sessions', 'sessions')
+        , @('settings', 'settings')
+        , @('changelog', 'changelog')
+        , @("session/$lower", "sessions/$lower")
+        , @("session/$upper", "sessions/$upper")
+        , @("session/$mixed", "sessions/$mixed")
+    )
+    foreach ($pair in $allowed) {
+        $route = @(ConvertTo-DashboardRoute -Page $pair[0] *>&1)
+        Assert-That ($route.Count -eq 1 -and $route[0] -is [string] -and $route[0] -ceq $pair[1]) "$Label grammar accepts $($pair[0]): one string, its route"
+    }
+
+    $arabicDigit = [string][char] 0x0661
+    $rejected = [ordered]@{
+        'a capitalised name'            = 'Sessions'
+        'an upper-case name'            = 'SESSIONS'
+        'a capitalised settings'        = 'Settings'
+        'a mixed-case changelog'        = 'ChangeLog'
+        'a capitalised session prefix'  = "Session/$lower"
+        'an upper-case session prefix'  = "SESSION/$lower"
+        'a percent-encoded name'        = '%73essions'
+        'a percent sign'                = 'sessions%00'
+        'a double quote'                = 'sessions"'
+        'a backslash'                   = 'sessions\x'
+        'a space'                       = 'sessions '
+        'a leading space'               = ' sessions'
+        'a tab'                         = "sessions`t"
+        'a newline'                     = "sessions`n"
+        'a carriage return'             = "sessions`r"
+        'a newline inside'              = "sess`nions"
+        'a trailing newline on a session' = "session/$lower`n"
+        'overlong'                      = ('a' * 5000)
+        'an overlong name'              = ('sessions' + ('s' * 300))
+        'dot dot'                       = '..'
+        'a parent path'                 = 'session/../settings'
+        'a question mark'               = 'sessions?x=1'
+        'a hash'                        = 'sessions#x'
+        'empty'                         = ''
+        'machine'                       = 'machine'
+        'braces'                        = '{sessions}'
+        'a braced id'                   = "session/{$lower}"
+        'a second slash'                = "session/$lower/x"
+        'a trailing slash'              = 'sessions/'
+        'a leading slash'               = '/sessions'
+        'a bare prefix'                 = 'session/'
+        'the prefix without a slash'    = "session$lower"
+        'an id without hyphens'         = 'session/0a1b2c3d4e5f6789abcdef0123456789'
+        'an id one character short'     = 'session/' + $lower.Substring(1)
+        'an id one character long'      = "session/${lower}0"
+        'a non-hex id'                  = 'session/0a1b2c3d-4e5f-6789-abcd-ef012345678g'
+        'an id with a Unicode digit'    = ('session/' + $arabicDigit + $lower.Substring(1))
+        'sessions with an id'           = "sessions/$lower"
+        'a name and a second page'      = 'sessions/settings'
+    }
+    foreach ($name in $rejected.Keys) {
+        $result = @(ConvertTo-DashboardRoute -Page $rejected[$name] *>&1)
+        Assert-That ($result.Count -eq 1 -and $null -eq $result[0]) "$Label grammar rejects $($name): one null output"
+    }
+    $nullResult = @(ConvertTo-DashboardRoute -Page $null *>&1)
+    Assert-That ($nullResult.Count -eq 1 -and $null -eq $nullResult[0]) "$Label grammar rejects a null page: one null output"
+}
+
+# Runs Get-ListenerState against stubbed Get-NetTCPConnection and Get-Process, in the calling function's own scope.
+function Invoke-ListenerStateCase([string] $FunctionText, [hashtable] $Case) {
+    . ([scriptblock]::Create($FunctionText))
+    $script:ownerCase = $Case
+    function Get-NetTCPConnection {
+        [CmdletBinding()]
+        param($LocalAddress, $LocalPort, $State)
+        if ($script:ownerCase.NetNotFound) {
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.Exception]::new('no match'), 'CmdletizationQuery_NotFound_LocalPort', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null))
+        }
+        if ($script:ownerCase.NetThrows) { throw 'no connection' }
+        foreach ($listenerPid in $script:ownerCase.Pids) { [pscustomobject]@{ OwningProcess = $listenerPid } }
+    }
+    function Get-Process {
+        [CmdletBinding()]
+        param($Id)
+        if ($script:ownerCase.ProcessThrows -or -not $script:ownerCase.Paths.ContainsKey($Id)) { throw 'no process' }
+        [pscustomobject]@{ Path = $script:ownerCase.Paths[$Id] }
+    }
+    $result = @(Get-ListenerState -Port 4455 -ServerExe 'C:\app\SessionInsights.Web.exe' *>&1)
+    # The comma keeps a one-element result an array, so the caller can count what the function wrote.
+    return , $result
+}
+
+# The three-way result: None (nothing listens), Installed (only the installed server listens), Other (anything else,
+# including every failed lookup, so a failure never reads as Installed).
+function Invoke-ListenerStateCases([string] $Label, [string] $FunctionText) {
+    $ours = 'C:\app\SessionInsights.Web.exe'
+    $cases = [ordered]@{
+        'the installed server'                     = @{ Pids = @(100); Paths = @{ 100 = $ours }; Expected = 'Installed' }
+        'the installed server, other casing'       = @{ Pids = @(100); Paths = @{ 100 = 'c:\APP\sessioninsights.web.EXE' }; Expected = 'Installed' }
+        'another path'                             = @{ Pids = @(100); Paths = @{ 100 = 'C:\other\SessionInsights.Web.exe' }; Expected = 'Other' }
+        'a null path'                              = @{ Pids = @(100); Paths = @{ 100 = $null }; Expected = 'Other' }
+        'an empty path'                            = @{ Pids = @(100); Paths = @{ 100 = '' }; Expected = 'Other' }
+        'no listener (empty result)'               = @{ Pids = @(); Paths = @{}; Expected = 'None' }
+        'no listener (not found error)'            = @{ Pids = @(); Paths = @{}; NetNotFound = $true; Expected = 'None' }
+        'a failing connection lookup'              = @{ Pids = @(100); Paths = @{ 100 = $ours }; NetThrows = $true; Expected = 'Other' }
+        'a failing process lookup'                 = @{ Pids = @(100); Paths = @{ 100 = $ours }; ProcessThrows = $true; Expected = 'Other' }
+        'two listeners, the second is another'     = @{ Pids = @(100, 200); Paths = @{ 100 = $ours; 200 = 'C:\other\x.exe' }; Expected = 'Other' }
+        'two listeners, the first is another'      = @{ Pids = @(200, 100); Paths = @{ 100 = $ours; 200 = 'C:\other\x.exe' }; Expected = 'Other' }
+        'two listeners, both the installed server' = @{ Pids = @(100, 101); Paths = @{ 100 = $ours; 101 = $ours }; Expected = 'Installed' }
+    }
+    foreach ($caseName in $cases.Keys) {
+        $case = $cases[$caseName]
+        $outcome = Invoke-ListenerStateCase $FunctionText $case
+        Assert-That ($outcome.Count -eq 1 -and $outcome[0] -is [string] -and $outcome[0] -ceq $case.Expected) "$Label listener state, $($caseName): one string, $($case.Expected)"
     }
 }
 
@@ -444,7 +597,9 @@ try {
     # --- Identity: exactly one definition of each shared function per file, and the copies are the same text ---
     $copies = @{ tray = ''; launcher = '' }
     $counts = @{ tray = 0; launcher = 0 }
-    foreach ($name in 'Read-ApiToken', 'Test-InstalledServerListening', 'Get-LaunchUrl') {
+    # The list is compared across the two files that exist today; the protocol entry point joins it as a third file.
+    $sharedNames = @('Read-ApiToken', 'Test-InstalledServerListening', 'ConvertTo-DashboardRoute', 'Get-ListenerState', 'Get-LaunchUrl')
+    foreach ($name in $sharedNames) {
         $inTray = Find-Functions $trayAst $name
         $inLauncher = Find-Functions $launcherAst $name
         Assert-That ($inTray.Count -eq 1) "tray.ps1 defines $name exactly once"
@@ -460,9 +615,14 @@ try {
 
     # --- URL builder, run against each copy ---
     foreach ($copy in 'tray', 'launcher') {
-        if ($counts[$copy] -eq 3) {
+        # The cases run only when every shared function was found once; a longer list must not skip them silently.
+        Assert-That ($counts[$copy] -eq $sharedNames.Count) "$copy has all $($sharedNames.Count) shared functions, so the builder and listener cases run"
+        if ($counts[$copy] -eq $sharedNames.Count) {
             $text = $copies[$copy]
+            $assertionsBefore = $script:assertionCount
             Invoke-BuilderCases $copy $text $dataRoot
+            Invoke-GrammarCases $copy $text
+            Invoke-ListenerStateCases $copy $text
 
             # The listener check, against stubbed lookups: only a listener that is the installed server passes.
             $ours = 'C:\app\SessionInsights.Web.exe'
@@ -508,6 +668,20 @@ try {
             } finally {
                 $env:SessionInsights__DataRoot = $dataRoot
                 $env:LOCALAPPDATA = $savedLocalAppData
+            }
+
+            $ranCases = $script:assertionCount - $assertionsBefore
+            Write-Host "$copy cases ran: $ranCases assertions"
+            Assert-That ($ranCases -gt 0) "$copy builder, grammar and listener cases ran"
+        }
+
+        # No shared function names the automatic $Matches variable: it holds the token after a -cmatch, and the value-flow
+        # checks below treat it as a source.
+        foreach ($sharedName in $sharedNames) {
+            $sharedAst = if ($copy -ceq 'tray') { $trayAst } else { $launcherAst }
+            foreach ($definition in (Find-Functions $sharedAst $sharedName)) {
+                $matchRefs = @(Find-Nodes $definition { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'Matches' })
+                Assert-That ($matchRefs.Count -eq 0) "$copy $sharedName does not reference `$Matches"
             }
         }
     }

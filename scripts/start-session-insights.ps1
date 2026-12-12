@@ -44,13 +44,42 @@ function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
     }
 }
 
+# The dashboard route for a page name, or $null. The whole raw value must match the grammar: a closed list of names, or
+# session/<id> with <id> a GUID in canonical D form (hex in either case, as the server's session id rule accepts it).
+# Names are case-sensitive, nothing is decoded, and the route comes from fixed text, never from the value itself.
+function ConvertTo-DashboardRoute([string] $Page) {
+    if ($Page -cmatch '^(sessions|settings|changelog|session/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\z') {
+        if ($Page -ceq 'sessions') { return 'sessions' }
+        if ($Page -ceq 'settings') { return 'settings' }
+        if ($Page -ceq 'changelog') { return 'changelog' }
+        return 'sessions/' + $Page.Substring(8)
+    }
+    return $null
+}
+
+# None when nothing listens on 127.0.0.1:<Port>, Installed when only the installed server does, Other otherwise.
+# Every failed lookup is Other, never Installed.
+function Get-ListenerState([int] $Port, [string] $ServerExe) {
+    try {
+        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+    } catch {
+        if ($_.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) { return 'None' }
+        return 'Other'
+    }
+    if ($listeners.Count -eq 0) { return 'None' }
+    if (Test-InstalledServerListening -Port $Port -ServerExe $ServerExe) { return 'Installed' }
+    return 'Other'
+}
+
 # The address to open. With the server down, or answered by a process that is not the installed server, it is the
 # startup page, without a token.
-function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri) {
+function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page) {
     $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
+    # A -Page decides the route alone: a page outside the shared grammar gives the dashboard root.
+    if ($Page) { $suffix = [string] (ConvertTo-DashboardRoute -Page $Page) }
     if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
         $fallback = "$StartingPageUri#port=$Port"
-        if ($suffix) { $fallback += '&path=changelog' }
+        if ($suffix -ceq 'changelog') { $fallback += '&path=changelog' }
         return $fallback
     }
     $url = "http://127.0.0.1:$Port/$suffix"

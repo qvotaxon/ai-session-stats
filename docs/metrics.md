@@ -122,7 +122,7 @@ These counts are produced by the Claude and Copilot session readers from the run
 - **Claude:** a user row of the main transcript, other than a tool result, a meta row or a row written for a tool use, whose `origin` is absent or human. These rows are not counted:
   - a compaction summary;
   - the two interrupt markers (see Interruptions);
-  - a slash command and its output: rows that start with `<command-`, `<local-command-` or `<bash-`. Slash commands, including those that expand into a model prompt, are not counted. A slash command still names the session when it is the first thing in it.
+  - a command or its output: rows that start with `<command-` (slash commands), `<local-command-` (local command output) or `<bash-` (bash-mode input and output). Slash commands, including those that expand into a model prompt, are not counted. When the session has no custom or AI title, a leading slash command or bash-mode row still names it; local command output does not.
 
   Headless prompts without an `origin` are counted. A typed prompt that starts with a tag or with marker text is counted, because the marker rows are matched by their full text. Subagent transcripts add no user turns.
 - **Copilot:** a `user.message` with no subagent id and no `source` (an empty value counts as none). Subagent prompts and messages written by the CLI itself (`source`) are not counted. Copilot writes some commands as `user.message` rows that start with "/"; these count as user turns (Claude slash commands do not), so compare user turns within one CLI only. In the owner's own history this is 19 of 1,239 human rows, about 1.5%.

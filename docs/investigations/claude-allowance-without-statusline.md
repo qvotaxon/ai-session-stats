@@ -3,7 +3,7 @@
 - Status: Complete
 - Date: 2026-12-12
 - Issue: qvotaxon/ai-session-stats#435
-- Follow-up: qvotaxon/ai-session-stats#436 (blocked by this issue)
+- Follow-up: qvotaxon/ai-session-stats#436 (blocked by this issue), qvotaxon/ai-session-stats#438 (external blocker)
 - Scope: findings only. No product code changes.
 
 ## Question
@@ -88,6 +88,6 @@ Pages: <https://platform.claude.com/docs/en/manage-claude/usage-cost-api>, <http
 
 Keep the status line. It is the only documented, passive source of the allowance for the user's own Claude Code sessions. Every alternative is either missing the data, undocumented, or needs the app to start its own Claude sessions with the user's credential and a new package, which adds more surface than it removes.
 
-So #436 goes ahead as written: harden the status line integration (opt-in deny rules, a drift check, and the managed-settings section for administrators). Check this again when Claude Code documents a passive allowance feed outside the status line, for example in hooks or OpenTelemetry. That check needs no owner; the trigger is a Claude Code release note that names one.
+So #436 goes ahead as written: harden the status line integration (opt-in deny rules, a drift check, and the managed-settings section for administrators). Check this again when Claude Code documents a passive allowance feed outside the status line, for example in hooks or OpenTelemetry. #438 tracks that: it is labelled `blocked:external`, so the weekly external-blockers workflow compares its `Watch for` line with new Claude Code releases and reports a match.
 
 Privacy (ADR-0017): every source considered here is the running user's own data. None of them was adopted, so nothing about what the app reads or stores changes.

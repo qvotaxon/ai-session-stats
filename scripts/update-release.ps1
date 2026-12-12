@@ -41,6 +41,22 @@ function Write-UpdateLog([string] $message) {
     Add-Content -Path $logPath -Value "[$(Get-Date -Format o)] $message"
 }
 
+# The SHA-256 of a file as uppercase hex. It uses .NET instead of Get-FileHash, because a Windows PowerShell started
+# from Git Bash or PowerShell 7 inherits PowerShell 7's module folders and then has no Get-FileHash (#452).
+function Get-FileSha256([string] $path) {
+    $stream = [System.IO.File]::OpenRead($path)
+    try {
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+        } finally {
+            $sha256.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 function Open-UpdateLock([string] $path) {
     try {
         return [System.IO.FileStream]::new($path, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::DeleteOnClose)
@@ -490,7 +506,7 @@ try {
     if (-not $checksumMatch.Success) {
         throw 'The release checksum file is invalid.'
     }
-    $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
+    $actualHash = Get-FileSha256 $archivePath
     if (-not [string]::Equals($actualHash, $checksumMatch.Groups[1].Value, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The downloaded release failed its SHA-256 check.'
     }

@@ -227,6 +227,14 @@ try {
     Assert ($result.Log -like '*not installed with this copy of Session Insights*') "A missing verifier was not the reason the update stopped:`n$($result.Log)"
     Assert ($result.Package.Count -eq 0 -and $state.Downloads -eq 0) 'The updater downloaded or extracted a release without a verifier.'
 
+    # An archive that does not match the release's SHA-256 file: refused before the verifier is asked and before
+    # anything is extracted, even with a verifier that would pass (#452).
+    Set-Content -LiteralPath (Join-Path $serverRoot "$zipName.sha256") -Value (('0' * 64) + "  $zipName") -NoNewline
+    $result = Invoke-UpdateCase 'A checksum mismatch' 'pass' $true
+    Assert ($result.Log -like '*failed its SHA-256 check*') "A checksum mismatch was not the reason the update stopped:`n$($result.Log)"
+    Assert (-not (Test-Path -LiteralPath $env:GH_FAKE_LOG)) 'The verifier was asked about an archive that failed its checksum.'
+    Assert (($result.Package -join ',') -eq ($downloadedOnly -join ',')) "A checksum mismatch let the archive be extracted: $($result.Package -join ', ')"
+
     # A verifier that succeeds reaches extraction: the package folder then holds the archive's app and scripts folders.
     # The archive lacks tray.ps1, so the update stops at the completeness check right after extraction, before any swap.
     New-ReleaseArchive $true

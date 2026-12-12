@@ -427,9 +427,17 @@ try {
         ) + ($savedModulePath -split ';')) -join ';'
         $env:HASH_TEST_SCRIPT = $installScript
         $env:HASH_TEST_FILE = $hashFile
-        $childHash = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '. $env:HASH_TEST_SCRIPT; Get-FileSha256 $env:HASH_TEST_FILE'
+        # The child prints whether it can find Get-FileHash, then the hash. With ErrorActionPreference Stop a failure
+        # inside the function ends the child with a non-zero exit code.
+        $childOutput = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '$ErrorActionPreference = ''Stop''; [bool] (Get-Command Get-FileHash -ErrorAction SilentlyContinue); . $env:HASH_TEST_SCRIPT; Get-FileSha256 $env:HASH_TEST_FILE')
         Assert ($LASTEXITCODE -eq 0) 'Get-FileSha256 failed under an inherited PowerShell 7 module path.'
-        Assert (([string] $childHash).Trim() -ceq $expectedHello) 'Get-FileSha256 under an inherited PowerShell 7 module path returned the wrong value.'
+        Assert ($childOutput.Count -eq 2) 'The hash check under an inherited PowerShell 7 module path printed no hash.'
+        if ([string] $childOutput[0] -eq 'True') {
+            # Without PowerShell 7 installed, or when the parent is PowerShell 7 itself, the child still finds
+            # Get-FileHash, so this run cannot show the case; CI runs this file under Windows PowerShell, where it can.
+            Write-Host 'Note: Get-FileHash was still available in the child, so the inherited module path case was not reproduced here.'
+        }
+        Assert (([string] $childOutput[1]).Trim() -ceq $expectedHello) 'Get-FileSha256 under an inherited PowerShell 7 module path returned the wrong value.'
     }
 } finally {
     $env:PSModulePath = $savedModulePath

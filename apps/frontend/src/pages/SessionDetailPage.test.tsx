@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDetail } from "@/common/testSetup/fixtures";
@@ -213,6 +213,97 @@ describe("SessionDetailPage", () => {
 
     await openTab("Usage");
     expect(await screen.findByRole("img", { name: "Skills. big 12,345" })).toBeInTheDocument();
+  });
+
+  describe("assistant turns", () => {
+    const turnsOf = (assistant: number, subagentAssistant: number | null) => ({
+      turns: { user: 3, assistant, interruptions: 1, subagentAssistant },
+    });
+    const overviewCard = () =>
+      within(screen.getByLabelText("Key metrics")).queryByText("Assistant turns")?.closest('[data-slot="card"]');
+    /** Waits for the Usage tab (its Subagents card), then looks the card up without throwing when it is missing. */
+    const usageCard = async (name: string | RegExp) => {
+      await openTab("Usage");
+      await screen.findByRole("img", { name: /^Subagents\./ });
+      return screen.queryByRole("img", { name });
+    };
+
+    it.each([
+      [19, "Assistant turns31main agent · 19 more by subagents"],
+      [0, "Assistant turns31main agent · no subagent turns"],
+      [null, "Assistant turns31main agent · subagent turns not available"],
+    ])("shows the Overview KPI for %s subagent turns", async (subagentAssistant, expected) => {
+      get.mockResolvedValue(makeDetail(turnsOf(31, subagentAssistant)));
+      renderApp("/sessions/s-1");
+
+      await screen.findByRole("heading", { name: "Fix the scheduler" });
+      expect(overviewCard()?.textContent).toBe(expected);
+    });
+
+    it("places the Overview KPI directly after Subagents and before API time", async () => {
+      get.mockResolvedValue(makeDetail(turnsOf(31, 19)));
+      renderApp("/sessions/s-1");
+
+      await screen.findByRole("heading", { name: "Fix the scheduler" });
+      const labels = [...screen.getByLabelText("Key metrics").querySelectorAll("dt")].map((dt) => dt.textContent);
+      const at = labels.indexOf("Subagents");
+      expect(labels.slice(at, at + 3)).toEqual(["Subagents", "Assistant turns", "API time"]);
+    });
+
+    it.each([
+      [31, 19, "Assistant turns. Main agent 31, Subagents 19"],
+      [24, 0, "Assistant turns. Main agent 24, Subagents 0"],
+      [24, null, "Assistant turns. Main agent 24, Subagents not available"],
+      [0, null, "Assistant turns. Main agent 0, Subagents not available"],
+    ])("shows the Usage card for %s main and %s subagent turns", async (assistant, subagentAssistant, name) => {
+      get.mockResolvedValue(makeDetail(turnsOf(assistant, subagentAssistant)));
+      renderApp("/sessions/s-1");
+
+      const card = await usageCard(name);
+      expect(card).toBeInTheDocument();
+      expect(screen.queryByText("Assistant turns by main agent and subagents")).toBeInTheDocument();
+      expect(within(card as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
+      expect(screen.queryByText("No assistant turns were recorded.")).not.toBeInTheDocument();
+    });
+
+    it("shows a missing subagent count as Not available on its own row", async () => {
+      get.mockResolvedValue(makeDetail(turnsOf(24, null)));
+      renderApp("/sessions/s-1");
+
+      const card = await usageCard("Assistant turns. Main agent 24, Subagents not available");
+      expect(card).toBeInTheDocument();
+      const rows = within(card as HTMLElement).getAllByRole("listitem");
+      expect(rows[1].textContent).toBe("SubagentsNot available");
+    });
+
+    it("shows the empty state when both counts are 0", async () => {
+      get.mockResolvedValue(makeDetail(turnsOf(0, 0)));
+      renderApp("/sessions/s-1");
+
+      const card = await usageCard(/^Assistant turns\./);
+      expect(screen.queryByText("No assistant turns were recorded.")).toBeInTheDocument();
+      expect(card).not.toBeInTheDocument();
+    });
+
+    it("places the Usage card directly before the Subagents card", async () => {
+      get.mockResolvedValue(makeDetail(turnsOf(31, 19)));
+      renderApp("/sessions/s-1");
+
+      await usageCard(/^Assistant turns\./);
+      const names = screen.getAllByRole("img").map((el) => el.getAttribute("aria-label"));
+      const at = names.findIndex((name) => name?.startsWith("Assistant turns."));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(names[at + 1]).toMatch(/^Subagents\./);
+    });
+
+    it("reads the same two fields on the Overview and Usage tabs", async () => {
+      get.mockResolvedValue(makeDetail(turnsOf(31, 19)));
+      renderApp("/sessions/s-1");
+
+      await screen.findByRole("heading", { name: "Fix the scheduler" });
+      expect(overviewCard()?.textContent).toBe("Assistant turns31main agent · 19 more by subagents");
+      expect(await usageCard("Assistant turns. Main agent 31, Subagents 19")).toBeInTheDocument();
+    });
   });
 
   it("shows a friendly not-found page on 404", async () => {

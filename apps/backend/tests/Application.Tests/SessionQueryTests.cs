@@ -128,5 +128,15 @@ public sealed class SessionQueryTests
     }
 
     [Fact]
+    public void Detail_maps_the_subagent_assistant_turns_of_each_source()
+    {
+        var claude = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Claude, AssistantTurns = 9, SubagentAssistantTurns = 12 };
+        var copilot = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Copilot, AssistantTurns = 7, SubagentAssistantTurns = 0 };
+
+        claude.ToDetailDto(null).Turns.SubagentAssistant.ShouldBe(12);
+        copilot.ToDetailDto(null).Turns.SubagentAssistant.ShouldBe(0);
+    }
+
+    [Fact]
     public void Titles_are_truncated_to_120_characters() => Session.TruncateTitle(new string('x', 500)).Length.ShouldBe(120);
 }

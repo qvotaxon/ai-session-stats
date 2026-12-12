@@ -556,6 +556,61 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_distinct_subagent_messages_apart_from_the_main_agent()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "m2"));
+        WriteLines(
+            fs,
+            $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl",
+            [
+                Assistant(3, "s1"),
+                Assistant(4, "s1", output: 30),
+                Assistant(5, "s2"),
+                """{"type":"assistant","timestamp":"2026-01-10T10:06:00Z","message":{"id":"s9","model":"<synthetic>","usage":{"input_tokens":1,"output_tokens":1},"content":[]}}""",
+                """{"type":"assistant","isApiErrorMessage":true,"timestamp":"2026-01-10T10:07:00Z","message":{"id":"s8","model":"claude-x","usage":{"input_tokens":1,"output_tokens":1},"content":[]}}""",
+            ]);
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-2.jsonl", [Assistant(8, "s3")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.SubagentAssistantTurns.ShouldBe(3);
+        (session.AssistantTurns + session.SubagentAssistantTurns).ShouldBe((int)session.ApiRequestCount);
+    }
+
+    [Fact]
+    public void Parse_still_counts_a_subagent_started_inside_a_report_turn()
+    {
+        var id = NewId();
+        Write(id, User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(4, "s1")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(1);
+        session.SubagentAssistantTurns.ShouldBe(1);
+        session.ApiRequestCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Parse_counts_a_message_id_found_in_both_a_main_and_a_subagent_file_as_a_subagent_turn()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "shared"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(3, "shared"), Assistant(4, "s1")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(1);
+        session.SubagentAssistantTurns.ShouldBe(2);
+        session.ApiRequestCount.ShouldBe(3);
+    }
+
+    [Fact]
     public void Parse_survives_malformed_lines()
     {
         var id = NewId();

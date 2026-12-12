@@ -34,4 +34,20 @@ describe("CountList", () => {
     expect(zeroRow.querySelector('[data-slot="count-list-track"]')).not.toBeNull();
     expect(zeroRow.querySelector<HTMLElement>('[data-slot="count-list-bar"]')?.style.width).toBe("0%");
   });
+
+  it("shows a missing count as Not available, without a track", () => {
+    const { container } = render(
+      <CountList
+        items={[
+          { name: "Main agent", count: 31 },
+          { name: "Subagents", count: null },
+        ]}
+      />,
+    );
+
+    const rows = container.querySelectorAll("li");
+    expect(rows[1].querySelector("div")?.textContent).toBe("SubagentsNot available");
+    expect(rows[1].querySelector('[data-slot="count-list-track"]')).toBeNull();
+    expect(rows[0].querySelector('[data-slot="count-list-track"]')).not.toBeNull();
+  });
 });

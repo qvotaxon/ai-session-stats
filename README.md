@@ -87,7 +87,9 @@ again, and no backup copy of the file is made). The rule on the settings file al
 edits of that file, for example from `/statusline`. They are not a security boundary for shell commands, and
 they are not offered when one of the folders or the file is, or sits under, a junction or symbolic link,
 because Claude Code applies deny rules through links on macOS and Linux only. Uninstalling Session Insights
-removes exactly these rules from your settings file again, and leaves everything else in it.
+removes exactly these rules from your settings file again, and leaves everything else in it. If it cannot,
+for example because the file is not valid JSON at that moment, a message after the uninstall tells you to
+remove them yourself with `/permissions` in Claude Code.
 
 ### For administrators: pin the status line with Claude Code managed settings
 

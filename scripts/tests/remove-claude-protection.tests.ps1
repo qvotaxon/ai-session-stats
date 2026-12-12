@@ -33,8 +33,9 @@ try {
 
     # 1. It runs the exe with the one-shot flag and logs a path-free outcome.
     $ok = New-Stub 'ok.cmd' 0 'Claude Code settings: the deny rules of Session Insights are removed, if they were there.'
-    & $removeScript -InstallPath $app -ExePath $ok -LogPath $log
+    $outcome = @(& $removeScript -InstallPath $app -ExePath $ok -LogPath $log)
     Assert ($LASTEXITCODE -eq 0) 'The removal script did not exit 0 after a successful run.'
+    Assert (($outcome -join ',') -eq 'ClaudeProtectionRemoval=ok') "A successful removal did not report ok: $($outcome -join ',')"
     Assert ((Get-Content -LiteralPath $argsFile -Raw).Trim() -eq '--remove-claude-protection') 'The removal script did not pass --remove-claude-protection to the exe.'
     $text = Get-Content -LiteralPath $log -Raw
     Assert ($text -match 'exit code 0') 'The log does not say the exit code.'
@@ -43,8 +44,9 @@ try {
     # 2. A failing exe never stops the uninstall: exit 0, and the failure is logged without a path.
     Remove-Item -LiteralPath $log -Force
     $failing = New-Stub 'fail.cmd' 1 'Claude Code settings: not changed. The settings file is not valid JSON.'
-    & $removeScript -InstallPath $app -ExePath $failing -LogPath $log
+    $outcome = @(& $removeScript -InstallPath $app -ExePath $failing -LogPath $log)
     Assert ($LASTEXITCODE -eq 0) 'A failing removal made the script fail, which would block the uninstall.'
+    Assert (($outcome -join ',') -eq 'ClaudeProtectionRemoval=failed') "A failed removal did not report failed: $($outcome -join ',')"
     $text = Get-Content -LiteralPath $log -Raw
     Assert ($text -match 'exit code 1') 'The failure is not in the log.'
     Assert ($text -notmatch [regex]::Escape($scratch)) 'The log names a path.'
@@ -52,15 +54,17 @@ try {
     # 3. An exit code the app does not define is logged as a code only, never its output (which could hold a path).
     Remove-Item -LiteralPath $log -Force
     $crash = New-Stub 'crash.cmd' 255 "Unhandled exception at $scratch"
-    & $removeScript -InstallPath $app -ExePath $crash -LogPath $log
+    $outcome = @(& $removeScript -InstallPath $app -ExePath $crash -LogPath $log)
+    Assert (($outcome -join ',') -eq 'ClaudeProtectionRemoval=failed') "A crashed removal did not report failed: $($outcome -join ',')"
     $text = Get-Content -LiteralPath $log -Raw
     Assert ($text -match 'exit code 255') 'An unknown exit code is not logged.'
     Assert ($text -notmatch [regex]::Escape($scratch)) 'The output of a crashed exe reached the log.'
 
     # 4. A missing exe is skipped quietly and does not throw.
     Remove-Item -LiteralPath $log -Force
-    & $removeScript -InstallPath $app -ExePath (Join-Path $app 'missing.exe') -LogPath $log
+    $outcome = @(& $removeScript -InstallPath $app -ExePath (Join-Path $app 'missing.exe') -LogPath $log)
     Assert ($LASTEXITCODE -eq 0) 'A missing exe made the removal script fail.'
+    Assert (($outcome -join ',') -eq 'ClaudeProtectionRemoval=failed') "A missing exe did not report failed: $($outcome -join ',')"
     Assert ((Get-Content -LiteralPath $log -Raw) -match 'skipped') 'A missing exe is not logged as skipped.'
 
     # 5. The default exe and log are the install folder's and the data folder's.
@@ -85,11 +89,21 @@ try {
     Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
     $trialLog = Join-Path $trial 'uninstall.log'
     $called = Join-Path $trial 'called.txt'
-    $standIn = "Set-Content -LiteralPath '$called' -Value 'yes'"
+    $notice = Join-Path $trial 'notice.txt'
+    $standIn = "Set-Content -LiteralPath '$called' -Value 'yes'; 'ClaudeProtectionRemoval=ok'"
+    $failingStandIn = "Set-Content -LiteralPath '$called' -Value 'yes'; 'ClaudeProtectionRemoval=failed'"
+    # The head always gets -NoticeFile, so no test ever opens a dialog.
     function Invoke-Head([string[]] $extra = @()) {
-        Remove-Item -LiteralPath $called, $trialLog, (Join-Path $trial 'continued.txt') -Force -ErrorAction SilentlyContinue
-        & powershell.exe -NoProfile -File (Join-Path $trial 'uninstall-head.ps1') -InstallPath (Join-Path $trial 'app') @extra | Out-Null
+        Remove-Item -LiteralPath $called, $trialLog, $notice, (Join-Path $trial 'continued.txt') -Force -ErrorAction SilentlyContinue
+        & powershell.exe -NoProfile -File (Join-Path $trial 'uninstall-head.ps1') -InstallPath (Join-Path $trial 'app') -NoticeFile $notice @extra | Out-Null
         return $LASTEXITCODE
+    }
+    function Assert-Notice([string] $case) {
+        Assert (Test-Path -LiteralPath $notice) "${case}: the user is not told that the rules may still be there."
+        $text = Get-Content -LiteralPath $notice -Raw
+        Assert ($text -match '/permissions' -and $text -match 'could not remove') "${case}: the notice does not say what happened and what to do."
+        Assert ($text -match 'SessionInsights app and tools folders' -and $text -match 'settings\.json') "${case}: the notice does not say which three rules to remove."
+        Assert ($text -notmatch [regex]::Escape($scratch) -and $text -notmatch 'Edit\(') "${case}: the notice names a path or a rule."
     }
 
     # 6a. An uninstall command with no switch, as an installer from before this change recorded it, removes the rules.
@@ -97,10 +111,24 @@ try {
     Assert ((Invoke-Head) -eq 0) 'The uninstall head failed with no switch.'
     Assert (Test-Path -LiteralPath $called) 'An uninstall with no switch did not remove the rules.'
     Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after the removal.'
+    Assert (-not (Test-Path -LiteralPath $notice)) 'A successful removal still showed a notice.'
+
+    # 6a2. A removal that reports failed tells the user, after which the uninstall goes on (#453).
+    Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value $failingStandIn
+    Assert ((Invoke-Head) -eq 0) 'The uninstall head failed after a failed removal.'
+    Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after a failed removal.'
+    Assert-Notice 'A failed removal'
+
+    # 6a3. A removal that reports nothing counts as failed.
+    Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value "Set-Content -LiteralPath '$called' -Value 'yes'"
+    Assert ((Invoke-Head) -eq 0) 'The uninstall head failed after a silent removal.'
+    Assert-Notice 'A removal that reports nothing'
+    Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value $failingStandIn
 
     # 6b. An update or a reinstall passes -KeepClaudeProtection and leaves them.
     Assert ((Invoke-Head @('-KeepClaudeProtection')) -eq 0) 'The uninstall head failed with -KeepClaudeProtection.'
     Assert (-not (Test-Path -LiteralPath $called)) '-KeepClaudeProtection still removed the rules.'
+    Assert (-not (Test-Path -LiteralPath $notice)) '-KeepClaudeProtection showed a notice.'
     Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on with -KeepClaudeProtection.'
 
     # 6c. A removal script that is missing never stops the uninstall; the skip is logged without a path.
@@ -110,6 +138,7 @@ try {
     $skipLog = Get-Content -LiteralPath $trialLog -Raw
     Assert ($skipLog -match 'skipped, the removal script is not there') 'A missing removal script is not logged.'
     Assert ($skipLog -notmatch [regex]::Escape($scratch)) 'The log names a path.'
+    Assert-Notice 'A missing removal script'
 
     # 6d. A removal script that does not parse, or throws, never stops the uninstall either.
     foreach ($broken in @('if ( {{{ not powershell', 'throw "boom in $PSScriptRoot"')) {
@@ -119,6 +148,7 @@ try {
         $brokenLog = Get-Content -LiteralPath $trialLog -Raw
         Assert ($brokenLog -match 'skipped, the removal script failed') 'A broken removal script is not logged.'
         Assert ($brokenLog -notmatch [regex]::Escape($scratch) -and $brokenLog -notmatch 'boom') 'The log of a broken removal script names a path or the error text.'
+        Assert-Notice 'A broken removal script'
     }
 
     # 7. Every caller of uninstall-task.ps1 that is not the uninstall passes -KeepClaudeProtection, and the uninstall command has no switch.

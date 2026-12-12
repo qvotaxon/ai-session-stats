@@ -1,8 +1,63 @@
 # Third-party notices
 
-Session Insights ships the following third-party software: the GitHub CLI, which is installed next to the
-application, outside the application folder, and is used only to verify the build provenance of updates,
-and two fonts that the web interface bundles and serves itself (it never loads fonts from another host).
+Session Insights ships the following third-party software: the .NET runtime and the ASP.NET Core shared
+framework, which the self-contained executables of the application carry with them, the GitHub CLI, which
+is installed next to the application, outside the application folder, and is used only to verify the build
+provenance of updates, and two fonts that the web interface bundles and serves itself (it never loads fonts
+from another host).
+
+## .NET runtime and ASP.NET Core shared framework
+
+- Component: the .NET runtime (`Microsoft.NETCore.App`) and the ASP.NET Core shared framework
+  (`Microsoft.AspNetCore.App`), which `dotnet publish --self-contained` copies next to every self-contained
+  executable in the release archive, so each such executable redistributes them.
+- Version: the runtime pack that the pinned SDK (`global.json`) restores for `win-x64` when the release is
+  built; it is the SDK's bundled runtime version, a 10.0 patch release, not a version recorded in this
+  repository. Checked against the 10.0.16 packs (`Microsoft.NETCore.App.Runtime.win-x64` and
+  `Microsoft.AspNetCore.App.Runtime.win-x64`).
+- Source: https://github.com/dotnet/runtime and https://github.com/dotnet/aspnetcore
+- Licence: MIT
+- Copyright (c) .NET Foundation and Contributors
+
+The text below is the `LICENSE.TXT` of the 10.0.16 runtime pack; the ASP.NET Core pack carries the same text.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+The runtime and the framework in turn use third-party libraries and resources under other licences (for
+example ICU and the Unicode data files, zlib-ng, Brotli, and others). Their notices are in the
+`THIRD-PARTY-NOTICES.TXT` file that each pack carries (the same file names in the `dotnet/runtime` and
+`dotnet/aspnetcore` repositories at the release tag of the version the build used, for 10.0.16 at the tag
+`v10.0.16`):
+
+- https://github.com/dotnet/runtime/blob/v10.0.16/THIRD-PARTY-NOTICES.TXT
+- https://github.com/dotnet/aspnetcore/blob/v10.0.16/THIRD-PARTY-NOTICES.txt
+
+Those files are long and change with each runtime release, so this file points to them instead of copying
+them. The release archive does not yet carry them.
 
 ## GitHub CLI (`gh`)
 

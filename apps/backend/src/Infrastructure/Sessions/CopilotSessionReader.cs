@@ -119,6 +119,12 @@ internal sealed class CopilotSessionReader(
                         break;
 
                     case "user.message":
+                        // A subagent prompt (agentId) or a system-written message (source) is not a prompt the user wrote.
+                        if (!string.IsNullOrEmpty(root.Str("agentId")) || !string.IsNullOrEmpty(data.Str("source")))
+                        {
+                            break;
+                        }
+
                         var content = data.Str("content")?.Trim();
                         firstHumanMessage ??= content;
                         if (string.Equals(content, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase))

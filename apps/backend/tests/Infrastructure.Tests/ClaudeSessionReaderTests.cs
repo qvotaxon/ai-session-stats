@@ -187,6 +187,81 @@ public sealed class ClaudeSessionReaderTests
         session.SkillPrompts.Count.ShouldBe(4);
     }
 
+    // A user row whose content is several text blocks, as the IDE extension writes a prompt opened from an editor.
+    private static string TextBlocks(int minute, params string[] texts)
+    {
+        var blocks = string.Join(",", texts.Select(t => "{\"type\":\"text\",\"text\":\"" + t + "\"}"));
+        return $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","cwd":"C:\\work\\demo","origin":{"kind":"human"},"message":{"role":"user","content":[{{{blocks}}}]}}""";
+    }
+
+    // synthetic: the real tag shape of an IDE context block, with a made-up path and code
+    private const string IdeOpenedFile = "<ide_opened_file>The user opened the file /made-up/dir/Secret.cs in the IDE. This may or may not be related to the current task.</ide_opened_file>";
+    private const string IdeSelection = "<ide_selection>The user selected the lines 1 to 2 from /made-up/dir/Secret.cs: var madeUpSecret = 1;</ide_selection>";
+
+    private static void ShouldNotLeakIdeContext(SessionInsights.Domain.Sessions.Session session)
+    {
+        session.SkillPrompts.ShouldAllBe(p => !p.Text.Contains("made-up") && !p.Text.Contains("madeUpSecret"));
+        session.Title.ShouldNotContain("made-up");
+        session.Title.ShouldNotContain("madeUpSecret");
+    }
+
+    [Theory]
+    [InlineData(IdeOpenedFile)]
+    [InlineData(IdeSelection)]
+    public void Parse_takes_the_typed_block_after_an_ide_context_block(string ideBlock)
+    {
+        var group = Write(NewId(), TextBlocks(0, ideBlock, "Add a login page"), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Add a login page"]);
+        session.Title.ShouldBe("Add a login page");
+        ShouldNotLeakIdeContext(session);
+    }
+
+    [Fact]
+    public void Parse_keeps_an_ide_only_message_as_today()
+    {
+        var group = Write(NewId(), TextBlocks(0, IdeOpenedFile), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe([IdeOpenedFile]);
+    }
+
+    [Fact]
+    public void Parse_keeps_a_typed_block_that_starts_with_a_tag_like_string()
+    {
+        var group = Write(
+            NewId(),
+            // a human prompt that is not an IDE block stays the first block, also when a second text block follows
+            TextBlocks(0, "<todo-note> Fix the sort order", "Second typed block"),
+            TextBlocks(1, IdeOpenedFile, "<b>Bold</b> prompt after the IDE block"),
+            Assistant(2, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(2);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["<todo-note> Fix the sort order", "<b>Bold</b> prompt after the IDE block"]);
+    }
+
+    [Fact]
+    public void Parse_takes_the_first_typed_block_not_the_last()
+    {
+        var group = Write(
+            NewId(),
+            TextBlocks(0, IdeOpenedFile, "First typed block", "Second typed block"),
+            TextBlocks(1, "Typed before the IDE block", IdeSelection),
+            Assistant(2, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(2);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["First typed block", "Typed before the IDE block"]);
+    }
+
     [Fact]
     public void Parse_counts_only_human_prompts_as_user_turns()
     {

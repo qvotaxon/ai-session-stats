@@ -64,10 +64,13 @@ esac
 
 # A release archive with the layout the updater expects. Its install-task.ps1 leaves a marker, so running it is visible.
 # -Incomplete leaves out tray.ps1, so a verified archive stops at the completeness check right after extraction.
-function New-ReleaseArchive([bool] $incomplete) {
+# -WithoutEntryPoint leaves out only app/open-session-insights.ps1, so the completeness check is the only thing that can stop it.
+function New-ReleaseArchive([bool] $incomplete, [bool] $withoutEntryPoint = $false) {
     $layout = Join-Path $testRoot ('layout-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path (Join-Path $layout 'app/wwwroot'), (Join-Path $layout 'scripts') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $layout 'app/SessionInsights.Web.exe') -Value 'new-server' -NoNewline
+    Set-Content -LiteralPath (Join-Path $layout 'app/SessionInsights.Web.dll') -Value 'new-server' -NoNewline
+    if (-not $withoutEntryPoint) { Set-Content -LiteralPath (Join-Path $layout 'app/open-session-insights.ps1') -Value '# entry point' -NoNewline }
     Set-Content -LiteralPath (Join-Path $layout 'app/wwwroot/index.html') -Value '<html></html>' -NoNewline
     Set-Content -LiteralPath (Join-Path $layout 'app/update-release.ps1') -Value '# new updater' -NoNewline
     Set-Content -LiteralPath (Join-Path $layout 'scripts/install-task.ps1') -Value "Set-Content -LiteralPath '$markerPath' -Value 'ran'"
@@ -228,6 +231,25 @@ try {
     Assert ($result.Log -like '*Build provenance verified*') "A verified archive was not logged as verified:`n$($result.Log)"
     Assert ($result.Log -like '*does not contain a complete application*') "A verified archive did not reach the post-extraction check:`n$($result.Log)"
     Assert ($result.Package -contains 'app' -and $result.Package -contains 'scripts') "A verified archive was not extracted: $($result.Package -join ', ')"
+
+    # An archive that has every other required file but not the protocol entry point is refused at the same check.
+    New-ReleaseArchive $false $true
+    $result = Invoke-UpdateCase 'An archive without the protocol entry point' 'pass' $true
+    Assert ($result.Log -like '*does not contain a complete application*') "An archive without open-session-insights.ps1 was not refused as incomplete:`n$($result.Log)"
+
+    # The same archive with the entry point passes the completeness check. The fixture's version resource is not the
+    # requested one, so it stops at the version check, which this case does not look at (it ends in a plain error, not a dialog).
+    New-ReleaseArchive $false
+    $state.PackageSnapshots = @()
+    Microsoft.PowerShell.Management\Remove-Item -LiteralPath (Join-Path $testRoot 'update.log') -ErrorAction SilentlyContinue
+    try {
+        & $UpdaterPath -ExpectedTag 'v1.0.4' -InstallPath $installPath -VerifierTimeoutSeconds 30
+    } catch {
+        Write-Host "(expected stop) $($_.Exception.Message)"
+    }
+    $log = Get-Content -LiteralPath (Join-Path $testRoot 'update.log') -Raw
+    Assert ($log -like '*Build provenance verified*' -and $log -notlike '*does not contain a complete application*') "An archive with every required file was refused as incomplete:`n$log"
+    Assert ($log -notlike '*Stopping the server*') 'The installed application was replaced by an archive that failed the version check.'
 
     Assert (-not (Test-Path -LiteralPath $fakeLocalAppData)) 'The test touched LOCALAPPDATA.'
 } finally {

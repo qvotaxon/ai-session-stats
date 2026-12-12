@@ -90,6 +90,8 @@ jobs:
         run: ./scripts/tests/tray-toast.tests.ps1
       - name: Release packaging tests
         run: ./scripts/tests/release-packaging.tests.ps1
+      - name: Installer registration tests
+        run: ./scripts/tests/installer-registration.tests.ps1
       - name: Test summary tests
         run: ./scripts/tests/write-test-summary.tests.ps1
       - name: External blocker tests

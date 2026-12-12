@@ -1,6 +1,6 @@
 # Metrics
 
-This page defines every figure that Home and the MSDC harness page show: what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
+This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, interruptions, permission denials and input tokens): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
 
 ## Rules for every metric
 
@@ -30,6 +30,10 @@ This page defines every figure that Home and the MSDC harness page show: what it
 | Tool failures (per version) | Harness | warning from 5%, at least 100 tool calls |
 | Hook failures (per version) | Harness | warning from 2%, at least 100 hook runs |
 | Sessions, Evidence records (per version) | Harness | none |
+| User turns | Session detail (API only) | none |
+| Interruptions | Session detail (API only) | none |
+| Permission denials | Sessions (Guards) and session detail | none |
+| Input tokens | Every token figure | none |
 
 ## Home
 
@@ -50,7 +54,7 @@ This page defines every figure that Home and the MSDC harness page show: what it
 ### Tokens recorded
 
 - **Meaning:** the tokens recorded in the indexed sessions, all history. It is not a balance and not what remains of an allowance.
-- **Computation:** the sum of the total tokens (input, output, cache read and cache write; reasoning tokens are part of output and are not added again) of every indexed session (`TotalTokens`). Shown compact ("2M").
+- **Computation:** the sum of the total tokens (input (uncached), output, cache read and cache write; reasoning tokens are part of output and are not added again) of every indexed session (`TotalTokens`). Shown compact ("2M").
 - **Threshold:** none. A plain count that is neither good nor bad. No comparison.
 
 ### Tool failures
@@ -64,7 +68,7 @@ This page defines every figure that Home and the MSDC harness page show: what it
 
 Each of the last three sessions by activity shows three figures. None has a threshold or a comparison.
 
-- **Lifetime tokens:** the total tokens of that session (input, output, cache read and cache write), shown compact. "Lifetime" means the whole session, including its resumed parts, not a period.
+- **Lifetime tokens:** the total tokens of that session (input (uncached), output, cache read and cache write), shown compact. "Lifetime" means the whole session, including its resumed parts, not a period.
 - **Tool calls:** the number of tool calls in that session.
 - **Last activity:** when the session last had activity, shown as relative time (the exact time is in the tooltip). It is the same `LastActivityAt` that the Sessions active window uses.
 
@@ -107,3 +111,44 @@ Rows are separated by provider, harness version and recorded CLI version.
 - **Hook failures:** the same, for hook runs: warning from 2% with at least 100 hook runs in that row, no red.
 
 These are session-health comparisons, not a measure of how well a plugin component works. Projects, models and task difficulty differ, so no causal verdict follows from a coloured cell.
+
+## Session counts
+
+These counts are produced by the Claude and Copilot session readers from the running user's own transcripts. None has a threshold or a comparison with a past period. They are re-read from the transcripts at the first start after an update.
+
+### User turns
+
+- **Meaning:** how many prompts the user wrote in the session. A user turn is a prompt the user wrote for the model; commands and CLI output are not.
+- **Claude:** a user row of the main transcript, other than a tool result, a meta row or a row written for a tool use, whose `origin` is absent or human. These rows are not counted:
+  - a compaction summary;
+  - the two interrupt markers (see Interruptions);
+  - a command or its output: rows that start with `<command-` (slash commands), `<local-command-` (local command output) or `<bash-` (bash-mode input and output). Slash commands, including those that expand into a model prompt, are not counted. When the session has no custom or AI title, a leading slash command or bash-mode row still names it; local command output does not.
+
+  Headless prompts without an `origin` are counted. A typed prompt that starts with a tag or with marker text is counted, because the marker rows are matched by their full text. Subagent transcripts add no user turns.
+- **Copilot:** a `user.message` with no subagent id and no `source` (an empty value counts as none). Subagent prompts and messages written by the CLI itself (`source`) are not counted. Copilot writes some commands as `user.message` rows that start with "/"; these count as user turns (Claude slash commands do not), so compare user turns within one CLI only. In the owner's own history this is 19 of 1,239 human rows, about 1.5%.
+- **Report turns** (the prompts Session Insights sends for its own reports) are excluded for both CLIs. For Copilot a legacy report turn ends only at the next human prompt, not at a message written by the CLI or a subagent.
+- **Availability:** API only (`turns.user`). No screen shows it.
+
+### Interruptions
+
+- **Meaning:** how many times the user interrupted the assistant.
+- **Claude:** a main-transcript user row whose whole text is one of the two fixed markers, `[Request interrupted by user]` or `[Request interrupted by user for tool use]`. Markers in subagent transcripts are not counted.
+- **Copilot:** an `abort` event with the reason `user_initiated` or `user_abort`, from the main agent (no agent id), outside a report turn. An abort carries a timestamp that counts as session activity, like every other recorded event.
+- **Right after a refusal:** an interruption directly after a refused tool call counts both as an interruption and as a permission denial; the two are not merged. "Right after" means, for Claude, that the marker row directly follows the denial row; for Copilot, that the last tool result before the abort (with no user message in between) ended with `denied` or `rejected`. Observed in the owner's own history: 12 Claude markers and 3 Copilot aborts.
+- **Limit:** interruptions are recognised by each CLI's fixed marker text and abort reasons. If a CLI changes that text or those reasons, the count reads 0 for that version without any signal. The two CLIs record interruptions differently, so compare interruptions within one CLI only.
+- **Availability:** API only (`turns.interruptions`). No screen shows it.
+
+### Permission denials
+
+- **Meaning:** how many tool calls were refused when the CLI asked for permission.
+- **Claude:** a user row that carries a permission decision other than accept, or a tool denial kind.
+- **Copilot:** a tool call that finished with the error code `denied` or `rejected`, outside a report turn.
+- **Reading it:** the denial count is a guard count, not a rate. A denied or refused call is also a failed tool call when the CLI marks it unsuccessful, so it is part of Tool failures.
+- **Availability:** the Guards figures on the Sessions page and the session detail.
+
+### Input tokens
+
+- **Meaning:** the input tokens that were not served from or written to the cache ("input (uncached)"). Cache read and cache write are separate figures, and the total is input, output, cache read and cache write.
+- **Claude:** the reported `input_tokens`, which Anthropic documents as separate from the cache read and cache creation counts (total input is the sum of the three).
+- **Copilot:** the reported `inputTokens` minus the cache read and the cache write tokens, never below 0. The Copilot SDK documents the input count of an `assistant.usage` event as including both cache counts.
+- **Limit:** the session files record Copilot usage in `session.usage_record` and `session.shutdown` events. They are assumed to follow the same rule as the SDK event by analogy; this is not proven from the file format.

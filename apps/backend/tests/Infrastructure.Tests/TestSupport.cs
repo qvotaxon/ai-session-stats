@@ -38,5 +38,9 @@ internal static class TestSupport
     public static string Json(string type, string timestamp, string data) =>
         $$"""{"type":"{{type}}","timestamp":"{{timestamp}}","data":{{data}}}""";
 
+    /// <summary>A Copilot line with a top-level agentId, written right after the type as real lines do.</summary>
+    public static string Json(string type, string timestamp, string data, string agentId) =>
+        $$"""{"type":"{{type}}","agentId":"{{agentId}}","timestamp":"{{timestamp}}","data":{{data}}}""";
+
     public static IReadOnlyList<string> Lines(params string[] lines) => lines.ToList();
 }

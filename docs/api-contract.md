@@ -123,7 +123,7 @@ The response is `Cache-Control: no-store`.
     "items": [{ "kind":"blockedHook|permissionDenial|hookFailure","name":"","count":0 }] },
   "subagents": { "total":0, "byType": [{ "name":"","count":0 }] },
   "skills": [{ "name":"","count":0 }],
-  "turns": { "user":0, "assistant":0 },
+  "turns": { "user":0, "assistant":0, "interruptions":0 },
   "api": { "requestCount":0, "totalApiDurationMs":0 },
   "cost": { "premiumRequests": 0, "nanoAiu": 0 },
   "codeChanges": { "linesAdded":0, "linesRemoved":0, "filesModified":0 },
@@ -131,7 +131,7 @@ The response is `Cache-Control: no-store`.
   "notes": ["string"]
 }
 ```
-`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from all metrics.
+`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from all metrics. What counts as a user turn, an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:
 ```json

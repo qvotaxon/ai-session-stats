@@ -30,6 +30,7 @@ internal sealed class SessionAccumulator
     public int HookTotal { get; private set; }
     public int HookFailed { get; private set; }
     public int UserTurns { get; set; }
+    public int Interruptions { get; set; }
     public int AssistantTurns { get; set; }
     public int SubagentCount { get; set; }
 

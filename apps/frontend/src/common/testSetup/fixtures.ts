@@ -58,7 +58,7 @@ export const makeDetail = (overrides: Partial<SessionDetail> = {}): SessionDetai
   },
   subagents: { total: 2, byType: [{ name: "explore", count: 2 }] },
   skills: [],
-  turns: { user: 3, assistant: 9 },
+  turns: { user: 3, assistant: 9, interruptions: 1 },
   api: { requestCount: 10, totalApiDurationMs: 65_000 },
   cost: { premiumRequests: 7, nanoAiu: 1000 },
   codeChanges: { linesAdded: 120, linesRemoved: 30, filesModified: 4 },

@@ -135,6 +135,76 @@ public sealed class CopilotSessionReaderTests
         session.UserTurns.ShouldBe(1);
     }
 
+    private const string DenialNote = "Permission denials are tool calls that finished with error code 'denied' or 'rejected' (refused when asked).";
+
+    private SessionInsights.Domain.Sessions.Session ParseOneToolResult(string errorCode)
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(2, 1), $$$"""{"toolCallId":"tc-1","success":false,"error":{"code":"{{{errorCode}}}"}}"""));
+
+        return Reader().Parse(group, Now)!;
+    }
+
+    [Fact]
+    public void Parse_counts_an_interactively_rejected_tool_call_as_a_permission_denial()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            // Forward guard for #420: the permission events are not read yet, so these two rows change nothing today.
+            Json("permission.requested", Ts(2, 1), """{"requestId":"pr-1"}"""),
+            Json("permission.completed", Ts(2, 2), """{"requestId":"pr-1","result":{"kind":"denied-interactively-by-user"}}"""),
+            Json("tool.execution_complete", Ts(2, 3), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "powershell", 1)]);
+        session.ToolCallsFailed.ShouldBe(1);
+        session.ToolCallsSucceeded.ShouldBe(0);
+        session.Notes.ShouldContain(DenialNote);
+    }
+
+    [Fact]
+    public void Parse_still_counts_a_denied_tool_call_as_a_permission_denial()
+    {
+        var session = ParseOneToolResult("denied");
+
+        session.GuardTotal.ShouldBe(1);
+        session.ToolCallsFailed.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_an_ordinary_tool_failure_as_a_permission_denial()
+    {
+        var session = ParseOneToolResult("failure");
+
+        session.GuardTotal.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_a_rejected_tool_call_inside_the_report_turn()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("user.message", Ts(2), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("tool.execution_start", Ts(3), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(3, 1), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.GuardTotal.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(0);
+    }
+
     [Fact]
     public void Parse_without_shutdown_sums_usage_records()
     {
@@ -151,6 +221,156 @@ public sealed class CopilotSessionReaderTests
         session.Tokens.Output.ShouldBe(30);
         session.Tokens.Total.ShouldBe(330);
         session.Models.ShouldBe(["m1"]);
+    }
+
+    // The Copilot SDK documents assistant.usage inputTokens as including both cache counts, so the uncached input is
+    // inputTokens - cacheReadTokens - cacheWriteTokens. Anthropic's total_input is input + cache creation + cache read, which
+    // is the same rule seen from the other side. The on-disk session.usage_record follows this by analogy only (not proven).
+    [Fact]
+    public void Parse_takes_copilot_input_tokens_as_including_both_cache_counts()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hi"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":1000,"cacheReadTokens":600,"cacheWriteTokens":100,"outputTokens":50}}"""));
+
+        var tokens = Reader().Parse(group, Now)!.Tokens;
+
+        tokens.Input.ShouldBe(300);
+        tokens.CacheRead.ShouldBe(600);
+        tokens.CacheWrite.ShouldBe(100);
+        tokens.Output.ShouldBe(50);
+        tokens.Total.ShouldBe(1050);
+    }
+
+    [Fact]
+    public void Parse_clamps_copilot_uncached_input_at_zero()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hi"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":500,"cacheReadTokens":600,"cacheWriteTokens":0,"outputTokens":5}}"""));
+
+        Reader().Parse(group, Now)!.Tokens.Input.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Parse_counts_only_human_user_messages_as_user_turns()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"Fix the build"}"""),
+            Json("user.message", Ts(2), """{"content":"Subagent task","source":"src-41"}""", "agent-x"),
+            Json("user.message", Ts(3), """{"content":"System note","source":"system"}"""),
+            Json("user.message", Ts(4), """{"content":"Memory note","source":"memory"}"""),
+            // synthetic: kills M14
+            Json("user.message", Ts(5), """{"content":"Agent only"}""", "agent-y"),
+            // synthetic: kills M13
+            Json("user.message", Ts(6), """{"content":"Source only","source":"src-5"}"""),
+            Json("user.message", Ts(7), """{"content":"Count me","source":""}""", ""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(2);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Fix the build", "Count me"]);
+    }
+
+    [Fact]
+    public void Parse_keeps_the_report_window_open_across_a_subagent_prompt()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":100,"outputTokens":10}}"""),
+            Json("user.message", Ts(3), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("user.message", Ts(4), """{"content":"Subagent task","source":"src-9"}""", "agent-r"),
+            Json("session.usage_record", Ts(5), """{"usage":{"model":"m1","inputTokens":5000,"outputTokens":0}}"""),
+            Json("tool.execution_start", Ts(6), """{"toolCallId":"tc-r","toolName":"view"}"""),
+            Json("tool.execution_complete", Ts(6, 1), """{"toolCallId":"tc-r","success":true}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Total.ShouldBe(110);
+        session.Tools.ShouldBeEmpty();
+        session.UserTurns.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_keeps_the_report_window_open_across_a_resume_until_a_human_prompt()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("user.message", Ts(2), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("session.shutdown", Ts(3), "{}"),
+            Json("session.start", Ts(4), "{}"),
+            Json("user.message", Ts(5), """{"content":"System note","source":"system"}"""),
+            Json("session.usage_record", Ts(6), """{"usage":{"model":"m1","inputTokens":700,"outputTokens":0}}"""),
+            Json("user.message", Ts(7), """{"content":"more real work"}"""),
+            Json("session.usage_record", Ts(8), """{"usage":{"model":"m1","inputTokens":40,"outputTokens":5}}"""));
+
+        Reader().Parse(group, Now)!.Tokens.Total.ShouldBe(45);
+    }
+
+    [Fact]
+    public void Parse_counts_user_aborts_as_interruptions()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("abort", Ts(2), """{"reason":"user_initiated"}"""),
+            Json("abort", Ts(3), """{"reason":"user_abort"}"""),
+            Json("abort", Ts(4), """{"reason":"other"}"""),
+            // synthetic: kills M18
+            Json("abort", Ts(5), """{"reason":"user_initiated"}""", "agent-z"),
+            Json("abort", Ts(6), "{}"),
+            Json("user.message", Ts(7), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("abort", Ts(8), """{"reason":"user_initiated"}"""));
+
+        Reader().Parse(group, Now)!.Interruptions.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Parse_counts_an_abort_after_a_rejected_tool_as_both()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(2, 1), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""),
+            Json("abort", Ts(3), """{"reason":"user_initiated"}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "powershell", 1)]);
+        session.Interruptions.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_takes_the_title_and_fork_flag_from_human_messages_only()
+    {
+        var titled = Path.Combine(Path.GetTempPath(), "copilot-a", "events.jsonl");
+        WriteLines(fs, titled, [
+            Json("user.message", Ts(0), """{"content":"Context note","source":"system"}"""),
+            Json("user.message", Ts(1), """{"content":"Plan the release"}""")]);
+        var forked = Path.Combine(Path.GetTempPath(), "copilot-b", "events.jsonl");
+        WriteLines(fs, forked, [
+            Json("user.message", Ts(0), """{"content":"Context note","source":"system"}"""),
+            Json("user.message", Ts(1), $$"""{"content":"{{ReportConstants.Prompt}}"}""")]);
+
+        var first = Reader().Parse(new SessionFileGroup(NewId(), "", [titled]), Now)!;
+        var second = Reader().Parse(new SessionFileGroup(NewId(), "", [forked]), Now)!;
+
+        first.Title.ShouldBe("Plan the release");
+        first.LooksLikeReportFork.ShouldBeFalse();
+        second.LooksLikeReportFork.ShouldBeTrue();
     }
 
     [Fact]

@@ -90,7 +90,7 @@ const detail = (s) => {
             ],
         },
         skills: [{ name: "msdc-frontend", count: 2 }],
-        turns: { user: 8, assistant: 31 },
+        turns: { user: 8, assistant: 31, interruptions: s.source === "claude" ? 2 : 3 },
         api: { requestCount: 42, totalApiDurationMs: 183_000 },
         cost: s.source === "copilot" ? { premiumRequests: 12.5, nanoAiu: 4_200_000 } : null,
         codeChanges: s.source === "copilot" ? { linesAdded: 320, linesRemoved: 85, filesModified: 9 } : null,

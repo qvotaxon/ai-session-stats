@@ -118,5 +118,15 @@ public sealed class SessionQueryTests
     }
 
     [Fact]
+    public void Detail_maps_turns_with_interruptions()
+    {
+        var claude = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Claude, UserTurns = 4, AssistantTurns = 9, Interruptions = 2 };
+        var copilot = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Copilot, UserTurns = 5, AssistantTurns = 7, Interruptions = 3 };
+
+        claude.ToDetailDto(null).Turns.ShouldBe(new TurnsDto(4, 9, 2));
+        copilot.ToDetailDto(null).Turns.ShouldBe(new TurnsDto(5, 7, 3));
+    }
+
+    [Fact]
     public void Titles_are_truncated_to_120_characters() => Session.TruncateTitle(new string('x', 500)).Length.ShouldBe(120);
 }

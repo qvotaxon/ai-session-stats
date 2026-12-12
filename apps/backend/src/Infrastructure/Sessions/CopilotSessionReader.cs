@@ -21,7 +21,7 @@ internal sealed class CopilotSessionReader(
     private static readonly HashSet<string> WantedTypes =
     [
         "session.start", "session.shutdown", "user.message", "assistant.turn_start", "tool.execution_start", "tool.execution_complete",
-        "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete",
+        "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete", "abort",
     ];
 
     private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
@@ -119,6 +119,12 @@ internal sealed class CopilotSessionReader(
                         break;
 
                     case "user.message":
+                        // A subagent prompt (agentId) or a system-written message (source) is not a prompt the user wrote.
+                        if (!string.IsNullOrEmpty(root.Str("agentId")) || !string.IsNullOrEmpty(data.Str("source")))
+                        {
+                            break;
+                        }
+
                         var content = data.Str("content")?.Trim();
                         firstHumanMessage ??= content;
                         if (string.Equals(content, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase))
@@ -138,6 +144,11 @@ internal sealed class CopilotSessionReader(
 
                         }
 
+                        break;
+
+                    // An interruption by the user: the main agent only, and never inside a report turn.
+                    case "abort" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")) && data.Str("reason") is "user_initiated" or "user_abort":
+                        acc.Interruptions++;
                         break;
 
                     case "session.compaction_complete":
@@ -165,7 +176,7 @@ internal sealed class CopilotSessionReader(
                             break;
                         }
 
-                        var denied = data.Get("error").Str("code") == "denied";
+                        var denied = data.Get("error").Str("code") is "denied" or "rejected";
                         var succeeded = data.Bool("success") ?? true;
                         var toolDuration = start.At is { } s && at is { } e ? (long)(e - s).TotalMilliseconds : 0;
                         acc.Tool(start.Name, succeeded, toolDuration, at, !start.Child, start.At);
@@ -294,7 +305,7 @@ internal sealed class CopilotSessionReader(
         var notes = new List<string>
         {
             "Hook blocks are only detected when a hook returns an explicit deny/block decision; Copilot does not log a separate hook-block event.",
-            "Permission denials are tool calls that finished with error code 'denied'.",
+            "Permission denials are tool calls that finished with error code 'denied' or 'rejected' (refused when asked).",
         };
         if (hasReportTurn)
         {
@@ -339,6 +350,7 @@ internal sealed class CopilotSessionReader(
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
             UserTurns = acc.UserTurns,
+            Interruptions = acc.Interruptions,
             AssistantTurns = acc.AssistantTurns,
             ApiRequestCount = shutdown.Entries.Sum(e => e.Requests) + pendingRequests,
             ApiDurationMs = shutdownCount > 0 ? apiDuration + pendingApiDuration : pendingApiDuration,

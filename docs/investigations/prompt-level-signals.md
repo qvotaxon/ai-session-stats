@@ -674,7 +674,8 @@ Copilot, plan mode and manual compaction (synthetic):
 - **Copilot: `approved` as a flag that separates exit from approval.**
   `approved` is true for `exit_only` too, so it does not tell exit apart from
   approval; `selectedAction` does. Whether `approved` is false for a "suggest
-  changes" answer is untested, so no refusal signal for Copilot was observed.
+  changes" answer is untested, so no Copilot plan-refusal signal was observed
+  (a refused shell permission is recorded, see Q5).
 - **Copilot: a "suggest changes" plan answer.** Not tested, so whether it is
   recorded, and how, is unknown.
 - **Plan mode or manual compaction on a larger sample.** Claude: one session

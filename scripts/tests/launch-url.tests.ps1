@@ -94,7 +94,12 @@ function Find-Assignments($Ast, [string] $LeftText) {
 
 # Checks the one way a launcher opens the dashboard: the URL goes from Get-LaunchUrl's return value straight into
 # ProcessStartInfo.FileName and the process API starts it. No command ever receives the URL as a parameter value.
-function Test-Opener([string] $File, $Ast) {
+#
+# $Exempt is the one function whose body leaves the file-wide sink checks (R-b): only tray.ps1 passes it, and only
+# Invoke-NotificationPoll. Copies are still followed through the whole file, so the names the poll's token chain uses stay
+# token copies everywhere else; the body itself is checked by Test-PollBody.
+function Test-Opener([string] $File, $Ast, $Exempt = $null) {
+    $inExempt = { param($node) $null -ne $Exempt -and (Test-Inside $node $Exempt) }
     $creations = Find-Assignments $Ast '$psi'
     $fileNames = Find-Assignments $Ast '$psi.FileName'
     $shell = Find-Assignments $Ast '$psi.UseShellExecute'
@@ -153,7 +158,13 @@ function Test-Opener([string] $File, $Ast) {
             }
         }
     } while ($forbidden.Count -gt $before)
-    $commands = Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.CommandAst] }
+    if ($null -ne $Exempt) {
+        # With the poll in the file, the set of token copies is exactly the five source names and the eight chain names.
+        # A ninth name that touches the chain would become a token copy file-wide, and must be seen here.
+        $expectedCopies = @('url', 'fallback', 'token', 'psi', 'matches', 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route')
+        Assert-That ((@($forbidden | Sort-Object) -join ',') -ceq (@($expectedCopies | Sort-Object) -join ',')) "$File has exactly the thirteen reserved token-copy names"
+    }
+    $commands = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.CommandAst] } | Where-Object { -not (& $inExempt $_) })
     $passed = @($commands | Where-Object {
             $command = $_
             $names = $forbidden
@@ -164,7 +175,7 @@ function Test-Opener([string] $File, $Ast) {
     Assert-That ($passed.Count -eq 0) "$File passes no URL, token or ProcessStartInfo to any command as a parameter value"
 
     # A value piped into a command binds a parameter just as an argument does: nothing before a command in a pipeline may be a source.
-    $piped = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.PipelineElements.Count -gt 1 } | Where-Object {
+    $piped = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.PipelineElements.Count -gt 1 } | Where-Object { -not (& $inExempt $_) } | Where-Object {
             $elements = @($_.PipelineElements)
             $names = $forbidden
             $hit = $false
@@ -182,7 +193,7 @@ function Test-Opener([string] $File, $Ast) {
     # thought of (redirection, a bare statement, a method call, interpolation in another statement) fails too. Every
     # source (the URL values, FileName, the token, and every copy found above) must sit in one of the allowed positions.
     $sources = @(Find-Nodes $Ast { param($m) & $isSource $m $forbidden })
-    $misplaced = @($sources | Where-Object { -not (Test-AllowedSourcePosition $_) })
+    $misplaced = @($sources | Where-Object { -not (& $inExempt $_) -and -not (Test-AllowedSourcePosition $_) })
     Assert-That ($misplaced.Count -eq 0) "$File uses the URL, token and ProcessStartInfo only in the opener's FileName assignment and Process.Start call, in Get-LaunchUrl and in Read-ApiToken"
 }
 
@@ -235,6 +246,231 @@ function Test-AllowedSourcePosition($Source) {
         $node = $node.Parent
     }
     return $false
+}
+
+# --- Invoke-NotificationPoll: the checks that replace the file-wide value-flow checks for its body (S-c, S-e, S-g) ---
+# The poll sends the token as a request header, so the file-wide checks cannot hold inside it: the request, the client that
+# sends it and everything read from the response become token copies. These rules name the only places the token, the
+# request and any value downstream of them may appear in the body. The statements they compare against are the whole
+# contract; a change to the poll that needs another position changes this list in the same commit.
+$script:pollListenerCheck = 'if ((Get-ListenerState -Port $Port -ServerExe $ServerExe) -cne ''Installed'') { return $null }'
+$script:pollTokenRead = '$token = Read-ApiToken'
+$script:pollTokenGuard = 'if (-not $token) { return $null }'
+$script:pollHeaderAdd = '$request.Headers.Add(''X-Session-Insights-Token'', $token)'
+$script:pollSendCall = '$client.SendAsync($request)'
+$script:pollRouteStatement = '$route = ConvertTo-DashboardRoute ([string]$incident.page)'
+$script:pollParseStatement = '$parsed = ConvertFrom-Json -InputObject $body -ErrorAction Stop'
+$script:pollUnknownReturn = 'return $null'
+$script:pollResultReturn = 'return [pscustomobject]@{ Enabled = [bool]$parsed.enabled; Incidents = $incidents }'
+$script:pollCommandNames = @('Get-ListenerState', 'Read-ApiToken', 'Add-Type', 'ConvertFrom-Json', 'ConvertTo-DashboardRoute')
+$script:pollTypeNames = @('System.Net.Http.HttpClientHandler', 'System.Net.Http.HttpClient', 'System.Net.Http.HttpRequestMessage', 'System.Net.Http.HttpMethod', 'TimeSpan', 'int', 'string', 'bool', 'array', 'pscustomobject')
+
+# The node's text on one line, so a statement can be compared with its expected text whatever its layout.
+function Get-FlatText($Node) {
+    return ([regex]::Replace($Node.Extent.Text, '\s+', ' ')).Trim()
+}
+
+# A variable's name without its scope prefix, lower case, as the value-flow checks compare them.
+function Get-VariableKey($Node) {
+    return ($Node.VariablePath.UserPath -replace '^[A-Za-z]+:', '').ToLowerInvariant()
+}
+
+# True when the node is a statement of its own: one command or expression, alone in a statement list, without redirection.
+function Test-StatementLevel($Node) {
+    $language = 'System.Management.Automation.Language'
+    $expression = $Node.Parent
+    if ($expression -isnot [type] "$language.CommandExpressionAst" -or $expression.Redirections.Count -gt 0) { return $false }
+    $pipeline = $expression.Parent
+    if ($pipeline -isnot [type] "$language.PipelineAst" -or $pipeline.PipelineElements.Count -ne 1) { return $false }
+    return ($pipeline.Parent -is [type] "$language.StatementBlockAst") -or ($pipeline.Parent -is [type] "$language.NamedBlockAst")
+}
+
+# The variables that can hold the token or something derived from it: the seeds, and every variable assigned from, looped
+# over, or filled by a method call from one of them (the same copy rules as the file-wide check).
+function Get-TaintedNames($Root, [string[]] $Seeds) {
+    $language = 'System.Management.Automation.Language'
+    $names = @($Seeds)
+    $pairs = New-Object System.Collections.Generic.List[object]
+    foreach ($assignment in (Find-Nodes $Root { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] })) {
+        $pairs.Add(@($assignment.Right, $assignment.Left))
+    }
+    foreach ($loop in (Find-Nodes $Root { param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] })) {
+        $pairs.Add(@($loop.Condition, $loop.Variable))
+    }
+    foreach ($call in (Find-Nodes $Root { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Arguments.Count -gt 0 })) {
+        $pairs.Add(@($call.Arguments, $call.Expression))
+    }
+    do {
+        $before = $names.Count
+        foreach ($pair in $pairs) {
+            $known = $names
+            $copies = @(foreach ($from in @($pair[0])) { Find-Nodes $from { param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] -and $known -contains (Get-VariableKey $m) } })
+            if ($copies.Count -eq 0) { continue }
+            foreach ($target in @(Find-Nodes $pair[1] { param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] })) {
+                $key = Get-VariableKey $target
+                if ($names -notcontains $key) { $names += $key }
+            }
+        }
+    } while ($names.Count -gt $before)
+    return $names
+}
+
+function Test-PollBody($Function) {
+    $language = 'System.Management.Automation.Language'
+    $name = 'Invoke-NotificationPoll'
+    $body = $Function.Body
+    $statements = @($body.EndBlock.Statements)
+
+    # S-c: the listener check comes first and the function returns unknown unless the result is Installed; only then the token is read, once.
+    Assert-That ($statements.Count -ge 3) "$name has its opening statements"
+    if ($statements.Count -ge 3) {
+        Assert-That (($statements[0] -is [type] "$language.IfStatementAst") -and (Get-FlatText $statements[0]) -ceq $script:pollListenerCheck) "$name asks Get-ListenerState first and returns unknown unless the result is Installed"
+        Assert-That ((Get-FlatText $statements[1]) -ceq $script:pollTokenRead) "$name reads the token second, right after the listener check"
+        Assert-That (($statements[2] -is [type] "$language.IfStatementAst") -and (Get-FlatText $statements[2]) -ceq $script:pollTokenGuard) "$name returns unknown when there is no token"
+    }
+    $listenerCalls = Find-Commands $body @('Get-ListenerState')
+    $readCalls = Find-Commands $body @('Read-ApiToken')
+    Assert-That ($listenerCalls.Count -eq 1 -and $readCalls.Count -eq 1 -and $listenerCalls[0].Extent.EndOffset -le $readCalls[0].Extent.StartOffset) "$name calls Get-ListenerState once and Read-ApiToken once, the listener check first"
+    $installedLiterals = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq 'Installed' })
+    Assert-That ($installedLiterals.Count -eq 1) "$name compares the listener result with Installed once"
+
+    # S-g, the token: three places, and no other.
+    $tokenNodes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (Get-VariableKey $n) -ceq 'token' })
+    $headerAdds = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (Get-FlatText $n) -ceq $script:pollHeaderAdd })
+    $tokenReads = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n) -ceq $script:pollTokenRead })
+    $tokenGuards = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n) -ceq $script:pollTokenGuard })
+    $tokenPlaces = @($tokenReads + $tokenGuards + $headerAdds)
+    $tokenPerPlace = @($tokenPlaces | ForEach-Object { $place = $_; @($tokenNodes | Where-Object { Test-Inside $_ $place }).Count })
+    Assert-That ($tokenReads.Count -eq 1 -and $tokenGuards.Count -eq 1 -and $headerAdds.Count -eq 1 -and $tokenNodes.Count -eq 3 -and @($tokenPerPlace | Where-Object { $_ -ne 1 }).Count -eq 0) "$name uses the token only in its read, in the no-token check and in the one request header add"
+    Assert-That ($headerAdds.Count -eq 1 -and (Test-StatementLevel $headerAdds[0])) "$name adds the token header in a statement of its own"
+
+    # S-g, the request: its creation, that header add, the send and its disposal.
+    $requestNodes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (Get-VariableKey $n) -ceq 'request' })
+    $creations = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n.Left) -ceq '$request' -and (Get-FlatText $n.Right).StartsWith('[System.Net.Http.HttpRequestMessage]::new(') })
+    $sends = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (Get-FlatText $n) -ceq $script:pollSendCall })
+    $disposals = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (Get-FlatText $n) -ceq '$request.Dispose()' })
+    $requestPlaces = @($creations + $headerAdds + $sends + $disposals)
+    $requestPerPlace = @($requestPlaces | ForEach-Object { $place = $_; @($requestNodes | Where-Object { Test-Inside $_ $place }).Count })
+    Assert-That ($creations.Count -eq 1 -and $sends.Count -eq 1 -and $disposals.Count -eq 1 -and $requestNodes.Count -eq 4 -and @($requestPerPlace | Where-Object { $_ -ne 1 }).Count -eq 0) "$name uses the request only in its creation, the header add, the send and its disposal"
+    Assert-That ($disposals.Count -eq 1 -and (Test-StatementLevel $disposals[0])) "$name disposes the request in a statement of its own"
+
+    # S-g, everything downstream: the chain is exactly the named one, and a value of it never reaches a command, a pipeline,
+    # a redirection, a string, a log or a return, except through the two named exceptions.
+    $tainted = @(Get-TaintedNames $body @('token'))
+    Assert-That ((@($tainted | Sort-Object) -join ',') -ceq 'body,client,incident,incidents,parsed,request,response,route,token') "$name keeps the token chain to the eight named variables and the token"
+    $isTainted = { param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] -and $tainted -contains (Get-VariableKey $m) }
+
+    $commands = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.CommandAst] })
+    $unexpected = @($commands | Where-Object { $script:pollCommandNames -cnotcontains $_.GetCommandName() })
+    Assert-That ($unexpected.Count -eq 0) "$name calls only Get-ListenerState, Read-ApiToken, Add-Type, ConvertFrom-Json and ConvertTo-DashboardRoute"
+    $leaking = @($commands | Where-Object {
+            $command = $_
+            $hits = @($command.CommandElements | Select-Object -Skip 1 | ForEach-Object { Find-Nodes $_ { param($m) & $isTainted $m } })
+            $statement = if ($command.Parent -is [type] "$language.PipelineAst" -and $command.Parent.PipelineElements.Count -eq 1) { $command.Parent.Parent } else { $null }
+            $named = $statement -is [type] "$language.AssignmentStatementAst" -and @($script:pollParseStatement, $script:pollRouteStatement) -ccontains (Get-FlatText $statement)
+            $hits.Count -gt 0 -and -not $named
+        })
+    Assert-That ($leaking.Count -eq 0) "$name passes no token, request or response value to a command, except ConvertFrom-Json on the body and ConvertTo-DashboardRoute on the page"
+    $parses = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n) -ceq $script:pollParseStatement })
+    $routes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n) -ceq $script:pollRouteStatement })
+    Assert-That ($parses.Count -eq 1 -and $routes.Count -eq 1) "$name has the two named exceptions once each"
+
+    $pipes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.PipelineElements.Count -gt 1 })
+    Assert-That ($pipes.Count -eq 0) "$name has no pipeline"
+    $redirections = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.FileRedirectionAst] -or $n -is [System.Management.Automation.Language.MergingRedirectionAst] })
+    Assert-That ($redirections.Count -eq 0) "$name has no redirection"
+    $strings = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] } | Where-Object {
+            @(Find-Nodes $_ { param($m) & $isTainted $m }).Count -gt 0
+        })
+    Assert-That ($strings.Count -eq 0) "$name expands no token, request or response value into a string"
+    $escapes = @(Find-Nodes $body {
+            param($n)
+            $n -is [System.Management.Automation.Language.ThrowStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] -or
+            $n -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or $n -is [System.Management.Automation.Language.TrapStatementAst]
+        })
+    Assert-That ($escapes.Count -eq 0) "$name has no throw, exit, trap or script block"
+    $catches = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.CatchClauseAst] })
+    $badCatches = @($catches | Where-Object { (Get-FlatText $_.Body) -cne "{ $($script:pollUnknownReturn) }" })
+    Assert-That ($catches.Count -eq 1 -and $badCatches.Count -eq 0) "$name turns any failure into the unknown result and nothing else"
+
+    $returns = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] })
+    $badReturns = @($returns | Where-Object { @($script:pollUnknownReturn, $script:pollResultReturn) -cnotcontains (Get-FlatText $_) })
+    Assert-That ($returns.Count -gt 0 -and $badReturns.Count -eq 0) "$name returns only the unknown result or the parsed switch with the validated incidents"
+    Assert-That ($statements.Count -gt 0 -and (Get-FlatText $statements[$statements.Count - 1]) -ceq $script:pollResultReturn -and @($returns | Where-Object { (Get-FlatText $_) -ceq $script:pollResultReturn }).Count -eq 1) "$name returns the switch and the incidents once, as its last statement"
+
+    # The list inside an @(...) is a value, not a statement of the body: the statement that holds the @(...) is checked itself.
+    $bare = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and ($n.Parent -is [System.Management.Automation.Language.StatementBlockAst] -or $n.Parent -is [System.Management.Automation.Language.NamedBlockAst]) -and $n.Parent.Parent -isnot [System.Management.Automation.Language.ArrayExpressionAst] } | Where-Object {
+            @('Add-Type -AssemblyName System.Net.Http', $script:pollHeaderAdd, '$request.Dispose()', '$response.Dispose()', '$client.Dispose()') -cnotcontains (Get-FlatText $_)
+        })
+    Assert-That ($bare.Count -eq 0) "$name has no statement that writes a value to the output"
+
+    $badAssignments = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] } | Where-Object {
+            $carries = @(Find-Nodes $_.Right { param($m) & $isTainted $m }).Count -gt 0
+            $plain = $_.Left -is [type] "$language.VariableExpressionAst" -and -not $_.Left.Splatted -and $_.Left.VariablePath.IsUnqualified -and @('Equals', 'PlusEquals') -contains [string] $_.Operator
+            $carries -and -not $plain
+        })
+    Assert-That ($badAssignments.Count -eq 0) "$name stores a token, request or response value only in a plain local variable"
+    $allowedCalls = @($script:pollHeaderAdd, $script:pollSendCall, '$request.Dispose()', '$response.Dispose()', '$client.Dispose()', '$response.Content.ReadAsStringAsync()')
+    $badCalls = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] } | Where-Object {
+            $call = $_
+            $onTainted = @(Find-Nodes $call.Expression { param($m) & $isTainted $m }).Count -gt 0
+            # Arguments is $null, not empty, for a call without arguments.
+            $withTainted = $false
+            if ($call.Arguments) { $withTainted = @($call.Arguments | ForEach-Object { Find-Nodes $_ { param($m) & $isTainted $m } }).Count -gt 0 }
+            ($onTainted -or $withTainted) -and $allowedCalls -cnotcontains (Get-FlatText $call)
+        })
+    Assert-That ($badCalls.Count -eq 0) "$name calls a method on, or with, a token, request or response value only for the header add, the send, the content read and the disposals"
+
+    $reservedElsewhere = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and @('url', 'fallback', 'psi', 'matches') -contains (Get-VariableKey $n) })
+    Assert-That ($reservedElsewhere.Count -eq 0) "$name uses none of the names url, fallback, psi and matches (the address variable is not called url)"
+
+    # Validation of the answer: a field that is not a string of the right shape drops the incident (V24). Pinned here by
+    # shape; what the guards accept and refuse at run time is tested with the runspace in the next step.
+    $loops = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] })
+    Assert-That ($loops.Count -eq 1 -and $loops[0].Variable.VariablePath.UserPath -ceq 'incident' -and (Get-FlatText $loops[0].Condition) -ceq '$parsed.incidents') "$name loops once over the parsed incidents"
+    if ($loops.Count -eq 1) {
+        $loopStatements = @($loops[0].Body.Statements)
+        $guardFor = { param($field) @($loopStatements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses.Count -eq 1 -and $null -eq $_.ElseClause -and (Get-FlatText $_.Clauses[0].Item2) -ceq '{ continue }' -and (Get-FlatText $_.Clauses[0].Item1).StartsWith("`$incident.$field -isnot [string] -or ") }) }
+        $idGuard = @(& $guardFor 'id')
+        $kindGuard = @(& $guardFor 'kind')
+        $labelGuard = @(& $guardFor 'label')
+        $sourceGuard = @(& $guardFor 'source')
+        Assert-That ($idGuard.Count -eq 1 -and (Get-FlatText $idGuard[0].Clauses[0].Item1).Contains('-cnotmatch ''^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z''')) "$name drops an incident whose id is not a GUID in D form"
+        Assert-That ($kindGuard.Count -eq 1 -and (Get-FlatText $kindGuard[0].Clauses[0].Item1).Contains('@(''disk-watcher'', ''session-waiting'') -cnotcontains $incident.kind')) "$name drops an incident whose kind is not in the closed list"
+        Assert-That ($labelGuard.Count -eq 1 -and (Get-FlatText $labelGuard[0].Clauses[0].Item1).Contains('$incident.label.Length -gt 64') -and (Get-FlatText $labelGuard[0].Clauses[0].Item1).Contains('-cmatch ''\p{Cc}''')) "$name drops an incident whose label is over 64 characters or holds a control character"
+        Assert-That ($sourceGuard.Count -eq 1 -and (Get-FlatText $sourceGuard[0].Clauses[0].Item1).Contains('@(''copilot'', ''claude'') -cnotcontains $incident.source')) "$name drops an incident whose source is not in the closed list"
+        $routeIndex = -1
+        for ($i = 0; $i -lt $loopStatements.Count; $i++) { if ((Get-FlatText $loopStatements[$i]) -ceq $script:pollRouteStatement) { $routeIndex = $i } }
+        $lastGuard = ($idGuard + $kindGuard + $labelGuard + $sourceGuard | ForEach-Object { $loopStatements.IndexOf($_) } | Measure-Object -Maximum).Maximum
+        Assert-That ($routeIndex -gt $lastGuard -and $routeIndex + 3 -eq $loopStatements.Count -and (Get-FlatText $loopStatements[$routeIndex + 2]) -ceq '$incidents += [pscustomobject]@{ Id = $incident.id; Kind = $incident.kind; Label = $incident.label; Source = $incident.source; Page = [string]$incident.page }') "$name checks the page against the shared grammar after the field checks and adds the incident last, as the only add"
+        Assert-That ($routeIndex -ge 0 -and $routeIndex + 1 -lt $loopStatements.Count -and (Get-FlatText $loopStatements[$routeIndex + 1]) -ceq 'if ($null -eq $route) { continue }') "$name drops an incident whose page is not in the shared grammar"
+        Assert-That ((Get-FlatText $loopStatements[0]) -ceq 'if ($incident -isnot [pscustomobject]) { continue }') "$name drops an element that is not an object"
+    }
+    Assert-That ((@(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n).StartsWith('if ($parsed -isnot [pscustomobject] -or $parsed.enabled -isnot [bool] -or $parsed.incidents -isnot [array]) { return $null }') })).Count -eq 1) "$name treats an answer without a boolean switch and an incident array as unknown"
+
+    # S-e: the request goes through a handler that sets UseProxy to false, and no cmdlet or other client is used.
+    $proxyAssignments = @(Find-Assignments $body '$handler.UseProxy')
+    $handlerCreations = @(Find-Assignments $body '$handler' | Where-Object { (Get-FlatText $_.Right) -ceq '[System.Net.Http.HttpClientHandler]::new()' })
+    $clientNews = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.Expression.TypeName.FullName -ceq 'System.Net.Http.HttpClient' })
+    Assert-That ($proxyAssignments.Count -eq 1 -and (Get-FlatText $proxyAssignments[0].Right) -ceq '$false') "$name sets UseProxy to false on its handler"
+    Assert-That ($handlerCreations.Count -eq 1 -and $clientNews.Count -eq 1 -and (Get-FlatText $clientNews[0]) -ceq '[System.Net.Http.HttpClient]::new($handler)') "$name builds its one HttpClient from that handler"
+    if ($proxyAssignments.Count -eq 1 -and $handlerCreations.Count -eq 1 -and $clientNews.Count -eq 1) {
+        Assert-That ($handlerCreations[0].Extent.EndOffset -le $proxyAssignments[0].Extent.StartOffset -and $proxyAssignments[0].Extent.EndOffset -le $clientNews[0].Extent.StartOffset) "$name sets UseProxy after it creates the handler and before it creates the client"
+    }
+    $web = @(Find-Commands $body @('Invoke-WebRequest', 'iwr', 'Invoke-RestMethod', 'irm', 'curl', 'wget', 'New-Object'))
+    Assert-That ($web.Count -eq 0) "$name uses no Invoke-WebRequest, Invoke-RestMethod or New-Object"
+    $typeNames = @(@(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.TypeExpressionAst] -or $n -is [System.Management.Automation.Language.TypeConstraintAst] } | ForEach-Object { $_.TypeName.FullName }) | Sort-Object -Unique)
+    $otherTypes = @($typeNames | Where-Object { $script:pollTypeNames -cnotcontains $_ })
+    Assert-That ($otherTypes.Count -eq 0) "$name uses only the HttpClient types and the plain value types it needs"
+    $loadCalls = @(Find-Commands $body @('Add-Type'))
+    $assemblyArgument = if ($loadCalls.Count -eq 1) { Get-NamedArgument $loadCalls[0] 'AssemblyName' } else { $null }
+    Assert-That ($loadCalls.Count -eq 1 -and $assemblyArgument -and $assemblyArgument.Extent.Text -ceq 'System.Net.Http') "$name loads System.Net.Http with Add-Type -AssemblyName"
+    $timeouts = @(Find-Assignments $body '$client.Timeout')
+    Assert-That ($timeouts.Count -eq 1 -and (Get-FlatText $timeouts[0].Right) -ceq '[TimeSpan]::FromSeconds(3)') "$name gives its client a three second timeout"
+    $addresses = @(Find-Assignments $body '$address')
+    Assert-That ($addresses.Count -eq 1 -and (Get-FlatText $addresses[0].Right) -ceq '"http://127.0.0.1:$Port/api/v1/notifications/pending"') "$name builds its address from the loopback address and the port"
+    $localhostNames = @(Find-Nodes $body { param($n) ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and $n.Extent.Text -match 'localhost|\[::1\]' })
+    Assert-That ($localhostNames.Count -eq 0) "$name never addresses the loopback by name"
 }
 
 function Test-ScriptServerUpAssignment($Ast, [scriptblock] $Predicate) {
@@ -1111,6 +1347,7 @@ try {
     Assert-That ($waitParam.Count -eq 1 -and $waitParam[0].DefaultValue -and $waitParam[0].DefaultValue.Extent.Text -eq '180') 'start-session-insights.ps1 has -WaitSeconds with default 180'
 
     # --- Both scripts: where fragments are built, and no other way to open a URL ---
+    $pollFunctions = @(Find-Functions $trayAst 'Invoke-NotificationPoll')
     $bannedCommands = @('Invoke-Item', 'ii', 'start', 'saps', 'explorer', 'explorer.exe')
     $checkedFiles = @(@('tray.ps1', $trayAst), @('start-session-insights.ps1', $launcherAst))
     if ($entryAst) { $checkedFiles += , @('open-session-insights.ps1', $entryAst) }
@@ -1128,7 +1365,14 @@ try {
 
         # The token file is read in exactly one place, and that place is inside Get-LaunchUrl (after the listener check, see below).
         $allReads = Find-Commands $ast @('Read-ApiToken')
-        Assert-That ($allReads.Count -eq 1 -and $builder.Count -eq 1 -and (Test-Inside $allReads[0] $builder[0])) "$file calls Read-ApiToken exactly once, inside Get-LaunchUrl"
+        if ($file -ceq 'tray.ps1') {
+            # R-a: the tray reads the token once to open a page and once per poll, and nowhere else.
+            $readsInBuilder = @($allReads | Where-Object { $builder.Count -eq 1 -and (Test-Inside $_ $builder[0]) })
+            $readsInPoll = @($allReads | Where-Object { $pollFunctions.Count -eq 1 -and (Test-Inside $_ $pollFunctions[0]) })
+            Assert-That ($allReads.Count -eq 2 -and $readsInBuilder.Count -eq 1 -and $readsInPoll.Count -eq 1) "$file calls Read-ApiToken exactly twice: once inside Get-LaunchUrl and once inside Invoke-NotificationPoll"
+        } else {
+            Assert-That ($allReads.Count -eq 1 -and $builder.Count -eq 1 -and (Test-Inside $allReads[0] $builder[0])) "$file calls Read-ApiToken exactly once, inside Get-LaunchUrl"
+        }
 
         $variables = Find-Nodes $ast { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'startupUrl' }
         Assert-That ($variables.Count -eq 0) "$file has no startupUrl variable"
@@ -1148,7 +1392,9 @@ try {
             })
         Assert-That ($tracing.Count -eq 0) "$file has no Set-PSDebug, Trace-Command or Start-Transcript"
 
-        Test-Opener $file $ast
+        # R-b: only tray.ps1, and only the body of Invoke-NotificationPoll, is exempt from the file-wide checks.
+        $exempt = if ($file -ceq 'tray.ps1' -and $pollFunctions.Count -eq 1) { $pollFunctions[0] } else { $null }
+        Test-Opener $file $ast $exempt
 
         # Get-LaunchUrl checks the listener before it reads the token file, for the installed server's own path.
         if ($builder.Count -eq 1) {
@@ -1169,6 +1415,22 @@ try {
                 }
                 Assert-That ($guards.Count -eq 1) "$file Get-LaunchUrl treats a listener that is not the installed server as the server being down"
             }
+        }
+    }
+
+    # --- Invoke-NotificationPoll (tray.ps1 only; H3: one function, one token sink shape) ---
+    Assert-That ($pollFunctions.Count -eq 1) 'tray.ps1 defines Invoke-NotificationPoll exactly once'
+    Assert-That ((Find-Functions $launcherAst 'Invoke-NotificationPoll').Count -eq 0) 'start-session-insights.ps1 defines no Invoke-NotificationPoll, so it keeps the strict token rule'
+    Assert-That ($null -eq $entryAst -or (Find-Functions $entryAst 'Invoke-NotificationPoll').Count -eq 0) 'open-session-insights.ps1 defines no Invoke-NotificationPoll, so it keeps the strict token rule'
+    if ($pollFunctions.Count -eq 1) {
+        Assert-That ($pollFunctions[0].Parent.Parent -is [System.Management.Automation.Language.ScriptBlockAst] -and [object]::ReferenceEquals($pollFunctions[0].Parent.Parent, $trayAst)) 'Invoke-NotificationPoll is defined at script level in tray.ps1'
+        Test-PollBody $pollFunctions[0]
+
+        # The eight names of the token chain belong to the poll body alone. Anywhere else in tray.ps1 they would be token
+        # copies for the file-wide checks, and the tick handler and toast code would trip them (or hide a real leak).
+        foreach ($chainName in 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route') {
+            $usedElsewhere = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (Get-VariableKey $n) -ceq $chainName } | Where-Object { -not (Test-Inside $_ $pollFunctions[0]) })
+            Assert-That ($usedElsewhere.Count -eq 0) "tray.ps1 uses the name $chainName only inside Invoke-NotificationPoll"
         }
     }
 
@@ -1264,4 +1526,5 @@ if ($script:failures.Count -gt 0) {
     exit 1
 }
 
+Write-Host "Assertions run: $($script:assertionCount)"
 Write-Host 'Launch URL tests passed.'

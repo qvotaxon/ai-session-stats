@@ -96,6 +96,53 @@ function Open-Dashboard([string] $Path) {
     [void][System.Diagnostics.Process]::Start($psi)
 }
 
+# One poll of the server for pending notification incidents (ADR-0022). It asks only the installed server, and only then
+# reads the token. The result is $null when it is unknown (another or no listener, no token, a status other than 200, a
+# malformed answer, any failure): the caller then removes and clears nothing. Otherwise it is the switch and the validated
+# incidents, and an incident with any invalid field is dropped. The token goes into the one request header and nowhere
+# else; no request, response or parsed value is logged, passed to a command, or returned except the validated incidents.
+function Invoke-NotificationPoll([int] $Port, [string] $ServerExe) {
+    if ((Get-ListenerState -Port $Port -ServerExe $ServerExe) -cne 'Installed') { return $null }
+    $token = Read-ApiToken
+    if (-not $token) { return $null }
+    $address = "http://127.0.0.1:$Port/api/v1/notifications/pending"
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        $handler = [System.Net.Http.HttpClientHandler]::new()
+        $handler.UseProxy = $false
+        $client = [System.Net.Http.HttpClient]::new($handler)
+        $client.Timeout = [TimeSpan]::FromSeconds(3)
+        $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $address)
+        $response = $null
+        try {
+            $request.Headers.Add('X-Session-Insights-Token', $token)
+            $response = $client.SendAsync($request).Result
+            if ([int]$response.StatusCode -ne 200) { return $null }
+            $body = $response.Content.ReadAsStringAsync().Result
+        } finally {
+            $request.Dispose()
+            if ($null -ne $response) { $response.Dispose() }
+            $client.Dispose()
+        }
+        $parsed = ConvertFrom-Json -InputObject $body -ErrorAction Stop
+        if ($parsed -isnot [pscustomobject] -or $parsed.enabled -isnot [bool] -or $parsed.incidents -isnot [array]) { return $null }
+        $incidents = @()
+        foreach ($incident in $parsed.incidents) {
+            if ($incident -isnot [pscustomobject]) { continue }
+            if ($incident.id -isnot [string] -or $incident.id -cnotmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z') { continue }
+            if ($incident.kind -isnot [string] -or @('disk-watcher', 'session-waiting') -cnotcontains $incident.kind) { continue }
+            if ($incident.label -isnot [string] -or $incident.label.Length -gt 64 -or $incident.label -cmatch '\p{Cc}') { continue }
+            if ($incident.source -isnot [string] -or @('copilot', 'claude') -cnotcontains $incident.source) { continue }
+            $route = ConvertTo-DashboardRoute ([string]$incident.page)
+            if ($null -eq $route) { continue }
+            $incidents += [pscustomobject]@{ Id = $incident.id; Kind = $incident.kind; Label = $incident.label; Source = $incident.source; Page = [string]$incident.page }
+        }
+    } catch {
+        return $null
+    }
+    return [pscustomobject]@{ Enabled = [bool]$parsed.enabled; Incidents = $incidents }
+}
+
 # Draws a small bar-chart icon so the tray entry is recognisable without shipping an .ico file.
 function New-TrayIcon([System.Drawing.Color] $accent) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32

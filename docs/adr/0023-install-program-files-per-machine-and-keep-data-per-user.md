@@ -45,7 +45,15 @@ What we will do:
 - Setup becomes `PrivilegesRequired=admin` and installs the program files into `{commonpf64}\SessionInsights\app`, and the verifier into `{commonpf64}\SessionInsights\tools`, with the default ACL of Program Files (administrators and SYSTEM may write, users may read and execute). The uninstaller goes per machine as well.
 - Data stays in `%LOCALAPPDATA%\SessionInsights` for each user. The server and tray keep running as non-elevated scheduled tasks of each user who uses the app.
 - The tray no longer copies the updater to the temporary directory. When the user accepts an update, the tray starts the updater from the protected folder with `Start-Process -Verb RunAs`, passing only the tag it offered, which the updater validates against its own grammar. Before the updater replaces the folder it runs from, it copies itself to a folder that only administrators can write. > TODO: confirm the folder, for example a per-run folder under the protected install root.
-- The elevated updater downloads into that protected folder, verifies with the protected `gh` and trusted root exactly as ADR-0015 and ADR-0019 require, and only then extracts and swaps. Nothing it reads after elevation comes from a user-writable path, except the user's data folder for the update log.
+- The elevated updater downloads into that protected folder, verifies with the protected `gh` and trusted root exactly as ADR-0015 and ADR-0019 require, and only then extracts and swaps.
+- Rules for every step that runs elevated (Setup's own scripts and the updater). An elevated process that reads, runs or writes a user-writable path lets a same-user process act as administrator, which is worse than the per-user install this ADR replaces. So:
+  - It runs only code from the protected install root: no script in the temporary directory, no verifier in `%LOCALAPPDATA%`, no archive content before it has been verified and staged in the protected folder.
+  - It starts `powershell.exe` and `gh.exe` by full path (the system `powershell.exe` under `%SystemRoot%`, `gh.exe` under the protected `tools`), never through `PATH`, and with the protected folder as its working directory.
+  - It does not trust the environment it inherits. An elevated process of the same user gets that user's environment, which the user can change. The updater sets `PSModulePath`, `TEMP` and `TMP` to fixed system and protected values before it does anything else, turns off module autoloading, and imports only modules from the system folder. It runs with `-NoProfile`.
+  - It creates its staging folder itself, per run, under the protected install root, and refuses to use one that already exists. It does not follow a junction or symbolic link anywhere it writes or deletes.
+  - It writes nothing to a user-writable path. The update log moves to the protected install root; the tray, which runs as the user, reads it from there. This replaces ADR-0005's `update.log` outside the app folder in the user's data folder.
+  - It takes exactly one argument from the non-elevated tray, the tag, and checks it against the tag grammar. The tag selects a release; it never forms a path or a command. Provenance verification and the newer-release rule (ADR-0019) decide whether that release is applied.
+- The same rules apply to the uninstaller, which runs elevated as well.
 - The README tells users to point Claude Code's `statusLine` at the script in the protected folder. It also explains that only managed settings with `allowManagedHooksOnly` pin that setting against a same-user change, and what that setting also blocks.
 
 What we will not do:
@@ -74,6 +82,9 @@ Negative:
 - More moving parts in the updater: elevation, a protected staging folder, a copy of itself, migration of existing installs.
 - The commands that start the app stay user-writable. The protection of the status line is complete only with managed settings, which is outside the app.
 - One version per machine for all its users.
+- Users get used to a UAC prompt for `powershell.exe`, because the updater is an unsigned script. A prompt from malware for `powershell.exe` looks the same. Signing a small updater executable would let the prompt name a verified publisher. Owner: the owner. Trigger: when the project gets a code-signing certificate.
+- When a user without admin rights enters an administrator's credentials in the UAC prompt, the elevated updater runs as that administrator, so `%LOCALAPPDATA%` points at the administrator's profile. The rules above already keep the updater out of every user's data folder; any step that does need the user's folder must take it from the protected install, not from the environment. > TODO: confirm that no step needs it.
+- An implementation test checks the rules for elevated steps: no user-writable path is run, read as code or written, and the inherited `PSModulePath`, `TEMP` and `PATH` are ignored. Trigger: the implementation pull request.
 
 Follow-ups, each with an owner or a trigger:
 

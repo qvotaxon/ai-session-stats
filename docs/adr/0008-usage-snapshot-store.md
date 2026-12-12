@@ -237,3 +237,14 @@ transcripts.
   and sharded by month.
 - Back-fill cannot reconstruct history older than the CLIs' own retention, so the earliest trends
   begin at the oldest transcript present on first run.
+
+## Amendment 2026-12-11: record kinds beyond metric contributions are stored as ADR-0021 decides (#248)
+
+ADR-0021 amends this record and does not supersede it. The monthly JSON-lines files decided above stay the store for metric contributions, and ADR-0021 adds per-prompt contributions to them. User-entered, derived and machine records go in a SQLite database, which ADR-0021 decides and whose packages the owner approved for that design on 2026-12-11 (they are added only when ADR-0021 is implemented). The "Never stored" list above is updated by ADR-0021 (repository names and file or folder names only after consent). This ADR's status is unchanged.
+
+Two changes to the files decided above, both proposed in ADR-0021 and in effect now that ADR-0021 is accepted:
+
+- Retention. The per-prompt rows ADR-0021 adds to the month files are removed after a retention period (12 months, the owner's decision of 2026-12-11 in ADR-0021). The statement above that no time-based auto-deletion is added then holds only for the metric contribution rows, which stay until cleared.
+- Settings delete. Besides the clear action above, which deletes the whole `snapshots/` directory, Settings can delete the rows of one record kind. That rewrites the month files without those rows, using the same temp-and-replace write.
+
+The original text, status and decision above are otherwise untouched.

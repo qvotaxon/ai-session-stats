@@ -23,12 +23,15 @@ The decisions that define the trust boundaries are recorded as ADRs in [docs/adr
 - [ADR-0008](docs/adr/0008-usage-snapshot-store.md): local persisted snapshot store.
 - [ADR-0011](docs/adr/0011-evolve-deletes-its-own-copilot-session.md): Evolve deletes the session it creates.
 - [ADR-0016](docs/adr/0016-launchers-hand-the-api-token-to-the-dashboard.md): the user's own launchers hand the API token to the dashboard; the served page does not carry it.
+- [ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md): the opt-in that adds fixed `Edit` deny rules to the user's own Claude Code settings, and the drift check of the status line script.
 
 In scope:
 
 - the backend API and its loopback access control;
 - handling of the local access token;
 - handling of local files the tool reads, writes or deletes;
+- the opt-in that writes fixed `Edit` deny rules into `permissions.deny` of the user's own Claude Code settings, and their removal at uninstall ([ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md)): a write of anything other than the three rules, a write without the user's confirmation, a removal of anything other than the three exact rule strings and the empty `deny` list or `permissions` object they leave, or a copy of the settings left behind other than the best-effort temp file that the ADR describes;
+- the drift check, which reads only the `statusLine` key of that file and compares the installed `claude-statusline.ps1` with the hash of the release ([ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md));
 - the installer and tray scripts;
 - the update mechanism;
 - the supply chain, including the GitHub Actions workflows.
@@ -36,6 +39,7 @@ In scope:
 Out of scope:
 
 - issues that need already-compromised same-user access beyond what the ADRs accept;
+- a bypass of the Claude Code deny rules through shell commands, scripts or other processes: the rules are not a boundary for those (ADR-0023);
 - social engineering;
 - denial of service of a local tool;
 - findings in third-party dependencies without an impact demonstrated here;

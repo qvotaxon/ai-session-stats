@@ -4,8 +4,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Logs;
+using SessionInsights.Application.Notifications;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Infrastructure.Logs;
+using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
 using SessionInsights.Infrastructure.Security;
 using SessionInsights.Infrastructure.Sessions;
@@ -49,6 +51,8 @@ public static class DependencyInjection
         services.AddSingleton<IApiTokenProvider, ApiTokenProvider>();
         services.AddSingleton<ITerminalSettings, TerminalSettingsStore>();
         services.AddSingleton<ITerminalLauncher, TerminalLauncher>();
+        services.AddSingleton<INotificationIncidentSource, NullNotificationIncidentSource>();
+        services.AddSingleton<INotificationSettings, DefaultNotificationSettings>();
         return services;
     }
 }

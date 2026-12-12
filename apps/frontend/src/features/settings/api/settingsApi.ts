@@ -11,4 +11,10 @@ export const settingsApi = {
     const { data } = await apiClient.put<unknown>("/settings", { terminal });
     return settingsSchema.parse(data);
   },
+
+  /** Sends only the switch, so the saved terminal stays as it is. */
+  async setNotificationsEnabled(notificationsEnabled: boolean): Promise<Settings> {
+    const { data } = await apiClient.put<unknown>("/settings", { notificationsEnabled });
+    return settingsSchema.parse(data);
+  },
 };

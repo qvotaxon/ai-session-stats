@@ -3,6 +3,7 @@ import { FileText, History } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { KeyboardCard } from "@/features/settings/components/KeyboardCard";
+import { NotificationsCard } from "@/features/settings/components/NotificationsCard";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
 import { TerminalCard } from "@/features/settings/components/TerminalCard";
 
@@ -11,6 +12,7 @@ const SettingsPage = () => (
     <PageHeader title="Settings" description="How the app is set up on this machine. A change saves at once." />
     <div className="grid max-w-3xl gap-3">
       <TerminalCard />
+      <NotificationsCard />
       <KeyboardCard />
       <SettingsCard title="About and diagnostics">
         <SettingsRow title="Release history" description="What changed in each version, included with this build.">

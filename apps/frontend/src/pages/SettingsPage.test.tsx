@@ -16,6 +16,7 @@ const SETTINGS = {
     { id: "wt-pwsh", label: "Windows Terminal + PowerShell 7", available: true },
     { id: "gone", label: "Not installed", available: false },
   ],
+  notifications: { enabled: false, windowsState: "unknown" as const },
 };
 
 describe("Settings", () => {
@@ -38,6 +39,8 @@ describe("Settings", () => {
       /Ctrl\+K and Esc stay on/,
     );
     expect(screen.getByRole("region", { name: "About and diagnostics" })).toBeInTheDocument();
+    const notifications = screen.getByRole("region", { name: "Notifications" });
+    expect(within(notifications).getByRole("switch", { name: "Windows notifications" })).not.toBeChecked();
   });
 
   it("saves a terminal choice at once and confirms it with a toast", async () => {
@@ -92,7 +95,7 @@ describe("Settings", () => {
     await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
 
     // The page is hidden from the accessibility tree while the dialog is open.
-    const switches = screen.getAllByRole("switch", { hidden: true });
+    const switches = screen.getAllByRole("switch", { hidden: true, name: "Single-key shortcuts" });
     expect(switches).toHaveLength(2);
     expect(new Set(switches.map((toggle) => toggle.id)).size).toBe(2);
     for (const toggle of switches) {
@@ -101,11 +104,13 @@ describe("Settings", () => {
     }
   });
 
-  it("keeps the Keyboard card when the terminal settings cannot load", async () => {
+  it("keeps the Keyboard card when the settings cannot load, and says so in the Terminal and the Notifications place", async () => {
     vi.mocked(settingsApi.get).mockRejectedValue(new Error("Settings unavailable"));
     renderApp("/settings");
 
-    expect(await screen.findByText("Settings unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load the settings")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load the notification settings")).toBeInTheDocument();
+    expect(screen.getAllByText("Settings unavailable")).toHaveLength(2);
     expect(screen.getByRole("switch", { name: "Single-key shortcuts" })).toBeInTheDocument();
   });
 });

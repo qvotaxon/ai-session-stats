@@ -18,7 +18,11 @@ describe("Application Log", () => {
       content: "[ERR] Session indexing failed\n   at Example()",
       truncated: false,
     });
-    vi.mocked(settingsApi.get).mockResolvedValue({ terminal: "cmd", terminals: [] });
+    vi.mocked(settingsApi.get).mockResolvedValue({
+      terminal: "cmd",
+      terminals: [],
+      notifications: { enabled: false, windowsState: "unknown" },
+    });
   });
 
   it("is reachable from Settings only, as a child page, and navigates to the log page", async () => {

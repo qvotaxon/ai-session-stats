@@ -6,6 +6,11 @@
     <OutputType>WinExe</OutputType>
     <PublishSingleFile>true</PublishSingleFile>
     <PublishTrimmed>true</PublishTrimmed>
+    <!-- Single-file and trimmed make the SDK add the build machine's runtime identifier (linux-x64 on a Linux runner) to
+         RuntimeIdentifiers, which no lock file written on Windows carries, so a locked-mode restore on Linux fails with
+         NU1004. The identifiers stay the ones Directory.Build.props sets (win-x64), the same on every OS; the release
+         publish names the win-x64 runtime itself. -->
+    <UseDefaultPublishRuntimeIdentifier>false</UseDefaultPublishRuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SessionInsights.Open.Tests" />

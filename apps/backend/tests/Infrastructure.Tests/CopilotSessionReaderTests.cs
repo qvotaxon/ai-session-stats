@@ -279,6 +279,29 @@ public sealed class CopilotSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_only_main_agent_turns_as_assistant_turns()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"Fix the build"}"""),
+            Json("assistant.turn_start", Ts(2), """{"turnId":"0"}"""),
+            Json("assistant.turn_start", Ts(3), """{"turnId":"1"}""", "agent-a"),
+            Json("assistant.turn_start", Ts(4), """{"turnId":"2"}""", "agent-b"),
+            // An empty agentId and a missing agentId both mean the main agent.
+            Json("assistant.turn_start", Ts(5), """{"turnId":"3"}""", ""),
+            Json("assistant.turn_start", Ts(6), """{"turnId":"4"}"""),
+            Json("user.message", Ts(7), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("assistant.turn_start", Ts(8), """{"turnId":"5"}"""),
+            Json("assistant.turn_start", Ts(9), """{"turnId":"6"}""", "agent-c"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(3);
+        session.UserTurns.ShouldBe(1);
+    }
+
+    [Fact]
     public void Parse_keeps_the_report_window_open_across_a_subagent_prompt()
     {
         var group = Write(

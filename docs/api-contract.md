@@ -134,7 +134,11 @@ boundary for shell commands. All three methods need the API token and are `Cache
   that Setup recorded at install time (which has no switch, and which the tray updater never
   refreshes) removes the rules. Every caller that is not an uninstall (Setup over an existing
   install, `update.ps1`) passes `-KeepClaudeProtection`, and the tray updater does not run
-  `uninstall-task.ps1` at all.
+  `uninstall-task.ps1` at all. Any outcome other than `0` (also a missing exe, or a removal script
+  that is missing or fails) makes `uninstall-task.ps1` show a message box after the uninstall that
+  tells the user to remove the rules with `/permissions`. It names no path or rule, is shown by a
+  separate process that nobody waits for (so a silent uninstall never blocks), and leaves no file;
+  the uninstall log goes with the data folder.
 - The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
   `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
   checking that it still has the content that was read. The formatting of the file may change. No

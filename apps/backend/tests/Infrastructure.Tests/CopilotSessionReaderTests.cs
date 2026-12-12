@@ -223,6 +223,39 @@ public sealed class CopilotSessionReaderTests
         session.Models.ShouldBe(["m1"]);
     }
 
+    // The Copilot SDK documents assistant.usage inputTokens as including both cache counts, so the uncached input is
+    // inputTokens - cacheReadTokens - cacheWriteTokens. Anthropic's total_input is input + cache creation + cache read, which
+    // is the same rule seen from the other side. The on-disk session.usage_record follows this by analogy only (not proven).
+    [Fact]
+    public void Parse_takes_copilot_input_tokens_as_including_both_cache_counts()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hi"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":1000,"cacheReadTokens":600,"cacheWriteTokens":100,"outputTokens":50}}"""));
+
+        var tokens = Reader().Parse(group, Now)!.Tokens;
+
+        tokens.Input.ShouldBe(300);
+        tokens.CacheRead.ShouldBe(600);
+        tokens.CacheWrite.ShouldBe(100);
+        tokens.Output.ShouldBe(50);
+        tokens.Total.ShouldBe(1050);
+    }
+
+    [Fact]
+    public void Parse_clamps_copilot_uncached_input_at_zero()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hi"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":500,"cacheReadTokens":600,"cacheWriteTokens":0,"outputTokens":5}}"""));
+
+        Reader().Parse(group, Now)!.Tokens.Input.ShouldBe(0);
+    }
+
     [Fact]
     public void Parse_excludes_the_report_turn_from_metrics()
     {

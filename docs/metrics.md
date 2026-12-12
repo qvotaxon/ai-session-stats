@@ -1,6 +1,6 @@
 # Metrics
 
-This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, interruptions, permission denials and input tokens): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
+This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, assistant turns, interruptions, permission denials and input tokens): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
 
 ## Rules for every metric
 
@@ -137,7 +137,7 @@ These counts are produced by the Claude and Copilot session readers from the run
 - **Meaning:** how many turns the main agent took in the session. Subagent turns are not part of the count, so the number says how much the session's own agent did, not how many agents ran.
 - **Claude:** the assistant messages of the main transcript. Subagent transcripts add none.
 - **Copilot:** an `assistant.turn_start` event with no `agentId` (an empty value counts as none), outside a report turn. A turn that carries an `agentId` is a subagent turn and is not counted. Before this definition Copilot counted every `assistant.turn_start`, subagent turns included. In the owner's own history 4,785 of 14,678 turn starts (32.6%) carried an `agentId`; this was measured on one owner's data on 2026-12-12 and may move.
-- **Report turns** are excluded for both CLIs.
+- **Report turns:** for Copilot, turn starts inside a report turn are not counted. For Claude, a report fork is left out of the index as a whole; in a Claude session that is not a fork, the replies to a report prompt are still counted (known limitation).
 - **After an update:** the session index is held in memory only and is rebuilt from the transcripts at every start, so no stored count carries over. The first start after the update shows lower assistant turn counts for existing Copilot sessions that used subagents; Claude sessions and Copilot sessions without subagents are unchanged. The user turn, interruption and permission denial counts do not change.
 - **Availability:** API only (`turns.assistant`). No screen shows it.
 

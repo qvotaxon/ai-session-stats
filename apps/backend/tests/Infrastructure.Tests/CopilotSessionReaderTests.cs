@@ -302,6 +302,32 @@ public sealed class CopilotSessionReaderTests
     }
 
     [Fact]
+    public void Parse_treats_a_whitespace_agent_id_as_a_subagent_turn()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"Fix the build"}"""),
+            Json("assistant.turn_start", Ts(2), """{"turnId":"0"}"""),
+            Json("assistant.turn_start", Ts(3), """{"turnId":"1"}""", "  "));
+
+        Reader().Parse(group, Now)!.AssistantTurns.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_treats_a_non_string_agent_id_as_the_main_agent()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"Fix the build"}"""),
+            Json("assistant.turn_start", Ts(2), """{"turnId":"0"}"""),
+            $$$"""{"type":"assistant.turn_start","agentId":7,"timestamp":"{{{Ts(3)}}}","data":{"turnId":"1"}}""");
+
+        Reader().Parse(group, Now)!.AssistantTurns.ShouldBe(2);
+    }
+
+    [Fact]
     public void Parse_keeps_the_report_window_open_across_a_subagent_prompt()
     {
         var group = Write(

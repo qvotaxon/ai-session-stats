@@ -254,6 +254,31 @@ internal sealed class ClaudeSessionReader(
     private const string InterruptedByUser = "[Request interrupted by user]";
     private const string InterruptedForToolUse = "[Request interrupted by user for tool use]";
 
+    // A prompt opened from an editor starts with a text block of IDE context (<ide_opened_file>, <ide_selection>: file paths,
+    // selected code) before the typed text. The typed prompt is the first text block that is not such a block; a message that
+    // holds only IDE blocks keeps its first block. Only the exact <ide_ prefix marks an IDE block, so a typed prompt that
+    // starts with any other tag is kept.
+    private static string? TypedText(JsonElement blocks)
+    {
+        string? first = null;
+        foreach (var block in blocks.EnumerateArray())
+        {
+            JsonElement? b = block;
+            if (b.Str("type") != "text" || b.Str("text") is not { } text)
+            {
+                continue;
+            }
+
+            first ??= text;
+            if (!text.TrimStart().StartsWith("<ide_", StringComparison.Ordinal))
+            {
+                return text;
+            }
+        }
+
+        return first;
+    }
+
     private static string? TitleSourceOf(string text) => Session.CleanTitle(text) is null ? null : text;
 
     private static void HandleUser(
@@ -319,7 +344,7 @@ internal sealed class ClaudeSessionReader(
         var text = content switch
         {
             { ValueKind: JsonValueKind.String } s => s.GetString(),
-            { ValueKind: JsonValueKind.Array } a => a.EnumerateArray().Select(x => (JsonElement?)x).FirstOrDefault(x => x.Str("type") == "text").Str("text"),
+            { ValueKind: JsonValueKind.Array } a => TypedText(a),
             _ => null,
         };
         if (text is null)

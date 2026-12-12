@@ -255,9 +255,8 @@ internal sealed class ClaudeSessionReader(
     private const string InterruptedForToolUse = "[Request interrupted by user for tool use]";
 
     // A prompt opened from an editor starts with a text block of IDE context (<ide_opened_file>, <ide_selection>: file paths,
-    // selected code) before the typed text. The typed prompt is the first text block that is not such a block; a message that
-    // holds only IDE blocks keeps its first block. Only the exact <ide_ prefix marks an IDE block, so a typed prompt that
-    // starts with any other tag is kept.
+    // selected code) before the typed text. The typed prompt is the first non-blank text block that is not such a block; a
+    // message that holds only IDE or blank blocks keeps its first block.
     private static string? TypedText(JsonElement blocks)
     {
         string? first = null;
@@ -270,13 +269,50 @@ internal sealed class ClaudeSessionReader(
             }
 
             first ??= text;
-            if (!text.TrimStart().StartsWith("<ide_", StringComparison.Ordinal))
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue;
+            }
+
+            if (!IsIdeContextBlock(text))
             {
                 return text;
             }
         }
 
         return first;
+    }
+
+    // The full shape of an IDE context block, after trimming: <ide_name> ... </ide_name>, lower-case name of letters and
+    // underscores, the closing tag equal to the opening tag and at the end. A prefix alone is not enough, so a typed prompt
+    // that starts with <ide_note> and never closes it is kept. Known limitation: a typed block of exactly this shape reads as IDE
+    // context. Written as string checks, not a backreference Regex, so a long block cannot time out.
+    private static bool IsIdeContextBlock(string text)
+    {
+        const string prefix = "ide_";
+        var t = text.Trim();
+        var open = t.IndexOf('>');
+        if (open < prefix.Length + 2 || t[0] != '<')
+        {
+            return false;
+        }
+
+        var name = t.AsSpan(1, open - 1);
+        if (!name.StartsWith(prefix, StringComparison.Ordinal) || name.Length == prefix.Length)
+        {
+            return false;
+        }
+
+        foreach (var c in name)
+        {
+            if (c is not ((>= 'a' and <= 'z') or '_'))
+            {
+                return false;
+            }
+        }
+
+        var close = $"</{name}>";
+        return t.Length >= open + 1 + close.Length && t.EndsWith(close, StringComparison.Ordinal);
     }
 
     private static string? TitleSourceOf(string text) => Session.CleanTitle(text) is null ? null : text;

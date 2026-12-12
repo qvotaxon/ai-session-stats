@@ -143,6 +143,73 @@ function Invoke-NotificationPoll([int] $Port, [string] $ServerExe) {
     return [pscustomobject]@{ Enabled = [bool]$parsed.enabled; Incidents = $incidents }
 }
 
+# What the tick keeps of the poll: the session state its runspaces start from (built once), the poll in flight, and the
+# answer of the last poll that finished. The answer is $null when it is unknown; it is never an empty list.
+$script:pollSessionState = $null
+$script:notificationPoll = $null
+$script:notificationPollHandle = $null
+$script:pollOutcome = $null
+
+# The one place the poll's background PowerShell is created. Its runspace starts from a session state that holds exactly
+# the functions Invoke-NotificationPoll reaches, each copied from its single definition above, so no second copy of any of
+# them exists and the poll reads the token itself: nothing about the request is passed in, only the port and the server
+# path. The session state is built on the first call and reused for every later poll.
+function New-PollPowerShell([int] $Port, [string] $ServerExe) {
+    if ($null -eq $script:pollSessionState) {
+        $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+        $definitions = [ordered]@{
+            'Invoke-NotificationPoll' = ${function:Invoke-NotificationPoll}
+            'Get-ListenerState' = ${function:Get-ListenerState}
+            'Test-InstalledServerListening' = ${function:Test-InstalledServerListening}
+            'Read-ApiToken' = ${function:Read-ApiToken}
+            'ConvertTo-DashboardRoute' = ${function:ConvertTo-DashboardRoute}
+        }
+        foreach ($definition in $definitions.GetEnumerator()) {
+            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($definition.Key, $definition.Value.ToString()))
+        }
+        $script:pollSessionState = $state
+    }
+    return [powershell]::Create($script:pollSessionState).AddCommand('Invoke-NotificationPoll').AddParameter('Port', $Port).AddParameter('ServerExe', $ServerExe)
+}
+
+# Starts a poll in the background unless one is still running, so polls never overlap and the UI thread never waits.
+# True when a poll was started.
+function Start-NotificationPoll([int] $Port, [string] $ServerExe) {
+    if ($script:notificationPoll) { return $false }
+    try {
+        $script:notificationPoll = New-PollPowerShell -Port $Port -ServerExe $ServerExe
+        $script:notificationPollHandle = $script:notificationPoll.BeginInvoke()
+    } catch {
+        if ($script:notificationPoll) { $script:notificationPoll.Dispose() }
+        $script:notificationPoll = $null
+        $script:notificationPollHandle = $null
+        return $false
+    }
+    return $true
+}
+
+# Takes the poll once it has finished: frees it and stores its answer. Anything but one well-formed result, from a runspace
+# that reported no error, is unknown and stores $null, so nothing that follows may remove or clear a thing on it.
+function Complete-NotificationPoll {
+    if (-not $script:notificationPoll -or -not $script:notificationPollHandle.IsCompleted) { return }
+    $pollOutput = $null
+    $hadErrors = $true
+    try {
+        $pollOutput = $script:notificationPoll.EndInvoke($script:notificationPollHandle)
+        $hadErrors = $script:notificationPoll.HadErrors
+    } catch {
+        $hadErrors = $true
+    }
+    $script:notificationPoll.Dispose()
+    $script:notificationPoll = $null
+    $script:notificationPollHandle = $null
+    $script:pollOutcome = $null
+    $items = @($pollOutput)
+    if ($hadErrors -or $items.Count -ne 1) { return }
+    $answer = $items[0]
+    if ($answer -is [pscustomobject] -and $answer.Enabled -is [bool] -and $answer.Incidents -is [array]) { $script:pollOutcome = $answer }
+}
+
 # Draws a small bar-chart icon so the tray entry is recognisable without shipping an .ico file.
 function New-TrayIcon([System.Drawing.Color] $accent) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32
@@ -333,7 +400,10 @@ $pollTimer.add_Tick({
             $notify.Icon = if ($up) { $upIcon } else { $downIcon }
             $notify.Text = if ($up) { 'Session Insights: running' } else { 'Session Insights: not running' }
         }
+        # A healthy probe starts the notification poll (it skips itself while one is running).
+        if ($up) { [void] (Start-NotificationPoll -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) }
     }
+    Complete-NotificationPoll
 
     if ($script:updateCheck -and $script:updateCheckHandle.IsCompleted) {
         try {
@@ -387,5 +457,6 @@ $timer.Dispose()
 $pollTimer.Dispose()
 $updateCheckTimer.Dispose()
 if ($script:probe) { $script:probe.Dispose() }
+if ($script:notificationPoll) { $script:notificationPoll.Dispose() }
 if ($script:updateCheck) { $script:updateCheck.Dispose() }
 $notify.Dispose()

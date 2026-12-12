@@ -473,6 +473,114 @@ function Test-PollBody($Function) {
     Assert-That ($localhostNames.Count -eq 0) "$name never addresses the loopback by name"
 }
 
+# --- New-PollPowerShell and the tick wiring (S-d) ---
+# The poll runs in a background runspace that starts from an InitialSessionState holding exactly the functions the poll
+# reaches, each copied from its single definition. Nothing about the request (token, address, response) is handed to the
+# runspace: the poll reads its own data. tray-poll.tests.ps1 runs the real thing; these checks pin the shape.
+$script:pollRunspaceFunctions = @('Invoke-NotificationPoll', 'Get-ListenerState', 'Test-InstalledServerListening', 'Read-ApiToken', 'ConvertTo-DashboardRoute')
+$script:pollReservedNames = @('url', 'fallback', 'token', 'psi', 'matches', 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route')
+
+# The functions defined in the file that the named function reaches by command name, itself included (transitive closure).
+function Get-FunctionClosure($Ast, [string] $Root) {
+    $defined = @{}
+    foreach ($definition in (Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] })) { $defined[$definition.Name] = $definition }
+    $seen = New-Object System.Collections.Generic.List[string]
+    $queue = New-Object System.Collections.Generic.Queue[string]
+    $queue.Enqueue($Root)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        if ($seen -contains $current -or -not $defined.ContainsKey($current)) { continue }
+        $seen.Add($current)
+        foreach ($command in (Find-Nodes $defined[$current] { param($n) $n -is [System.Management.Automation.Language.CommandAst] })) {
+            $commandName = [string] $command.GetCommandName()
+            if ($commandName -and $defined.ContainsKey($commandName)) { $queue.Enqueue($commandName) }
+        }
+    }
+    return @($seen)
+}
+
+function Test-PollRunspace($Ast, $PollFunction) {
+    $language = 'System.Management.Automation.Language'
+    $creators = @(Find-Functions $Ast 'New-PollPowerShell')
+    Assert-That ($creators.Count -eq 1) 'tray.ps1 defines New-PollPowerShell exactly once'
+    if ($creators.Count -ne 1) { return }
+    $creator = $creators[0]
+    Assert-That ([object]::ReferenceEquals($creator.Parent.Parent, $Ast)) 'New-PollPowerShell is defined at script level in tray.ps1'
+
+    # The five names are the closure of the poll: a new helper the poll calls must be added to the runspace and to this list together.
+    $closure = @(Get-FunctionClosure $Ast 'Invoke-NotificationPoll')
+    Assert-That ((@($closure | Sort-Object) -join ',') -ceq (@($script:pollRunspaceFunctions | Sort-Object) -join ',')) 'the functions tray.ps1 defines that Invoke-NotificationPoll reaches are exactly the five the runspace holds'
+
+    # Exactly five definitions, each read from the single definition through ${function:<name>}, and only here.
+    $sources = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -clike 'function:*' })
+    $sourceNames = @($sources | ForEach-Object { $_.VariablePath.UserPath.Substring('function:'.Length) })
+    Assert-That ($sources.Count -eq 5 -and (@($sourceNames | Sort-Object) -join ',') -ceq (@($script:pollRunspaceFunctions | Sort-Object) -join ',')) 'New-PollPowerShell copies exactly the five functions, each through ${function:<name>}'
+    $copiedElsewhere = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -clike 'function:*' } | Where-Object { -not (Test-Inside $_ $creator) })
+    Assert-That ($copiedElsewhere.Count -eq 0) 'tray.ps1 reads a function definition through the function: drive only inside New-PollPowerShell'
+    $tables = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.HashtableAst] })
+    $tableOk = $tables.Count -eq 1 -and $tables[0].KeyValuePairs.Count -eq 5
+    if ($tableOk) {
+        foreach ($pair in $tables[0].KeyValuePairs) {
+            $valueText = Get-FlatText $pair.Item2
+            $keyText = $pair.Item1.Value
+            if ($valueText -cne ('${function:' + $keyText + '}')) { $tableOk = $false }
+        }
+    }
+    Assert-That $tableOk 'New-PollPowerShell pairs each of the five names with its own ${function:<name>}'
+
+    # One session state: built by CreateDefault, with one function entry type, kept in a script variable and built once.
+    $stateTypes = @(Find-Nodes $Ast { param($n) ($n -is [System.Management.Automation.Language.TypeExpressionAst] -or $n -is [System.Management.Automation.Language.TypeConstraintAst]) -and $n.TypeName.FullName -match 'InitialSessionState' })
+    $stateOutside = @($stateTypes | Where-Object { -not (Test-Inside $_ $creator) })
+    Assert-That ($stateTypes.Count -ge 1 -and $stateOutside.Count -eq 0) 'tray.ps1 names InitialSessionState only inside New-PollPowerShell'
+    $defaultCalls = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'CreateDefault' -and $n.Expression.TypeName.FullName -match 'InitialSessionState$' })
+    $entryNews = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'new' -and $n.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.Expression.TypeName.FullName -match 'SessionStateFunctionEntry$' })
+    Assert-That ($defaultCalls.Count -eq 1 -and $entryNews.Count -eq 1) 'New-PollPowerShell starts from CreateDefault and creates function entries in one place'
+    $stateAssignments = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:pollSessionState' })
+    $guarded = @($stateAssignments | Where-Object { $assignment = $_; @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n.Clauses[0].Item1) -ceq '$null -eq $script:pollSessionState' -and (Test-Inside $assignment $n.Clauses[0].Item2) }).Count -eq 1 })
+    Assert-That ($stateAssignments.Count -eq 2 -and $guarded.Count -eq 1) 'the session state is a script variable, set to $null once and built once inside New-PollPowerShell, then reused'
+
+    # What the runspace is given: the command, and two parameters that are not data of the request.
+    $created = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'Create' -and $n.Expression.TypeName.FullName -match 'powershell$' })
+    Assert-That ($created.Count -eq 1 -and $created[0].Arguments.Count -eq 1 -and $created[0].Arguments[0].Extent.Text -ceq '$script:pollSessionState') 'New-PollPowerShell creates its one PowerShell from the shared session state'
+    $members = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] })
+    $argumentCalls = @($members | Where-Object { @('AddArgument', 'AddParameters', 'AddScript', 'AddStatement') -ccontains $_.Member.Value })
+    Assert-That ($argumentCalls.Count -eq 0) 'New-PollPowerShell passes the poll no argument list, script text or statement'
+    $commandCalls = @($members | Where-Object { $_.Member.Value -ceq 'AddCommand' })
+    Assert-That ($commandCalls.Count -eq 1 -and $commandCalls[0].Arguments.Count -eq 1 -and $commandCalls[0].Arguments[0].Extent.Text -ceq "'Invoke-NotificationPoll'") 'New-PollPowerShell adds exactly one command, Invoke-NotificationPoll'
+    $parameterCalls = @($members | Where-Object { $_.Member.Value -ceq 'AddParameter' })
+    $parameterTexts = @($parameterCalls | ForEach-Object { (Get-FlatText $_.Arguments[0]) + '=' + (Get-FlatText $_.Arguments[1]) })
+    Assert-That ($parameterCalls.Count -eq 2 -and @($parameterCalls | Where-Object { $_.Arguments.Count -ne 2 }).Count -eq 0 -and (@($parameterTexts | Sort-Object) -join ',') -ceq "'Port'=`$Port,'ServerExe'=`$ServerExe") 'New-PollPowerShell passes the poll only -Port and -ServerExe, taken from its own parameters'
+    $reservedInCreator = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $script:pollReservedNames -contains (Get-VariableKey $n) })
+    Assert-That ($reservedInCreator.Count -eq 0) 'New-PollPowerShell uses none of the reserved token, request and response names'
+    $pollNames = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq 'Invoke-NotificationPoll' } | Where-Object { -not (Test-Inside $_ $creator) })
+    Assert-That ($pollNames.Count -eq 0 -and (Find-Commands $Ast @('Invoke-NotificationPoll')).Count -eq 0) 'only New-PollPowerShell names Invoke-NotificationPoll: the UI thread never runs the poll itself'
+
+    # The tick: one start, one place that takes the answer, and the poll starts only after a healthy probe.
+    $starters = @(Find-Functions $Ast 'Start-NotificationPoll')
+    $finishers = @(Find-Functions $Ast 'Complete-NotificationPoll')
+    Assert-That ($starters.Count -eq 1 -and $finishers.Count -eq 1) 'tray.ps1 defines Start-NotificationPoll and Complete-NotificationPoll once each'
+    $creatorCalls = @(Find-Commands $Ast @('New-PollPowerShell'))
+    Assert-That ($creatorCalls.Count -eq 1 -and $starters.Count -eq 1 -and (Test-Inside $creatorCalls[0] $starters[0])) 'New-PollPowerShell is called from Start-NotificationPoll only'
+    if ($starters.Count -eq 1) {
+        $first = @($starters[0].Body.EndBlock.Statements)[0]
+        Assert-That ($first -is [type] "$language.IfStatementAst" -and (Get-FlatText $first) -ceq 'if ($script:notificationPoll) { return $false }') 'Start-NotificationPoll skips the poll when one is still running'
+    }
+    $tick = Get-HandlerBlock $Ast '$pollTimer' 'add_Tick'
+    Assert-That ($null -ne $tick) 'the pollTimer has one Tick handler'
+    if ($null -ne $tick) {
+        $startCalls = @(Find-Commands $tick @('Start-NotificationPoll'))
+        $completeCalls = @(Find-Commands $tick @('Complete-NotificationPoll'))
+        Assert-That ($startCalls.Count -eq 1 -and $completeCalls.Count -eq 1) 'the Tick handler starts a poll once and takes a finished one once'
+        if ($startCalls.Count -eq 1) {
+            $startGuards = @(Find-Nodes $tick { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n.Clauses[0].Item1) -ceq '$up' -and (Test-Inside $startCalls[0] $n.Clauses[0].Item2) })
+            Assert-That ($startGuards.Count -ge 1) 'the Tick handler starts a poll only after a healthy probe'
+            $portArgument = Get-NamedArgument $startCalls[0] 'Port'
+            $exeArgument = Get-NamedArgument $startCalls[0] 'ServerExe'
+            Assert-That ($portArgument -and $portArgument.Extent.Text -ceq '$Port' -and $exeArgument -and $exeArgument.Extent.Text -ceq "(Join-Path `$PSScriptRoot 'SessionInsights.Web.exe')") 'the Tick handler polls its own port and checks the installed server path'
+        }
+    }
+}
+
 function Test-ScriptServerUpAssignment($Ast, [scriptblock] $Predicate) {
     $assignments = Find-Nodes $Ast {
         param($n)
@@ -1425,6 +1533,7 @@ try {
     if ($pollFunctions.Count -eq 1) {
         Assert-That ($pollFunctions[0].Parent.Parent -is [System.Management.Automation.Language.ScriptBlockAst] -and [object]::ReferenceEquals($pollFunctions[0].Parent.Parent, $trayAst)) 'Invoke-NotificationPoll is defined at script level in tray.ps1'
         Test-PollBody $pollFunctions[0]
+        Test-PollRunspace $trayAst $pollFunctions[0]
 
         # The eight names of the token chain belong to the poll body alone. Anywhere else in tray.ps1 they would be token
         # copies for the file-wide checks, and the tick handler and toast code would trip them (or hide a real leak).

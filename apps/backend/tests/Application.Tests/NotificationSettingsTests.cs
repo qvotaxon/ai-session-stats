@@ -36,7 +36,7 @@ public sealed class NotificationSettingsTests
         terminalSettings.Terminal.Returns(TerminalOptions.Cmd);
         launcher.Available().Returns(new[] { TerminalOptions.Cmd });
         notificationSettings.Enabled.Returns(enabled);
-        var handler = new GetSettingsQueryHandler(terminalSettings, launcher, notificationSettings);
+        var handler = new GetSettingsQueryHandler(terminalSettings, launcher, notificationSettings, Substitute.For<IWindowsNotificationStateReader>());
 
         var result = await handler.Handle(new GetSettingsQuery(), CancellationToken.None);
 

@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddSingleton<NotificationSettingsStore>();
         services.AddSingleton<INotificationSettings>(sp => sp.GetRequiredService<NotificationSettingsStore>());
         services.AddSingleton<INotificationSettingsWriter>(sp => sp.GetRequiredService<NotificationSettingsStore>());
+        services.AddSingleton<IWindowsNotificationStateReader, WindowsNotificationStateFileReader>();
         return services;
     }
 }

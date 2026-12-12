@@ -198,7 +198,7 @@ unreadable or different is `scriptChanged`, which is reported before the setting
   "notes": ["string"]
 }
 ```
-`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from all metrics, apart from the known limitation for Claude described in [metrics.md](metrics.md#assistant-turns). What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
+`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the turn, token and request counts (see [metrics.md](metrics.md#assistant-turns)). What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:
 ```json

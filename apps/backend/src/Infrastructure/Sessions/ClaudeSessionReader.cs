@@ -89,6 +89,7 @@ internal sealed class ClaudeSessionReader(
         DateTimeOffset? recapAt = null;
         long apiDuration = 0;
         var humanTurns = 0;
+        var inReportTurn = false;
 
         for (var i = 0; i < group.Files.Count; i++)
         {
@@ -110,7 +111,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
+                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns, ref inReportTurn);
                             break;
 
                         case "assistant":
@@ -119,7 +120,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleAssistant(root, at, isMainFile, acc, messages, toolUses);
+                            HandleAssistant(root, at, isMainFile, countsUsage: !(isMainFile && inReportTurn), acc, messages, toolUses);
                             break;
 
                         case "attachment":
@@ -329,7 +330,8 @@ internal sealed class ClaudeSessionReader(
         ref string? firstTitleSource,
         ref string? lastHuman,
         ref string? lastHumanEntrypoint,
-        ref int humanTurns)
+        ref int humanTurns,
+        ref bool inReportTurn)
     {
         var message = root.Get("message");
         var content = message.Get("content");
@@ -416,7 +418,11 @@ internal sealed class ClaudeSessionReader(
         firstTitleSource ??= TitleSourceOf(text);
         lastHuman = text;
         lastHumanEntrypoint = root.Str("entrypoint");
-        if (!string.Equals(text, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase))
+
+        // The reply to a report prompt belongs to the report turn, which ends at the next human prompt. In a session that is
+        // not a report fork, the replies of that turn are left out of the assistant, token and request counts.
+        inReportTurn = string.Equals(text, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase);
+        if (!inReportTurn)
         {
             humanTurns++;
             skillPrompts.Add(new SkillPrompt(text, at));
@@ -427,6 +433,7 @@ internal sealed class ClaudeSessionReader(
         JsonElement? root,
         DateTimeOffset? at,
         bool isMainFile,
+        bool countsUsage,
         SessionAccumulator acc,
         Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)> messages,
         Dictionary<string, (string Name, DateTimeOffset? At)> toolUses)
@@ -436,7 +443,7 @@ internal sealed class ClaudeSessionReader(
         var id = message.Str("id");
         var usage = message.Get("usage");
 
-        if (id is not null && model is not null && model != "<synthetic>" && root.Bool("isApiErrorMessage") != true && usage is not null)
+        if (id is not null && model is not null && model != "<synthetic>" && root.Bool("isApiErrorMessage") != true && usage is not null && countsUsage)
         {
             var tokens = new TokenUsage(
                 usage.Num("input_tokens"),

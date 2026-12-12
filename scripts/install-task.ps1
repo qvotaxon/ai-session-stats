@@ -35,7 +35,7 @@ $project = Join-Path $repo 'apps\backend\src\Web\SessionInsights.Web.csproj'
 $dist = Join-Path $repo 'apps\frontend\dist'
 
 if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
-    throw "Task '$taskName' already exists. Run scripts\uninstall-task.ps1 first."
+    throw "Task '$taskName' already exists. Run scripts\uninstall-task.ps1 -KeepClaudeProtection first (without that switch it also removes the Claude Code deny rules that the dashboard added)."
 }
 
 # A leftover Windows service from an earlier install would keep the port and keep serving the old build.

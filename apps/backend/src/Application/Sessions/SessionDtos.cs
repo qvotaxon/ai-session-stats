@@ -77,7 +77,7 @@ public sealed record NamedCountDto(string Name, int Count);
 
 public sealed record SubagentsDto(int Total, IReadOnlyList<NamedCountDto> ByType);
 
-public sealed record TurnsDto(int User, int Assistant);
+public sealed record TurnsDto(int User, int Assistant, int Interruptions);
 
 public sealed record ApiDto(long RequestCount, long TotalApiDurationMs);
 

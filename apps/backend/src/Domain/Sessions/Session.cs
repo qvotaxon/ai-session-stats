@@ -52,6 +52,7 @@ public sealed class Session
     public IReadOnlyList<SkillPrompt> SkillPrompts { get; init; } = [];
 
     public int UserTurns { get; init; }
+    public int Interruptions { get; init; }
     public int AssistantTurns { get; init; }
 
     public long ApiRequestCount { get; init; }

@@ -231,6 +231,7 @@ internal sealed class ClaudeSessionReader(
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
             UserTurns = humanTurns,
+            Interruptions = acc.Interruptions,
             AssistantTurns = messages.Values.Count(m => m.Main),
             ApiRequestCount = messages.Count,
             ApiDurationMs = apiDuration,
@@ -248,6 +249,12 @@ internal sealed class ClaudeSessionReader(
             LooksLikeReportFork = isFork,
         };
     }
+
+    // The two fixed texts Claude Code writes as a user row when the user interrupts, matched exactly.
+    private const string InterruptedByUser = "[Request interrupted by user]";
+    private const string InterruptedForToolUse = "[Request interrupted by user for tool use]";
+
+    private static string? TitleSourceOf(string text) => Session.CleanTitle(text) is null ? null : text;
 
     private static void HandleUser(
         JsonElement? root,
@@ -321,8 +328,31 @@ internal sealed class ClaudeSessionReader(
         }
 
         text = text.Trim();
+        if (text is InterruptedByUser or InterruptedForToolUse)
+        {
+            // Subagent files returned above, so only main-transcript interruptions count.
+            acc.Interruptions++;
+            return;
+        }
+
+        if (root.Bool("isCompactSummary") == true)
+        {
+            return;
+        }
+
+        // Command (<command-), local-command output and bash-mode (<bash-) rows are not prompts the user wrote for the model.
+        // They still feed the title source: a leading slash command or bash-mode row can name a session that has no custom or AI
+        // title, while local command output is stripped by CleanTitle and names nothing.
+        if (text.StartsWith("<command-", StringComparison.Ordinal)
+            || text.StartsWith("<local-command-", StringComparison.Ordinal)
+            || text.StartsWith("<bash-", StringComparison.Ordinal))
+        {
+            firstTitleSource ??= TitleSourceOf(text);
+            return;
+        }
+
         firstHuman ??= text;
-        firstTitleSource ??= Session.CleanTitle(text) is null ? null : text;
+        firstTitleSource ??= TitleSourceOf(text);
         lastHuman = text;
         lastHumanEntrypoint = root.Str("entrypoint");
         if (!string.Equals(text, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase))

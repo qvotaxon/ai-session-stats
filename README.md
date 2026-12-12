@@ -77,6 +77,14 @@ The script saves only the current limit percentages, reset times, and update tim
 older than 15 minutes as stale. Limits appear when Claude Code supplies them (typically
 after a response). This does not read Claude credentials or expose API-credit balances.
 
+An installed copy also checks, at startup and when the dashboard asks, that `claude-statusline.ps1`
+still matches the release and that the `statusLine` in your own Claude Code `settings.json` is exactly the
+command above. If not, Home shows a warning that says what differs. Only the `statusLine` key is read;
+nothing from the file is stored, logged or sent. In **Settings**, an installed copy can also add, after you
+confirm the exact rules, `Edit` deny rules to that file so Claude Code's file tools cannot edit the app
+folder, the tools folder or the settings file (only `permissions.deny` is touched, the rules can be removed
+again, and no backup copy of the file is made). They are not a security boundary for shell commands.
+
 ### For administrators: pin the status line with Claude Code managed settings
 
 Claude Code runs `claude-statusline.ps1` from the per-user install folder on every status line update, and

@@ -8,6 +8,13 @@ import { settingsApi } from "@/features/settings/api/settingsApi";
 
 vi.mock("@/common/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/features/settings/api/settingsApi", () => ({ settingsApi: { get: vi.fn(), setTerminal: vi.fn() } }));
+vi.mock("@/features/settings/api/protectionApi", () => ({
+  protectionApi: {
+    get: vi.fn().mockResolvedValue({ state: "unavailable", reason: "This is for installed copies only.", rules: [] }),
+    enable: vi.fn(),
+    disable: vi.fn(),
+  },
+}));
 
 const SETTINGS = {
   terminal: "cmd",

@@ -120,6 +120,73 @@ public sealed class ClaudeSessionReaderTests
         session.Recap.ShouldBe("second recap");
     }
 
+    // Rows below carry no `origin` unless `extra` adds one, as the real wrapper, marker and summary rows do.
+    private static string Plain(int minute, string text, string extra = "") =>
+        $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","cwd":"C:\\work\\demo"{{{extra}}},"message":{"role":"user","content":"{{{text}}}"}}""";
+
+    private static string Blocks(int minute, string text, string extra = "") =>
+        $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","cwd":"C:\\work\\demo"{{{extra}}},"message":{"role":"user","content":[{"type":"text","text":"{{{text}}}"}]}}""";
+
+    private const string HumanOrigin = ",\"origin\":{\"kind\":\"human\"}";
+    private const string Headless = ",\"promptSource\":\"sdk\",\"entrypoint\":\"sdk-cli\"";
+    private const string Cli = ",\"entrypoint\":\"cli\"";
+    private const string CompactSummary = ",\"isCompactSummary\":true,\"isVisibleInTranscriptOnly\":true";
+    private const string SlashWrapper = "<command-name>/model</command-name><command-args></command-args>";
+    private const string InterruptForm1 = "[Request interrupted by user]";
+    private const string InterruptForm2 = "[Request interrupted by user for tool use]";
+
+    [Fact]
+    public void Parse_keeps_a_slash_command_as_title_source()
+    {
+        var group = Write(NewId(), Plain(0, SlashWrapper), Assistant(1, "m1"), User(2, "Add a login page"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Title.ShouldBe(SessionInsights.Domain.Sessions.Session.TruncateTitle(SlashWrapper));
+    }
+
+    [Fact]
+    public void Parse_still_flags_a_headless_report_fork_without_origin()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "Add a login page", extra: Cli),
+            Assistant(1, "m1"),
+            Plain(2, ReportConstants.Prompt, Headless));
+
+        Reader().Parse(group, Now)!.LooksLikeReportFork.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Parse_counts_a_headless_prompt_without_origin()
+    {
+        var group = Write(NewId(), Plain(0, "Run the tests", Headless), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Run the tests"]);
+    }
+
+    [Fact]
+    public void Parse_keeps_typed_prompts_that_start_with_a_tag_or_marker_text()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "[Image #1] Make this button blue"),
+            User(1, "<pasted_content>made-up pasted text</pasted_content> Summarise this"),
+            // synthetic: kills M22
+            User(2, "<ide_opened_file>demo.cs</ide_opened_file> Explain this"),
+            // synthetic: kills M5
+            User(3, "[Request interrupted by user] happened again, please continue"),
+            Assistant(4, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(4);
+        session.SkillPrompts.Count.ShouldBe(4);
+    }
+
     [Fact]
     public void Parse_flags_a_report_fork_by_first_human_message()
     {

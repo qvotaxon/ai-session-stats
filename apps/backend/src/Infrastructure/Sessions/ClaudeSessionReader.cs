@@ -312,7 +312,7 @@ internal sealed class ClaudeSessionReader(
         }
 
         var close = $"</{name}>";
-        return t.Length >= open + 1 + close.Length && t.EndsWith(close, StringComparison.Ordinal);
+        return t.EndsWith(close, StringComparison.Ordinal);
     }
 
     private static string? TitleSourceOf(string text) => Session.CleanTitle(text) is null ? null : text;

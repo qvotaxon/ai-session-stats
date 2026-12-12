@@ -355,12 +355,24 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
-    public void Parse_skips_every_leading_ide_block_and_ignores_leading_whitespace()
+    public void Parse_keeps_the_blank_first_block_when_the_rest_is_ide_context()
+    {
+        var group = Write(NewId(), TextBlocks(0, "", IdeOpenedFile), Assistant(1, "m1"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(1);
+        ShouldNotLeakIdeContext(session);
+    }
+
+    [Fact]
+    public void Parse_skips_every_leading_ide_block_and_ignores_surrounding_whitespace()
     {
         var group = Write(
             NewId(),
             TextBlocks(0, IdeOpenedFile, IdeSelection, "Add a login page"),
-            TextBlocks(1, "  " + IdeSelection, "Run the tests"),
+            // spaces before the block and a JSON-escaped newline after it
+            TextBlocks(1, "  " + IdeSelection + "\\n", "Run the tests"),
             Assistant(2, "m1"));
 
         var session = Reader().Parse(group, Now)!;

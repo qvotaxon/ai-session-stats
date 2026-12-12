@@ -789,10 +789,12 @@ What this session adds:
 - **Shell tool keys are tool-specific and were not analysed.** `powershell` tool
   events carry `shellToolInfo` on the start event and `shellExecution` and
   `result.structuredContent.shellId` on the completion. They are not new on
-  1.0.125: in the store `shellToolInfo` and `shellExecution` occur from `0.0.0`
-  and `1.0.92` unstable builds on (on `powershell` and `bash` events), and
-  `structuredContent.shellId` on 1.0.117 and 1.0.125 only (second count,
-  2026-12-12; presence only, nothing else about them was read). The 1.0.121
+  1.0.125: in the store `shellToolInfo` is on `powershell` starts (and on the
+  8 `bash` starts of `0.0.0` builds), `shellExecution` on `powershell` and
+  `read_powershell` completions (never on `bash`), both from `0.0.0` and
+  `1.0.92` unstable builds on; `structuredContent.shellId` is on 1.0.117 and
+  1.0.125 only (second count, 2026-12-12; presence only, nothing else about
+  them was read). The 1.0.121
   session that ran a shell command has no `shellExecution` and no `shellId`,
   and the 1.0.124 sessions ran none.
 - **A second session folder with an `input-request-journal`.** See the #254

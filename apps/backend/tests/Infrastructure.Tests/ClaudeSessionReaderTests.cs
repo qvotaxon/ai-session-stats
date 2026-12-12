@@ -487,6 +487,49 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_does_not_count_the_reply_to_a_report_prompt_in_a_non_fork_session()
+    {
+        var group = Write(NewId(), User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2", output: 7));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.LooksLikeReportFork.ShouldBeFalse();
+        session.AssistantTurns.ShouldBe(1);
+        session.UserTurns.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_does_not_add_the_tokens_of_a_report_reply_in_a_non_fork_session()
+    {
+        var group = Write(NewId(), User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2", output: 7));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(10);
+        session.ApiRequestCount.ShouldBe(1);
+        session.TokensByModel.Single().Requests.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_counts_replies_again_after_the_next_human_prompt_following_a_report_prompt()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "work"),
+            Assistant(1, "m1"),
+            User(2, ReportConstants.Prompt),
+            Assistant(3, "m2", output: 7),
+            User(4, "more work"),
+            Assistant(5, "m3"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.Tokens.Output.ShouldBe(20);
+        session.UserTurns.ShouldBe(2);
+    }
+
+    [Fact]
     public void Parse_survives_malformed_lines()
     {
         var id = NewId();

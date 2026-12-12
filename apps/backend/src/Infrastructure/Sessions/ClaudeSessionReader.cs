@@ -340,7 +340,9 @@ internal sealed class ClaudeSessionReader(
             return;
         }
 
-        // Commands and their output are not prompts the user wrote for the model, but a slash command still names the session.
+        // Command (<command-), local-command output and bash-mode (<bash-) rows are not prompts the user wrote for the model.
+        // They still feed the title source: a leading slash command or bash-mode row can name a session that has no custom or AI
+        // title, while local command output is stripped by CleanTitle and names nothing.
         if (text.StartsWith("<command-", StringComparison.Ordinal)
             || text.StartsWith("<local-command-", StringComparison.Ordinal)
             || text.StartsWith("<bash-", StringComparison.Ordinal))

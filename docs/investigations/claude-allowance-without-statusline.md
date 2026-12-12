@@ -45,7 +45,7 @@ Page: <https://code.claude.com/docs/en/monitoring-usage.md> (read in sections, n
 Pages: <https://code.claude.com/docs/en/headless.md>, <https://code.claude.com/docs/en/cli-reference.md>, <https://code.claude.com/docs/en/commands.md>, <https://code.claude.com/docs/en/costs.md>
 
 - `claude -p --output-format json` gives cost and session fields. `stream-json` has a `system/api_retry` message whose error can be `rate_limit`. No allowance fields are documented.
-- `/usage` shows "plan usage limits", but it is an interactive command. The headless page does not list it among the commands that work with `-p`, so `claude -p "/usage"` is not a documented route.
+- `/usage` shows "plan usage limits". In the CLI it is an interactive command: the headless page does not list it among the commands that work with `-p`, so `claude -p "/usage"` is not a documented route. Sending `/usage` as a prompt through the Agent SDK is documented (section 5).
 - The costs page says `/usage` can fail because "the usage endpoint is rate limited". That argues against any polling.
 
 ### 5. Agent SDK: documented, but only for an app that runs its own sessions
@@ -54,8 +54,8 @@ Pages: <https://code.claude.com/docs/en/agent-sdk/python.md>, <https://code.clau
 
 - Python `RateLimitEvent` with `rate_limit_info`: `status`, `rate_limit_type` (`five_hour`, `seven_day` and others), `utilization` ("Fraction of the rate limit consumed (0.0 to 1.0)") and `resets_at`. It is "Emitted when rate limit status changes", so it is an event on change, not a steady value.
 - TypeScript `SDKRateLimitEvent` (`type: "rate_limit_event"`), "Emitted when the session encounters a rate limit", with different field names than Python and no window type.
-- TypeScript `SDKUsageReport`, carried as `usage_report` on the answer to a `/usage` prompt. Marked "experimental: its shape may change", and only attached when the session uses a claude.ai credential, the plan type is known and the account is not on usage-based billing. The documentation does not say which `kind` matches the five-hour window.
-- These events exist only in sessions that the app itself starts through the SDK. They do not show the allowance of the user's own Claude Code sessions unless the app starts a session of its own. That needs the user's claude.ai credential, a new package (which needs the owner's approval) and requests to an endpoint that is itself rate limited.
+- TypeScript `SDKUsageReport`, carried as `usage_report` on the answer to a `/usage` prompt. Marked "experimental: its shape may change", and only attached when the session uses a claude.ai credential, the credential "shows a known plan type or carries the `user:profile` scope", and the account is not on usage-based billing. The documentation does not say which `kind` matches the five-hour window.
+- These events and the usage report exist only in sessions that the app itself starts through the SDK. The allowance is per plan, not per session (`SDKUsageReport.rate_limits` holds the plan's usage rows), so such a session would report the same allowance the user's own sessions use. The cost is in getting there: the app must start a Claude session with the user's claude.ai credential, add a new package (which needs the owner's approval), depend on an experimental shape, and call a usage endpoint that is itself rate limited.
 
 ### 6. Local files: nothing documented
 
@@ -79,10 +79,10 @@ Pages: <https://platform.claude.com/docs/en/manage-claude/usage-cost-api>, <http
 | Status line input | Yes, for Pro, Max and Ultra | Passive, Claude Code runs the command | Documented |
 | Hook inputs | No | Passive | Documented, not present |
 | OpenTelemetry | No (a 429 status only) | Passive, when enabled | Documented, not present |
-| CLI JSON, `/usage` | No; `/usage` only interactively | — | `-p "/usage"` not documented |
+| CLI JSON, `/usage` | No; CLI `/usage` only interactively | — | `-p "/usage"` not documented |
 | Agent SDK | Yes, for sessions the app starts itself | The app runs a session | Event documented; usage report experimental |
 | Local files | Only a reset time after a rejection, no percentage | Passive | Not documented, internal |
-| Public APIs | No for subscriptions | — | Not documented |
+| Public APIs | No for subscriptions; organisation-wide data | — | Documented, not present |
 
 ## Recommendation
 
@@ -90,4 +90,4 @@ Keep the status line. It is the only documented, passive source of the allowance
 
 So #436 goes ahead as written: harden the status line integration (opt-in deny rules, a drift check, and the managed-settings section for administrators). Check this again when Claude Code documents a passive allowance feed outside the status line, for example in hooks or OpenTelemetry. #438 tracks that: it is labelled `blocked:external`, so the weekly external-blockers workflow compares its `Watch for` line with new Claude Code releases and reports a match.
 
-Privacy (ADR-0017): every source considered here is the running user's own data. None of them was adopted, so nothing about what the app reads or stores changes.
+Privacy (ADR-0017): the status line, hooks, OpenTelemetry, the CLI, the Agent SDK and the local files give only the running user's own data. The Usage and Cost API and the Enterprise Analytics API do not: they return usage for a whole organisation, per user, so other people's data. The "Own sessions only" rule in AGENTS.md rules them out regardless of whether they carried the allowance. None of the sources was adopted, so nothing about what the app reads or stores changes.

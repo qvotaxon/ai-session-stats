@@ -41,6 +41,7 @@ public static class DependencyInjection
             new InstallLayout(sp.GetRequiredService<IFileSystem>(), sp.GetRequiredService<IOptions<SessionInsightsOptions>>(), AppContext.BaseDirectory));
         services.AddSingleton<IClaudeStatusLineChecker, ClaudeStatusLineChecker>();
         services.AddHostedService<StatusLineStartupCheck>();
+        services.AddSingleton<IClaudeProtection, ClaudeProtection>();
         services.AddHostedService<SessionIndexWarmer>();
 
         services.AddSingleton<ReportActivityTracker>();

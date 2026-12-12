@@ -108,6 +108,34 @@ The response is `Cache-Control: no-store`.
 }
 ```
 
+### GET, POST, DELETE /api/v1/claude/protection
+
+The opt-in "protect Claude Code settings", for installed copies only. It adds `Edit` deny rules to
+`permissions.deny` in the user's own Claude Code `settings.json` for the install's `app` folder, its
+sibling `tools` folder and the settings file itself, in the form Claude Code documents for Windows
+(`Edit(//c/Users/x/.../app/**)`). Never `Write(...)`: it does not match. The rules are not a security
+boundary for shell commands. All three methods need the API token and are `Cache-Control: no-store`.
+
+- `GET` returns the state and the exact rules, and writes nothing.
+- `POST` adds the rules that are missing. `DELETE` removes exactly those rules and nothing else; it
+  also removes a `deny` list or `permissions` object that is left empty. Neither takes a body, a path
+  or a rule: the server derives them from its own install layout and the resolved settings file.
+- The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
+  `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
+  checking that it still has the content that was read. The formatting of the file may change. No
+  backup copy is made. A missing file is created with only the rules; removing them leaves `{}`.
+- Errors: `422` when the copy is not installed, a path cannot be written as a rule (network path, no
+  drive letter, or one of `[ ] * ? { } ! ( )`), or the file is unreadable or invalid; `409` with code
+  `settings-changed` when the file changed meanwhile. Nothing is written in either case.
+
+```json
+{
+  "state": "enabled|partial|disabled|unavailable",
+  "reason": "string|null",
+  "rules": ["Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)"]
+}
+```
+
 ### GET /api/v1/claude/statusline
 
 Drift check of the status line integration, for installed copies only (the server runs from the

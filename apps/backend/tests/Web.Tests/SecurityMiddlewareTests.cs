@@ -232,6 +232,28 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("\"status\":\"notInstalled\"");
     }
 
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task Claude_protection_requires_a_token_for_every_method(string method) =>
+        (await Status(new HttpRequestMessage(new HttpMethod(method), "/api/v1/claude/protection"))).ShouldBe(HttpStatusCode.Unauthorized);
+
+    [Fact]
+    public async Task Claude_protection_is_unavailable_for_a_source_run_and_the_write_is_refused()
+    {
+        using var client = factory.CreateClient();
+        using var get = Get("/api/v1/claude/protection", withToken: true);
+        using var state = await client.SendAsync(get, TestContext.Current.CancellationToken);
+        (await state.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("\"state\":\"unavailable\"");
+
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/api/v1/claude/protection");
+        post.Headers.Add("X-Session-Insights-Token", factory.Token);
+        using var response = await client.SendAsync(post, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+    }
+
     [Fact]
     public void The_expected_script_hash_is_the_hash_of_the_script_that_ships()
     {

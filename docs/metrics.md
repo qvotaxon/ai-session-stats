@@ -144,6 +144,8 @@ These counts are produced by the Claude and Copilot session readers from the run
 - **Claude:** a user row that carries a permission decision other than accept, or a tool denial kind.
 - **Copilot:** a tool call that finished with the error code `denied` or `rejected`, outside a report turn.
 - **Reading it:** the denial count is a guard count, not a rate. A denied or refused call is also a failed tool call when the CLI marks it unsuccessful, so it is part of Tool failures.
+- **Not a denial:** an approval of any kind (every result kind that starts with `approved`), and a cancel after an abort. A cancel after an abort is not a denial: the open request is completed as `cancelled` and the tool call never finishes.
+- **Limit:** Copilot's permission events are not read: in the owner's own history they recorded no refusal that the error code missed, and `permission.requested` is never read. Permission events exist only in some Copilot sessions (24 of 106 in the owner's own history, across all versions seen). If a Copilot version records a refusal only in a permission event, this count misses it without any signal.
 - **Availability:** the Guards figures on the Sessions page and the session detail.
 
 ### Input tokens

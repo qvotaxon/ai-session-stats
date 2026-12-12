@@ -1,6 +1,6 @@
 # Metrics
 
-This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, interruptions, permission denials and input tokens): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
+This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, assistant turns, interruptions, permission denials and input tokens): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
 
 ## Rules for every metric
 
@@ -31,6 +31,7 @@ This page defines every figure that Home and the MSDC harness page show, and the
 | Hook failures (per version) | Harness | warning from 2%, at least 100 hook runs |
 | Sessions, Evidence records (per version) | Harness | none |
 | User turns | Session detail (API only) | none |
+| Assistant turns | Session detail (API only) | none |
 | Interruptions | Session detail (API only) | none |
 | Permission denials | Sessions (Guards) and session detail | none |
 | Input tokens | Every token figure | none |
@@ -127,9 +128,18 @@ These counts are produced by the Claude and Copilot session readers from the run
   Headless prompts without an `origin` are counted. A typed prompt that starts with a tag or with marker text is counted, because the marker rows are matched by their full text. Subagent transcripts add no user turns.
 
   A prompt opened from an editor can hold two text blocks: IDE context (a block that is a whole `<ide_name>...</ide_name>` element, such as an opened file or a selection) and then the typed text. It is one row; the typed block is then judged like a single-block prompt, so the rules above for marker text, command rows and report turns apply to it. The prompt text, which feeds the skill analysis and the session title, is the first non-blank block that is not an IDE context block, so IDE context (file paths, selected code) does not reach either. A message with only IDE or blank blocks keeps its first block. A typed block that starts with `<ide_` but is not closed by the same tag is kept as typed text; a typed block that is exactly such a whole element is read as IDE context (known limitation).
-- **Copilot:** a `user.message` with no subagent id and no `source` (an empty value counts as none). Subagent prompts and messages written by the CLI itself (`source`) are not counted. Copilot writes some commands as `user.message` rows that start with "/"; these count as user turns (Claude slash commands do not), so compare user turns within one CLI only. In the owner's own history this is 19 of 1,239 human rows, about 1.5%.
+- **Copilot:** a `user.message` with no subagent id and no `source` (a missing, empty or non-string value counts as none). Subagent prompts and messages written by the CLI itself (`source`) are not counted. Copilot writes some commands as `user.message` rows that start with "/"; these count as user turns (Claude slash commands do not), so compare user turns within one CLI only. In the owner's own history this is 19 of 1,239 human rows, about 1.5%.
 - **Report turns** (the prompts Session Insights sends for its own reports) are excluded for both CLIs. For Copilot a legacy report turn ends only at the next human prompt, not at a message written by the CLI or a subagent.
 - **Availability:** API only (`turns.user`). No screen shows it.
+
+### Assistant turns
+
+- **Meaning:** how many turns the main agent took in the session. Subagent turns are not part of the count, so the number says how much the session's own agent did, not how many agents ran.
+- **Claude:** the assistant messages of the main transcript. Subagent transcripts add none.
+- **Copilot:** an `assistant.turn_start` event outside a report turn. A turn with a non-empty string `agentId` is a subagent turn and is not counted; a missing, empty or non-string `agentId` counts as the main agent. Before this definition Copilot counted every `assistant.turn_start`, subagent turns included. In the owner's own history 4,785 of 14,678 turn starts (32.6%) carried an `agentId`; this was measured on one owner's data on 2026-12-12 and may move.
+- **Report turns:** for Copilot, turn starts inside a report turn are not counted. For Claude, a report fork is left out of the index as a whole; in a Claude session that is not a fork, the replies to a report prompt are still counted (known limitation).
+- **After an update:** the session index is held in memory only and is rebuilt from the transcripts at every start, so no stored count carries over. The first start after the update shows lower assistant turn counts for existing Copilot sessions that used subagents; Claude sessions and Copilot sessions without subagents are unchanged. The user turn, interruption and permission denial counts do not change.
+- **Availability:** API only (`turns.assistant`). No screen shows it.
 
 ### Interruptions
 

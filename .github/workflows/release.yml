@@ -60,12 +60,23 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
       pr: ${{ steps.release.outputs.pr }}
     steps:
-      - id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      # release-please runs from scripts/release-please.mjs instead of release-please-action, so the changelog can link
+      # each pull request to /pull/N (#430). release-please is pinned in the root package.json and installed from the
+      # lockfile; only the root's packages are installed, and the token reaches the run step only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install release-please
+        run: pnpm install --frozen-lockfile --filter ai-session-stats
+      - id: release
+        name: Run release-please
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+        run: node scripts/release-please.mjs
 
   release:
     needs: [release-please, release-validation]

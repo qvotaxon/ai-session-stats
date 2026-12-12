@@ -102,6 +102,7 @@ try {
         Assert (Test-Path -LiteralPath $notice) "${case}: the user is not told that the rules may still be there."
         $text = Get-Content -LiteralPath $notice -Raw
         Assert ($text -match '/permissions' -and $text -match 'could not remove') "${case}: the notice does not say what happened and what to do."
+        Assert ($text -match 'SessionInsights app and tools folders' -and $text -match 'settings\.json') "${case}: the notice does not say which three rules to remove."
         Assert ($text -notmatch [regex]::Escape($scratch) -and $text -notmatch 'Edit\(') "${case}: the notice names a path or a rule."
     }
 

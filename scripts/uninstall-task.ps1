@@ -48,9 +48,10 @@ if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Claude Code setting
     # the uninstaller, which waits for it and may be silent, so a dialog here must never block it. The notice names no
     # path and no rule text, and leaves no file behind.
     if (-not $removed) {
-        $notice = 'Session Insights is uninstalled, but it could not remove its deny rules from your Claude Code settings ' +
-            '(the "Protect Claude Code settings" option on its Settings page). If you turned that option on, remove the ' +
-            'three Edit rules for SessionInsights yourself: in Claude Code, run /permissions and delete them under Deny.'
+        $notice = 'While uninstalling, Session Insights could not remove the deny rules it adds to your Claude Code settings ' +
+            '(the "Protect Claude Code settings" option on its Settings page). If you turned that option on, remove the three ' +
+            'Edit rules yourself: two for the SessionInsights app and tools folders, and one for your Claude Code settings.json. ' +
+            'In Claude Code, run /permissions and delete them under Deny, or edit settings.json by hand if Claude Code cannot read it.'
         try {
             if ($NoticeFile) {
                 Set-Content -LiteralPath $NoticeFile -Value $notice -ErrorAction Stop
@@ -61,7 +62,7 @@ if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Claude Code setting
                 $show = "Add-Type -AssemblyName System.Windows.Forms; `$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = `$true }; " +
                     "[void] [System.Windows.Forms.MessageBox]::Show(`$owner, '" + $notice.Replace("'", "''") + "', 'Session Insights', 'OK', 'Warning')"
                 $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($show))
-                Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
+                Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -WindowStyle Hidden `
                     -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -ErrorAction Stop
             }
         }

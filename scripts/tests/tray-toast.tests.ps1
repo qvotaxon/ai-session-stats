@@ -1,0 +1,533 @@
+<#
+.SYNOPSIS
+  Tests the tray's toast pieces that show nothing: the toast XML built through the DOM, the Tag and Group, the registration
+  check, the Windows state and the status file the tray writes for the dashboard.
+.DESCRIPTION
+  Windows PowerShell 5.1 only (the edition is asserted). The functions are taken from scripts/tray.ps1 by AST, so the tray
+  itself (a WinForms script that cannot be dot-sourced) is not run. Nothing is shown, removed or cleared. Everything stays on
+  this machine: the data folder and the registry key are throwaway ones that the test removes, and the entry point runs
+  in-process with its listener lookup stubbed. Assertion messages never carry a token or an address.
+#>
+$ErrorActionPreference = 'Stop'
+
+if ($PSVersionTable.PSEdition -ne 'Desktop') {
+    Write-Host 'Tray toast tests need Windows PowerShell 5.1 (Desktop edition).'
+    exit 1
+}
+
+$scriptsRoot = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent $scriptsRoot
+$trayPath = Join-Path $scriptsRoot 'tray.ps1'
+$entryPath = Join-Path $scriptsRoot 'open-session-insights.ps1'
+$readerPath = Join-Path $repoRoot 'apps\backend\src\Infrastructure\Notifications\WindowsNotificationStateFileReader.cs'
+$script:failures = New-Object System.Collections.Generic.List[string]
+$script:assertionCount = 0
+
+function Assert-That([bool] $Condition, [string] $Message) {
+    $script:assertionCount++
+    if (-not $Condition) {
+        $script:failures.Add($Message)
+        Write-Host "FAIL: $Message"
+    }
+}
+
+function Read-ScriptAst([string] $Path) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref] $tokens, [ref] $errors)
+    if ($errors -and $errors.Count -gt 0) { throw "Could not parse $(Split-Path -Leaf $Path)." }
+    return $ast
+}
+
+function Find-Nodes($Ast, [scriptblock] $Predicate) {
+    $filter = [Func[System.Management.Automation.Language.Ast, bool]] { param($node) & $Predicate $node }
+    return @($Ast.FindAll($filter, $true))
+}
+
+# --- The real functions, from tray.ps1 ---
+$trayAst = Read-ScriptAst $trayPath
+$script:functionNames = @(
+    'ConvertTo-DashboardRoute', 'New-ToastXml', 'Get-ToastIdentity', 'Get-NotificationDataRoot', 'Get-ProtocolCommandValue',
+    'Test-NotificationRegistration', 'ConvertTo-WindowsStateName', 'Get-WindowsNotificationState', 'Write-NotificationStateFile',
+    'Test-StatusWriteDue', 'Update-NotificationStatus')
+$script:functionAsts = @{}
+foreach ($functionName in $script:functionNames) {
+    $found = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $functionName })
+    Assert-That ($found.Count -eq 1) "tray.ps1 defines $functionName exactly once"
+    if ($found.Count -eq 1) { $script:functionAsts[$functionName] = $found[0] }
+}
+if ($script:failures.Count -gt 0) {
+    Write-Host "Tray toast tests failed: $($script:failures.Count) assertion(s)."
+    exit 1
+}
+foreach ($functionName in $script:functionNames) {
+    . ([scriptblock]::Create($script:functionAsts[$functionName].Extent.Text))
+}
+$script:statusLastState = $null
+$script:statusLastAttempt = [DateTime]::MinValue
+
+# --- Made-up inputs ---
+$script:idOne = '3f2b8f0e-1c2d-4e5f-8a9b-0c1d2e3f4a5b'
+$script:idTwo = '7A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D'
+$script:fixedText = 'Open Session Insights to see why.'
+
+function New-TestEntry([string] $Label = 'my-project', [string] $Page = 'sessions', [string] $Source = 'claude', [string] $Kind = 'session-waiting', [string] $Id = $script:idOne) {
+    return [pscustomobject]@{ Id = $Id; Kind = $Kind; Label = $Label; Source = $Source; Page = $Page }
+}
+
+# The toast document read back as ordinary System.Xml, or $null when it is not well-formed.
+function ConvertTo-SystemXml($ToastXml) {
+    try {
+        $document = New-Object System.Xml.XmlDocument
+        $document.LoadXml($ToastXml.GetXml())
+        return $document
+    } catch {
+        return $null
+    }
+}
+
+# --- Part 1: the toast XML ---
+$hostileLabels = [ordered]@{
+    'metacharacters and quotes'      = 'Fish & <Chips> "double" ''single'''
+    'entities'                       = 'a&amp;b &#60;script&#62; &lt;/text&gt; &#x26;'
+    'cdata markers'                  = ']]> <![CDATA[x]]> <!-- c -->'
+    'a closing tag and a new element' = '</text><text>injected</text></binding><toast launch="e:x">'
+    'an attribute break-out'         = '" launch="session-insights:open?page=settings" x="'
+    'a processing instruction'       = '<?xml version="1.0"?><?pi x?>'
+    'only metacharacters, 64 long'   = ('&<>"''' * 13).Substring(0, 64)
+    'non-ASCII'                      = 'Caf' + [char]0xE9 + ' ' + [char]0x2713 + ' ' + [char]0x65E5 + [char]0x672C
+    'edge spaces'                    = '  padded  '
+    'the empty label'                = ''
+}
+$pageForms = [ordered]@{
+    'sessions'        = 'sessions'
+    'settings'        = 'settings'
+    'changelog'       = 'changelog'
+    'session, lower'  = "session/$($script:idOne)"
+    'session, upper'  = "session/$($script:idTwo)"
+}
+
+foreach ($caseName in $hostileLabels.Keys) {
+    $label = $hostileLabels[$caseName]
+    $xml = New-ToastXml (New-TestEntry -Label $label)
+    Assert-That ($null -ne $xml) "toast XML is built for the label case: $caseName"
+    if ($null -eq $xml) { continue }
+    $parsed = ConvertTo-SystemXml $xml
+    Assert-That ($null -ne $parsed) "toast XML is well-formed for the label case: $caseName"
+    if ($null -eq $parsed) { continue }
+    $elementNames = @($parsed.SelectNodes('//*') | ForEach-Object { $_.Name })
+    Assert-That (($elementNames -join ',') -ceq 'toast,visual,binding,text,text,text') "the label never becomes markup, the document has exactly toast, visual, binding and three text elements: $caseName"
+    $texts = @($parsed.SelectNodes('//text'))
+    Assert-That ($texts.Count -eq 3 -and $texts[0].InnerText -ceq $label) "the first text node equals the label as plain text: $caseName"
+    Assert-That ($parsed.DocumentElement.Attributes.Count -eq 2 -and $parsed.DocumentElement.GetAttribute('launch') -ceq 'session-insights:open?page=sessions' -and $parsed.DocumentElement.GetAttribute('activationType') -ceq 'protocol') "the label cannot change the toast's attributes: $caseName"
+    if ($label.Contains('<')) {
+        Assert-That (-not $xml.GetXml().Contains($label)) "the raw label with markup characters is not in the document text unescaped: $caseName"
+    }
+    $notification = $null
+    try { $notification = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]::new($xml) } catch { $notification = $null }
+    Assert-That ($null -ne $notification) "Windows accepts the document as a toast, not shown: $caseName"
+}
+
+# A label at the cap passes, one over is dropped.
+Assert-That ($null -ne (New-ToastXml (New-TestEntry -Label ('x' * 64)))) 'a label of 64 characters builds a toast'
+Assert-That ($null -eq (New-ToastXml (New-TestEntry -Label ('x' * 65)))) 'a label of 65 characters gives no XML'
+Assert-That ($null -eq (New-ToastXml (New-TestEntry -Label ('&' * 5000)))) 'a very long label gives no XML'
+
+# Control characters are refused wherever they sit, as the poll does.
+foreach ($code in 0, 1, 8, 9, 10, 13, 27, 127, 133) {
+    $control = [string][char]$code
+    Assert-That ($null -eq (New-ToastXml (New-TestEntry -Label ("a${control}b")))) "a label with control character $code gives no XML"
+}
+Assert-That ($null -eq (New-ToastXml (New-TestEntry -Label ("tail" + [char]10)))) 'a label ending in a newline gives no XML'
+$labelNotText = New-TestEntry
+$labelNotText.Label = 5
+Assert-That ($null -eq (New-ToastXml $labelNotText)) 'a label that is not a string gives no XML'
+$labelMissing = New-TestEntry
+$labelMissing.Label = $null
+Assert-That ($null -eq (New-ToastXml $labelMissing)) 'a missing label gives no XML'
+
+# The visible text is the label, the source's display name and fixed text; nothing else reaches the document.
+$withExtras = New-TestEntry -Label 'my-project' -Source 'copilot' -Id $script:idOne
+$withExtras | Add-Member -NotePropertyName Title -NotePropertyValue 'SECRET TITLE FROM A PROMPT'
+$withExtras | Add-Member -NotePropertyName Path -NotePropertyValue 'C:\data\secret-project'
+$withExtras | Add-Member -NotePropertyName Token -NotePropertyValue 'tok_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+$xml = New-ToastXml $withExtras
+$text = if ($xml) { $xml.GetXml() } else { '' }
+Assert-That ($null -ne $xml) 'a poll entry with extra properties still builds a toast'
+Assert-That (-not $text.Contains('SECRET TITLE') -and -not $text.Contains('secret-project') -and -not $text.Contains('tok_')) 'no title, path or token property of the entry is in the toast document'
+Assert-That (-not $text.ToLowerInvariant().Contains($script:idOne.ToLowerInvariant()) -and -not $text.Contains('3f2b8f0e')) 'the incident id is not anywhere in the toast document, visible or not'
+$parsed = ConvertTo-SystemXml $xml
+$texts = if ($parsed) { @($parsed.SelectNodes('//text')) } else { @() }
+Assert-That ($texts.Count -eq 3 -and $texts[0].InnerText -ceq 'my-project' -and $texts[1].InnerText -ceq 'Copilot' -and $texts[2].InnerText -ceq $script:fixedText) 'the visible text is exactly the label, the source name and the fixed text (copilot)'
+$parsed = ConvertTo-SystemXml (New-ToastXml (New-TestEntry -Source 'claude'))
+$texts = if ($parsed) { @($parsed.SelectNodes('//text')) } else { @() }
+Assert-That ($texts.Count -eq 3 -and $texts[1].InnerText -ceq 'Claude' -and $texts[2].InnerText -ceq $script:fixedText) 'the visible text is exactly the label, the source name and the fixed text (claude)'
+$parsed = ConvertTo-SystemXml (New-ToastXml (New-TestEntry -Kind 'disk-watcher'))
+$texts = if ($parsed) { @($parsed.SelectNodes('//text')) } else { @() }
+Assert-That ($texts.Count -eq 3 -and $texts[2].InnerText -ceq $script:fixedText) 'the fixed text does not depend on the kind'
+
+# Values outside the closed lists and the grammar give no XML.
+$refusedEntries = [ordered]@{
+    'a wrong-case page'          = (New-TestEntry -Page 'Sessions')
+    'a page with a trailing slash' = (New-TestEntry -Page 'sessions/')
+    'a page with a path climb'   = (New-TestEntry -Page '../x')
+    'a session page with no id'  = (New-TestEntry -Page 'session/not-a-guid')
+    'a page with a newline'      = (New-TestEntry -Page "sessions`n")
+    'a page with a query'        = (New-TestEntry -Page 'sessions?x=1')
+    'a page with a percent'      = (New-TestEntry -Page 'sessions%41')
+    'a page with a quote'        = (New-TestEntry -Page 'sessions"')
+    'a page with a space'        = (New-TestEntry -Page 'sessions ')
+    'a page with a leading dash' = (New-TestEntry -Page '-sessions')
+    'an empty page'              = (New-TestEntry -Page '')
+    'a source with markup'       = (New-TestEntry -Source 'claude<x>')
+    'a source in the wrong case' = (New-TestEntry -Source 'Claude')
+    'an empty source'            = (New-TestEntry -Source '')
+    'an unknown kind'            = (New-TestEntry -Kind 'evil')
+    'a bad id'                   = (New-TestEntry -Id 'not-a-guid')
+    'an id with a quote'         = (New-TestEntry -Id ($script:idOne + '"'))
+}
+foreach ($caseName in $refusedEntries.Keys) {
+    Assert-That ($null -eq (New-ToastXml $refusedEntries[$caseName])) "toast XML is refused for $caseName"
+}
+Assert-That ($null -eq (New-ToastXml $null)) 'toast XML is refused for no entry'
+Assert-That ($null -eq (New-ToastXml 'sessions')) 'toast XML is refused for a plain string'
+
+# --- Part 2: the launch link, against the entry point's own checks ---
+$entryAst = Read-ScriptAst $entryPath
+$entryText = [System.IO.File]::ReadAllText($entryPath)
+foreach ($stubbedName in 'Get-ListenerState', 'Test-ServerHealthy', 'Test-InstalledServerListening') {
+    $definition = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $stubbedName })
+    Assert-That ($definition.Count -eq 1) "test setup: the entry point defines $stubbedName once"
+}
+$stubbedDefinitions = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Get-ListenerState', 'Test-ServerHealthy', 'Test-InstalledServerListening') -ccontains $n.Name })
+foreach ($definition in ($stubbedDefinitions | Sort-Object { $_.Extent.StartOffset } -Descending)) {
+    $entryText = $entryText.Remove($definition.Extent.StartOffset, $definition.Extent.EndOffset - $definition.Extent.StartOffset)
+}
+$entryText = $entryText.Replace('[void][System.Diagnostics.Process]::Start($psi)', '$null = $psi.FileName')
+$entryText = $entryText.Replace('$MutexHoldSeconds = 3', '$MutexHoldSeconds = 0')
+$entryText = $entryText.Replace("'Local\SessionInsights.ProtocolOpen'", "'Local\SessionInsights.ProtocolOpen.ToastTest$([guid]::NewGuid().ToString('N'))'")
+$entryText = $entryText.Replace('$PSScriptRoot', "'C:\toast-test-app'")
+$script:entryLookups = 0
+
+# True when the entry point lets the link through its raw checks and the grammar: it then asks for the listener state. The
+# stub answers Other, so nothing is opened and no process starts.
+function Test-EntryAccepts([string] $Link) {
+    $script:entryLookups = 0
+    function Get-ListenerState([int] $Port, [string] $ServerExe) { $script:entryLookups++; return 'Other' }
+    & ([scriptblock]::Create($entryText)) $Link *>&1 | Out-Null
+    return ($script:entryLookups -eq 1)
+}
+
+Assert-That (Test-EntryAccepts 'session-insights:open?page=sessions') 'test setup: the entry point accepts a plain link'
+Assert-That (-not (Test-EntryAccepts 'session-insights:open?page=sessions%41')) 'test setup: the entry point refuses a link with a percent sign'
+Assert-That (-not (Test-EntryAccepts 'session-insights:open?page=Sessions')) 'test setup: the entry point refuses a link outside the grammar'
+
+foreach ($caseName in $pageForms.Keys) {
+    $page = $pageForms[$caseName]
+    $xml = New-ToastXml (New-TestEntry -Page $page)
+    $parsed = ConvertTo-SystemXml $xml
+    $link = if ($parsed) { $parsed.DocumentElement.GetAttribute('launch') } else { '' }
+    Assert-That ($link -ceq "session-insights:open?page=$page") "the launch link has the scheme, the action and the page unchanged: $caseName"
+    Assert-That ($link -cnotmatch '[%"''\\\s\p{Cc}]' -and -not $link.StartsWith('-') -and $link.Length -le 100) "the launch link has no percent sign, quote, backslash, whitespace, control character or leading dash, and is short: $caseName"
+    Assert-That ($link -cmatch '^[A-Za-z0-9:?=/-]+\z') "the launch link holds only letters, digits and : ? = / -: $caseName"
+    Assert-That (Test-EntryAccepts $link) "the entry point's raw checks and grammar accept the launch link: $caseName"
+    Assert-That ($parsed.DocumentElement.GetAttribute('activationType') -ceq 'protocol') "the toast activates by protocol: $caseName"
+}
+
+# --- Part 3: Tag and Group ---
+$identity = Get-ToastIdentity (New-TestEntry -Id $script:idOne -Kind 'disk-watcher')
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($script:idOne))
+$sha.Dispose()
+$expectedTag = (($digest | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 16)
+Assert-That ($null -ne $identity -and $identity.Tag -cmatch '^[0-9a-f]{16}\z') 'the Tag is 16 lower-case hex characters'
+Assert-That ($null -ne $identity -and $identity.Tag -ceq $expectedTag) 'the Tag is the first 16 hex characters of the SHA-256 of the incident id'
+Assert-That ($null -ne $identity -and $identity.Group -ceq 'disk-watcher') 'the Group is the incident kind, a closed-list value'
+$again = Get-ToastIdentity (New-TestEntry -Id $script:idOne -Kind 'disk-watcher')
+Assert-That ($null -ne $again -and $again.Tag -ceq $identity.Tag) 'the Tag is stable for one id'
+$other = Get-ToastIdentity (New-TestEntry -Id $script:idTwo -Kind 'disk-watcher')
+Assert-That ($null -ne $other -and $other.Tag -cne $identity.Tag) 'a different id gives a different Tag'
+Assert-That ($null -ne $identity -and -not $identity.Tag.Contains('-') -and -not $script:idOne.Replace('-', '').Contains($identity.Tag)) 'the Tag is not a piece of the id'
+Assert-That ($null -eq (Get-ToastIdentity (New-TestEntry -Id 'not-a-guid'))) 'an invalid id gives no Tag'
+Assert-That ($null -eq (Get-ToastIdentity (New-TestEntry -Kind 'evil'))) 'an unknown kind gives no Group'
+Assert-That ($null -eq (Get-ToastIdentity $null)) 'no entry gives no Tag'
+
+# --- Part 4: registration check, read-only ---
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('toast-tests-' + [guid]::NewGuid().ToString('N'))
+$registryRoot = 'Software\SessionInsightsToastTest-' + [guid]::NewGuid().ToString('N')
+$savedDataRoot = $env:SessionInsights__DataRoot
+New-Item -ItemType Directory -Path $tempRoot | Out-Null
+try {
+    $appFolder = 'C:\toast-test-app'
+    $commandKey = "$registryRoot\Classes\session-insights\shell\open\command"
+    $classesKey = "$registryRoot\Classes"
+    $ownCommand = '"' + (Join-Path $appFolder 'SessionInsights.Open.exe') + '" "%1"'
+    function Set-TestCommand([string] $Value) {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($commandKey)
+        try { $key.SetValue('', $Value) } finally { $key.Close() }
+    }
+
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey)) 'registration: false when the scheme key is missing'
+    Set-TestCommand $ownCommand
+    Assert-That (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey) 'registration: true when the command names this folder''s launcher'
+    Assert-That ((Get-ProtocolCommandValue -ClassesKey $classesKey) -ceq $ownCommand) 'registration: the command value is read back unchanged'
+    Assert-That (Test-NotificationRegistration -AppFolder $appFolder.ToUpperInvariant() -ClassesKey $classesKey) 'registration: the folder is compared without regard to case'
+    Set-TestCommand ('"C:\other-folder\SessionInsights.Open.exe" "%1"')
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey)) 'registration: false when the key names another folder'
+    Set-TestCommand ('"' + (Join-Path $appFolder 'SomethingElse.exe') + '" "%1"')
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey)) 'registration: false when the key names another executable in this folder'
+    Set-TestCommand ('"' + (Join-Path $appFolder 'SessionInsights.Open.exe') + '"')
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey)) 'registration: false when the command has no link argument'
+    Set-TestCommand ($ownCommand + ' --extra')
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey)) 'registration: false when the command has more than the launcher and the link'
+    Set-TestCommand ($ownCommand + ' ')
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey $classesKey)) 'registration: false when the value has a trailing character'
+    Assert-That (-not (Test-NotificationRegistration -AppFolder '' -ClassesKey $classesKey)) 'registration: false for an empty folder'
+    Assert-That (-not (Test-NotificationRegistration -AppFolder $appFolder -ClassesKey ($registryRoot + '\Missing'))) 'registration: false when the classes key itself is missing'
+
+    # The check changes nothing: after all the reads above the one value is as the test last set it, and no key was added.
+    $probe = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($commandKey)
+    $subKeyCount = 0
+    try { $subKeyCount = $probe.SubKeyCount } finally { $probe.Close() }
+    Assert-That ($subKeyCount -eq 0) 'registration: reading adds no key'
+
+    $detectionFunctions = @('Get-ProtocolCommandValue', 'Test-NotificationRegistration', 'ConvertTo-WindowsStateName', 'Get-WindowsNotificationState')
+    $writeCommands = @('Set-ItemProperty', 'New-ItemProperty', 'New-Item', 'Remove-Item', 'Remove-ItemProperty', 'Set-Item', 'Clear-Item', 'Clear-ItemProperty', 'Rename-Item', 'Rename-ItemProperty', 'Copy-Item', 'Move-Item', 'Out-File', 'Set-Content', 'Add-Content', 'Clear-Content', 'New-PSDrive', 'reg', 'reg.exe', 'regedit', 'Invoke-Expression', 'iex', 'Start-Process')
+    $writeMethods = @('SetValue', 'CreateSubKey', 'DeleteSubKey', 'DeleteSubKeyTree', 'DeleteValue', 'WriteAllText', 'WriteAllBytes', 'AppendAllText', 'Create', 'Move', 'Replace', 'Delete', 'Copy', 'SetAccessControl', 'Flush')
+    foreach ($functionName in $detectionFunctions) {
+        $functionAst = $script:functionAsts[$functionName]
+        $badCommands = @(Find-Nodes $functionAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $writeCommands -contains $n.GetCommandName() })
+        Assert-That ($badCommands.Count -eq 0) "$functionName runs no command that writes the registry or a file"
+        $badMethods = @(Find-Nodes $functionAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $writeMethods -contains $n.Member.Value })
+        Assert-That ($badMethods.Count -eq 0) "$functionName calls no method that writes the registry or a file"
+        $openCalls = @(Find-Nodes $functionAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'OpenSubKey' })
+        $writableOpens = @($openCalls | Where-Object { $_.Arguments.Count -ne 1 })
+        Assert-That ($writableOpens.Count -eq 0) "$functionName opens every registry key with one argument, so read-only"
+        $registryDrive = @(Find-Nodes $functionAst { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -cmatch '^(HK[A-Z]+:|HKEY_)' })
+        Assert-That ($registryDrive.Count -eq 0) "$functionName names no registry drive path that a provider cmdlet could write"
+    }
+    $registryReads = @(Find-Nodes $script:functionAsts['Get-ProtocolCommandValue'] { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ceq 'OpenSubKey' })
+    Assert-That ($registryReads.Count -eq 1) 'Get-ProtocolCommandValue reads the registry through one read-only OpenSubKey call'
+
+    # --- Part 5: the Windows state ---
+    foreach ($name in 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest') {
+        Assert-That ((ConvertTo-WindowsStateName $name) -ceq $name) "the Windows notification setting $name maps to the same wire value"
+    }
+    foreach ($odd in $null, '', 'enabled', 'Unknown', 'NotRegistered', 'Blocked', 7, 'Enabled ', 'Enabled","x":"y') {
+        Assert-That ((ConvertTo-WindowsStateName $odd) -ceq 'Unknown') 'a setting outside the Windows list maps to Unknown'
+    }
+    [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($registryRoot, $false)
+    Assert-That ((Get-WindowsNotificationState -AppFolder $appFolder -Aumid 'SessionInsights.Desktop' -ClassesKey $classesKey) -ceq 'NotRegistered') 'the state is NotRegistered when the scheme registration is absent'
+    Set-TestCommand $ownCommand
+    $state = Get-WindowsNotificationState -AppFolder $appFolder -Aumid 'SessionInsights.Desktop' -ClassesKey $classesKey
+    Assert-That (@('Unknown', 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest') -ccontains $state) 'with the registration present the state is a Windows state or Unknown, never NotRegistered and never anything else'
+    $state = Get-WindowsNotificationState -AppFolder $appFolder -Aumid ("bad`0 id" * 40) -ClassesKey $classesKey
+    Assert-That ($state -ceq 'Unknown') 'a failing Windows read gives Unknown and does not throw'
+
+    # --- Part 6: the status file ---
+    $closedSet = @('Unknown', 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest', 'NotRegistered')
+    # The server's reader is the authority on the wire values: its mapping, read from its source, is the writer's list.
+    $readerText = [System.IO.File]::ReadAllText($readerPath)
+    $mapped = @([regex]::Matches($readerText, 'ValueEquals\("([A-Za-z]+)"\)') | ForEach-Object { $_.Groups[1].Value })
+    Assert-That ($mapped.Count -eq 6 -and (@($mapped | Sort-Object) -join ',') -ceq ((@($closedSet | Where-Object { $_ -cne 'Unknown' }) | Sort-Object) -join ',')) 'the six values the server reader maps are exactly the writer''s values besides Unknown (Unknown is the reader''s default)'
+    Assert-That ($readerText.Contains('FileName = "notifications-state.json"') -and $readerText.Contains('windowsState')) 'the server reader reads notifications-state.json and the property windowsState'
+
+    $dataRoot = Join-Path $tempRoot 'data'
+    New-Item -ItemType Directory -Path $dataRoot | Out-Null
+    $target = Join-Path $dataRoot 'notifications-state.json'
+    foreach ($value in $closedSet) {
+        $written = Write-NotificationStateFile -State $value -DataRoot $dataRoot
+        $bytes = if (Test-Path -LiteralPath $target) { [System.IO.File]::ReadAllBytes($target) } else { [byte[]]@() }
+        $content = [System.Text.Encoding]::UTF8.GetString($bytes)
+        Assert-That ($written -eq $true -and $content -ceq ('{"windowsState":"' + $value + '"}')) "the status file for $value holds exactly the one property and nothing else"
+        Assert-That ($bytes.Length -lt 3 -or -not ($bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) "the status file for $value has no byte order mark"
+        $json = $null
+        try { $json = $content | ConvertFrom-Json } catch { $json = $null }
+        Assert-That ($null -ne $json -and @($json.PSObject.Properties).Count -eq 1 -and $json.windowsState -ceq $value) "the status file for $value parses to one string property"
+    }
+    $listing = @(Get-ChildItem -LiteralPath $dataRoot -Force | ForEach-Object { $_.Name })
+    Assert-That (($listing -join ',') -ceq 'notifications-state.json') 'the data folder holds only the status file afterwards, no temp file is left'
+    $parentListing = @(Get-ChildItem -LiteralPath $tempRoot -Force | ForEach-Object { $_.Name })
+    Assert-That (($parentListing -join ',') -ceq 'data') 'nothing was written beside the data folder'
+
+    # A value outside the closed list is not written, and leaves an existing file alone.
+    [void] (Write-NotificationStateFile -State 'Enabled' -DataRoot $dataRoot)
+    foreach ($bad in $null, '', 'enabled', 'ENABLED', 'disabled-for-application', 'Blocked', 'Enabled ', "Enabled`n", 'Enabled","other":"x', 'Enabled"}', 1) {
+        $written = Write-NotificationStateFile -State $bad -DataRoot $dataRoot
+        $content = [System.IO.File]::ReadAllText($target)
+        Assert-That ($written -eq $false -and $content -ceq '{"windowsState":"Enabled"}') 'a value outside the closed list is refused and the existing file stays'
+    }
+    $freshRoot = Join-Path $tempRoot 'fresh'
+    New-Item -ItemType Directory -Path $freshRoot | Out-Null
+    [void] (Write-NotificationStateFile -State 'Disabled' -DataRoot $freshRoot)
+    [void] (Write-NotificationStateFile -State $null -DataRoot $freshRoot)
+    Assert-That (@(Get-ChildItem -LiteralPath $freshRoot -Force).Count -eq 0) 'a refused value creates no file at all'
+
+    # The first write has no file to replace; later ones replace it.
+    Remove-Item -LiteralPath $target -Force
+    Assert-That ((Write-NotificationStateFile -State 'Enabled' -DataRoot $dataRoot) -eq $true -and [System.IO.File]::ReadAllText($target) -ceq '{"windowsState":"Enabled"}') 'the first write creates the file'
+    Assert-That ((Write-NotificationStateFile -State 'DisabledByGroupPolicy' -DataRoot $dataRoot) -eq $true -and [System.IO.File]::ReadAllText($target) -ceq '{"windowsState":"DisabledByGroupPolicy"}') 'a later write replaces the file, also with a longer value'
+    Assert-That ((Write-NotificationStateFile -State 'Enabled' -DataRoot $dataRoot) -eq $true -and [System.IO.File]::ReadAllText($target) -ceq '{"windowsState":"Enabled"}') 'a later write replaces the file, also with a shorter value'
+
+    # Atomic: a reader that never stops sees only whole files while the writer alternates a short and a long value.
+    $flag = [hashtable]::Synchronized(@{ Stop = $false })
+    $readerScript = {
+        param($Path, $Flag)
+        $good = 0
+        $bad = 0
+        while (-not $Flag.Stop) {
+            $content = $null
+            try {
+                $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+                try {
+                    $reader = New-Object System.IO.StreamReader($stream)
+                    $content = $reader.ReadToEnd()
+                } finally { $stream.Dispose() }
+            } catch { continue }
+            if ($content -ceq '{"windowsState":"Enabled"}' -or $content -ceq '{"windowsState":"DisabledByGroupPolicy"}') { $good++ } else { $bad++ }
+        }
+        return [pscustomobject]@{ Good = $good; Bad = $bad }
+    }
+    $concurrent = [powershell]::Create().AddScript($readerScript).AddArgument($target).AddArgument($flag)
+    $concurrentHandle = $concurrent.BeginInvoke()
+    $allWritten = $true
+    try {
+        for ($round = 0; $round -lt 150; $round++) {
+            $value = if ($round % 2 -eq 0) { 'DisabledByGroupPolicy' } else { 'Enabled' }
+            if ((Write-NotificationStateFile -State $value -DataRoot $dataRoot) -ne $true) { $allWritten = $false }
+        }
+    } finally {
+        $flag.Stop = $true
+    }
+    $seen = $concurrent.EndInvoke($concurrentHandle) | Select-Object -First 1
+    $concurrent.Dispose()
+    Assert-That ($null -ne $seen -and $seen.Good -gt 0) 'the concurrent reader read the file while it was being replaced'
+    Assert-That ($null -ne $seen -and $seen.Bad -eq 0) 'a concurrent reader never sees an empty, partial or mixed file (atomic replace)'
+    Assert-That ($allWritten) 'every write of the atomic round succeeded against a reader that shares the file'
+
+    # Same folder, AST: the temp file is built from the data folder, never from the temp folder or the current directory.
+    $writer = $script:functionAsts['Write-NotificationStateFile']
+    $writerText = $writer.Extent.Text
+    Assert-That ($writerText -cnotmatch 'GetTempPath|GetTempFileName|\$env:TEMP|\$env:TMP|Get-Location|\$PWD') 'the status writer does not use the temp folder or the current directory'
+    $replaceCalls = @(Find-Nodes $writer { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Expression.TypeName.Name -ceq 'System.IO.File' -and $n.Member.Value -ceq 'Replace' })
+    $moveCalls = @(Find-Nodes $writer { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Expression.TypeName.Name -ceq 'System.IO.File' -and $n.Member.Value -ceq 'Move' })
+    $writeCalls = @(Find-Nodes $writer { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Expression.TypeName.Name -ceq 'System.IO.File' -and $n.Member.Value -ceq 'WriteAllText' })
+    Assert-That ($replaceCalls.Count -eq 1 -and $replaceCalls[0].Arguments.Count -eq 3 -and $replaceCalls[0].Arguments[2].Extent.Text -ceq '[NullString]::Value') 'the status writer replaces an existing file with [System.IO.File]::Replace(temp, target, [NullString]::Value), the call that works on Windows PowerShell 5.1 (a plain $null becomes an empty string there and is refused as an illegal path)'
+    Assert-That ($moveCalls.Count -eq 1 -and $moveCalls[0].Arguments.Count -eq 2) 'the status writer creates a missing file with [System.IO.File]::Move(temp, target), which has no overwrite flag on .NET Framework'
+    Assert-That ($writeCalls.Count -eq 1) 'the status writer writes content in one place, the temp file'
+    $targetWrites = @(Find-Nodes $writer { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -cmatch '^(WriteAll|AppendAll|Create|Open|Copy)' -and $n.Arguments.Count -ge 1 -and $n.Arguments[0].Extent.Text -match 'target' })
+    Assert-That ($targetWrites.Count -eq 0) 'the status writer never writes the target directly'
+    $outputCommands = @(Find-Nodes $writer { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Write-Host', 'Write-Output', 'Write-Error', 'Write-Warning', 'Write-Verbose', 'Write-Debug', 'Out-File', 'Add-Content', 'Set-Content', 'Tee-Object') -contains $n.GetCommandName() })
+    Assert-That ($outputCommands.Count -eq 0) 'the status writer prints and logs nothing'
+    $emitted = @(& { Write-NotificationStateFile -State 'Enabled' -DataRoot $dataRoot } *>&1)
+    Assert-That ($emitted.Count -eq 1 -and $emitted[0] -is [bool]) 'the status writer emits only its boolean result'
+
+    # Failures stay silent: a locked target, a missing folder, a folder that is a file.
+    $lock = [System.IO.File]::Open($target, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    $lockedResult = $null
+    $lockedThrew = $false
+    try {
+        try { $lockedResult = Write-NotificationStateFile -State 'DisabledForUser' -DataRoot $dataRoot } catch { $lockedThrew = $true }
+    } finally { $lock.Dispose() }
+    Assert-That (-not $lockedThrew -and $lockedResult -eq $false) 'a target locked by another process: the writer returns false and does not throw'
+    Assert-That ([System.IO.File]::ReadAllText($target) -ceq '{"windowsState":"Enabled"}') 'a locked target keeps its old content'
+    Assert-That (@(Get-ChildItem -LiteralPath $dataRoot -Force | ForEach-Object { $_.Name }).Count -eq 1) 'a failed write leaves no temp file behind'
+    $missingResult = $null
+    $missingThrew = $false
+    try { $missingResult = Write-NotificationStateFile -State 'Enabled' -DataRoot (Join-Path $tempRoot 'does-not-exist') } catch { $missingThrew = $true }
+    Assert-That (-not $missingThrew -and $missingResult -eq $false -and -not (Test-Path -LiteralPath (Join-Path $tempRoot 'does-not-exist'))) 'a missing data folder: false, no throw, and the folder is not created'
+    $fileAsFolder = Join-Path $tempRoot 'a-file'
+    [System.IO.File]::WriteAllText($fileAsFolder, 'x')
+    $notFolderThrew = $false
+    $notFolderResult = $null
+    try { $notFolderResult = Write-NotificationStateFile -State 'Enabled' -DataRoot $fileAsFolder } catch { $notFolderThrew = $true }
+    Assert-That (-not $notFolderThrew -and $notFolderResult -eq $false) 'a data folder that is a file: false and no throw'
+    $nullRootThrew = $false
+    try { [void] (Write-NotificationStateFile -State 'Enabled' -DataRoot $null) } catch { $nullRootThrew = $true }
+    Assert-That (-not $nullRootThrew) 'no data folder: no throw'
+
+    # When to write: on a change, and before the file goes stale. The server trusts a file for 60 s.
+    $t0 = [DateTime]::new(2030, 1, 1, 12, 0, 0, [DateTimeKind]::Utc)
+    Assert-That (Test-StatusWriteDue -State 'Enabled' -LastState $null -LastAttempt ([DateTime]::MinValue) -Now $t0) 'a write is due when nothing was written yet'
+    Assert-That (-not (Test-StatusWriteDue -State 'Enabled' -LastState 'Enabled' -LastAttempt $t0 -Now $t0.AddMilliseconds(250))) 'no write is due on the next tick with the same state'
+    Assert-That (-not (Test-StatusWriteDue -State 'Enabled' -LastState 'Enabled' -LastAttempt $t0 -Now $t0.AddSeconds(29))) 'no write is due 29 s after the last one with the same state'
+    Assert-That (Test-StatusWriteDue -State 'Enabled' -LastState 'Enabled' -LastAttempt $t0 -Now $t0.AddSeconds(30)) 'a write is due 30 s after the last one, well before the 60 s the server trusts it'
+    Assert-That (Test-StatusWriteDue -State 'DisabledForUser' -LastState 'Enabled' -LastAttempt $t0 -Now $t0.AddMilliseconds(250)) 'a write is due at once when the state changed'
+    Assert-That (Test-StatusWriteDue -State 'Enabled' -LastState 'Enabled' -LastAttempt $t0 -Now $t0.AddHours(-1)) 'a write is due when the clock went backwards'
+
+    # The same rule through the real function, against the data folder the tray uses for its token file.
+    $env:SessionInsights__DataRoot = $dataRoot
+    Assert-That ((Get-NotificationDataRoot) -ceq $dataRoot) 'the status file goes to the data folder the token file uses (the data root variable)'
+    $env:SessionInsights__DataRoot = $null
+    Assert-That ((Get-NotificationDataRoot) -ceq (Join-Path $env:LOCALAPPDATA 'SessionInsights')) 'without the variable the data folder is the per-user SessionInsights folder'
+    $env:SessionInsights__DataRoot = $dataRoot
+    Remove-Item -LiteralPath $target -Force
+    $script:statusLastState = $null
+    $script:statusLastAttempt = [DateTime]::MinValue
+    function Read-TargetText { if (Test-Path -LiteralPath $target) { return [System.IO.File]::ReadAllText($target) } return $null }
+    Update-NotificationStatus -State 'Enabled' -Now $t0
+    Assert-That ((Read-TargetText) -ceq '{"windowsState":"Enabled"}') 'the first update writes the file'
+    Remove-Item -LiteralPath $target -Force
+    Update-NotificationStatus -State 'Enabled' -Now $t0.AddMilliseconds(250)
+    Update-NotificationStatus -State 'Enabled' -Now $t0.AddSeconds(15)
+    Assert-That ($null -eq (Read-TargetText)) 'ticks with the same state inside 30 s do not write'
+    Update-NotificationStatus -State 'Enabled' -Now $t0.AddSeconds(31)
+    Assert-That ((Read-TargetText) -ceq '{"windowsState":"Enabled"}') 'an unchanged state is written again once the file is nearly stale'
+    Remove-Item -LiteralPath $target -Force
+    Update-NotificationStatus -State 'DisabledForApplication' -Now $t0.AddSeconds(32)
+    Assert-That ((Read-TargetText) -ceq '{"windowsState":"DisabledForApplication"}') 'a changed state is written at once'
+    Remove-Item -LiteralPath $target -Force
+    Update-NotificationStatus -State 'NotAState' -Now $t0.AddSeconds(100)
+    Assert-That ($null -eq (Read-TargetText)) 'a value outside the closed list is never written'
+    # A failed write is retried after the interval, not on every tick, and never throws into the tick.
+    $script:statusLastState = 'Enabled'
+    $script:statusLastAttempt = $t0
+    $updateThrew = $false
+    $env:SessionInsights__DataRoot = (Join-Path $tempRoot 'does-not-exist')
+    try { Update-NotificationStatus -State 'DisabledForUser' -Now $t0.AddSeconds(5) } catch { $updateThrew = $true }
+    Assert-That (-not $updateThrew) 'an update against an unwritable folder does not throw into the tick'
+    $env:SessionInsights__DataRoot = $dataRoot
+    Update-NotificationStatus -State 'DisabledForUser' -Now $t0.AddSeconds(6)
+    Assert-That ($null -eq (Read-TargetText)) 'after a failed write the next tick does not try again at once'
+    Update-NotificationStatus -State 'DisabledForUser' -Now $t0.AddSeconds(36)
+    Assert-That ((Read-TargetText) -ceq '{"windowsState":"DisabledForUser"}') 'after a failed write the next attempt comes with the refresh interval'
+
+    # --- Part 7: the token is never involved ---
+    foreach ($functionName in $script:functionNames | Where-Object { $_ -cne 'ConvertTo-DashboardRoute' }) {
+        $functionAst = $script:functionAsts[$functionName]
+        $calls = @(Find-Nodes $functionAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Read-ApiToken', 'Get-LaunchUrl', 'Open-Dashboard', 'Invoke-NotificationPoll') -contains $n.GetCommandName() })
+        Assert-That ($calls.Count -eq 0) "$functionName never calls Read-ApiToken, Get-LaunchUrl, Open-Dashboard or the poll"
+        Assert-That ($functionAst.Extent.Text -cnotmatch '(?i)token') "$functionName never mentions a token"
+        $sinks = @(Find-Nodes $functionAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and @('Start', 'SendAsync', 'GetAsync', 'PostAsync', 'DownloadString') -contains $n.Member.Value })
+        Assert-That ($sinks.Count -eq 0) "$functionName starts no process and sends no request"
+    }
+    $reserved = @('url', 'fallback', 'token', 'psi', 'matches', 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route')
+    foreach ($functionName in $script:functionNames | Where-Object { $_ -cne 'ConvertTo-DashboardRoute' }) {
+        $reservedUse = @(Find-Nodes $script:functionAsts[$functionName] { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $reserved -contains $n.VariablePath.UserPath.ToLowerInvariant() })
+        Assert-That ($reservedUse.Count -eq 0) "$functionName uses none of the thirteen reserved variable names"
+    }
+
+    # --- Part 8: no string-built XML anywhere in the toast function ---
+    $toastAst = $script:functionAsts['New-ToastXml']
+    $domCalls = @(Find-Nodes $toastAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and @('CreateElement', 'CreateTextNode', 'SetAttribute', 'AppendChild') -contains $n.Member.Value })
+    Assert-That ($domCalls.Count -ge 8) 'the toast document is built with the DOM calls CreateElement, SetAttribute, CreateTextNode and AppendChild'
+    $loadXml = @(Find-Nodes $toastAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and @('LoadXml', 'LoadXmlAsync') -contains $n.Member.Value })
+    Assert-That ($loadXml.Count -eq 0) 'the toast function never loads XML from text'
+    $hereStrings = @(Find-Nodes $toastAst { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.StringConstantType -in 'DoubleQuotedHereString', 'SingleQuotedHereString' })
+    Assert-That ($hereStrings.Count -eq 0) 'the toast function has no here-string'
+    $angleStrings = @(Find-Nodes $toastAst { param($n) ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and $n.Value -match '<' })
+    Assert-That ($angleStrings.Count -eq 0) 'the toast function holds no string with a markup character'
+    $expandable = @(Find-Nodes $toastAst { param($n) $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] })
+    Assert-That ($expandable.Count -eq 0) 'the toast function builds no interpolated string, so no entry field is spliced into text'
+} finally {
+    $env:SessionInsights__DataRoot = $savedDataRoot
+    try { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($registryRoot, $false) } catch { }
+    if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Write-Host "Assertions run: $($script:assertionCount)"
+if ($script:failures.Count -gt 0) {
+    Write-Host "Tray toast tests failed: $($script:failures.Count) assertion(s)."
+    exit 1
+}
+Write-Host 'Tray toast tests passed.'

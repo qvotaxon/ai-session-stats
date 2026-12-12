@@ -36,6 +36,7 @@ AI agents also follow the "Repository conventions" section of [AGENTS.md](AGENTS
    powershell -NoProfile -File scripts/tests/claude-statusline.tests.ps1
    powershell -NoProfile -File scripts/tests/launch-url.tests.ps1
    powershell -NoProfile -File scripts/tests/tray-poll.tests.ps1
+   powershell -NoProfile -File scripts/tests/tray-toast.tests.ps1
    powershell -NoProfile -File scripts/tests/release-packaging.tests.ps1
    powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1
    node --test scripts/tests/startup-page.test.mjs

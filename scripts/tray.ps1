@@ -212,6 +212,168 @@ function Complete-NotificationPoll {
     if ($answer -is [pscustomobject] -and $answer.Enabled -is [bool] -and $answer.Incidents -is [array]) { $script:pollOutcome = $answer }
 }
 
+# --- Toast pieces (ADR-0022). Nothing below shows, removes or clears a toast, and nothing below touches the token. ---
+
+# What the tick keeps of the status file: the state last attempted and when. A state is written when it changes and again
+# before the server stops trusting the file; a failed attempt waits for the same interval, so a locked file is not hit on
+# every tick.
+$script:statusLastState = $null
+$script:statusLastAttempt = [DateTime]::MinValue
+
+# The toast document for one validated incident of the poll, or $null when any field is outside what the poll accepts.
+# It is built node by node through the XML DOM, so no field is ever spliced into markup. The visible text is the project
+# label, the source's name and fixed text. The incident id, the kind and the page never appear in it: the page is only the
+# click link, built from the value the shared grammar accepted (the same grammar the protocol entry point applies), so it
+# has no percent sign, quote, backslash, whitespace or leading dash.
+function New-ToastXml($Entry) {
+    if ($Entry -isnot [pscustomobject]) { return $null }
+    if ($Entry.Id -isnot [string] -or $Entry.Id -cnotmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z') { return $null }
+    if ($Entry.Kind -isnot [string] -or @('disk-watcher', 'session-waiting') -cnotcontains $Entry.Kind) { return $null }
+    if ($Entry.Label -isnot [string] -or $Entry.Label.Length -gt 64 -or $Entry.Label -cmatch '\p{Cc}') { return $null }
+    if ($Entry.Source -isnot [string]) { return $null }
+    $sourceName = $null
+    if ($Entry.Source -ceq 'copilot') { $sourceName = 'Copilot' }
+    if ($Entry.Source -ceq 'claude') { $sourceName = 'Claude' }
+    if ($null -eq $sourceName) { return $null }
+    if ($Entry.Page -isnot [string] -or $null -eq (ConvertTo-DashboardRoute -Page $Entry.Page)) { return $null }
+    $launch = 'session-insights:open?page=' + $Entry.Page
+    try {
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $document = [Windows.Data.Xml.Dom.XmlDocument]::new()
+        $toast = $document.CreateElement('toast')
+        $toast.SetAttribute('launch', $launch)
+        $toast.SetAttribute('activationType', 'protocol')
+        [void] $document.AppendChild($toast)
+        $visual = $document.CreateElement('visual')
+        [void] $toast.AppendChild($visual)
+        $binding = $document.CreateElement('binding')
+        $binding.SetAttribute('template', 'ToastGeneric')
+        [void] $visual.AppendChild($binding)
+        foreach ($line in @($Entry.Label, $sourceName, 'Open Session Insights to see why.')) {
+            $textElement = $document.CreateElement('text')
+            [void] $textElement.AppendChild($document.CreateTextNode($line))
+            [void] $binding.AppendChild($textElement)
+        }
+    } catch {
+        return $null
+    }
+    return $document
+}
+
+# The Tag and Group of the toast for one validated incident, or $null. The Tag is the first 16 hex characters of the
+# SHA-256 of the incident id, so a repeat replaces the earlier toast and the id itself is never shown; the Group is the
+# incident kind, a closed-list value.
+function Get-ToastIdentity($Entry) {
+    if ($Entry -isnot [pscustomobject]) { return $null }
+    if ($Entry.Id -isnot [string] -or $Entry.Id -cnotmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z') { return $null }
+    if ($Entry.Kind -isnot [string] -or @('disk-watcher', 'session-waiting') -cnotcontains $Entry.Kind) { return $null }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Entry.Id))
+    } finally {
+        $sha.Dispose()
+    }
+    $hex = ($digest | ForEach-Object { $_.ToString('x2') }) -join ''
+    return [pscustomobject]@{ Tag = $hex.Substring(0, 16); Group = $Entry.Kind }
+}
+
+# The per-user data folder, resolved the way the token file's folder is (the same variable, the same default).
+function Get-NotificationDataRoot {
+    $root = $env:SessionInsights__DataRoot
+    if (-not $root) { $root = Join-Path $env:LOCALAPPDATA 'SessionInsights' }
+    return $root
+}
+
+# The command of the per-user session-insights: scheme, or $null when the key or the value is missing. Read-only: the key
+# is opened with one argument, so not for writing.
+function Get-ProtocolCommandValue([string] $ClassesKey = 'Software\Classes') {
+    try {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($ClassesKey + '\session-insights\shell\open\command')
+        if ($null -eq $key) { return $null }
+        try { $commandValue = $key.GetValue('') } finally { $key.Close() }
+        if ($commandValue -is [string]) { return $commandValue }
+        return $null
+    } catch {
+        return $null
+    }
+}
+
+# True only when the scheme's command is exactly the launcher of this folder and the link: "<folder>\SessionInsights.Open.exe" "%1".
+# A missing key, another folder, another executable or any other shape is false. Read-only.
+function Test-NotificationRegistration([string] $AppFolder, [string] $ClassesKey = 'Software\Classes') {
+    if (-not $AppFolder) { return $false }
+    $registered = Get-ProtocolCommandValue -ClassesKey $ClassesKey
+    if ($registered -isnot [string]) { return $false }
+    $expected = '"' + (Join-Path $AppFolder 'SessionInsights.Open.exe') + '" "%1"'
+    return ($registered -ieq $expected)
+}
+
+# The wire name of a Windows notification setting (ToastNotifier.Setting), or Unknown for anything else.
+function ConvertTo-WindowsStateName($Setting) {
+    $settingName = if ($null -ne $Setting) { [string] $Setting } else { '' }
+    foreach ($known in 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest') {
+        if ($settingName -ceq $known) { return $known }
+    }
+    return 'Unknown'
+}
+
+# What Windows lets this app do with toasts: NotRegistered when the scheme registration of this folder is absent, else the
+# notifier's setting, else Unknown. The Windows Runtime types are the ones Windows PowerShell 5.1 loads by itself; any
+# failure, such as an AUMID Windows does not know yet, is Unknown. Read-only.
+function Get-WindowsNotificationState([string] $AppFolder, [string] $Aumid, [string] $ClassesKey = 'Software\Classes') {
+    try {
+        if (-not (Test-NotificationRegistration -AppFolder $AppFolder -ClassesKey $ClassesKey)) { return 'NotRegistered' }
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($Aumid)
+        return (ConvertTo-WindowsStateName $notifier.get_Setting())
+    } catch {
+        return 'Unknown'
+    }
+}
+
+# Writes notifications-state.json in the data folder: exactly {"windowsState":"<State>"} for a State from the closed list the
+# server's reader maps, nothing else. The content goes to a temp file in the same folder, then replaces the target in one
+# step, so a reader sees the old file or the new one, never a part. Replace is the call that works on Windows PowerShell 5.1
+# (Move has no overwrite flag on .NET Framework, so it only creates). True when the file was written; every failure is
+# false and silent: nothing is thrown, printed or logged, and the folder is never created.
+function Write-NotificationStateFile([string] $State, [string] $DataRoot) {
+    if (@('Unknown', 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest', 'NotRegistered') -cnotcontains $State) { return $false }
+    if (-not $DataRoot -or -not [System.IO.Directory]::Exists($DataRoot)) { return $false }
+    $target = Join-Path $DataRoot 'notifications-state.json'
+    $temp = Join-Path $DataRoot ('notifications-state.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [System.IO.File]::WriteAllText($temp, '{"windowsState":"' + $State + '"}', [System.Text.UTF8Encoding]::new($false))
+        if ([System.IO.File]::Exists($target)) {
+            [System.IO.File]::Replace($temp, $target, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($temp, $target)
+        }
+        return $true
+    } catch {
+        return $false
+    } finally {
+        try { if ([System.IO.File]::Exists($temp)) { [System.IO.File]::Delete($temp) } } catch { }
+    }
+}
+
+# True when the status file should be written now: the state changed, or the last attempt is 30 s old (the server trusts the
+# file for 60 s), or the clock went backwards.
+function Test-StatusWriteDue([string] $State, $LastState, [DateTime] $LastAttempt, [DateTime] $Now) {
+    if ($null -eq $LastState -or $State -cne $LastState) { return $true }
+    $age = ($Now - $LastAttempt).TotalSeconds
+    return ($age -ge 30 -or $age -lt 0)
+}
+
+# Writes the status file when it is due and remembers the attempt, so the tick can call it every time. Never throws.
+function Update-NotificationStatus([string] $State, [DateTime] $Now = [DateTime]::UtcNow) {
+    try {
+        if (-not (Test-StatusWriteDue -State $State -LastState $script:statusLastState -LastAttempt $script:statusLastAttempt -Now $Now)) { return }
+        $script:statusLastState = $State
+        $script:statusLastAttempt = $Now
+        [void] (Write-NotificationStateFile -State $State -DataRoot (Get-NotificationDataRoot))
+    } catch { }
+}
+
 # Draws a small bar-chart icon so the tray entry is recognisable without shipping an .ico file.
 function New-TrayIcon([System.Drawing.Color] $accent) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32

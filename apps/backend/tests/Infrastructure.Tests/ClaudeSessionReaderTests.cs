@@ -513,13 +513,220 @@ public sealed class ClaudeSessionReaderTests
     [Fact]
     public void Parse_keeps_the_report_turn_open_across_an_interrupt_marker()
     {
-        var group = Write(NewId(), User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Blocks(3, InterruptForm1), Assistant(4, "m2", output: 7));
+        var group = Write(
+            NewId(),
+            User(0, "work"),
+            Assistant(1, "m1"),
+            User(2, ReportConstants.Prompt),
+            Blocks(3, InterruptForm1),
+            Assistant(4, "m2", output: 7),
+            User(5, "more work"),
+            Blocks(6, InterruptForm1));
 
         var session = Reader().Parse(group, Now)!;
 
         session.AssistantTurns.ShouldBe(1);
         session.Tokens.Output.ShouldBe(10);
-        session.Interruptions.ShouldBe(1);
+        session.Interruptions.ShouldBe(1, "only the marker after the next human prompt counts");
+    }
+
+    [Fact]
+    public void Parse_keeps_the_report_turn_open_across_a_slash_command_row()
+    {
+        var group = Write(NewId(), User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Plain(3, SlashWrapper), Assistant(4, "m2", output: 7));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(1);
+        session.UserTurns.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_leaves_tool_calls_and_permission_denials_of_a_report_turn_out()
+    {
+        var denied = $$$"""{"type":"user","timestamp":"{{{Ts(4)}}}","permissionDecision":{"decision":"reject","source":"user_reject"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true}]}}""";
+        var later = $$$"""{"type":"user","timestamp":"{{{Ts(8)}}}","permissionDecision":{"decision":"reject","source":"user_reject"},"message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true}]}}""";
+        var group = Write(
+            NewId(),
+            User(0, "work"),
+            Assistant(1, "m1"),
+            User(2, ReportConstants.Prompt),
+            Assistant(3, "m2", """{"type":"tool_use","id":"t1","name":"Bash"}"""),
+            denied,
+            User(6, "more work"),
+            Assistant(7, "m3", """{"type":"tool_use","id":"t2","name":"Read"}"""),
+            later);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.ToolCallsSucceeded.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(1, "only the call after the next human prompt counts");
+        session.GuardTotal.ShouldBe(1, "only the denial after the next human prompt counts");
+    }
+
+    [Fact]
+    public void Parse_decides_a_tool_call_by_the_row_that_started_it()
+    {
+        var resultIn = $$$"""{"type":"user","timestamp":"{{{Ts(3)}}}","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":false}]}}""";
+        var resultAfter = $$$"""{"type":"user","timestamp":"{{{Ts(8)}}}","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":false}]}}""";
+        var group = Write(
+            NewId(),
+            User(0, "work"),
+            Assistant(1, "m1", """{"type":"tool_use","id":"t1","name":"Bash"}"""),
+            User(2, ReportConstants.Prompt),
+            resultIn,
+            Assistant(4, "m2", """{"type":"tool_use","id":"t2","name":"Read"}"""),
+            User(6, "more work"),
+            resultAfter);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tools.Select(t => t.Name).ShouldBe(["Bash"], "a call started before the report turn counts, one started inside does not, and nothing is read as unknown");
+        session.ToolCallsSucceeded.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_leaves_hooks_and_hook_guards_of_a_report_turn_out()
+    {
+        var stopHook = $$$"""{"type":"system","subtype":"stop_hook_summary","timestamp":"{{{Ts(4)}}}","hookErrors":["boom"],"preventedContinuation":true}""";
+        var hookIn = $$$"""{"type":"attachment","timestamp":"{{{Ts(3)}}}","attachment":{"type":"hook_blocking_error","hookEvent":"PreToolUse","hookName":"PreToolUse:Bash"}}""";
+        var hookOut = $$$"""{"type":"attachment","timestamp":"{{{Ts(8)}}}","attachment":{"type":"hook_blocking_error","hookEvent":"PreToolUse","hookName":"PreToolUse:Bash"}}""";
+        var group = Write(NewId(), User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), hookIn, Assistant(3, "m2"), stopHook, User(6, "more work"), hookOut);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.HookTotal.ShouldBe(1);
+        session.GuardTotal.ShouldBe(1, "only the hook guard after the next human prompt counts");
+    }
+
+    [Fact]
+    public void Parse_leaves_agent_and_skill_uses_of_a_report_turn_out()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "work"),
+            Assistant(1, "m1"),
+            User(2, ReportConstants.Prompt),
+            Assistant(3, "m2", """{"type":"tool_use","id":"t1","name":"Agent","input":{"subagent_type":"reviewer"}},{"type":"tool_use","id":"t2","name":"Skill","input":{"skill":"made-up-skill"}}"""),
+            User(6, "more work"),
+            Assistant(7, "m3", """{"type":"tool_use","id":"t3","name":"Task","input":{"subagent_type":"planner"}},{"type":"tool_use","id":"t4","name":"Skill","input":{"skill":"later-skill"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.SubagentTotal.ShouldBe(1);
+        session.Skills.Select(s => s.Name).ShouldBe(["later-skill"]);
+    }
+
+    private static string AssistantWithoutTimestamp(string msgId, int output) =>
+        $$$"""{"type":"assistant","message":{"id":"{{{msgId}}}","model":"claude-x","usage":{"input_tokens":5,"output_tokens":{{{output}}},"cache_read_input_tokens":100,"cache_creation_input_tokens":20},"content":[]}}""";
+
+    private static string HumanWithoutTimestamp(string text) =>
+        $$$"""{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"{{{text}}}"}}""";
+
+    private SessionFileGroup WriteWithSubagent(string[] main, string[] subagent)
+    {
+        var id = NewId();
+        Write(id, main);
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", subagent);
+        return Reader().Discover().Single(g => g.SessionId == id);
+    }
+
+    [Fact]
+    public void Parse_adds_no_subagent_for_a_transcript_that_starts_inside_the_report_turn()
+    {
+        var group = WriteWithSubagent(
+            [User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3")],
+            [Assistant(4, "s1")]);
+
+        Reader().Parse(group, Now)!.SubagentTotal.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Parse_adds_a_subagent_for_a_transcript_that_starts_outside_the_report_turn()
+    {
+        var group = WriteWithSubagent(
+            [User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3")],
+            [Assistant(8, "s1")]);
+
+        Reader().Parse(group, Now)!.SubagentTotal.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_includes_the_report_prompt_row_and_excludes_the_next_human_prompt_row_in_the_window()
+    {
+        var group = WriteWithSubagent(
+            [User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3")],
+            [Assistant(1, "s0", output: 1), Assistant(2, "s1", output: 90), Assistant(6, "s2", output: 5)]);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(26, "m1, m3, the subagent row before the window (1) and the one at the next human prompt (5); the one at the report prompt row is inside");
+    }
+
+    [Fact]
+    public void Parse_closes_the_window_at_the_last_known_time_when_the_next_human_prompt_has_no_timestamp()
+    {
+        var group = WriteWithSubagent(
+            [User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), HumanWithoutTimestamp("more work"), Assistant(7, "m3")],
+            [Assistant(3, "s1", output: 90), Assistant(8, "s2", output: 5)]);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(25, "m1, m3 and the subagent row after the window");
+    }
+
+    [Fact]
+    public void Parse_opens_the_window_after_the_last_known_time_when_the_report_prompt_has_no_timestamp()
+    {
+        var reportWithoutTimestamp = $$$"""{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"{{{ReportConstants.Prompt}}}"}}""";
+        var group = WriteWithSubagent(
+            [User(0, "work"), Assistant(1, "m1"), reportWithoutTimestamp, Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3")],
+            [Assistant(4, "s1", output: 90)]);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(20, "m1 and m3; the subagent row inside the window is left out");
+    }
+
+    [Fact]
+    public void Parse_gives_a_subagent_row_without_a_timestamp_the_time_of_the_row_before_it()
+    {
+        var group = WriteWithSubagent(
+            [User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3")],
+            [Assistant(4, "s1", output: 90), AssistantWithoutTimestamp("s2", 5)]);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(20);
+        session.ApiRequestCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Parse_leaves_subagent_rows_inside_the_report_turn_window_out()
+    {
+        var id = NewId();
+        Write(id, User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(4, "s1", output: 90), Assistant(8, "s2", output: 5)]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(25, "m1, m3 and the subagent row after the report turn");
+        session.ApiRequestCount.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Parse_leaves_subagent_rows_after_a_final_report_prompt_out()
+    {
+        var id = NewId();
+        Write(id, User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(4, "s1", output: 90)]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Output.ShouldBe(10);
+        session.ApiRequestCount.ShouldBe(1);
     }
 
     [Fact]

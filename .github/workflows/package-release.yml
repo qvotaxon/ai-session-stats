@@ -108,6 +108,32 @@ jobs:
           test -s release/tools/trusted_root.jsonl
           cp THIRD-PARTY-NOTICES.md release/tools/THIRD-PARTY-NOTICES.md
           cp "$pin" release/tools/gh-pin.json
+      - name: Ship the runtime and framework notice files
+        run: |
+          # The self-contained publish restored the .NET runtime and ASP.NET Core packs for win-x64 into the NuGet
+          # global packages folder. The version comes from the publish output, so these are the notice files of the
+          # packs the build used. They go in the tools folder, which Setup installs and the updater replaces as a whole.
+          deps=release/app/SessionInsights.Web.deps.json
+          packages="$(dotnet nuget locals global-packages --list)"
+          packages="${packages#global-packages: }"
+          ship() {
+            local id="$1" short="$2" prefix version pack license notices
+            prefix="runtimepack.$id/"
+            version="$(jq -r --arg prefix "$prefix" '.libraries | keys[] | select(startswith($prefix)) | ltrimstr($prefix)' "$deps")"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+            pack="${packages%/}/${id,,}/$version"
+            test -d "$pack"
+            # The pack names differ in case (LICENSE.TXT, LICENSE.txt), and this file system is case-sensitive.
+            license="$(find "$pack" -maxdepth 1 -type f -iname LICENSE.txt -print -quit)"
+            notices="$(find "$pack" -maxdepth 1 -type f -iname THIRD-PARTY-NOTICES.txt -print -quit)"
+            test -n "$license" && test -n "$notices"
+            cp "$license" "release/tools/LICENSE-$short.txt"
+            cp "$notices" "release/tools/THIRD-PARTY-NOTICES-$short.txt"
+            test -s "release/tools/LICENSE-$short.txt"
+            test -s "release/tools/THIRD-PARTY-NOTICES-$short.txt"
+          }
+          ship Microsoft.NETCore.App.Runtime.win-x64 dotnet-runtime
+          ship Microsoft.AspNetCore.App.Runtime.win-x64 aspnetcore
       - name: Stage dependency inventory for the SBOM
         run: |
           mkdir -p sbom-source

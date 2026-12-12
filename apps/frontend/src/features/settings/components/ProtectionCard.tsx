@@ -21,10 +21,13 @@ const TITLE = "Protect Claude Code settings";
 const DESCRIPTION =
   "Adds deny rules to your own Claude Code settings file, so Claude Code's file tools cannot edit this app's install folders or that file. They stop file edits by Claude Code only, not shell commands, so they are not a security boundary. Nothing is written until you confirm, and you can remove the rules again.";
 
+/** Each rule stays on one line, so it never breaks in the middle of a token; a long one scrolls sideways. */
 const RuleList = ({ rules }: { rules: readonly string[] }) => (
-  <ul className="space-y-1 rounded-md border bg-muted px-3 py-2 font-mono text-xs break-all">
+  <ul className="space-y-1 overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-xs" tabIndex={0}>
     {rules.map((rule) => (
-      <li key={rule}>{rule}</li>
+      <li key={rule} className="w-max">
+        {rule}
+      </li>
     ))}
   </ul>
 );
@@ -47,7 +50,7 @@ export const ProtectionCard = () => {
     );
   }
 
-  const { state, reason, rules } = query.data;
+  const { state, reason, rules, missing } = query.data;
 
   if (state === "unavailable") {
     return (
@@ -127,12 +130,18 @@ export const ProtectionCard = () => {
                   {state === "partial" ? "Add missing rules…" : "Add deny rules…"}
                 </Button>
               )}
-              {state !== "disabled" && (
+              {state === "enabled" && (
                 <Button variant="outline" disabled={disable.isPending} onClick={() => setConfirmRemove(true)}>
                   Remove rules…
                 </Button>
               )}
             </div>
+          )}
+          {state === "partial" && (
+            <p className="max-w-xs text-right text-xs text-muted-foreground">
+              Removing is offered once all rules are in place: a rule you wrote yourself looks the same as one added
+              here, and would be deleted with them.
+            </p>
           )}
         </div>
       </SettingsRow>
@@ -142,18 +151,23 @@ export const ProtectionCard = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Add these deny rules?</AlertDialogTitle>
             <AlertDialogDescription>
-              These exact rules are added to permissions.deny in your Claude Code settings file. Nothing else in it is
-              changed.
+              {state === "partial"
+                ? "These exact rules are missing, and are added to permissions.deny in your Claude Code settings file. The others are already there. Nothing else in it is changed."
+                : "These exact rules are added to permissions.deny in your Claude Code settings file. Nothing else in it is changed."}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <RuleList rules={rules} />
+          <RuleList rules={missing} />
           <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
             <li>They are not a security boundary for shell commands: a command can still change these files.</li>
+            <li>
+              The rule on the settings file also blocks Claude Code's own edits of that file, for example from
+              /statusline or /config. Remove the rules here first, or edit the file yourself, to change it.
+            </li>
             <li>
               The settings file is rewritten as plain JSON, so its formatting may change (comments are not supported and
               stop the change). No backup copy is made.
             </li>
-            <li>You can remove exactly these rules again here.</li>
+            <li>You can remove exactly these rules again here. Uninstalling Session Insights removes them too.</li>
           </ul>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

@@ -83,7 +83,11 @@ command above. If not, Home shows a warning that says what differs. Only the `st
 nothing from the file is stored, logged or sent. In **Settings**, an installed copy can also add, after you
 confirm the exact rules, `Edit` deny rules to that file so Claude Code's file tools cannot edit the app
 folder, the tools folder or the settings file (only `permissions.deny` is touched, the rules can be removed
-again, and no backup copy of the file is made). They are not a security boundary for shell commands.
+again, and no backup copy of the file is made). The rule on the settings file also blocks Claude Code's own
+edits of that file, for example from `/statusline`. They are not a security boundary for shell commands, and
+they are not offered when one of the folders or the file is, or sits under, a junction or symbolic link,
+because Claude Code applies deny rules through links on macOS and Linux only. Uninstalling Session Insights
+removes exactly these rules from your settings file again, and leaves everything else in it.
 
 ### For administrators: pin the status line with Claude Code managed settings
 
@@ -95,6 +99,10 @@ administrator can raise the bar with Claude Code managed settings, which a user 
 - **Where.** A file `C:\Program Files\ClaudeCode\managed-settings.json`, or the registry value `Settings`
   (a `REG_SZ` holding the same JSON) under `HKLM\SOFTWARE\Policies\ClaudeCode`, for example deployed with
   Intune or Group Policy. Writing either needs local administrator rights, so the user's own account cannot change it.
+- **The first managed source wins.** By default Claude Code uses the first source that sets a policy key
+  and skips the rest, in this order: server-managed settings from claude.ai, then the HKLM registry policy,
+  then `managed-settings.json`. So an HKLM policy takes precedence over the file; put the keys in the
+  source that wins, or Claude Code will not read them from the other.
 - **A managed `statusLine` wins on its own.** Managed settings sit above every other level, so a `statusLine`
   set there overrides the one in the user's `settings.json` and in project settings.
 - **`allowManagedHooksOnly` goes further, and has a price.** It narrows `statusLine` (and `fileSuggestion`) to

@@ -80,6 +80,8 @@ jobs:
         run: ./scripts/tests/install-script.tests.ps1
       - name: Claude statusline tests
         run: ./scripts/tests/claude-statusline.tests.ps1
+      - name: Claude protection removal tests
+        run: ./scripts/tests/remove-claude-protection.tests.ps1
       - name: Launch URL tests
         run: ./scripts/tests/launch-url.tests.ps1
       - name: Test summary tests

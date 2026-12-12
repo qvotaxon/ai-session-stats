@@ -1,14 +1,24 @@
 <#
 .SYNOPSIS
   Removes the Session Insights and tray Scheduled Tasks and stops the running processes.
+.PARAMETER RemoveClaudeProtection
+  Also removes the deny rules of the "Protect Claude Code settings" opt-in from the user's Claude Code settings. Only the
+  uninstaller passes it: an update or a reinstall runs this script too and must leave the user's rules alone.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [string] $InstallPath = (Join-Path $env:LOCALAPPDATA 'SessionInsights\app')
+    [string] $InstallPath = (Join-Path $env:LOCALAPPDATA 'SessionInsights\app'),
+    [switch] $RemoveClaudeProtection
 )
 
 $ErrorActionPreference = 'Stop'
 $taskName = 'SessionInsights'
+
+# First, while the exe is certain to exist, so that nothing later in this script can skip it. The removal never throws and
+# never stops the uninstall: a failure goes to the uninstall log, without paths.
+if ($RemoveClaudeProtection -and $PSCmdlet.ShouldProcess('Claude Code settings', 'Remove the Session Insights deny rules')) {
+    & (Join-Path $PSScriptRoot 'remove-claude-protection.ps1') -InstallPath $InstallPath
+}
 
 if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
     if ($PSCmdlet.ShouldProcess($taskName, 'Unregister scheduled task')) {

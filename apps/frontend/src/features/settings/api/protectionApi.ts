@@ -5,6 +5,8 @@ const protectionSchema = z.object({
   state: z.enum(["enabled", "partial", "disabled", "unavailable"]),
   reason: z.string().nullable(),
   rules: z.array(z.string()),
+  /** The rules among `rules` that are not in the settings file yet: what an add would write. */
+  missing: z.array(z.string()),
 });
 
 export type Protection = z.infer<typeof protectionSchema>;

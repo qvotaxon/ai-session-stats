@@ -10,7 +10,12 @@ vi.mock("@/common/toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/features/settings/api/settingsApi", () => ({ settingsApi: { get: vi.fn(), setTerminal: vi.fn() } }));
 vi.mock("@/features/settings/api/protectionApi", () => ({
   protectionApi: {
-    get: vi.fn().mockResolvedValue({ state: "unavailable", reason: "This is for installed copies only.", rules: [] }),
+    get: vi.fn().mockResolvedValue({
+      state: "unavailable",
+      reason: "This is for installed copies only.",
+      rules: [],
+      missing: [],
+    }),
     enable: vi.fn(),
     disable: vi.fn(),
   },

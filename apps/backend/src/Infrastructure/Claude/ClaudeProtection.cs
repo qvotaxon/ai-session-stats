@@ -37,11 +37,11 @@ public sealed partial class ClaudeProtection(IFileSystem fs, IOptions<SessionIns
             {
                 var root = Parse(Read(plan.SettingsPath));
                 var deny = DenyStrings(root);
-                var present = plan.Rules.Count(deny.Contains);
-                var state = present == 0 ? ClaudeProtectionState.Disabled
-                    : present == plan.Rules.Count ? ClaudeProtectionState.Enabled
+                var missing = plan.Rules.Where(rule => !deny.Contains(rule)).ToList();
+                var state = missing.Count == plan.Rules.Count ? ClaudeProtectionState.Disabled
+                    : missing.Count == 0 ? ClaudeProtectionState.Enabled
                     : ClaudeProtectionState.Partial;
-                return new ClaudeProtectionDto(state, null, plan.Rules);
+                return new ClaudeProtectionDto(state, null, plan.Rules, missing);
             }
             catch (UnprocessableException ex)
             {
@@ -78,58 +78,85 @@ public sealed partial class ClaudeProtection(IFileSystem fs, IOptions<SessionIns
     {
         lock (gate)
         {
-            var plan = RequirePlan();
-            var original = Read(plan.SettingsPath);
-            if (original is null)
-            {
-                return Get();
-            }
-
-            var root = Parse(original);
-            if (FindDeny(root) is not { } deny)
-            {
-                return Get();
-            }
-
-            var removed = 0;
-            for (var i = deny.Count - 1; i >= 0; i--)
-            {
-                if (deny[i] is JsonValue value && value.TryGetValue<string>(out var text) && plan.Rules.Contains(text, StringComparer.Ordinal))
-                {
-                    deny.RemoveAt(i);
-                    removed++;
-                }
-            }
-
-            if (removed == 0)
-            {
-                return Get();
-            }
-
-            // Prune what the opt-in created and nothing else: an emptied deny list, then an emptied permissions object.
-            if (deny.Count == 0)
-            {
-                var permissions = (JsonObject)root["permissions"]!;
-                permissions.Remove("deny");
-                if (permissions.Count == 0)
-                {
-                    root.Remove("permissions");
-                }
-            }
-
-            Commit(plan.SettingsPath, original, root.ToJsonString(WriteOptions));
+            RemoveRules(RequirePlan(), refusePartial: true);
             return Get();
         }
     }
 
+    /// <summary>
+    /// For the uninstaller: removes whichever of the exact rules are present, also when only some are. Skips the checks that only
+    /// matter for adding (a link in a path does not stop a rule from being removed). Nothing is written when there is nothing to remove.
+    /// </summary>
+    public void RemoveAllForUninstall()
+    {
+        lock (gate)
+        {
+            if (TryPlan(out var plan, out _, checkLinks: false))
+            {
+                RemoveRules(plan, refusePartial: false);
+            }
+        }
+    }
+
+    private void RemoveRules(Plan plan, bool refusePartial)
+    {
+        var original = Read(plan.SettingsPath);
+        if (original is null)
+        {
+            return;
+        }
+
+        var root = Parse(original);
+        if (FindDeny(root) is not { } deny)
+        {
+            return;
+        }
+
+        var present = plan.Rules.Count(DenyStrings(root).Contains);
+        if (refusePartial && present > 0 && present < plan.Rules.Count)
+        {
+            // A rule that was already there before the opt-in is indistinguishable from one we added, so removing would
+            // delete a rule the user wrote. Completing the set first makes the removal unambiguous.
+            throw new UnprocessableException("Only some of the rules are in the settings file, and a rule you wrote yourself looks the same as one added here. Add the missing rules first, then remove them, or edit the file by hand.");
+        }
+
+        var removed = 0;
+        for (var i = deny.Count - 1; i >= 0; i--)
+        {
+            if (deny[i] is JsonValue value && value.TryGetValue<string>(out var text) && plan.Rules.Contains(text, StringComparer.Ordinal))
+            {
+                deny.RemoveAt(i);
+                removed++;
+            }
+        }
+
+        if (removed == 0)
+        {
+            return;
+        }
+
+        // Prune what the opt-in created and nothing else: an emptied deny list, then an emptied permissions object.
+        if (deny.Count == 0)
+        {
+            var permissions = (JsonObject)root["permissions"]!;
+            permissions.Remove("deny");
+            if (permissions.Count == 0)
+            {
+                root.Remove("permissions");
+            }
+        }
+
+        Commit(plan.SettingsPath, original, root.ToJsonString(WriteOptions));
+    }
+
     private sealed record Plan(string SettingsPath, IReadOnlyList<string> Rules);
 
-    private static ClaudeProtectionDto Unavailable(string reason) => new(ClaudeProtectionState.Unavailable, reason, []);
+    private static ClaudeProtectionDto Unavailable(string reason) => new(ClaudeProtectionState.Unavailable, reason, [], []);
 
     private Plan RequirePlan() =>
         TryPlan(out var plan, out var reason) ? plan : throw new UnprocessableException(reason);
 
-    private bool TryPlan(out Plan plan, out string reason)
+    private bool TryPlan(out Plan plan, out string reason, bool checkLinks = true)
     {
         plan = new Plan(string.Empty, []);
         if (!layout.IsInstalled)
@@ -148,9 +175,31 @@ public sealed partial class ClaudeProtection(IFileSystem fs, IOptions<SessionIns
             return false;
         }
 
+        // Claude Code applies a rule through a symbolic link or junction only on macOS and Linux (permissions documentation,
+        // "Symlinks"). On Windows a rule written for a path that is, or sits under, a link would not protect the real folder.
+        if (checkLinks && new[] { layout.AppPath, layout.ToolsPath, settingsPath }.Any(IsOrSitsUnderLink))
+        {
+            reason = "One of the folders, or the settings file, is or sits under a junction or symbolic link. Claude Code applies deny rules through links on macOS and Linux only, so the rules would not protect the real files. Nothing is written.";
+            return false;
+        }
+
         plan = new Plan(settingsPath, [$"Edit({app}/**)", $"Edit({tools}/**)", $"Edit({settings})"]);
         reason = string.Empty;
         return true;
+    }
+
+    private bool IsOrSitsUnderLink(string path)
+    {
+        for (var current = path; !string.IsNullOrEmpty(current); current = fs.Path.GetDirectoryName(current))
+        {
+            IFileSystemInfo info = fs.Directory.Exists(current) ? fs.DirectoryInfo.New(current) : fs.FileInfo.New(current);
+            if (info.Exists && info.LinkTarget is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The form Claude Code documents for an absolute Windows path in a permission rule: <c>C:\Users\x</c> becomes <c>//c/Users/x</c>. Returns null for a path that cannot be written as a rule.</summary>

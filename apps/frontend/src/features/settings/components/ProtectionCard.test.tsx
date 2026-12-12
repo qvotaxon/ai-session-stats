@@ -18,6 +18,7 @@ const state = (value: Protection["state"], reason: string | null = null): Protec
   state: value,
   reason,
   rules: value === "unavailable" ? [] : RULES,
+  missing: value === "disabled" ? RULES : value === "partial" ? RULES.slice(1) : [],
 });
 
 describe("ProtectionCard", () => {
@@ -38,6 +39,8 @@ describe("ProtectionCard", () => {
     for (const rule of RULES) expect(within(dialog).getByText(rule)).toBeInTheDocument();
     expect(dialog).toHaveTextContent("not a security boundary for shell commands");
     expect(dialog).toHaveTextContent("formatting may change");
+    expect(dialog).toHaveTextContent("also blocks Claude Code's own edits of that file");
+    expect(dialog).toHaveTextContent("Uninstalling Session Insights removes them too");
     expect(protectionApi.enable).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -90,13 +93,40 @@ describe("ProtectionCard", () => {
     expect(protectionApi.disable).not.toHaveBeenCalled();
   });
 
-  it("says in words when only some rules are present and offers to complete or remove them", async () => {
+  it("offers only to complete the rules when some are present, and says why it does not offer to remove them", async () => {
     vi.mocked(protectionApi.get).mockResolvedValue(state("partial"));
     renderWithQuery(<ProtectionCard />);
 
     expect(await screen.findByText("Partly on: some rules are missing")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add missing rules…" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove rules…" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove rules…" })).not.toBeInTheDocument();
+    expect(screen.getByText(/a rule you wrote yourself looks the same as one added here/)).toBeInTheDocument();
+  });
+
+  it("lists in the dialog only the rules an add would write when some are already there", async () => {
+    vi.mocked(protectionApi.get).mockResolvedValue(state("partial"));
+    const user = userEvent.setup();
+    renderWithQuery(<ProtectionCard />);
+
+    await user.click(await screen.findByRole("button", { name: "Add missing rules…" }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Add these deny rules?" });
+    expect(within(dialog).queryByText(RULES[0]!)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(RULES[1]!)).toBeInTheDocument();
+    expect(within(dialog).getByText(RULES[2]!)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("The others are already there");
+  });
+
+  it("keeps each rule on one line, so it never breaks in the middle of a token", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<ProtectionCard />);
+    await user.click(await screen.findByRole("button", { name: "Add deny rules…" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    const item = within(dialog).getByText(RULES[1]!);
+    expect(item.className).toContain("w-max");
+    expect(item.parentElement!.className).toContain("overflow-x-auto");
+    expect(item.parentElement!.className).not.toContain("break-all");
   });
 
   it("shows the reason and manual instructions, and no button, when it is unavailable", async () => {

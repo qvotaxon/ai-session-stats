@@ -116,10 +116,21 @@ sibling `tools` folder and the settings file itself, in the form Claude Code doc
 (`Edit(//c/Users/x/.../app/**)`). Never `Write(...)`: it does not match. The rules are not a security
 boundary for shell commands. All three methods need the API token and are `Cache-Control: no-store`.
 
-- `GET` returns the state and the exact rules, and writes nothing.
+- `GET` returns the state, the exact rules and the ones still missing, and writes nothing.
 - `POST` adds the rules that are missing. `DELETE` removes exactly those rules and nothing else; it
   also removes a `deny` list or `permissions` object that is left empty. Neither takes a body, a path
   or a rule: the server derives them from its own install layout and the resolved settings file.
+- `DELETE` is refused (`422`) in the `partial` state: a rule the user wrote before the opt-in is the
+  same string as one added here, so removing would delete it. Completing the set with `POST` first
+  makes the removal unambiguous.
+- A folder or the settings file that is, or sits under, a junction or symbolic link makes the state
+  `unavailable`: Claude Code applies deny rules through links on macOS and Linux only, so a rule for
+  the link path would not protect the real files.
+- The uninstaller removes the rules too, through the one-shot mode `SessionInsights.Web.exe
+  --remove-claude-protection` (no web host). It removes whichever of the exact rules are present
+  (also when only some are), writes nothing if the file is unreadable or invalid, and exits with
+  `0` done or nothing to do, `1` not changed (unreadable or invalid file), `2` the file changed
+  meanwhile, `3` unexpected. An update or a reinstall never runs it.
 - The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
   `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
   checking that it still has the content that was read. The formatting of the file may change. No
@@ -132,7 +143,8 @@ boundary for shell commands. All three methods need the API token and are `Cache
 {
   "state": "enabled|partial|disabled|unavailable",
   "reason": "string|null",
-  "rules": ["Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)"]
+  "rules": ["Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)"],
+  "missing": ["Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)"]
 }
 ```
 

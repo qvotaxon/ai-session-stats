@@ -116,7 +116,6 @@ public sealed class ClaudeProtectionTests
     [InlineData("{\"theme\":\"dark\",\"env\":{\"A\":\"1\"}}")]
     [InlineData("{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}")]
     [InlineData("{\"permissions\":{\"deny\":[\"Read(./.env)\",7,null,{\"x\":1}]},\"a\":[1,2,{\"b\":null}]}")]
-    [InlineData("{\"permissions\":{\"deny\":[]},\"x\":1}")]
     public void Removing_restores_a_semantically_equal_document(string original)
     {
         WriteSettings(original);
@@ -126,10 +125,141 @@ public sealed class ClaudeProtectionTests
         var state = protection.Disable();
 
         state.State.ShouldBe(ClaudeProtectionState.Disabled);
-        // An empty deny list that was there before is pruned with the rest of what the opt-in created: this is the one
-        // documented difference, so compare against the same document without it.
-        var expected = original == "{\"permissions\":{\"deny\":[]},\"x\":1}" ? "{\"x\":1}" : original;
-        SemanticallyEqual(fs.File.ReadAllText(Settings), expected).ShouldBeTrue();
+        SemanticallyEqual(fs.File.ReadAllText(Settings), original).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void An_empty_deny_list_that_was_there_before_is_pruned_with_what_the_opt_in_created()
+    {
+        // The one documented difference from the original: the empty list cannot be told from one the opt-in created.
+        WriteSettings("{\"permissions\":{\"deny\":[]},\"x\":1}");
+        var protection = Protection();
+
+        protection.Enable();
+        protection.Disable();
+
+        SemanticallyEqual(fs.File.ReadAllText(Settings), "{\"x\":1}").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Removing_is_refused_in_the_partial_state_so_a_rule_the_user_wrote_is_never_deleted()
+    {
+        const string Original = "{\"permissions\":{\"deny\":[\"" + "Edit(//c/Users/example/.claude/settings.json)" + "\",\"Read(./.env)\"]}}";
+        WriteSettings(Original);
+        var protection = Protection();
+
+        protection.Get().State.ShouldBe(ClaudeProtectionState.Partial);
+        Should.Throw<UnprocessableException>(protection.Disable);
+
+        fs.File.ReadAllText(Settings).ShouldBe(Original);
+    }
+
+    [Fact]
+    public void The_dialog_data_lists_only_the_rules_that_an_add_would_write()
+    {
+        WriteSettings("{\"permissions\":{\"deny\":[\"" + Rules[0] + "\"]}}");
+        var protection = Protection();
+
+        protection.Get().Missing.ShouldBe([Rules[1], Rules[2]]);
+
+        protection.Enable().Missing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_disabled_state_lists_every_rule_as_missing()
+    {
+        Protection().Get().Missing.ShouldBe(Rules);
+    }
+
+    [Fact]
+    public void Uninstall_removes_whichever_exact_rules_are_present_and_keeps_everything_else()
+    {
+        WriteSettings("{\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Read(./.env)\",\"" + Rules[2] + "\",\"" + Rules[0] + "\"]}}");
+
+        Protection().RemoveAllForUninstall();
+
+        SemanticallyEqual(fs.File.ReadAllText(Settings), "{\"theme\":\"dark\",\"permissions\":{\"deny\":[\"Read(./.env)\"]}}").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Uninstall_writes_nothing_when_the_file_is_absent_or_holds_none_of_the_rules()
+    {
+        var protection = Protection();
+        protection.RemoveAllForUninstall();
+        fs.File.Exists(Settings).ShouldBeFalse();
+
+        const string Original = "{ \"permissions\" : { \"deny\" : [ \"Read(./.env)\" ] } }";
+        WriteSettings(Original);
+        protection.RemoveAllForUninstall();
+
+        fs.File.ReadAllText(Settings).ShouldBe(Original);
+    }
+
+    [Fact]
+    public void Uninstall_writes_nothing_when_the_file_is_invalid()
+    {
+        WriteSettings("{ not json");
+
+        Should.Throw<UnprocessableException>(Protection().RemoveAllForUninstall);
+
+        fs.File.ReadAllText(Settings).ShouldBe("{ not json");
+        fs.AllFiles.Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_folder_that_is_a_junction_or_symbolic_link_makes_it_unavailable()
+    {
+        fs.AddDirectory(@"C:\elsewhere\app");
+        fs.AddDirectory(Data);
+        fs.Directory.CreateSymbolicLink(Data + @"\app", @"C:\elsewhere\app");
+        WriteSettings("{}");
+
+        var state = Protection().Get();
+
+        state.State.ShouldBe(ClaudeProtectionState.Unavailable);
+        state.Reason.ShouldNotBeNull().ShouldContain("link");
+        Should.Throw<UnprocessableException>(Protection().Enable);
+        fs.File.ReadAllText(Settings).ShouldBe("{}");
+    }
+
+    [Fact]
+    public void A_parent_folder_that_is_a_link_makes_it_unavailable()
+    {
+        fs.AddDirectory(@"C:\elsewhere\SessionInsights\app");
+        fs.AddDirectory(@"C:\Users\example\AppData\Local");
+        fs.Directory.CreateSymbolicLink(Data, @"C:\elsewhere\SessionInsights");
+
+        Protection().Get().State.ShouldBe(ClaudeProtectionState.Unavailable);
+    }
+
+    [Fact]
+    public void A_settings_folder_or_file_that_is_a_link_makes_it_unavailable()
+    {
+        fs.AddDirectory(@"C:\elsewhere\claude");
+        fs.AddDirectory(@"C:\Users\example");
+        fs.Directory.CreateSymbolicLink(ConfigDir, @"C:\elsewhere\claude");
+
+        Protection().Get().State.ShouldBe(ClaudeProtectionState.Unavailable);
+
+        var other = new MockFileSystem();
+        other.AddDirectory(ConfigDir);
+        other.AddFile(@"C:\elsewhere\settings.json", new MockFileData("{}"));
+        other.File.CreateSymbolicLink(Settings, @"C:\elsewhere\settings.json");
+        var options = Microsoft.Extensions.Options.Options.Create(new SessionInsightsOptions { DataRoot = Data, ClaudeConfigDir = ConfigDir });
+        new ClaudeProtection(other, options, new InstallLayout(other, options, Data + @"\app\")).Get().State
+            .ShouldBe(ClaudeProtectionState.Unavailable);
+    }
+
+    [Fact]
+    public void A_link_does_not_stop_the_uninstaller_from_removing_rules()
+    {
+        WriteSettings("{\"permissions\":{\"deny\":[\"" + Rules[0] + "\"]}}");
+        fs.AddDirectory(@"C:\elsewhere\app");
+        fs.Directory.CreateSymbolicLink(Data + @"\app", @"C:\elsewhere\app");
+
+        Protection().RemoveAllForUninstall();
+
+        SemanticallyEqual(fs.File.ReadAllText(Settings), "{}").ShouldBeTrue();
     }
 
     [Fact]

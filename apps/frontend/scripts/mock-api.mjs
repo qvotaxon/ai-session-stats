@@ -183,6 +183,8 @@ createServer((req, res) => {
                     ? "This is for installed copies only: the server is not running from the install folder."
                     : null,
             rules: protection === "unavailable" ? [] : protectionRules,
+            missing:
+                protection === "disabled" ? protectionRules : protection === "partial" ? protectionRules.slice(1) : [],
         });
     }
     // Status line check: MOCK_STATUSLINE=ok|scriptChanged|statusLineMissing|statusLineDifferent|settingsUnreadable|notInstalled

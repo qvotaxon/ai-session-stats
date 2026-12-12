@@ -13,8 +13,9 @@ public static class ClaudeProtectionState
 /// <summary>
 /// The opt-in "protect Claude Code settings" state. <paramref name="Rules"/> are the exact deny rules the opt-in adds,
 /// so the dashboard can show them before anything is written; they are empty when the state is unavailable.
+/// <paramref name="Missing"/> are the rules among them that are not in the settings file yet, so the dialog lists only what an add writes.
 /// </summary>
-public sealed record ClaudeProtectionDto(string State, string? Reason, IReadOnlyList<string> Rules);
+public sealed record ClaudeProtectionDto(string State, string? Reason, IReadOnlyList<string> Rules, IReadOnlyList<string> Missing);
 
 public interface IClaudeProtection
 {

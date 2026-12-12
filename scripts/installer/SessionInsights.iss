@@ -47,7 +47,7 @@ Name: "{autoprograms}\Session Insights"; Filename: "{sys}\conhost.exe"; Paramete
 Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\start-session-insights.ps1"""; Description: "Open Session Insights"; Flags: postinstall skipifsilent nowait
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-task.ps1"" -InstallPath ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSessionInsights"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-task.ps1"" -InstallPath ""{app}"" -RemoveClaudeProtection"; Flags: runhidden waituntilterminated; RunOnceId: "StopSessionInsights"
 
 [UninstallDelete]
 ; The updater adds files Setup never logged.

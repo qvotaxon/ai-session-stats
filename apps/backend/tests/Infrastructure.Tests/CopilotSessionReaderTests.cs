@@ -135,6 +135,76 @@ public sealed class CopilotSessionReaderTests
         session.UserTurns.ShouldBe(1);
     }
 
+    private const string DenialNote = "Permission denials are tool calls that finished with error code 'denied' or 'rejected' (refused when asked).";
+
+    private SessionInsights.Domain.Sessions.Session ParseOneToolResult(string errorCode)
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(2, 1), $$$"""{"toolCallId":"tc-1","success":false,"error":{"code":"{{{errorCode}}}"}}"""));
+
+        return Reader().Parse(group, Now)!;
+    }
+
+    [Fact]
+    public void Parse_counts_an_interactively_rejected_tool_call_as_a_permission_denial()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            // Forward guard for #420: the permission events are not read yet, so these two rows change nothing today.
+            Json("permission.requested", Ts(2, 1), """{"requestId":"pr-1"}"""),
+            Json("permission.completed", Ts(2, 2), """{"requestId":"pr-1","result":{"kind":"denied-interactively-by-user"}}"""),
+            Json("tool.execution_complete", Ts(2, 3), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "powershell", 1)]);
+        session.ToolCallsFailed.ShouldBe(1);
+        session.ToolCallsSucceeded.ShouldBe(0);
+        session.Notes.ShouldContain(DenialNote);
+    }
+
+    [Fact]
+    public void Parse_still_counts_a_denied_tool_call_as_a_permission_denial()
+    {
+        var session = ParseOneToolResult("denied");
+
+        session.GuardTotal.ShouldBe(1);
+        session.ToolCallsFailed.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_an_ordinary_tool_failure_as_a_permission_denial()
+    {
+        var session = ParseOneToolResult("failure");
+
+        session.GuardTotal.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_a_rejected_tool_call_inside_the_report_turn()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("user.message", Ts(2), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("tool.execution_start", Ts(3), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(3, 1), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.GuardTotal.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(0);
+    }
+
     [Fact]
     public void Parse_without_shutdown_sums_usage_records()
     {
@@ -151,6 +221,39 @@ public sealed class CopilotSessionReaderTests
         session.Tokens.Output.ShouldBe(30);
         session.Tokens.Total.ShouldBe(330);
         session.Models.ShouldBe(["m1"]);
+    }
+
+    // The Copilot SDK documents assistant.usage inputTokens as including both cache counts, so the uncached input is
+    // inputTokens - cacheReadTokens - cacheWriteTokens. Anthropic's total_input is input + cache creation + cache read, which
+    // is the same rule seen from the other side. The on-disk session.usage_record follows this by analogy only (not proven).
+    [Fact]
+    public void Parse_takes_copilot_input_tokens_as_including_both_cache_counts()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hi"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":1000,"cacheReadTokens":600,"cacheWriteTokens":100,"outputTokens":50}}"""));
+
+        var tokens = Reader().Parse(group, Now)!.Tokens;
+
+        tokens.Input.ShouldBe(300);
+        tokens.CacheRead.ShouldBe(600);
+        tokens.CacheWrite.ShouldBe(100);
+        tokens.Output.ShouldBe(50);
+        tokens.Total.ShouldBe(1050);
+    }
+
+    [Fact]
+    public void Parse_clamps_copilot_uncached_input_at_zero()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hi"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":500,"cacheReadTokens":600,"cacheWriteTokens":0,"outputTokens":5}}"""));
+
+        Reader().Parse(group, Now)!.Tokens.Input.ShouldBe(0);
     }
 
     [Fact]

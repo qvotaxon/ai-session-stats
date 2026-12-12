@@ -165,7 +165,7 @@ internal sealed class CopilotSessionReader(
                             break;
                         }
 
-                        var denied = data.Get("error").Str("code") == "denied";
+                        var denied = data.Get("error").Str("code") is "denied" or "rejected";
                         var succeeded = data.Bool("success") ?? true;
                         var toolDuration = start.At is { } s && at is { } e ? (long)(e - s).TotalMilliseconds : 0;
                         acc.Tool(start.Name, succeeded, toolDuration, at, !start.Child, start.At);
@@ -294,7 +294,7 @@ internal sealed class CopilotSessionReader(
         var notes = new List<string>
         {
             "Hook blocks are only detected when a hook returns an explicit deny/block decision; Copilot does not log a separate hook-block event.",
-            "Permission denials are tool calls that finished with error code 'denied'.",
+            "Permission denials are tool calls that finished with error code 'denied' or 'rejected' (refused when asked).",
         };
         if (hasReportTurn)
         {

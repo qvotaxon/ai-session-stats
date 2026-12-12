@@ -249,6 +249,12 @@ internal sealed class ClaudeSessionReader(
         };
     }
 
+    // The two fixed texts Claude Code writes as a user row when the user interrupts, matched exactly.
+    private const string InterruptedByUser = "[Request interrupted by user]";
+    private const string InterruptedForToolUse = "[Request interrupted by user for tool use]";
+
+    private static string? TitleSourceOf(string text) => Session.CleanTitle(text) is null ? null : text;
+
     private static void HandleUser(
         JsonElement? root,
         DateTimeOffset? at,
@@ -321,8 +327,22 @@ internal sealed class ClaudeSessionReader(
         }
 
         text = text.Trim();
+        if (root.Bool("isCompactSummary") == true || text is InterruptedByUser or InterruptedForToolUse)
+        {
+            return;
+        }
+
+        // Commands and their output are not prompts the user wrote for the model, but a slash command still names the session.
+        if (text.StartsWith("<command-", StringComparison.Ordinal)
+            || text.StartsWith("<local-command-", StringComparison.Ordinal)
+            || text.StartsWith("<bash-", StringComparison.Ordinal))
+        {
+            firstTitleSource ??= TitleSourceOf(text);
+            return;
+        }
+
         firstHuman ??= text;
-        firstTitleSource ??= Session.CleanTitle(text) is null ? null : text;
+        firstTitleSource ??= TitleSourceOf(text);
         lastHuman = text;
         lastHumanEntrypoint = root.Str("entrypoint");
         if (!string.Equals(text, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase))

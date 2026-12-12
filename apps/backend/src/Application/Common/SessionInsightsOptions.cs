@@ -40,8 +40,11 @@ public sealed class SessionInsightsOptions
         FirstConfigured(CopilotHome, Environment.GetEnvironmentVariable("COPILOT_HOME")) ?? Path.Combine(UserProfile(), ".copilot");
 
     public string ResolveClaudeRoot() =>
-        !string.IsNullOrWhiteSpace(ClaudeRoot) ? ClaudeRoot : Path.Combine(
-            FirstConfigured(ClaudeConfigDir, Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")) ?? Path.Combine(UserProfile(), ".claude"), "projects");
+        !string.IsNullOrWhiteSpace(ClaudeRoot) ? ClaudeRoot : Path.Combine(ResolveClaudeConfigDir(), "projects");
+
+    /// <summary>The Claude Code config folder (it holds the user's settings.json): the configured folder, else CLAUDE_CONFIG_DIR, else the profile default.</summary>
+    public string ResolveClaudeConfigDir() =>
+        FirstConfigured(ClaudeConfigDir, Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")) ?? Path.Combine(UserProfile(), ".claude");
 
     public string ResolveDataRoot() =>
         !string.IsNullOrWhiteSpace(DataRoot)

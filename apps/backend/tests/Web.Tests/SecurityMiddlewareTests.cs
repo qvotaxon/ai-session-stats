@@ -31,6 +31,8 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         Environment.SetEnvironmentVariable("SessionInsights__DataRoot", Path.Combine(root, "data"));
         Environment.SetEnvironmentVariable("SessionInsights__CopilotRoot", Path.Combine(root, "copilot"));
         Environment.SetEnvironmentVariable("SessionInsights__ClaudeRoot", Path.Combine(root, "claude"));
+        // The Claude settings file must never be the real one: nothing in a test may read or write it.
+        Environment.SetEnvironmentVariable("SessionInsights__ClaudeConfigDir", Path.Combine(root, "claude-config"));
         Environment.SetEnvironmentVariable("SessionInsights__StaticFilesPath", Path.Combine(root, "static"));
         Directory.CreateDirectory(Path.Combine(root, "copilot"));
         Directory.CreateDirectory(Path.Combine(root, "claude"));
@@ -212,6 +214,55 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
         (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("\"status\":\"unavailable\"");
+    }
+
+    [Fact]
+    public async Task Claude_status_line_check_requires_a_token() =>
+        (await Status(Get("/api/v1/claude/statusline"))).ShouldBe(HttpStatusCode.Unauthorized);
+
+    [Fact]
+    public async Task Claude_status_line_check_is_not_cached_and_reports_a_source_run_as_not_installed()
+    {
+        using var client = factory.CreateClient();
+        using var request = Get("/api/v1/claude/statusline", withToken: true);
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("\"status\":\"notInstalled\"");
+    }
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task Claude_protection_requires_a_token_for_every_method(string method) =>
+        (await Status(new HttpRequestMessage(new HttpMethod(method), "/api/v1/claude/protection"))).ShouldBe(HttpStatusCode.Unauthorized);
+
+    [Fact]
+    public async Task Claude_protection_is_unavailable_for_a_source_run_and_the_write_is_refused()
+    {
+        using var client = factory.CreateClient();
+        using var get = Get("/api/v1/claude/protection", withToken: true);
+        using var state = await client.SendAsync(get, TestContext.Current.CancellationToken);
+        (await state.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("\"state\":\"unavailable\"");
+
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/api/v1/claude/protection");
+        post.Headers.Add("X-Session-Insights-Token", factory.Token);
+        using var response = await client.SendAsync(post, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public void The_expected_script_hash_is_the_hash_of_the_script_that_ships()
+    {
+        var shipped = Path.Combine(AppContext.BaseDirectory, "claude-statusline.ps1");
+        var expected = factory.Services.GetRequiredService<StatusLineExpectation>().ScriptSha256;
+
+        expected.Length.ShouldBe(64);
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(shipped)))
+            .ShouldBe(expected, StringCompareShould.IgnoreCase);
     }
 
     [Fact]

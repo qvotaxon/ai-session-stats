@@ -108,6 +108,73 @@ The response is `Cache-Control: no-store`.
 }
 ```
 
+### GET, POST, DELETE /api/v1/claude/protection
+
+The opt-in "protect Claude Code settings", for installed copies only. It adds `Edit` deny rules to
+`permissions.deny` in the user's own Claude Code `settings.json` for the install's `app` folder, its
+sibling `tools` folder and the settings file itself, in the form Claude Code documents for Windows
+(`Edit(//c/Users/x/.../app/**)`). Never `Write(...)`: it does not match. The rules are not a security
+boundary for shell commands. All three methods need the API token and are `Cache-Control: no-store`.
+
+- `GET` returns the state, the exact rules and the ones still missing, and writes nothing.
+- `POST` adds the rules that are missing. `DELETE` removes exactly those rules and nothing else; it
+  also removes a `deny` list or `permissions` object that is left empty. Neither takes a body, a path
+  or a rule: the server derives them from its own install layout and the resolved settings file.
+- `DELETE` is refused (`422`) in the `partial` state: a rule the user wrote before the opt-in is the
+  same string as one added here, so removing would delete it. Completing the set with `POST` first
+  makes the removal unambiguous.
+- A folder or the settings file that is, or sits under, a junction or symbolic link makes the state
+  `unavailable`: Claude Code applies deny rules through links on macOS and Linux only, so a rule for
+  the link path would not protect the real files.
+- The uninstaller removes the rules too, through the one-shot mode `SessionInsights.Web.exe
+  --remove-claude-protection` (no web host). It removes whichever of the exact rules are present
+  (also when only some are), writes nothing if the file is unreadable or invalid, and exits with
+  `0` done or nothing to do, `1` not changed (unreadable or invalid file), `2` the file changed
+  meanwhile, `3` unexpected. `uninstall-task.ps1` runs it by default, so the uninstall command
+  that Setup recorded at install time (which has no switch, and which the tray updater never
+  refreshes) removes the rules. Every caller that is not an uninstall (Setup over an existing
+  install, `update.ps1`) passes `-KeepClaudeProtection`, and the tray updater does not run
+  `uninstall-task.ps1` at all.
+- The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
+  `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
+  checking that it still has the content that was read. The formatting of the file may change. No
+  backup copy is made. A missing file is created with only the rules; removing them leaves `{}`.
+- Errors: `422` when the copy is not installed, a path cannot be written as a rule (network path, no
+  drive letter, or one of `[ ] * ? { } ! ( )`), or the file is unreadable or invalid; `409` with code
+  `settings-changed` when the file changed meanwhile. Nothing is written in either case.
+
+```json
+{
+  "state": "enabled|partial|disabled|unavailable",
+  "reason": "string|null",
+  "rules": ["Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)"],
+  "missing": ["Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)"]
+}
+```
+
+### GET /api/v1/claude/statusline
+
+Drift check of the status line integration, for installed copies only (the server runs from the
+`app` folder of its data root, the layout of ADR-0004). It compares the SHA-256 of the installed
+`claude-statusline.ps1` with the hash computed at build time from the script that ships, and the
+`statusLine` key of the user's own Claude Code `settings.json` with the command the README
+documents. The comparison is exact: `type` must be `command` and `command` must equal
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<installed script>"`, ignoring only letter
+case. Only the `statusLine` key is read; nothing from the file is stored or logged. The check also
+runs once at startup and logs only the status value. The response is `Cache-Control: no-store`.
+
+```json
+{
+  "status": "ok|scriptChanged|statusLineMissing|statusLineDifferent|settingsUnreadable|notInstalled",
+  "message": "string|null"
+}
+```
+
+`message` says what differs, without a path or the command. A copy that is not installed reads
+nothing and reports `notInstalled`. A missing settings file is `statusLineMissing`; a file that is
+locked, not valid JSON or not an object is `settingsUnreadable`; a script that is missing,
+unreadable or different is `scriptChanged`, which is reported before the settings are read.
+
 ### GET /api/v1/sessions/{id}
 404 if unknown or excluded. SessionDetail = SessionSummary plus:
 ```json

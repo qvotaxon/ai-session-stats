@@ -9,6 +9,7 @@ vi.spyOn(overviewApi, "get");
 vi.spyOn(overviewApi, "installations");
 vi.spyOn(overviewApi, "updates");
 vi.spyOn(overviewApi, "claudeAllowance");
+vi.spyOn(overviewApi, "claudeStatusLine");
 
 const overview = (): Overview => ({
   generatedAt: "2026-11-12T10:00:00Z",
@@ -89,6 +90,7 @@ describe("Home and harness", () => {
         },
       ]);
     vi.mocked(overviewApi.updates).mockReset().mockResolvedValue([]);
+    vi.mocked(overviewApi.claudeStatusLine).mockReset().mockResolvedValue({ status: "ok", message: null });
     vi.mocked(overviewApi.claudeAllowance).mockReset().mockResolvedValue({
       status: "unavailable",
       updatedAt: null,
@@ -249,6 +251,24 @@ describe("Home and harness", () => {
     renderApp("/");
     expect(await screen.findByText("Stale")).toBeInTheDocument();
     expect(screen.getByText("Reset time not available")).toBeInTheDocument();
+  });
+
+  it("warns next to the allowance card when the status line integration has drifted", async () => {
+    vi.mocked(overviewApi.claudeStatusLine).mockResolvedValue({
+      status: "scriptChanged",
+      message: "The installed status line script differs from the one that shipped.",
+    });
+    renderApp("/");
+    const warning = await screen.findByRole("status", { name: "Status line check" });
+    expect(warning).toHaveTextContent("The Claude status line script has changed");
+    expect(warning).toHaveTextContent("differs from the one that shipped");
+  });
+
+  it("shows no status line warning when all is well", async () => {
+    renderApp("/");
+    await screen.findByText("Claude allowance");
+    await waitFor(() => expect(overviewApi.claudeStatusLine).toHaveBeenCalled());
+    expect(screen.queryByRole("status", { name: "Status line check" })).not.toBeInTheDocument();
   });
 
   it("shows skeletons with a status while Home loads", async () => {

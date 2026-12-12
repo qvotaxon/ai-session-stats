@@ -77,6 +77,73 @@ The script saves only the current limit percentages, reset times, and update tim
 older than 15 minutes as stale. Limits appear when Claude Code supplies them (typically
 after a response). This does not read Claude credentials or expose API-credit balances.
 
+An installed copy also checks, at startup and when the dashboard asks, that `claude-statusline.ps1`
+still matches the release and that the `statusLine` in your own Claude Code `settings.json` is exactly the
+command above. If not, Home shows a warning that says what differs. Only the `statusLine` key is read;
+nothing from the file is stored, logged or sent. In **Settings**, an installed copy can also add, after you
+confirm the exact rules, `Edit` deny rules to that file so Claude Code's file tools cannot edit the app
+folder, the tools folder or the settings file (only `permissions.deny` is touched, the rules can be removed
+again, and no backup copy of the file is made). The rule on the settings file also blocks Claude Code's own
+edits of that file, for example from `/statusline`. They are not a security boundary for shell commands, and
+they are not offered when one of the folders or the file is, or sits under, a junction or symbolic link,
+because Claude Code applies deny rules through links on macOS and Linux only. Uninstalling Session Insights
+removes exactly these rules from your settings file again, and leaves everything else in it.
+
+### For administrators: pin the status line with Claude Code managed settings
+
+Claude Code runs `claude-statusline.ps1` from the per-user install folder on every status line update, and
+any process of the same user can change that script or the `statusLine` setting. This is defence in
+depth, not a vulnerability fix: same-user compromise is out of scope (see `SECURITY.md`). An
+administrator can raise the bar with Claude Code managed settings, which a user cannot override.
+
+- **Where.** A file `C:\Program Files\ClaudeCode\managed-settings.json`, or the registry value `Settings`
+  (a `REG_SZ` holding the same JSON) under `HKLM\SOFTWARE\Policies\ClaudeCode`, for example deployed with
+  Intune or Group Policy. Writing either needs local administrator rights, so the user's own account cannot change it.
+- **The first managed source wins.** By default Claude Code uses the first source that sets a policy key
+  and skips the rest, in this order: server-managed settings from claude.ai, then the HKLM registry policy,
+  then `managed-settings.json`. So an HKLM policy takes precedence over the file; put the keys in the
+  source that wins, or Claude Code will not read them from the other.
+- **A managed `statusLine` wins on its own.** Managed settings sit above every other level, so a `statusLine`
+  set there overrides the one in the user's `settings.json` and in project settings.
+- **`allowManagedHooksOnly` goes further, and has a price.** It narrows `statusLine` (and `fileSuggestion`) to
+  managed settings, but it also blocks every user, project, local and plugin hook. Turn it on only if you
+  accept losing those hooks, for example the MSDC harness hooks that users install as plugins.
+- **Deny rules.** `permissions.deny` lists merge across levels, so a managed list stays in force next to the
+  user's own. Use `Edit(...)` rules: a `Write(...)` rule never matches. On Windows a path is normalised to
+  POSIX form (`C:\Users\x` becomes `/c/Users/x`) and an absolute rule starts with `//`. These rules stop
+  Claude Code's file tools only. They are not a security boundary for shell commands.
+
+Example `managed-settings.json` for one user (replace `YOUR_NAME`; the paths are per user, so deploy one
+file per user or generate it per machine):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\YOUR_NAME\\AppData\\Local\\SessionInsights\\app\\claude-statusline.ps1\""
+  },
+  "permissions": {
+    "deny": [
+      "Edit(//c/Users/YOUR_NAME/AppData/Local/SessionInsights/app/**)",
+      "Edit(//c/Users/YOUR_NAME/AppData/Local/SessionInsights/tools/**)",
+      "Edit(//c/Users/YOUR_NAME/.claude/settings.json)"
+    ]
+  }
+}
+```
+
+The dashboard's status line check reads only the user's own `settings.json`. With a managed `statusLine`
+and none in the user's file it shows "Claude Code's status line is not set up" once the allowance has
+worked; that warning can be ignored. An invalid managed file stops Claude Code from starting, so test it on
+one machine first and run `/status` in Claude Code to see which source applies.
+
+Sources (Claude Code documentation, read 2026-12-12):
+[managed settings](https://code.claude.com/docs/en/managed-settings.md),
+[settings](https://code.claude.com/docs/en/settings.md),
+[hooks](https://code.claude.com/docs/en/hooks.md),
+[status line](https://code.claude.com/docs/en/statusline.md) and
+[permissions](https://code.claude.com/docs/en/permissions.md).
+
 ## Installing
 
 Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option wait for the server, then open the dashboard. On the first start after an install or update nothing may appear for up to about three minutes; give it that time, because each extra click opens one more dashboard tab once the server answers. If the server does not answer in that time, they show a local startup page. The tray icon opens the dashboard too (the startup page while the server is down). If the startup page ends on "Open Session Insights from the Start Menu or the tray icon", do exactly that once the server runs. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.

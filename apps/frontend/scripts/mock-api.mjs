@@ -151,11 +151,67 @@ const send = (res, status, body, type = "application/json") => {
 };
 const problem = (res, status, title) => send(res, status, { title, status }, "application/problem+json");
 
+let protection = process.env.MOCK_PROTECTION ?? "disabled";
+const protectionRules = [
+    "Edit(//c/Users/example/AppData/Local/SessionInsights/app/**)",
+    "Edit(//c/Users/example/AppData/Local/SessionInsights/tools/**)",
+    "Edit(//c/Users/example/.claude/settings.json)",
+];
+
 createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean);
     if (url.pathname === "/health") return send(res, 200, { status: "Healthy" });
     if (url.pathname === "/startup") return send(res, 200, { status: "ready" });
+    if (url.pathname === "/api/v1/settings") {
+        return send(res, 200, {
+            terminal: "cmd",
+            terminals: [
+                { id: "cmd", label: "Command Prompt", available: true },
+                { id: "wt-pwsh", label: "Windows Terminal + PowerShell 7", available: true },
+            ],
+        });
+    }
+    // Protection: MOCK_PROTECTION=disabled|partial|enabled|unavailable sets the first state; POST and DELETE switch it.
+    if (url.pathname === "/api/v1/claude/protection") {
+        if (req.method === "POST") protection = "enabled";
+        else if (req.method === "DELETE") protection = "disabled";
+        return send(res, 200, {
+            state: protection,
+            reason:
+                protection === "unavailable"
+                    ? "This is for installed copies only: the server is not running from the install folder."
+                    : null,
+            rules: protection === "unavailable" ? [] : protectionRules,
+            missing:
+                protection === "disabled" ? protectionRules : protection === "partial" ? protectionRules.slice(1) : [],
+        });
+    }
+    // Status line check: MOCK_STATUSLINE=ok|scriptChanged|statusLineMissing|statusLineDifferent|settingsUnreadable|notInstalled
+    if (url.pathname === "/api/v1/claude/statusline") {
+        const status = process.env.MOCK_STATUSLINE ?? "scriptChanged";
+        const messages = {
+            scriptChanged:
+                "The installed status line script is missing, unreadable or differs from the one that shipped with this version. Reinstall or update Session Insights to restore it.",
+            statusLineMissing:
+                "Claude Code's user settings set no status line, so the Claude allowance cannot update. Add the statusLine command from the README. If an administrator sets it in Claude Code's managed settings, you can ignore this.",
+            statusLineDifferent:
+                "The statusLine in Claude Code's user settings is not the command that runs the installed script. Something changed it. Restore the command from the README. If an administrator sets it in Claude Code's managed settings, you can ignore this.",
+            settingsUnreadable:
+                "Claude Code's user settings file could not be read (it may be locked or not valid JSON), so the status line could not be checked.",
+            notInstalled: "This check is for installed copies only.",
+        };
+        return send(res, 200, { status, message: messages[status] ?? null });
+    }
+    if (url.pathname === "/api/v1/claude/allowance") {
+        return send(res, 200, {
+            status: "available",
+            updatedAt: new Date().toISOString(),
+            fiveHour: { usedPercentage: 38, resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString() },
+            sevenDay: { usedPercentage: 61, resetsAt: new Date(Date.now() + 4 * 86400_000).toISOString() },
+            message: null,
+        });
+    }
     if (url.pathname === "/api/v1/overview") {
         return send(res, 200, {
             generatedAt: new Date().toISOString(),

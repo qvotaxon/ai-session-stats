@@ -16,4 +16,17 @@
   <ItemGroup>
     <Content Include="claude-statusline.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The server compares the installed claude-statusline.ps1 with the one that shipped. The hash comes from the exact file the
+       build copies to the output and publish folders, so a change to the script changes the expected hash with no manual step. -->
+  <Target Name="StampStatusLineScriptHash" BeforeTargets="GetAssemblyAttributes">
+    <GetFileHash Files="claude-statusline.ps1" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="StatusLineScriptHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>StatusLineScriptSha256</_Parameter1>
+        <_Parameter2>%(StatusLineScriptHash.FileHash)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 </Project>

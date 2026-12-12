@@ -509,7 +509,8 @@ try {
         -not (Test-Path (Join-Path $packageRoot 'scripts\install-tray.ps1')) -or
         -not (Test-Path (Join-Path $packageRoot 'scripts\tray.ps1')) -or
         -not (Test-Path (Join-Path $newAppPath 'update-release.ps1')) -or
-        -not (Test-Path (Join-Path $newAppPath 'open-session-insights.ps1'))) {
+        -not (Test-Path (Join-Path $newAppPath 'open-session-insights.ps1')) -or
+        -not (Test-Path (Join-Path $newAppPath 'SessionInsights.Open.exe'))) {
         throw 'The verified release archive does not contain a complete application.'
     }
     $archiveVersion = Get-AppVersion (Join-Path $newAppPath 'SessionInsights.Web.dll')

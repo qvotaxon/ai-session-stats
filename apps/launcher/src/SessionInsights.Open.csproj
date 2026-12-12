@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The registered command of the session-insights: protocol handler. A GUI-subsystem executable, so a click shows no
+       console. The release build publishes it self-contained and as one file (see package-release.yml). It is trimmed:
+       untrimmed it would be about 70 MB, more than half the size of the whole release archive, for a few dozen lines. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SessionInsights.Open.Tests" />
+  </ItemGroup>
+</Project>

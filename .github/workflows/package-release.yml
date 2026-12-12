@@ -69,6 +69,17 @@ jobs:
             -p:Version="$version" \
             -p:PackageVersion=1.0.0 \
             -p:IncludeSourceRevisionInInformationalVersion=false
+          # The protocol handler's launcher: one trimmed, self-contained file. It is published to its own folder so its
+          # .pdb stays out of the package; only the exe is copied next to the server.
+          dotnet publish apps/launcher/src/SessionInsights.Open.csproj \
+            --configuration Release \
+            --runtime win-x64 \
+            --self-contained true \
+            --output "$RUNNER_TEMP/launcher" \
+            -p:Version="$version" \
+            -p:PackageVersion=1.0.0 \
+            -p:IncludeSourceRevisionInInformationalVersion=false
+          cp "$RUNNER_TEMP/launcher/SessionInsights.Open.exe" release/app/SessionInsights.Open.exe
           mkdir -p release/app/wwwroot
           cp -R apps/frontend/dist/. release/app/wwwroot/
           cp scripts/tray.ps1 release/app/tray.ps1

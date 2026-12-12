@@ -54,6 +54,7 @@ public sealed class Session
     public int UserTurns { get; init; }
     public int Interruptions { get; init; }
     public int AssistantTurns { get; init; }
+    public int SubagentAssistantTurns { get; init; }
 
     public long ApiRequestCount { get; init; }
     public long ApiDurationMs { get; init; }

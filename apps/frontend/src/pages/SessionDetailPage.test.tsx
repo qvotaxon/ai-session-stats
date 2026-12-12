@@ -184,6 +184,37 @@ describe("SessionDetailPage", () => {
     expect(screen.getByText("No timeline available.")).toBeInTheDocument();
   });
 
+  it("ranks the Skills and Subagents cards by count and names them for assistive tech", async () => {
+    get.mockResolvedValue(
+      makeDetail({
+        skills: [
+          { name: "b", count: 1 },
+          { name: "a", count: 3 },
+        ],
+        subagents: {
+          total: 3,
+          byType: [
+            { name: "task", count: 1 },
+            { name: "explore", count: 2 },
+          ],
+        },
+      }),
+    );
+    renderApp("/sessions/s-1");
+
+    await openTab("Usage");
+    expect(await screen.findByRole("img", { name: "Skills. a 3, b 1" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Subagents. explore 2, task 1" })).toBeInTheDocument();
+  });
+
+  it("formats a count above 999 in the Skills card", async () => {
+    get.mockResolvedValue(makeDetail({ skills: [{ name: "big", count: 12_345 }] }));
+    renderApp("/sessions/s-1");
+
+    await openTab("Usage");
+    expect(await screen.findByRole("img", { name: "Skills. big 12,345" })).toBeInTheDocument();
+  });
+
   it("shows a friendly not-found page on 404", async () => {
     get.mockRejectedValue(new ApiError("nope", 404, "Not Found", null));
     const { router } = renderApp("/sessions/missing");

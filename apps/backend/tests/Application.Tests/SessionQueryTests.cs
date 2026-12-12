@@ -123,8 +123,8 @@ public sealed class SessionQueryTests
         var claude = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Claude, UserTurns = 4, AssistantTurns = 9, Interruptions = 2 };
         var copilot = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Copilot, UserTurns = 5, AssistantTurns = 7, Interruptions = 3 };
 
-        claude.ToDetailDto(null).Turns.ShouldBe(new TurnsDto(4, 9, 2));
-        copilot.ToDetailDto(null).Turns.ShouldBe(new TurnsDto(5, 7, 3));
+        claude.ToDetailDto(null).Turns.ShouldBe(new TurnsDto(4, 9, 2, 0));
+        copilot.ToDetailDto(null).Turns.ShouldBe(new TurnsDto(5, 7, 3, 0));
     }
 
     [Fact]

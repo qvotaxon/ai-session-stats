@@ -69,7 +69,7 @@ public static class SessionMappings
                 [.. s.Guards.Select(g => new GuardItemDto(g.Kind.ToWire(), g.Name, g.Count))]),
             new SubagentsDto(s.SubagentTotal, [.. s.SubagentTypes.Select(n => new NamedCountDto(n.Name, n.Count))]),
             [.. s.Skills.Select(n => new NamedCountDto(n.Name, n.Count))],
-            new TurnsDto(s.UserTurns, s.AssistantTurns, s.Interruptions),
+            new TurnsDto(s.UserTurns, s.AssistantTurns, s.Interruptions, 0),
             new ApiDto(s.ApiRequestCount, s.ApiDurationMs),
             s.Cost is null ? null : new CostDto(s.Cost.PremiumRequests, s.Cost.NanoAiu),
             s.CodeChanges is null ? null : new CodeChangesDto(s.CodeChanges.LinesAdded, s.CodeChanges.LinesRemoved, s.CodeChanges.FilesModified),

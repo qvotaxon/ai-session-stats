@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
+import { StatusLineWarning } from "@/features/overview/StatusLineWarning";
 import { useOverview } from "@/features/overview/api";
 import {
   failureRateText,
@@ -117,7 +118,10 @@ const DashboardPage = () => {
             <RecentSessionsCard sessions={query.data.recentSessions} />
           )}
         </div>
-        <ClaudeAllowanceCard />
+        <div className="space-y-3">
+          <StatusLineWarning />
+          <ClaudeAllowanceCard />
+        </div>
       </div>
       {query.data && (
         <p className="text-xs text-muted-foreground">

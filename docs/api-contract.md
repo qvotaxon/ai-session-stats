@@ -108,6 +108,29 @@ The response is `Cache-Control: no-store`.
 }
 ```
 
+### GET /api/v1/claude/statusline
+
+Drift check of the status line integration, for installed copies only (the server runs from the
+`app` folder of its data root, the layout of ADR-0004). It compares the SHA-256 of the installed
+`claude-statusline.ps1` with the hash computed at build time from the script that ships, and the
+`statusLine` key of the user's own Claude Code `settings.json` with the command the README
+documents. The comparison is exact: `type` must be `command` and `command` must equal
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<installed script>"`, ignoring only letter
+case. Only the `statusLine` key is read; nothing from the file is stored or logged. The check also
+runs once at startup and logs only the status value. The response is `Cache-Control: no-store`.
+
+```json
+{
+  "status": "ok|scriptChanged|statusLineMissing|statusLineDifferent|settingsUnreadable|notInstalled",
+  "message": "string|null"
+}
+```
+
+`message` says what differs, without a path or the command. A copy that is not installed reads
+nothing and reports `notInstalled`. A missing settings file is `statusLineMissing`; a file that is
+locked, not valid JSON or not an object is `settingsUnreadable`; a script that is missing,
+unreadable or different is `scriptChanged`, which is reported before the settings are read.
+
 ### GET /api/v1/sessions/{id}
 404 if unknown or excluded. SessionDetail = SessionSummary plus:
 ```json

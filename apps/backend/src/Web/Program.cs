@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -52,6 +53,9 @@ builder.Host.UseSerilog((context, services, logger) => logger
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, bootstrap.Port));
 
 builder.AddServiceDefaults();
+builder.Services.AddSingleton(new StatusLineExpectation(
+    typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(a => a.Key == "StatusLineScriptSha256").Value ?? string.Empty));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddControllers();

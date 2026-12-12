@@ -156,6 +156,31 @@ createServer((req, res) => {
     const parts = url.pathname.split("/").filter(Boolean);
     if (url.pathname === "/health") return send(res, 200, { status: "Healthy" });
     if (url.pathname === "/startup") return send(res, 200, { status: "ready" });
+    // Status line check: MOCK_STATUSLINE=ok|scriptChanged|statusLineMissing|statusLineDifferent|settingsUnreadable|notInstalled
+    if (url.pathname === "/api/v1/claude/statusline") {
+        const status = process.env.MOCK_STATUSLINE ?? "scriptChanged";
+        const messages = {
+            scriptChanged:
+                "The installed status line script is missing, unreadable or differs from the one that shipped with this version. Reinstall or update Session Insights to restore it.",
+            statusLineMissing:
+                "Claude Code's user settings set no status line, so the Claude allowance cannot update. Add the statusLine command from the README. If an administrator sets it in Claude Code's managed settings, you can ignore this.",
+            statusLineDifferent:
+                "The statusLine in Claude Code's user settings is not the command that runs the installed script. Something changed it. Restore the command from the README. If an administrator sets it in Claude Code's managed settings, you can ignore this.",
+            settingsUnreadable:
+                "Claude Code's user settings file could not be read (it may be locked or not valid JSON), so the status line could not be checked.",
+            notInstalled: "This check is for installed copies only.",
+        };
+        return send(res, 200, { status, message: messages[status] ?? null });
+    }
+    if (url.pathname === "/api/v1/claude/allowance") {
+        return send(res, 200, {
+            status: "available",
+            updatedAt: new Date().toISOString(),
+            fiveHour: { usedPercentage: 38, resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString() },
+            sevenDay: { usedPercentage: 61, resetsAt: new Date(Date.now() + 4 * 86400_000).toISOString() },
+            message: null,
+        });
+    }
     if (url.pathname === "/api/v1/overview") {
         return send(res, 200, {
             generatedAt: new Date().toISOString(),

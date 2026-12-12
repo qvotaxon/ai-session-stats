@@ -408,4 +408,33 @@ try {
     Remove-Item -LiteralPath $configDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Get-FileSha256 gives the uppercase hex SHA-256, also in a Windows PowerShell whose PSModulePath lists PowerShell 7's
+# module folders first, as it does when started from Git Bash or PowerShell 7 (#452). The child process gets such a
+# path; the known digest of "hello" is the expected value.
+$hashDir = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-hash-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $hashDir | Out-Null
+$savedModulePath = $env:PSModulePath
+try {
+    $hashFile = Join-Path $hashDir 'hello.txt'
+    [System.IO.File]::WriteAllText($hashFile, 'hello')
+    $expectedHello = '2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824'
+    Assert ((Get-FileSha256 $hashFile) -ceq $expectedHello) 'Get-FileSha256 did not return the uppercase SHA-256.'
+    if ($env:OS -eq 'Windows_NT') {
+        $env:PSModulePath = (@(
+            (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell\Modules'),
+            (Join-Path $env:ProgramFiles 'PowerShell\Modules'),
+            (Join-Path $env:ProgramFiles 'PowerShell\7\Modules')
+        ) + ($savedModulePath -split ';')) -join ';'
+        $env:HASH_TEST_SCRIPT = $installScript
+        $env:HASH_TEST_FILE = $hashFile
+        $childHash = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '. $env:HASH_TEST_SCRIPT; Get-FileSha256 $env:HASH_TEST_FILE'
+        Assert ($LASTEXITCODE -eq 0) 'Get-FileSha256 failed under an inherited PowerShell 7 module path.'
+        Assert (([string] $childHash).Trim() -ceq $expectedHello) 'Get-FileSha256 under an inherited PowerShell 7 module path returned the wrong value.'
+    }
+} finally {
+    $env:PSModulePath = $savedModulePath
+    Remove-Item Env:\HASH_TEST_SCRIPT, Env:\HASH_TEST_FILE -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $hashDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host 'Install script tests passed.'

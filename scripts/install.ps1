@@ -96,11 +96,27 @@ function Resolve-TagCommit([string] $tag) {
     return [string] $target.sha
 }
 
+# The SHA-256 of a file as uppercase hex. It uses .NET instead of Get-FileHash, because a Windows PowerShell started
+# from Git Bash or PowerShell 7 inherits PowerShell 7's module folders and then has no Get-FileHash (#452).
+function Get-FileSha256([string] $path) {
+    $stream = [System.IO.File]::OpenRead($path)
+    try {
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            return [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+        } finally {
+            $sha256.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 # Downloads the pinned GitHub CLI, checks its SHA-256 and extracts gh.exe only. Returns the path of gh.exe.
 function Get-VerifierGh([string] $workDir) {
     $zipPath = Join-Path $workDir $ghAsset
     Save-Download "https://github.com/cli/cli/releases/download/v$ghVersion/$ghAsset" $zipPath
-    $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+    $actual = Get-FileSha256 $zipPath
     if (-not [string]::Equals($actual, $ghSha256, [StringComparison]::OrdinalIgnoreCase)) {
         throw "The downloaded GitHub CLI does not match its pinned SHA-256, so it was not used."
     }

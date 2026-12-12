@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-11). Supersedes [ADR-0016](0016-launchers-hand-the-api-token-to-the-dashboard.md).
+Accepted (2026-12-12). Supersedes [ADR-0016](0016-launchers-hand-the-api-token-to-the-dashboard.md).
 
 ## Prologue (Summary)
 

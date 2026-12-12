@@ -257,6 +257,87 @@ public sealed class CopilotSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_only_human_user_messages_as_user_turns()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"Fix the build"}"""),
+            Json("user.message", Ts(2), """{"content":"Subagent task","source":"src-41"}""", "agent-x"),
+            Json("user.message", Ts(3), """{"content":"System note","source":"system"}"""),
+            Json("user.message", Ts(4), """{"content":"Memory note","source":"memory"}"""),
+            // synthetic: kills M14
+            Json("user.message", Ts(5), """{"content":"Agent only"}""", "agent-y"),
+            // synthetic: kills M13
+            Json("user.message", Ts(6), """{"content":"Source only","source":"src-5"}"""),
+            Json("user.message", Ts(7), """{"content":"Count me","source":""}""", ""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.UserTurns.ShouldBe(2);
+        session.SkillPrompts.Select(p => p.Text).ShouldBe(["Fix the build", "Count me"]);
+    }
+
+    [Fact]
+    public void Parse_keeps_the_report_window_open_across_a_subagent_prompt()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("session.usage_record", Ts(2), """{"usage":{"model":"m1","inputTokens":100,"outputTokens":10}}"""),
+            Json("user.message", Ts(3), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("user.message", Ts(4), """{"content":"Subagent task","source":"src-9"}""", "agent-r"),
+            Json("session.usage_record", Ts(5), """{"usage":{"model":"m1","inputTokens":5000,"outputTokens":0}}"""),
+            Json("tool.execution_start", Ts(6), """{"toolCallId":"tc-r","toolName":"view"}"""),
+            Json("tool.execution_complete", Ts(6, 1), """{"toolCallId":"tc-r","success":true}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Tokens.Total.ShouldBe(110);
+        session.Tools.ShouldBeEmpty();
+        session.UserTurns.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_keeps_the_report_window_open_across_a_resume_until_a_human_prompt()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"real work"}"""),
+            Json("user.message", Ts(2), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("session.shutdown", Ts(3), "{}"),
+            Json("session.start", Ts(4), "{}"),
+            Json("user.message", Ts(5), """{"content":"System note","source":"system"}"""),
+            Json("session.usage_record", Ts(6), """{"usage":{"model":"m1","inputTokens":700,"outputTokens":0}}"""),
+            Json("user.message", Ts(7), """{"content":"more real work"}"""),
+            Json("session.usage_record", Ts(8), """{"usage":{"model":"m1","inputTokens":40,"outputTokens":5}}"""));
+
+        Reader().Parse(group, Now)!.Tokens.Total.ShouldBe(45);
+    }
+
+    [Fact]
+    public void Parse_takes_the_title_and_fork_flag_from_human_messages_only()
+    {
+        var titled = Path.Combine(Path.GetTempPath(), "copilot-a", "events.jsonl");
+        WriteLines(fs, titled, [
+            Json("user.message", Ts(0), """{"content":"Context note","source":"system"}"""),
+            Json("user.message", Ts(1), """{"content":"Plan the release"}""")]);
+        var forked = Path.Combine(Path.GetTempPath(), "copilot-b", "events.jsonl");
+        WriteLines(fs, forked, [
+            Json("user.message", Ts(0), """{"content":"Context note","source":"system"}"""),
+            Json("user.message", Ts(1), $$"""{"content":"{{ReportConstants.Prompt}}"}""")]);
+
+        var first = Reader().Parse(new SessionFileGroup(NewId(), "", [titled]), Now)!;
+        var second = Reader().Parse(new SessionFileGroup(NewId(), "", [forked]), Now)!;
+
+        first.Title.ShouldBe("Plan the release");
+        first.LooksLikeReportFork.ShouldBeFalse();
+        second.LooksLikeReportFork.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Parse_excludes_the_report_turn_from_metrics()
     {
         var id = NewId();

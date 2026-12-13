@@ -90,7 +90,15 @@ const detail = (s) => {
             ],
         },
         skills: [{ name: "msdc-frontend", count: 2 }],
-        turns: { user: 8, assistant: 31, interruptions: s.source === "claude" ? 2 : 3 },
+        turns: {
+            user: 8,
+            assistant: 31,
+            interruptions: s.source === "claude" ? 2 : 3,
+            // One session has no subagent turns (the zero state); one omits the field (the not-available state).
+            ...(s.id === "copilot-1005-aaaa-bbbb"
+                ? {}
+                : { subagentAssistant: s.id === "copilot-1001-aaaa-bbbb" ? 0 : s.source === "claude" ? 12 : 19 }),
+        },
         api: { requestCount: 42, totalApiDurationMs: 183_000 },
         cost: s.source === "copilot" ? { premiumRequests: 12.5, nanoAiu: 4_200_000 } : null,
         codeChanges: s.source === "copilot" ? { linesAdded: 320, linesRemoved: 85, filesModified: 9 } : null,

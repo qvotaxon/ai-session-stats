@@ -31,7 +31,8 @@ This page defines every figure that Home and the MSDC harness page show, and the
 | Hook failures (per version) | Harness | warning from 2%, at least 100 hook runs |
 | Sessions, Evidence records (per version) | Harness | none |
 | User turns | Session detail (API only) | none |
-| Assistant turns | Session detail (API only) | none |
+| Assistant turns | Session detail (Overview KPI, Usage card) | none |
+| Subagent assistant turns | Session detail (Overview KPI, Usage card) | none |
 | Interruptions | Session detail (API only) | none |
 | Permission denials | Sessions (Guards) and session detail | none |
 | Input tokens | Every token figure | none |
@@ -135,11 +136,23 @@ These counts are produced by the Claude and Copilot session readers from the run
 ### Assistant turns
 
 - **Meaning:** how many turns the main agent took in the session. Subagent turns are not part of the count, so the number says how much the session's own agent did, not how many agents ran.
-- **Claude:** the assistant messages of the main transcript, outside a report turn. Subagent transcripts add none.
+- **Claude:** the assistant messages of the main transcript, outside a report turn. Subagent transcripts add none here; they are counted separately, see [Subagent assistant turns](#subagent-assistant-turns).
 - **Copilot:** an `assistant.turn_start` event outside a report turn. A turn with a non-empty string `agentId` is a subagent turn and is not counted; a missing, empty or non-string `agentId` counts as the main agent. Before this definition Copilot counted every `assistant.turn_start`, subagent turns included. In the owner's own history 4,785 of 14,678 turn starts (32.6%) carried an `agentId`; this was measured on one owner's data on 2026-12-12 and may move.
 - **Report turns:** for Copilot, turn starts inside a report turn are not counted. For Claude, a report fork is left out of the index as a whole, and in a session that is not a fork the assistant messages that answer a report prompt are not counted either: a report turn starts at the report prompt row of the main transcript and ends at the next human prompt. The same messages are left out of the token totals, the tokens by model and the API request count, so the main agent's report reply adds no tokens to the session. Only rows of the main transcript are skipped: a subagent started inside a report turn still adds its tokens, tokens by model and API requests. A command, local-command or bash-mode row, an interrupt marker or a tool result does not end the report turn; only a human prompt does. Tool calls, Agent, Task and Skill uses (so the subagent and skill counts), interrupt markers and permission denials inside a report turn are not filtered by this rule and still count.
 - **After an update:** the session index is held in memory only and is rebuilt from the transcripts at every start, so no stored count carries over. The first start after the update shows lower assistant turn counts for existing Copilot sessions that used subagents, and lower assistant turn, token and API request counts for existing Claude sessions that contain a report prompt (the report reply is no longer counted); Claude sessions without a report prompt and Copilot sessions without subagents are unchanged. The user turn, interruption and permission denial counts do not change.
-- **Availability:** API only (`turns.assistant`). No screen shows it.
+- **Availability:** session detail: the Assistant turns KPI on the Overview tab (summary) and the Assistant turns card on the Usage tab (detail); both read `turns.assistant` and `turns.subagentAssistant`.
+
+### Subagent assistant turns
+
+- **Meaning:** how many assistant turns subagents took in the session, shown next to the main agent's count (`turns.assistant`, which does not change). Together they say how much of the session was done by the session's own agent and how much by subagents.
+- **Copilot:** an `assistant.turn_start` event outside a report turn whose root `agentId` is a non-empty string. A missing, empty or non-string `agentId` is the main agent, as for Assistant turns. Subagent turns inside a report turn are not counted. Main agent turns plus subagent turns equal every `assistant.turn_start` outside a report turn.
+- **Claude:** the assistant messages of the subagent transcripts (`subagents/agent-*.jsonl`), counted by distinct message id with the same filter as every Claude message (an id and a model are set, the model is not `<synthetic>`, the row is not an API error, usage is present). Main agent turns plus subagent turns equal the API request count exactly.
+- **Overlap rule:** a message id that appears in both a main and a subagent transcript counts as a subagent turn: the reader keeps one row per message id, the one with more tokens (the later row when equal), and a subagent row wins that tie. Nothing is counted twice; the main agent's count is one lower for each such id. The owner accepted this rule; it is not expected to matter, and a change to the tie rule would be a separate issue because it moves the main agent's count.
+- **Report turns:** the two CLIs differ. Copilot does not count subagent turns inside a report turn. Claude has no link from a subagent transcript to a report turn in the main transcript, so a subagent started inside a report turn still counts, as it still adds its tokens and API requests (see Assistant turns).
+- **Comparability:** a Copilot turn is a `turn_start` event and a Claude turn is one API message, so compare the two counts within one CLI only. The session detail shows one session at a time.
+- **Missing value:** the API field is an integer for both CLIs, and `0` means no subagent turns. A response without the field (an older backend) is read as not available and shown as "not available", never as 0.
+- **Limits:** if Copilot renames `agentId`, the count reads 0 without a warning. A subagent row written into the main transcript would count as a main agent turn (none is known).
+- **Availability:** session detail: the Assistant turns KPI on the Overview tab (hint: how many more turns subagents took) and the Assistant turns card on the Usage tab (rows Main agent and Subagents); both read `turns.assistant` and `turns.subagentAssistant`.
 
 ### Interruptions
 

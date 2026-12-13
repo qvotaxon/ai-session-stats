@@ -190,7 +190,7 @@ unreadable or different is `scriptChanged`, which is reported before the setting
     "items": [{ "kind":"blockedHook|permissionDenial|hookFailure","name":"","count":0 }] },
   "subagents": { "total":0, "byType": [{ "name":"","count":0 }] },
   "skills": [{ "name":"","count":0 }],
-  "turns": { "user":0, "assistant":0, "interruptions":0 },
+  "turns": { "user":0, "assistant":0, "interruptions":0, "subagentAssistant":0 },
   "api": { "requestCount":0, "totalApiDurationMs":0 },
   "cost": { "premiumRequests": 0, "nanoAiu": 0 },
   "codeChanges": { "linesAdded":0, "linesRemoved":0, "filesModified":0 },
@@ -198,6 +198,8 @@ unreadable or different is `scriptChanged`, which is reported before the setting
   "notes": ["string"]
 }
 ```
+`turns.subagentAssistant` is an additive integer for both CLIs: the assistant turns taken by subagents, next to the main agent's `turns.assistant`, which does not change (`0` means none; the frontend schema reads an absent field, as in an older payload, as `null` and shows "not available"). See [metrics.md](metrics.md#subagent-assistant-turns).
+
 `cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token and request counts. For Claude, only the main transcript is filtered: the tokens, tokens by model and API requests of a subagent started inside a report turn, and an interrupt marker, tool calls and permission denials inside a report turn, still count (see [metrics.md](metrics.md#assistant-turns)). What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:

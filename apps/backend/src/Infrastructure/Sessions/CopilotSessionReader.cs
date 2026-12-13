@@ -160,9 +160,17 @@ internal sealed class CopilotSessionReader(
 
                         break;
 
-                    // The main agent's turns only: a turn with an agentId belongs to a subagent.
-                    case "assistant.turn_start" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")):
-                        acc.AssistantTurns++;
+                    // A turn with a non-empty string agentId belongs to a subagent; a missing, empty or non-string agentId is the main agent.
+                    case "assistant.turn_start" when !inWindow:
+                        if (string.IsNullOrEmpty(root.Str("agentId")))
+                        {
+                            acc.AssistantTurns++;
+                        }
+                        else
+                        {
+                            acc.SubagentAssistantTurns++;
+                        }
+
                         break;
 
                     case "tool.execution_start" when data.Str("toolCallId") is { } callId:
@@ -353,6 +361,7 @@ internal sealed class CopilotSessionReader(
             UserTurns = acc.UserTurns,
             Interruptions = acc.Interruptions,
             AssistantTurns = acc.AssistantTurns,
+            SubagentAssistantTurns = acc.SubagentAssistantTurns,
             ApiRequestCount = shutdown.Entries.Sum(e => e.Requests) + pendingRequests,
             ApiDurationMs = shutdownCount > 0 ? apiDuration + pendingApiDuration : pendingApiDuration,
             Cost = cost,

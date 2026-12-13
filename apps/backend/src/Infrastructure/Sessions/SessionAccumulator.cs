@@ -32,6 +32,7 @@ internal sealed class SessionAccumulator
     public int UserTurns { get; set; }
     public int Interruptions { get; set; }
     public int AssistantTurns { get; set; }
+    public int SubagentAssistantTurns { get; set; }
     public int SubagentCount { get; set; }
 
     public void Seen(DateTimeOffset? t)

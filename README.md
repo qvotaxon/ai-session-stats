@@ -1,4 +1,7 @@
 # ai-session-stats
+
+[![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#verify-a-release)
+
 A tool for visualizing ai sessions, their tool calls and other relevant performance metrics
 
 Contributing, including the protocol for AI agents: see [CONTRIBUTING.md](CONTRIBUTING.md).

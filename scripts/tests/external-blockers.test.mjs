@@ -6,7 +6,11 @@ import { test } from 'node:test';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
+  BLOCKER_LIST_LIMIT,
   DRY_RUN_ARTIFACT,
+  MAX_CLOSURES_PER_RUN,
+  MAX_WATCH_MATCHES,
+  writeSummary,
   ghApi,
   resolveDryRun,
   classifyUpstream,
@@ -858,4 +862,88 @@ process.exit(0);
     else process.env.NODE_OPTIONS = oldOptions;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --- #467: more than one watch_match per run, and nothing dropped silently ---
+
+const workflowFile = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
+
+test('the watch-match limit is one constant, capped at the blocker listing ceiling, and the workflow source and the compiled lock say the same number', () => {
+  assert.equal(Number.isInteger(MAX_WATCH_MATCHES) && MAX_WATCH_MATCHES >= 2, true);
+  assert.equal(MAX_WATCH_MATCHES, BLOCKER_LIST_LIMIT, 'every listed blocker can get one match, and no more than that');
+  const source = workflowFile('issue-external-blockers.md');
+  const job = source.slice(source.indexOf('    watch-match:'));
+  assert.equal(Number(job.match(/^ {6}max: (\d+)\s*$/m)?.[1]), MAX_WATCH_MATCHES, 'max of the watch-match job in the workflow source');
+  const lock = workflowFile('issue-external-blockers.lock.yml');
+  assert.match(lock, new RegExp(`\\\\"watch-match\\\\":\\{[^]*?\\\\"max\\\\":${MAX_WATCH_MATCHES}[,}]`), 'max of the watch-match job in the compiled lock');
+  assert.equal(MAX_CLOSURES_PER_RUN, 1, 'the closure budget is not raised by a higher match limit');
+  assert.match(source, /Report at most one match per issue/);
+});
+
+test('applyWatch handles one match per watched blocker, and the closure budget still allows one write set', () => {
+  const tracker = (n) => issue(n, 'Watch for: licence info\nClose when unblocked: yes');
+  const routes = { ...relRoutes(NOTE) };
+  const numbers = [5, 6, 7, 8];
+  for (const n of numbers) routes[`repos/${REPO}/issues/${n}`] = tracker(n);
+  const api = fakeApi(routes);
+  const items = numbers.map((n) => watchItem({ issue_number: n, certainty: n === 5 ? 'possible' : 'certain' }));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items });
+  assert.deepEqual(r.resolved.map((x) => x.issue), [6]);
+  assert.deepEqual(r.check.map((x) => x.issue), [5, 7, 8]);
+  assert.deepEqual(r.check.slice(1).map((x) => x.reason), ['closure limit reached', 'closure limit reached']);
+  assert.equal(api.calls.filter((c) => c.method === 'PATCH').length, 1);
+});
+
+function summaryOf(dryRun, result) {
+  const file = join(mkdtempSync(join(tmpdir(), 'eb-')), 'summary.md');
+  writeFileSync(file, '');
+  writeSummary({ GITHUB_STEP_SUMMARY: file }, 'Heading', dryRun, result);
+  return readFileSync(file, 'utf8');
+}
+
+test('writeSummary lists check, waiting, held and failed entries with number and reason, in a dry run and a live run, and no agent text', () => {
+  const result = {
+    resolved: [],
+    check: [{ issue: 4, reason: 'possible match, not verified as certain', agent_explanation: 'AGENT-WROTE-THIS', release_url: 'https://x/AGENT-URL' }],
+    waiting: [{ issue: 9 }, { issue: 10, reason: 'closure limit reached' }],
+    held: [{ issue: 5, reason: 'blocked:external was changed by hand after the workflow acted' }],
+    failed: [{ issue: 6, error: 'gh: HTTP 500' }],
+  };
+  for (const dryRun of [true, false]) {
+    const text = summaryOf(dryRun, dryRun ? { ...result, wouldResolve: [] } : result);
+    assert.match(text, /- #4: please check \(possible match, not verified as certain\)/);
+    assert.match(text, /- #9: waiting/);
+    assert.match(text, /- #10: waiting \(closure limit reached\)/);
+    assert.match(text, /- #5: held \(blocked:external was changed by hand after the workflow acted\)/);
+    assert.match(text, /- #6: failed \(gh: HTTP 500\)/);
+    assert.doesNotMatch(text, /AGENT/);
+  }
+  assert.match(summaryOf(true, { resolved: [], wouldResolve: [], check: [], held: [], failed: [] }), /nothing to resolve/);
+});
+
+test('writeSummary counts the matches the safe output rejected, only when there are some', () => {
+  const base = { resolved: [], check: [], held: [], failed: [] };
+  assert.match(summaryOf(false, { ...base, rejected: 2 }), /2 reported item\(s\) were rejected by the safe-output validation before this job; see agent_output\.json in the agent artifact/);
+  assert.doesNotMatch(summaryOf(false, { ...base, rejected: 0 }), /rejected/);
+  assert.doesNotMatch(summaryOf(false, base), /rejected/);
+});
+
+test('main apply-watch reports matches the safe-output layer dropped, from the errors in the agent output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) };
+  const run = (errors) => {
+    writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem({ certainty: 'possible' }) }], ...(errors && { errors }) }));
+    const summary = join(dir, 'summary.md');
+    writeFileSync(summary, '');
+    const r = runMain('apply-watch', routes, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'success', GITHUB_STEP_SUMMARY: summary });
+    return { ...r, text: readFileSync(summary, 'utf8') };
+  };
+  const dropped = run(["Line 2: Too many items of type 'watch_match'. Maximum allowed: 1.", 'Line 3: watch_match requires an issue_number']);
+  assert.equal(dropped.code, 0);
+  assert.equal(dropped.out.rejected, 2);
+  assert.match(dropped.text, /- 2 reported item\(s\) were rejected/);
+  assert.doesNotMatch(dropped.text, /Too many items|Maximum allowed/, 'no safe-output text in the summary');
+  assert.deepEqual(dropped.out.check.map((c) => c.issue), [5]);
+  for (const none of [undefined, [], 'not an array']) assert.equal(run(none).out.rejected, 0);
 });

@@ -35,7 +35,7 @@ public sealed class ApplySettingsTests
             await handler.Handle(new ApplySettingsCommand(terminal, enabled), CancellationToken.None));
 
         error.Message.ShouldBe("terminal is not a supported option.");
-        terminalSettings.DidNotReceiveWithAnyArgs().SetTerminal(default!);
+        terminalSettings.DidNotReceive().SetTerminal(Arg.Any<string>());
         writer.DidNotReceiveWithAnyArgs().SetEnabled(default);
     }
 
@@ -47,7 +47,7 @@ public sealed class ApplySettingsTests
         await Should.ThrowAsync<RequestValidationException>(async () =>
             await handler.Handle(new ApplySettingsCommand("calc.exe", true), CancellationToken.None));
 
-        terminalSettings.DidNotReceiveWithAnyArgs().SetTerminal(default!);
+        terminalSettings.DidNotReceive().SetTerminal(Arg.Any<string>());
         writer.DidNotReceiveWithAnyArgs().SetEnabled(default);
     }
 
@@ -72,7 +72,7 @@ public sealed class ApplySettingsTests
         await Handler().Handle(new ApplySettingsCommand(null, false), CancellationToken.None);
 
         writer.Received(1).SetEnabled(false);
-        terminalSettings.DidNotReceiveWithAnyArgs().SetTerminal(default!);
+        terminalSettings.DidNotReceive().SetTerminal(Arg.Any<string>());
     }
 
     [Fact]

@@ -833,6 +833,21 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_a_message_id_found_in_both_files_as_a_main_turn_when_the_main_row_has_more_tokens()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "shared", output: 50));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(3, "shared"), Assistant(4, "s1")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.SubagentAssistantTurns.ShouldBe(1);
+        session.ApiRequestCount.ShouldBe(3);
+    }
+
+    [Fact]
     public void Parse_survives_malformed_lines()
     {
         var id = NewId();

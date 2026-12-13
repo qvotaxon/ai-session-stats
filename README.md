@@ -1,6 +1,7 @@
 # ai-session-stats
 
 [![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#verify-a-release)
+[![Licence: Apache-2.0](https://img.shields.io/github/license/qvotaxon/ai-session-stats)](LICENSE)
 
 A tool for visualizing ai sessions, their tool calls and other relevant performance metrics
 
@@ -267,3 +268,9 @@ Open **Changelog** from Settings or the header **Options** menu, or choose **Ope
 Open the header **Options** menu (gear icon) and choose **Application Log** to view the latest backend log file. Use **Refresh** after reproducing an issue and **Copy log** to copy the displayed diagnostics. The viewer shows at most the last 256 KiB of the latest `session-insights-*.log` file under `%LOCALAPPDATA%\SessionInsights\logs` (or the configured data root); older logs remain on disk. Logs can include local paths and session identifiers, so review them before sharing.
 
 If GitHub's unauthenticated API rate limit is reached, wait for it to reset before checking again. This does not make the locally installed version unavailable. On older releases, dismiss all update error dialogs before retrying: those dialogs can keep the update lock held even after rollback has finished.
+
+## Licence
+
+Copyright 2026 Jordy Vervloed ([qvotaxon](https://github.com/qvotaxon)).
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for the attribution notice to keep when you redistribute this work. Third-party components keep their own licences; they are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

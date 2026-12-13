@@ -107,6 +107,8 @@ public sealed class PendingNotificationsEndpointTests(SecurityFixture factory)
             services.AddSingleton<INotificationIncidentSource>(new FixedSource(incident));
         }));
         using var client = host.CreateClient();
+        // This host starts its own background initialisation; until it is ready every /api call gets a 503.
+        await host.Services.GetRequiredService<ApplicationReadiness>().WaitAsync(TestContext.Current.CancellationToken);
         using var request = Request(HttpMethod.Get);
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 

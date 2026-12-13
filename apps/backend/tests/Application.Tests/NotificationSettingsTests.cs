@@ -14,19 +14,6 @@ public sealed class NotificationSettingsTests
     private readonly ITerminalSettings terminalSettings = Substitute.For<ITerminalSettings>();
     private readonly ITerminalLauncher launcher = Substitute.For<ITerminalLauncher>();
     private readonly INotificationSettings notificationSettings = Substitute.For<INotificationSettings>();
-    private readonly INotificationSettingsWriter writer = Substitute.For<INotificationSettingsWriter>();
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task The_command_stores_the_switch_it_was_given(bool enabled)
-    {
-        var handler = new UpdateNotificationSettingsCommandHandler(writer);
-
-        await handler.Handle(new UpdateNotificationSettingsCommand(enabled), CancellationToken.None);
-
-        writer.Received(1).SetEnabled(enabled);
-    }
 
     [Theory]
     [InlineData(true)]

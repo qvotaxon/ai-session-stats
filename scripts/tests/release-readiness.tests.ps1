@@ -325,9 +325,11 @@ Assert ($noticeSdk.Success -and $noticePacks.Success) 'The third-party notice do
 Assert ($noticeSdk.Groups[1].Value -eq $sdkVersion) "The third-party notice was checked against SDK $($noticeSdk.Groups[1].Value), but global.json pins $sdkVersion. Check THIRD-PARTY-NOTICES.md against the new runtime packs and update it."
 Assert ($noticePacks.Groups[1].Value.Split('.')[0] -eq $sdkVersion.Split('.')[0]) 'The runtime version in the third-party notice does not have the major version of the SDK in global.json.'
 foreach ($repository in 'runtime', 'aspnetcore') {
-    $tag = [regex]::Match($notices, "github\.com/dotnet/$repository/blob/v(\d+\.\d+\.\d+)/")
-    Assert $tag.Success "The third-party notice has no link to the dotnet/$repository notice file at a release tag."
-    Assert ($tag.Groups[1].Value -eq $noticePacks.Groups[1].Value) "The dotnet/$repository notice link in the third-party notice names a different version than the one it was checked against."
+    $tags = [regex]::Matches($notices, "github\.com/dotnet/$repository/blob/v(\d+\.\d+\.\d+)/[^\s)]*")
+    Assert ($tags.Count -gt 0) "The third-party notice has no link to the dotnet/$repository notice file at a release tag."
+    foreach ($tag in $tags) {
+        Assert ($tag.Groups[1].Value -eq $noticePacks.Groups[1].Value) "The dotnet/$repository link $($tag.Value) in the third-party notice names a different version than the one it was checked against."
+    }
 }
 $updaterText = Get-Content (Join-Path $root 'scripts/update-release.ps1') -Raw
 Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The updater does not look for the verifier outside the app folder.'

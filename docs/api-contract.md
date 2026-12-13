@@ -134,7 +134,11 @@ boundary for shell commands. All three methods need the API token and are `Cache
   that Setup recorded at install time (which has no switch, and which the tray updater never
   refreshes) removes the rules. Every caller that is not an uninstall (Setup over an existing
   install, `update.ps1`) passes `-KeepClaudeProtection`, and the tray updater does not run
-  `uninstall-task.ps1` at all.
+  `uninstall-task.ps1` at all. Any outcome other than `0` (also a missing exe, or a removal script
+  that is missing or fails) makes `uninstall-task.ps1` show a message box after the uninstall that
+  tells the user to remove the rules with `/permissions`. It names no path or rule, is shown by a
+  separate process that nobody waits for (so a silent uninstall never blocks), and leaves no file;
+  the uninstall log goes with the data folder.
 - The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
   `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
   checking that it still has the content that was read. The formatting of the file may change. No
@@ -200,7 +204,7 @@ unreadable or different is `scriptChanged`, which is reported before the setting
 ```
 `turns.subagentAssistant` is an additive integer for both CLIs: the assistant turns taken by subagents, next to the main agent's `turns.assistant`, which does not change (`0` means none; the frontend schema reads an absent field, as in an older payload, as `null` and shows "not available"). See [metrics.md](metrics.md#subagent-assistant-turns).
 
-`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token and request counts. For Claude, only the main transcript is filtered: the tokens, tokens by model and API requests of a subagent started inside a report turn, and an interrupt marker, tool calls and permission denials inside a report turn, still count (see [metrics.md](metrics.md#assistant-turns)). What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
+`cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token, request, tool call, hook, guard, subagent, skill and interruption counts, for both CLIs. Both CLIs decide a tool call by the start of the call. They differ in three ways (see [metrics.md](metrics.md#assistant-turns)): a Claude slash command leaves the report turn open while a Copilot `/command` message ends it; a Claude subagent row belongs to the report turn when its timestamp lies in the time window of the turn, where Copilot decides by the order of events; and a Claude hook is decided by its attachment row, where Copilot decides by the start of the hook. API duration is not filtered for Claude (the cumulative `totalAPIDuration`, which includes the report turn); for Copilot it is the cumulative shutdown total, which may include report turns, plus the durations of later usage records outside a report turn. What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:
 ```json
@@ -217,7 +221,8 @@ SessionDetail also includes `harness`:
 ```
 
 Only the MSDC harness (`msdc-harness`, or qualified identity `msdc-harness@msdc-plugins`) is recognized.
-Claude observations come from `SessionStart` hook attachments, one observation per attachment. The version
+Claude observations come from `SessionStart` hook attachments, one observation per attachment, except an attachment
+inside a report turn, which yields none. The version
 is read, in order, from the line `msdc-harness-version: <name>@<semver>` that plugin 0.34.1 and later print
 first in the SessionStart context (evidence `contract`), then from a `msdc-harness/<version>/` path in
 `stdout` (evidence `hookPath`), else `unknown` ([ADR-0006](adr/0006-harness-version-line-contract.md)).

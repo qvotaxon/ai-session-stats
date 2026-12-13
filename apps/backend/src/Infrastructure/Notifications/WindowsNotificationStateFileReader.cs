@@ -25,7 +25,7 @@ internal sealed class WindowsNotificationStateFileReader(
     internal const string FileName = "notifications-state.json";
     internal const int MaxFileBytes = 1024;
 
-    // The tray rewrites the file about every 15 s; four missed writes mean the tray is gone or stuck.
+    // The tray writes the file when the state changes and otherwise about every 30 s (checked on its 15 s probe tick); 60 s tolerates one or two missed writes before the tray counts as gone or stuck.
     private static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(60);
 
     // Both processes use the machine clock; this only absorbs coarse file timestamps.

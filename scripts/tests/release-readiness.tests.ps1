@@ -314,6 +314,23 @@ foreach ($pack in $packs.Keys) {
 }
 Assert ($workflow -match [regex]::Escape('runtimepack.$id/') -and $workflow -match 'release/app/SessionInsights\.Web\.deps\.json') 'The packaging workflow does not take the pack version from the publish output.'
 Assert ($workflow -match [regex]::Escape('cp "$license" "release/tools/LICENSE-$short.txt"') -and $workflow -match [regex]::Escape('cp "$notices" "release/tools/THIRD-PARTY-NOTICES-$short.txt"')) 'The packaging workflow does not copy the pack notice files into the tools folder.'
+# The runtime notice names the runtime packs it was checked against and the SDK that restores them. An SDK bump in
+# global.json fails here until the SDK number in the notice is changed too (#455). This ties the SDK number and the
+# consistency of the versions inside the notice (pack version, SDK major, notice links). It does not read the packs
+# that the SDK restores: whoever changes the SDK number has to check the notice against the new packs.
+$sdkVersion = (Get-Content (Join-Path $root 'global.json') -Raw | ConvertFrom-Json).sdk.version
+$noticeSdk = [regex]::Match($notices, 'restored by SDK (\d+\.\d+\.\d+)')
+$noticePacks = [regex]::Match($notices, 'Checked against the (\d+\.\d+\.\d+) packs')
+Assert ($noticeSdk.Success -and $noticePacks.Success) 'The third-party notice does not name the runtime version and the SDK it was checked against.'
+Assert ($noticeSdk.Groups[1].Value -eq $sdkVersion) "The third-party notice was checked against SDK $($noticeSdk.Groups[1].Value), but global.json pins $sdkVersion. Check THIRD-PARTY-NOTICES.md against the new runtime packs and update it."
+Assert ($noticePacks.Groups[1].Value.Split('.')[0] -eq $sdkVersion.Split('.')[0]) 'The runtime version in the third-party notice does not have the major version of the SDK in global.json.'
+foreach ($repository in 'runtime', 'aspnetcore') {
+    $tags = [regex]::Matches($notices, "github\.com/dotnet/$repository/blob/v(\d+\.\d+\.\d+)/[^\s)]*")
+    Assert ($tags.Count -gt 0) "The third-party notice has no link to the dotnet/$repository notice file at a release tag."
+    foreach ($tag in $tags) {
+        Assert ($tag.Groups[1].Value -eq $noticePacks.Groups[1].Value) "The dotnet/$repository link $($tag.Value) in the third-party notice names a different version than the one it was checked against."
+    }
+}
 $updaterText = Get-Content (Join-Path $root 'scripts/update-release.ps1') -Raw
 Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The updater does not look for the verifier outside the app folder.'
 $healthIndex = $updaterText.IndexOf('did not become healthy')

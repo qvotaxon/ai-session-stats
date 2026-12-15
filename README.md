@@ -197,7 +197,7 @@ What this proves: the file was built from this repository's code by its release 
 
 And what it can't do: a program already running under your Windows account can read the same files you can, including the access token.
 
-Found a hole? Please [report it privately](SECURITY.md), not in a public issue.
+Found a security issue? Please [report it privately](SECURITY.md), not in a public issue.
 
 ## What's next
 

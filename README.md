@@ -168,7 +168,8 @@ Invoke-WebRequest -Uri https://raw.githubusercontent.com/qvotaxon/ai-session-sta
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Add `-Version` and a version number, such as `-Version 1.9.0`, for a specific release. If any check fails, Setup doesn't start. More about what it checks, and what it needs, is in the [user guide](docs/user-guide.md#verified-install).
+Add `-Version` and a version number, such as `-Version 1.9.0`, for a specific release. <!-- x-release-please-version -->
+If any check fails, Setup doesn't start. More about what it checks, and what it needs, is in the [user guide](docs/user-guide.md#verified-install).
 
 ### By hand
 

@@ -95,13 +95,14 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | Reports you asked for (these can quote your session) | You delete the files or uninstall |
 | Application logs (built to leave prompts out, but they can include local paths and session IDs) | Replaced over time: at most 14 daily files |
 | The update log | You uninstall |
+| Copies of earlier app versions, one per update (no personal data) | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
 
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 
-Outside that folder, the installer adds a Start Menu shortcut and two scheduled tasks that start the app at logon. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
+Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
 
-Uninstalling deletes the whole folder, the shortcut and the tasks, and removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
+Uninstalling deletes the whole folder, the shortcut, the Installed apps entry and the tasks, and removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
 
 ### What goes over the network by itself
 

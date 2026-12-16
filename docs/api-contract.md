@@ -72,6 +72,20 @@ liveness check, not an initialization check.
 ### GET /version
 `200 {"version":"1.2.3"}` (the installed application version, without a `v` prefix or build metadata). Preview installs return the upcoming version with a `-preview` suffix, for example `1.2.3-preview`.
 
+### GET /update-status and POST /update-status/check
+Anonymous endpoints for the tray ([ADR-0024](adr/0024-check-for-updates-in-the-server-and-start-them-from-the-dashboard-or-the-tray.md)).
+They sit outside `/api`, so they need no token, and the Host and Origin checks apply: a wrong Host, a foreign `Origin`
+and `Origin: null` get `403`. Responses carry `Cache-Control: no-store`. There is no CORS: a preflight gets no
+`Access-Control-*` header.
+
+- `GET /update-status` returns `200 {"currentVersion","latestVersion","latestTag","available","error"}`. `error` is a
+  fixed code: `none`, `not-checked`, `rate-limited`, `not-ready`, `unreachable`, `invalid-release` or `source-install`.
+  It returns no check time, token, session data, path or response text, and has no side effects: it never asks GitHub.
+- `POST /update-status/check` needs the header `X-Session-Insights-Client: tray` (else `400`) and no body (a body gives
+  `400`; a missing or zero `Content-Length` is accepted, and no content type is needed). It runs a live check and
+  returns the same fields plus `fresh`, still without a check time. It never causes a GitHub call within 15 minutes of
+  the last completed attempt; then `fresh` is `false`. On a source install it makes no GitHub call.
+
 ### GET /api/v1/sessions
 Query: `page` (default 1), `pageSize` (default 25, max 100), `source` (`copilot`|`claude`, optional), `search` (matches title/project/id, optional), `sort` (`lastActivityAt`|`startedAt`|`totalTokens`|`toolCallCount`|`durationSeconds`, default `lastActivityAt`, so a continued old session moves to the top), `direction` (`asc`|`desc`, default `desc`).
 

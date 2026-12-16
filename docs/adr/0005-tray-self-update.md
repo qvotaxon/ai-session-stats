@@ -4,7 +4,7 @@ Formerly numbered 0003 (`0003-tray-self-update.md`); renumbered to resolve a dup
 
 ## Status
 
-Accepted
+Superseded by ADR-0024 (2026-12-16). See [ADR-0024](0024-check-for-updates-in-the-server-and-start-them-from-the-dashboard-or-the-tray.md).
 
 ## Prologue (Summary)
 

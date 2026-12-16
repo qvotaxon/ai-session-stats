@@ -1,0 +1,29 @@
+{
+  "description": "Shared by the server's AppUpdatesTests and, from the tray step on, the updater's PowerShell tests. availability: is the stable tag offered to the installed version. tags: is the string a supported stable release tag.",
+  "availability": [
+    { "installed": "1.2.3", "tag": "v1.2.4", "available": true },
+    { "installed": "1.2.3", "tag": "v1.3.0", "available": true },
+    { "installed": "1.2.3", "tag": "v2.0.0", "available": true },
+    { "installed": "1.9.0", "tag": "v1.10.0", "available": true },
+    { "installed": "1.2.3", "tag": "v1.2.3", "available": false },
+    { "installed": "1.2.3", "tag": "v1.2.2", "available": false },
+    { "installed": "1.10.0", "tag": "v1.9.0", "available": false },
+    { "installed": "2.0.0", "tag": "v1.99.99", "available": false },
+    { "installed": "1.2.3-preview", "tag": "v1.2.3", "available": true },
+    { "installed": "1.2.3-preview", "tag": "v1.2.4", "available": true },
+    { "installed": "1.2.3-preview", "tag": "v1.2.2", "available": false },
+    { "installed": "1.2.3-preview", "tag": "v1.1.9", "available": false }
+  ],
+  "tags": [
+    { "tag": "v1.2.3", "stable": true },
+    { "tag": "v10.20.30", "stable": true },
+    { "tag": "1.2.3", "stable": false },
+    { "tag": "v1.2", "stable": false },
+    { "tag": "v1.2.3.4", "stable": false },
+    { "tag": "v1.2.3-preview", "stable": false },
+    { "tag": "v1.2.3-preview.7", "stable": false },
+    { "tag": "v1.2.3-rc.1", "stable": false },
+    { "tag": "vx.y.z", "stable": false },
+    { "tag": "", "stable": false }
+  ]
+}

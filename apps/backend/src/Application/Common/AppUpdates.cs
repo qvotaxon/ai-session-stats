@@ -1,0 +1,41 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace SessionInsights.Application.Common;
+
+/// <summary>The fixed codes of <see cref="AppUpdateStatus.Error"/>. They carry no path and no response body.</summary>
+public static class AppUpdateErrors
+{
+    public const string None = "none";
+    public const string NotChecked = "not-checked";
+    public const string RateLimited = "rate-limited";
+    public const string NotReady = "not-ready";
+    public const string Unreachable = "unreachable";
+    public const string InvalidRelease = "invalid-release";
+    public const string SourceInstall = "source-install";
+}
+
+/// <summary>
+/// The server's view of the latest stable release. The latest version, tag and availability are those of the last good
+/// check; <see cref="Error"/> is the outcome of the last attempt, held separately.
+/// </summary>
+public sealed record AppUpdateStatus(
+    string CurrentVersion,
+    string? LatestVersion,
+    string? LatestTag,
+    bool Available,
+    string Error,
+    DateTimeOffset? CheckedAt);
+
+/// <param name="Fresh">True when this call (or the check it joined) asked GitHub, false when the existing result came back.</param>
+public sealed record AppUpdateCheckResult(AppUpdateStatus Status, bool Fresh);
+
+/// <summary>The only component that asks GitHub for the latest stable release (ADR-0024).</summary>
+public interface IAppUpdates
+{
+    AppUpdateStatus Current { get; }
+
+    /// <summary>Joins a running check, returns the existing result within 15 minutes of the last completed attempt, otherwise checks.</summary>
+    Task<AppUpdateCheckResult> CheckNowAsync(CancellationToken cancellationToken);
+}

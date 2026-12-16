@@ -40,6 +40,23 @@ public interface IAppUpdates
     Task<AppUpdateCheckResult> CheckNowAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// The anonymous view for the tray (ADR-0024). Version numbers and a fixed error code only: no check time, token,
+/// session data, path or response text.
+/// </summary>
+public sealed record AppUpdatePublicDto(string CurrentVersion, string? LatestVersion, string? LatestTag, bool Available, string Error)
+{
+    public static AppUpdatePublicDto From(AppUpdateStatus status) =>
+        new(status.CurrentVersion, status.LatestVersion, status.LatestTag, status.Available, status.Error);
+}
+
+/// <summary>The anonymous live check: the same fields plus whether this call asked GitHub, still without a check time.</summary>
+public sealed record AppUpdatePublicCheckDto(string CurrentVersion, string? LatestVersion, string? LatestTag, bool Available, string Error, bool Fresh)
+{
+    public static AppUpdatePublicCheckDto From(AppUpdateCheckResult result) =>
+        new(result.Status.CurrentVersion, result.Status.LatestVersion, result.Status.LatestTag, result.Status.Available, result.Status.Error, result.Fresh);
+}
+
 /// <summary>The authenticated view of the update state. <see cref="CanUpdate"/> is false on a source install.</summary>
 public sealed record AppUpdateStateDto(
     string CurrentVersion,

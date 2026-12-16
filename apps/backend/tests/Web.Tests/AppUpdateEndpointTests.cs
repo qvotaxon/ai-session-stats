@@ -164,22 +164,23 @@ public sealed class AppUpdateEndpointTests(SecurityFixture factory)
 
         outbound.Requests.ShouldBeGreaterThanOrEqualTo(1);
     }
+}
 
-    private sealed class CountingHandler : HttpMessageHandler
+/// <summary>Counts outbound requests of the host under test and fails every one of them.</summary>
+internal sealed class CountingHandler : HttpMessageHandler
+{
+    private readonly SemaphoreSlim seen = new(0);
+    private int requests;
+
+    public int Requests => Volatile.Read(ref requests);
+
+    public async Task WaitForRequestAsync(CancellationToken cancellationToken) =>
+        (await seen.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)).ShouldBeTrue("no outbound request arrived");
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        private readonly SemaphoreSlim seen = new(0);
-        private int requests;
-
-        public int Requests => Volatile.Read(ref requests);
-
-        public async Task WaitForRequestAsync(CancellationToken cancellationToken) =>
-            (await seen.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)).ShouldBeTrue("no outbound request arrived");
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref requests);
-            seen.Release();
-            throw new HttpRequestException("blocked by the test");
-        }
+        Interlocked.Increment(ref requests);
+        seen.Release();
+        throw new HttpRequestException("blocked by the test");
     }
 }

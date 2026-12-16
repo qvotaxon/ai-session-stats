@@ -66,7 +66,7 @@ Why this is safe enough:
 
 The tray validates every answer strictly: version and tag patterns, and `available` only when `currentVersion` equals its own `/version` answer. The tray holds no copy of the rule "newer than installed".
 
-**The tray** behaves for the user as before: the installed version in the menu, "Update to vX.Y.Z" when available, the same notification after a manual check, and the update from the tray. Its "Check for updates" runs a live check through the POST. Its automatic read is a local GET every 15 minutes, so a version the server found reaches it within 15 minutes. After an automatic read it notifies once per available tag, and remembers the tag in the per-user registry value `HKCU\Software\SessionInsights\Tray` → `LastNotifiedUpdateTag`, validated on read, with a fall-back to memory when the registry cannot be read or written. The value is a public release tag, not personal data. Whether and how uninstall removes the value is not decided here. > TODO: confirm with the owner (criterion 22 of #479); this ADR is amended or the implementation follows once the owner answers.
+**The tray** behaves for the user as before: the installed version in the menu, "Update to vX.Y.Z" when available, the same notification after a manual check, and the update from the tray. Its "Check for updates" runs a live check through the POST. Its automatic read is a local GET every 15 minutes, so a version the server found reaches it within 15 minutes. After an automatic read it notifies once per available tag, and remembers the tag in the per-user registry value `HKCU\Software\SessionInsights\Tray` → `LastNotifiedUpdateTag`, validated on read, with a fall-back to memory when the registry cannot be read or written. The value is a public release tag, not personal data. Uninstall removes it, because the README promises that uninstalling removes what Session Insights added; the storage-limitation rule of the GDPR is not the reason. `scripts/uninstall-task.ps1` removes the value in its branch without `-KeepClaudeProtection`, and an updater run, which uses the other branch, leaves it in place. A failure to remove it is logged without a path and never stops the uninstall.
 
 **The dashboard** shows the installed and available versions, can run a live check, and can start the update through `POST /api/v1/app/update` with `{ "tag": "vX.Y.Z" }`, which needs the API token like every `/api` route.
 
@@ -88,7 +88,7 @@ Threat note for the dashboard start:
 
 What we will not do: add a second checker, let the browser or the tray ask GitHub for the update check, store a notification state on the server, or offer an update during an active run.
 
-ADR-0019 ends with a follow-up that names the owner as decider on where the version rule lives. This ADR records that the rule now lives in the server's check and in the updater and that the tray holds no copy; it does not settle that follow-up. > TODO: confirm with the owner whether ADR-0019's follow-up is settled by this.
+ADR-0019 ends with a follow-up that asks whether the tray should reuse the updater's check instead of keeping its own copy of the rule "newer than installed", and names the owner as decider. The owner decided: after this change the rule lives in two copies, the server's check (C#) and the updater (PowerShell), and the tray holds none. The two are kept in step by the shared test file `scripts/tests/update-version-vectors.json`, which the server's tests and the updater's tests both read, so a change to one that the other does not follow fails a test. ADR-0019 itself is unchanged.
 
 ## Consequences (Results)
 
@@ -96,7 +96,8 @@ ADR-0019 ends with a follow-up that names the owner as decider on where the vers
 - Positive: the rules have one set of tests, on the server, with a shared version-vector file that the updater's tests also read.
 - Negative: a small anonymous POST on loopback that starts at most a check capped by the interval. Owner of the residual risk: the repository owner, who accepted it. Trigger to revisit: a second use of the anonymous surface, or an authenticated tray call becoming available.
 - Negative: after an early updater refusal, new report and Evolve runs are refused for up to 10 minutes. Trigger to revisit: a way for the updater to report an early refusal to the server.
-- Negative: a registry value outside the data folder. The README names it under what is stored outside the data folder. The uninstall question is open (see Solution).
+- Negative: a registry value outside the data folder. The README names it under what is stored outside the data folder. Uninstall removes it (see Solution). Owner: the author of any later change to the value's name, who changes the uninstall script in the same pull request.
+- Negative: the "newer than installed" rule lives in two copies, in C# and in PowerShell. Owner: the author of a change to the version format or the rule, who changes both and the shared vector file in the same pull request. Trigger to revisit: a third consumer of the rule.
 - Follow-up: the tray's start route moves onto `start-update.ps1`. Owner: the repository owner; trigger: its own issue after this change merges.
 - Follow-up: the tray's start route refuses during active runs, which needs an authenticated call. Trigger: its own issue.
 - Follow-up: the README network section and the user guide describe the server's check, the live checks and the dashboard update (part of #479).

@@ -105,29 +105,62 @@ public sealed class AppUpdatesTests : IAsyncDisposable
 
         result.Status.Error.ShouldBe(stable ? AppUpdateErrors.None : AppUpdateErrors.InvalidRelease);
         result.Status.Available.ShouldBe(stable);
+        (result.Status.LatestTag is null).ShouldBe(!stable);
     }
 
-    [Fact]
-    public async Task A_prerelease_is_never_offered()
+    [Theory]
+    [InlineData("v9.9.9", true, false, "1.2.3")]
+    [InlineData("v9.9.9", true, false, "1.2.3-preview")]
+    [InlineData("v9.9.9", false, true, "1.2.3")]
+    [InlineData("v9.9.9", false, true, "1.2.3-preview")]
+    [InlineData("v9.9.9-preview", false, false, "1.2.3")]
+    [InlineData("v9.9.9-preview", false, false, "1.2.3-preview")]
+    [InlineData("v9.9.9-preview.7", false, false, "1.2.3")]
+    [InlineData("v9.9.9-preview.7", false, false, "1.2.3-preview")]
+    public async Task A_prerelease_a_draft_or_a_preview_tag_is_never_offered(string tag, bool prerelease, bool draft, string installed)
     {
-        github.Respond = _ => Task.FromResult(Release("v9.9.9", prerelease: true));
+        github.Respond = _ => Task.FromResult(Release(tag, prerelease, draft));
 
-        var status = (await Create().CheckNowAsync(TestContext.Current.CancellationToken)).Status;
+        var status = (await Create(installed).CheckNowAsync(TestContext.Current.CancellationToken)).Status;
 
         status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
         status.Available.ShouldBeFalse();
         status.LatestTag.ShouldBeNull();
+        status.CurrentVersion.ShouldBe(installed);
+    }
+
+    [Theory]
+    [InlineData("1.2.3-invalid")]
+    [InlineData("1.2.3-dev.4")]
+    [InlineData("1.2")]
+    [InlineData("dev")]
+    [InlineData("")]
+    public async Task An_installed_version_that_is_not_a_release_version_is_rejected_without_a_github_call(string installed)
+    {
+        github.Respond = _ => throw new InvalidOperationException("must not be called");
+
+        var status = (await Create(installed).CheckNowAsync(TestContext.Current.CancellationToken)).Status;
+
+        github.Calls.ShouldBe(0);
+        status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
+        status.Available.ShouldBeFalse();
     }
 
     [Fact]
-    public async Task A_draft_is_never_offered()
+    public async Task The_request_asks_the_latest_release_without_a_cached_answer()
     {
-        github.Respond = _ => Task.FromResult(Release("v9.9.9", draft: true));
+        HttpRequestMessage? seen = null;
+        github.Respond = request =>
+        {
+            seen = request;
+            return Task.FromResult(Release("v1.2.4"));
+        };
 
-        var status = (await Create().CheckNowAsync(TestContext.Current.CancellationToken)).Status;
+        await Create().CheckNowAsync(TestContext.Current.CancellationToken);
 
-        status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
-        status.Available.ShouldBeFalse();
+        seen!.Method.ShouldBe(HttpMethod.Get);
+        seen.RequestUri!.ToString().ShouldBe("https://api.github.com/repos/qvotaxon/ai-session-stats/releases/latest");
+        seen.Headers.CacheControl!.NoCache.ShouldBeTrue();
     }
 
     [Theory]
@@ -146,9 +179,55 @@ public sealed class AppUpdatesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_release_with_only_the_archive_is_not_offered_and_the_installed_version_stays_visible()
+    {
+        github.Respond = _ => Task.FromResult(Release("v1.2.4", assets: [AllAssets[0]]));
+
+        var status = (await Create().CheckNowAsync(TestContext.Current.CancellationToken)).Status;
+
+        status.Error.ShouldBe(AppUpdateErrors.NotReady);
+        status.Available.ShouldBeFalse();
+        status.CurrentVersion.ShouldBe("1.2.3");
+    }
+
+    [Fact]
+    public async Task A_release_without_the_sigstore_bundle_is_not_offered_to_a_preview_install_either()
+    {
+        github.Respond = _ => Task.FromResult(Release("v1.2.3", assets: AllAssets.Take(2)));
+
+        var status = (await Create("1.2.3-preview").CheckNowAsync(TestContext.Current.CancellationToken)).Status;
+
+        status.Error.ShouldBe(AppUpdateErrors.NotReady);
+        status.Available.ShouldBeFalse();
+        status.CurrentVersion.ShouldBe("1.2.3-preview");
+    }
+
+    [Fact]
     public async Task An_asset_that_is_not_uploaded_does_not_count()
     {
         github.Respond = _ => Task.FromResult(Release("v1.2.4", state: "starter"));
+
+        var status = (await Create().CheckNowAsync(TestContext.Current.CancellationToken)).Status;
+
+        status.Error.ShouldBe(AppUpdateErrors.NotReady);
+        status.Available.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task An_archive_that_is_still_uploading_does_not_count_even_when_the_checksum_is_uploaded()
+    {
+        github.Respond = _ => Task.FromResult(Json(JsonSerializer.Serialize(new
+        {
+            tag_name = "v1.2.4",
+            prerelease = false,
+            draft = false,
+            assets = new[]
+            {
+                new { name = AllAssets[0], state = "new" },
+                new { name = AllAssets[1], state = "uploaded" },
+                new { name = AllAssets[2], state = "uploaded" },
+            },
+        })));
 
         var status = (await Create().CheckNowAsync(TestContext.Current.CancellationToken)).Status;
 
@@ -179,6 +258,8 @@ public sealed class AppUpdatesTests : IAsyncDisposable
 
         status.Error.ShouldBe(AppUpdateErrors.RateLimited);
         status.Available.ShouldBeFalse();
+        status.LatestTag.ShouldBeNull();
+        status.CurrentVersion.ShouldBe("1.2.3");
     }
 
     [Fact]
@@ -388,17 +469,6 @@ public sealed class AppUpdatesTests : IAsyncDisposable
         result.Status.Available.ShouldBeFalse();
         result.Status.CurrentVersion.ShouldBe("1.2.3");
         updates.Current.Error.ShouldBe(AppUpdateErrors.SourceInstall);
-    }
-
-    [Fact]
-    public async Task An_installed_version_that_is_not_a_release_version_makes_no_github_call()
-    {
-        github.Respond = _ => throw new InvalidOperationException("must not be called");
-
-        var result = await Create("1.2.3-dev.4").CheckNowAsync(TestContext.Current.CancellationToken);
-
-        github.Calls.ShouldBe(0);
-        result.Status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
     }
 
     [Fact]

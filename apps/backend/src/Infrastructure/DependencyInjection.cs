@@ -43,6 +43,7 @@ public static class DependencyInjection
             client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionInsightsServer");
             client.Timeout = TimeSpan.FromSeconds(15);
         });
+        services.AddSingleton<IUpdateStartGate, UpdateStartGate>();
         services.AddSingleton<AppUpdates>();
         services.AddSingleton<IAppUpdates>(sp => sp.GetRequiredService<AppUpdates>());
         services.AddHostedService(sp => sp.GetRequiredService<AppUpdates>());

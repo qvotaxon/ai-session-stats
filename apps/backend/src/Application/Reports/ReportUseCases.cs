@@ -39,10 +39,17 @@ public sealed record StartReportCommand(string SessionId) : ICommand<ReportRunDt
     public string? Validate() => SessionIdFormat.IsValid(SessionId) ? null : "id must be a GUID.";
 }
 
-public sealed class StartReportCommandHandler(IReportCoordinator coordinator) : ICommandHandler<StartReportCommand, ReportRunDto>
+public sealed class StartReportCommandHandler(IReportCoordinator coordinator, IUpdateStartGate updateGate) : ICommandHandler<StartReportCommand, ReportRunDto>
 {
-    public async ValueTask<ReportRunDto> Handle(StartReportCommand command, CancellationToken cancellationToken) =>
-        (await coordinator.StartAsync(command.SessionId, cancellationToken)).ToDto();
+    public async ValueTask<ReportRunDto> Handle(StartReportCommand command, CancellationToken cancellationToken)
+    {
+        if (updateGate.IsStarting)
+        {
+            throw new ConflictException(UpdateStartGateMessages.Refusal);
+        }
+
+        return (await coordinator.StartAsync(command.SessionId, cancellationToken)).ToDto();
+    }
 }
 
 public sealed record ListReportsQuery(string SessionId) : IQuery<IReadOnlyList<ReportRunDto>>, IValidatable

@@ -64,7 +64,7 @@ public sealed record AnalyzeSkillsQuery(string? SessionId, string? ProjectId, Da
     }
 }
 
-public sealed class EvolveQueryHandler(ISessionIndex index, ISkillAnalyzer analyzer)
+public sealed class EvolveQueryHandler(ISessionIndex index, ISkillAnalyzer analyzer, IUpdateStartGate updateGate)
     : IQueryHandler<ListEvolveProjectsQuery, IReadOnlyList<EvolveProject>>,
       IQueryHandler<AnalyzeSkillsQuery, SkillAnalysis>
 {
@@ -79,6 +79,11 @@ public sealed class EvolveQueryHandler(ISessionIndex index, ISkillAnalyzer analy
 
     public async ValueTask<SkillAnalysis> Handle(AnalyzeSkillsQuery query, CancellationToken cancellationToken)
     {
+        if (updateGate.IsStarting)
+        {
+            throw new ConflictException(UpdateStartGateMessages.Refusal);
+        }
+
         IReadOnlyList<Session> sessions;
         if (query.SessionId is { } id)
         {

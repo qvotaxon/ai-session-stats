@@ -39,3 +39,33 @@ public interface IAppUpdates
     /// <summary>Joins a running check, returns the existing result within 15 minutes of the last completed attempt, otherwise checks.</summary>
     Task<AppUpdateCheckResult> CheckNowAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>The authenticated view of the update state. <see cref="CanUpdate"/> is false on a source install.</summary>
+public sealed record AppUpdateStateDto(
+    string CurrentVersion,
+    string? LatestVersion,
+    string? LatestTag,
+    bool Available,
+    string Error,
+    DateTimeOffset? CheckedAt,
+    bool CanUpdate)
+{
+    public static AppUpdateStateDto From(AppUpdateStatus status, bool canUpdate) =>
+        new(status.CurrentVersion, status.LatestVersion, status.LatestTag, status.Available, status.Error, status.CheckedAt, canUpdate);
+}
+
+/// <summary>The outcome of a live check: the state plus whether this call asked GitHub.</summary>
+public sealed record AppUpdateCheckDto(
+    string CurrentVersion,
+    string? LatestVersion,
+    string? LatestTag,
+    bool Available,
+    string Error,
+    DateTimeOffset? CheckedAt,
+    bool CanUpdate,
+    bool Fresh)
+{
+    public static AppUpdateCheckDto From(AppUpdateCheckResult result, bool canUpdate) =>
+        new(result.Status.CurrentVersion, result.Status.LatestVersion, result.Status.LatestTag, result.Status.Available,
+            result.Status.Error, result.Status.CheckedAt, canUpdate, result.Fresh);
+}

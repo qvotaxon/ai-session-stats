@@ -323,6 +323,19 @@ registered catalog from a temporary CLI cache (or the registered local directory
 harness entry's version, falling back to the plugin manifest for a plugin bundled with the
 marketplace. Checking does not install or update the plugin.
 
+### Application update ([ADR-0024](adr/0024-check-for-updates-in-the-server-and-start-them-from-the-dashboard-or-the-tray.md))
+- `GET /api/v1/app/update` returns the server's last result: `currentVersion`, `latestVersion`, `latestTag`,
+  `available`, `error`, `checkedAt` and `canUpdate`. `Cache-Control: no-store`. It makes no GitHub call.
+- `POST /api/v1/app/update/check` runs a live check and returns the same fields plus `fresh`. The server is the only
+  component that asks GitHub: at startup, every four hours and on this request. No GitHub call happens within 15
+  minutes of the last completed attempt, whoever asks; then `fresh` is `false` and the existing result comes back.
+  Callers that arrive while a check runs share it.
+
+`latestVersion`, `latestTag` and `available` are those of the last good check. `error` is the outcome of the last
+attempt, a fixed code without a path or response body: `none`, `not-checked`, `rate-limited`, `not-ready`,
+`unreachable`, `invalid-release` or `source-install`. `canUpdate` is `false` on a source install, which makes no
+GitHub request at all.
+
 ### Reports
 ReportRun:
 ```json

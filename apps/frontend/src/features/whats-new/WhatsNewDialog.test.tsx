@@ -258,6 +258,23 @@ describe("WhatsNewDialog in several tabs", () => {
     await dialog();
   });
 
+  it("never opens, and writes nothing, when another tab recorded the version while the changelog loaded", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(loadChangelog).mockImplementation(async () => {
+      await gate;
+      return { releases: parseReleases(CHANGELOG), summarise };
+    });
+    await app();
+    await waitFor(() => expect(loadChangelog).toHaveBeenCalled());
+    window.localStorage.setItem(KEY, "1.9.0");
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    await act(async () => release());
+    await wait(60);
+    expect(queryDialog()).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
   it("closes an open dialog when another tab records the version", async () => {
     await app();
     await dialog();

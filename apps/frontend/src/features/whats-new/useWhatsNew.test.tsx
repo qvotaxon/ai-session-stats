@@ -171,6 +171,32 @@ describe("useWhatsNew", () => {
     expect(stored()).toBe("1.8.4");
   });
 
+  it.each(["1.9.0", "2.0.0"])(
+    "refuses to show, and writes nothing, when another tab recorded %s while the changelog loaded",
+    async (recorded) => {
+      window.localStorage.setItem(KEY, "1.8.4");
+      installed("1.9.0");
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      vi.mocked(loadChangelog).mockImplementation(async () => {
+        await gate;
+        return { releases: parseReleases(CHANGELOG), summarise };
+      });
+      const view = renderHook(() => useWhatsNew("/"), { wrapper });
+      await waitFor(() => expect(loadChangelog).toHaveBeenCalled());
+      // The other tab opens its dialog and records the version, before this tab has a summary and a listener.
+      window.localStorage.setItem(KEY, recorded);
+      const setItem = vi.spyOn(Storage.prototype, "setItem");
+      await act(async () => {
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(view.result.current.markShown()).toBe(false);
+      expect(setItem).not.toHaveBeenCalled();
+      expect(stored()).toBe(recorded);
+    },
+  );
+
   it("neither shows, writes nor throws when the parser throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.mocked(loadChangelog).mockImplementation(async () => ({

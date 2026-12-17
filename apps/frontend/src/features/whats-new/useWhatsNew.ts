@@ -2,21 +2,26 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useUpdateRestartWaiting } from "@/common/updateRestart/updateRestartContext";
 import { appUpdateApi } from "@/features/app-update/api";
-import { readLastSeen, writeLastSeen } from "./lastSeen";
+import { isPlainVersion, readLastSeen, writeLastSeen } from "./lastSeen";
 import { loadChangelog } from "./loadChangelog";
 import type { Summary } from "./parseChangelog";
 
-const PLAIN_VERSION = /^\d+\.\d+\.\d+$/;
 const CHANGELOG_PATH = /^\/changelog\/?$/;
+
+/** A summary to show, with the stored version it was prepared against (to notice another tab writing meanwhile). */
+interface Prepared {
+  summary: Summary;
+  seen: string;
+}
 
 /**
  * Decides what to show for the installed version. Returns the summary to show, or null for nothing. It writes the
  * version itself only where nothing is shown (a fresh install, nothing to tell); a summary that is shown is written by
  * the dialog when it opens. Any failure means nothing is shown and nothing is written.
  */
-const decide = async (version: string): Promise<Summary | null> => {
+const decide = async (version: string): Promise<Prepared | null> => {
   // A preview build reports x.y.z-preview: nothing to compare, nothing written.
-  if (!PLAIN_VERSION.test(version)) return null;
+  if (!isPlainVersion(version)) return null;
   const seen = readLastSeen();
   if (seen === "unavailable" || seen === version) return null;
   try {
@@ -32,7 +37,7 @@ const decide = async (version: string): Promise<Summary | null> => {
       writeLastSeen(version);
       return null;
     }
-    return summary;
+    return { summary, seen };
   } catch (error) {
     if (import.meta.env.DEV) console.error("What's new: could not prepare the summary", error);
     return null;
@@ -42,9 +47,12 @@ const decide = async (version: string): Promise<Summary | null> => {
 export interface WhatsNew {
   /** What to show, or null. Always null on the Changelog page, which already lists everything. */
   summary: Summary | null;
-  /** Records the version as seen, as the dialog opens. False when it could not be stored: then it must not open. */
   /** The installed version the summary is for. */
   version: string | null;
+  /**
+   * Records the version as seen, as the dialog opens. False when it must not open: it could not be stored, or another
+   * tab recorded a version while the changelog loaded (then the summary is not wanted here and nothing is written).
+   */
   markShown: () => boolean;
   /** Forgets the pending summary without writing, for when another tab has shown it. */
   drop: () => void;
@@ -68,13 +76,13 @@ export const useWhatsNew = (pathname: string): WhatsNew => {
     refetchInterval: false,
   });
   const version = installed.data;
-  const [pending, setPending] = useState<{ version: string; summary: Summary } | null>(null);
+  const [pending, setPending] = useState<{ version: string; summary: Summary; seen: string } | null>(null);
   const decided = useRef(false);
 
   useEffect(() => {
     if (restarting || version === undefined || decided.current) return;
     decided.current = true;
-    void decide(version).then((summary) => setPending(summary ? { version, summary } : null));
+    void decide(version).then((prepared) => setPending(prepared ? { version, ...prepared } : null));
   }, [restarting, version]);
 
   const onChangelog = CHANGELOG_PATH.test(pathname);
@@ -86,7 +94,13 @@ export const useWhatsNew = (pathname: string): WhatsNew => {
     if (pending && onChangelog) writeLastSeen(pending.version);
   }, [pending, onChangelog]);
 
-  const markShown = useCallback(() => (pending ? writeLastSeen(pending.version) : false), [pending]);
+  const markShown = useCallback(() => {
+    if (!pending) return false;
+    // Read again: another tab may have recorded a version while the changelog was loading, before the storage
+    // listener existed. Then this tab shows nothing and writes nothing.
+    if (readLastSeen() !== pending.seen) return false;
+    return writeLastSeen(pending.version);
+  }, [pending]);
   const drop = useCallback(() => setPending(null), []);
 
   return {

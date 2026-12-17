@@ -3,10 +3,15 @@ import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import * as blockers from '../external-blockers.mjs';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
+  BLOCKER_LIST_LIMIT,
   DRY_RUN_ARTIFACT,
+  MAX_CLOSURES_PER_RUN,
+  MAX_WATCH_MATCHES,
+  writeSummary,
   ghApi,
   resolveDryRun,
   classifyUpstream,
@@ -235,7 +240,7 @@ test('applyWatch refuses an issue by another author, an unlabelled issue, and an
     const api = fakeApi({ [`repos/${REPO}/issues/5`]: i, ...relRoutes(NOTE) });
     const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
     assert.deepEqual(api.writes(), []);
-    assert.deepEqual(r, { dryRun: false, resolved: [], check: [], held: [], failed: [] });
+    assert.deepEqual(r, { dryRun: false, resolved: [], check: [], held: [], failed: [], skipped: [{ issue: 5, reason: blockers.REASON.notEligible }] }, 'no longer skipped silently (#485)');
   }
   const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: a\nWatch for: b'), ...relRoutes(NOTE) });
   const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
@@ -858,4 +863,388 @@ process.exit(0);
     else process.env.NODE_OPTIONS = oldOptions;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --- #467: more than one watch_match per run, and nothing dropped silently ---
+
+const workflowFile = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
+
+test('the watch-match limit is one constant, capped at the blocker listing ceiling, and the workflow source and the compiled lock say the same number', () => {
+  assert.equal(Number.isInteger(MAX_WATCH_MATCHES) && MAX_WATCH_MATCHES >= 2, true);
+  assert.equal(MAX_WATCH_MATCHES, BLOCKER_LIST_LIMIT, 'every listed blocker can get one match, and no more than that');
+  const source = workflowFile('issue-external-blockers.md');
+  const job = source.slice(source.indexOf('    watch-match:'));
+  assert.equal(Number(job.match(/^ {6}max: (\d+)\s*$/m)?.[1]), MAX_WATCH_MATCHES, 'max of the watch-match job in the workflow source');
+  const lock = workflowFile('issue-external-blockers.lock.yml');
+  // The max sits between the inputs and the output text of the watch-match config, so a `"max":100` elsewhere (noop) cannot stand in for it.
+  assert.match(lock, new RegExp(`\\\\"watch-match\\\\":\\{[^]*?\\}\\},\\\\"max\\\\":${MAX_WATCH_MATCHES},\\\\"output\\\\":\\\\"Watch-for matches checked\\\\"`), 'max of the watch-match job in the compiled lock');
+  assert.equal(MAX_CLOSURES_PER_RUN, 1, 'the closure budget is not raised by a higher match limit');
+  assert.match(source, /Report at most one match per issue/);
+});
+
+const trackerIssue = (n) => issue(n, 'Watch for: licence info\nClose when unblocked: yes');
+const plainIssue = (n, labels = ['blocked:external']) => issue(n, 'Watch for: licence info', { labels });
+const routesFor = (issues) => Object.fromEntries([...issues.map((i) => [`repos/${REPO}/issues/${i.number}`, i]), ...Object.entries(relRoutes(NOTE))]);
+const certainFor = (numbers) => numbers.map((n) => watchItem({ issue_number: n }));
+const issuePath = (n) => `repos/${REPO}/issues/${n}`;
+const resolveWrites = (n) => [`DELETE ${issuePath(n)}/labels/blocked%3Aexternal`, `POST ${issuePath(n)}/comments`];
+
+test('applyWatch resolves every blocker with a certain match, tracker or not: one write set each, and only a tracker closure is capped (live)', () => {
+  // The review's reproduction: four certain matches for four blockers without "Close when unblocked: yes".
+  const numbers = [5, 6, 7, 8];
+  const api = fakeApi(routesFor(numbers.map((n) => plainIssue(n))));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor(numbers) });
+  assert.deepEqual(r.resolved.map((x) => x.issue), numbers);
+  assert.deepEqual(r.check, []);
+  assert.deepEqual(api.writes(), numbers.flatMap(resolveWrites), '4 label removals and 4 comments, nothing else');
+});
+
+test('applyWatch removes status:blocked too where no other blocker remains, and that is part of the write set', () => {
+  const api = fakeApi(routesFor([plainIssue(5, ['blocked:external', 'status:blocked']), plainIssue(6)]));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor([5, 6]) });
+  assert.deepEqual(r.resolved.map((x) => x.issue), [5, 6]);
+  assert.deepEqual(api.writes(), [
+    `DELETE ${issuePath(5)}/labels/blocked%3Aexternal`,
+    `DELETE ${issuePath(5)}/labels/status%3Ablocked`,
+    `POST ${issuePath(5)}/comments`,
+    ...resolveWrites(6),
+  ]);
+});
+
+test('applyWatch in a dry run lists the four resolutions as wouldResolve and writes nothing', () => {
+  const numbers = [5, 6, 7, 8];
+  const api = fakeApi(routesFor(numbers.map((n) => plainIssue(n))));
+  const r = applyWatchDry({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor(numbers) });
+  assert.deepEqual(api.writes(), []);
+  assert.deepEqual(r.resolved, []);
+  assert.deepEqual(r.wouldResolve.map((x) => x.issue), numbers);
+  assert.deepEqual(r.check, []);
+});
+
+test('applyWatch with trackers and plain blockers mixed: tracker closures stay at MAX_CLOSURES_PER_RUN while every plain blocker is resolved', () => {
+  const issues = [plainIssue(5), trackerIssue(6), plainIssue(7, ['blocked:external', 'status:blocked']), trackerIssue(8)];
+  const api = fakeApi(routesFor(issues));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor([5, 6, 7, 8]) });
+  assert.deepEqual(r.resolved.map((x) => x.issue), [5, 6, 7]);
+  assert.deepEqual(r.check.map((x) => [x.issue, x.reason]), [[8, 'closure limit reached']]);
+  assert.deepEqual(api.writes(), [
+    ...resolveWrites(5),
+    ...resolveWrites(6),
+    `PATCH ${issuePath(6)}`,
+    `DELETE ${issuePath(7)}/labels/blocked%3Aexternal`,
+    `DELETE ${issuePath(7)}/labels/status%3Ablocked`,
+    `POST ${issuePath(7)}/comments`,
+  ]);
+  assert.equal(api.calls.filter((c) => c.method === 'PATCH').length, MAX_CLOSURES_PER_RUN);
+  // The budget apply-upstream used is not available to apply-watch: no tracker closes, the plain blockers still resolve.
+  const spent = fakeApi(routesFor(issues));
+  const r2 = applyWatch({ window: WIN, api: spent, repo: REPO, owner: OWNER, items: certainFor([5, 6, 7, 8]), closures: 0 });
+  assert.deepEqual(r2.resolved.map((x) => x.issue), [5, 7]);
+  assert.deepEqual(r2.check.map((x) => x.reason), ['closure limit reached', 'closure limit reached']);
+  assert.equal(spent.calls.filter((c) => c.method === 'PATCH').length, 0);
+});
+
+function summaryOf(dryRun, result) {
+  const file = join(mkdtempSync(join(tmpdir(), 'eb-')), 'summary.md');
+  writeFileSync(file, '');
+  writeSummary({ GITHUB_STEP_SUMMARY: file }, 'Heading', dryRun, result);
+  return readFileSync(file, 'utf8');
+}
+
+test('writeSummary lists check, waiting, held and failed entries with number and reason, in a dry run and a live run, and no agent text', () => {
+  const result = {
+    resolved: [],
+    check: [{ issue: 4, reason: 'possible match, not verified as certain', agent_explanation: 'AGENT-WROTE-THIS', release_url: 'https://x/AGENT-URL' }],
+    waiting: [{ issue: 9 }, { issue: 10, reason: 'closure limit reached' }],
+    held: [{ issue: 5, reason: 'blocked:external was changed by hand after the workflow acted' }],
+    failed: [{ issue: 6, error: 'gh: HTTP 500' }],
+  };
+  for (const dryRun of [true, false]) {
+    const text = summaryOf(dryRun, dryRun ? { ...result, wouldResolve: [] } : result);
+    assert.match(text, /- #4: please check \(possible match, not verified as certain\)/);
+    assert.match(text, /- #9: waiting \(an upstream item is still open, or the issue has a Watch-for line\)/);
+    assert.match(text, /- #10: waiting \(closure limit reached\)/);
+    assert.match(text, /- #5: held \(blocked:external was changed by hand after the workflow acted\)/);
+    assert.match(text, /- #6: failed \(gh: HTTP 500\)/);
+    assert.doesNotMatch(text, /AGENT/);
+  }
+  assert.match(summaryOf(true, { resolved: [], wouldResolve: [], check: [], held: [], failed: [] }), /nothing to resolve/);
+});
+
+test('writeSummary makes a hostile reason or error inert: no mention, no HTML, no closing keyword', () => {
+  const hostile = 'ping @someone <img src=x> fixes #1';
+  const text = summaryOf(false, { resolved: [], check: [{ issue: 4, reason: hostile }], waiting: [{ issue: 5, reason: hostile }], held: [{ issue: 6, reason: hostile }], failed: [{ issue: 7, error: hostile }] });
+  assert.doesNotMatch(text, /@someone/, 'the mention is broken by a zero-width space');
+  assert.doesNotMatch(text, /<img/);
+  assert.doesNotMatch(text, /fixes #1/);
+  assert.equal(text.match(/&lt;img/g).length, 4);
+  assert.equal(text.match(/fixes `#1`/g).length, 4);
+});
+
+test('writeSummary counts the matches the safe output rejected, only when there are some', () => {
+  const base = { resolved: [], check: [], held: [], failed: [] };
+  assert.match(summaryOf(false, { ...base, rejected: 2 }), /2 reported item\(s\) were rejected by the safe-output validation before this job; see agent_output\.json in the agent artifact/);
+  assert.doesNotMatch(summaryOf(false, { ...base, rejected: 0 }), /rejected/);
+  assert.doesNotMatch(summaryOf(false, base), /rejected/);
+});
+
+test('main apply-watch reports matches the safe-output layer dropped, from the errors in the agent output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) };
+  const run = (errors) => {
+    writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem({ certainty: 'possible' }) }], ...(errors && { errors }) }));
+    const summary = join(dir, 'summary.md');
+    writeFileSync(summary, '');
+    const r = runMain('apply-watch', routes, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'success', GITHUB_STEP_SUMMARY: summary });
+    return { ...r, text: readFileSync(summary, 'utf8') };
+  };
+  const dropped = run(["Line 2: Too many items of type 'watch_match'. Maximum allowed: 1.", 'Line 3: watch_match requires an issue_number']);
+  assert.equal(dropped.code, 0);
+  assert.equal(dropped.out.rejected, 2);
+  assert.match(dropped.text, /- 2 reported item\(s\) were rejected/);
+  assert.doesNotMatch(dropped.text, /Too many items|Maximum allowed/, 'no safe-output text in the summary');
+  assert.deepEqual(dropped.out.check.map((c) => c.issue), [5]);
+  for (const none of [undefined, [], 'not an array']) assert.equal(run(none).out.rejected, 0);
+});
+
+test('main apply-watch with an unclean detection verdict still records the rejected count and writes a step summary, and writes nothing else', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem() }], errors: ['Line 2: Too many items'] }));
+  const summary = join(dir, 'summary.md');
+  writeFileSync(summary, '');
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) };
+  const r = runMain('apply-watch', routes, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'warning', GITHUB_STEP_SUMMARY: summary });
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.out.rejected, 1);
+  const text = readFileSync(summary, 'utf8');
+  assert.match(text, /- #5: please check \(threat detection concluded "warning"/);
+  assert.match(text, /- 1 reported item\(s\) were rejected/);
+});
+
+// --- #485: a run in which every watch_match was rejected is visible, and applyWatch lists what it skips ---
+
+// Full-line comments and trailing ` # ...` comments, so a pinned line cannot be satisfied by a comment.
+const strippedComments = (text) => text.replace(/^[ \t]*#.*\n/gm, '').replace(/(\S)[ \t]+#[^\n]*$/gm, '$1');
+// One job of the `jobs:` map (two-space keys), comments removed, in the workflow source or the compiled lock.
+const jobSection = (text, name) => {
+  const body = strippedComments(text.replace(/\r\n/g, '\n'));
+  const start = body.indexOf(`\n  ${name}:\n`);
+  if (start < 0) return null;
+  const rest = body.slice(start + 1);
+  const next = rest.slice(1).search(/\n(?: {2}\S[^\n]*:\n|\S)/);
+  return next < 0 ? rest : rest.slice(0, next + 2);
+};
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+
+function agentFile(content) {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const file = join(dir, 'agent_output.json');
+  if (content !== undefined) writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  return file;
+}
+
+test('rejectedReport counts the errors of the agent output, also when no item passed, and says when it cannot know', () => {
+  const allRejected = { items: [{ type: 'report_incomplete' }], errors: ['Line 1: a', 'Line 2: b', 'Line 3: c'] };
+  assert.deepEqual(blockers.rejectedReport(agentFile(allRejected)), { rejected: 3, readable: true });
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [], errors: [] })), { rejected: 0, readable: true });
+  // The placeholder written when ingestion produced nothing has no `errors` key: nothing was validated, so the count is unknown.
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [] })), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [], errors: 'not an array' })), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile('{not json')), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile(undefined)), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(undefined), { rejected: null, readable: false });
+});
+
+// Runs report-rejected with only the variables the job sets; the stdout lines (workflow commands) are captured.
+function runReport(agent, extraEnv = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: OWNER, BLOCKERS_OUT: join(dir, 'rejected.json'), GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), ...(agent !== undefined && { GH_AW_AGENT_OUTPUT: agent }), ...extraEnv };
+  writeFileSync(env.GITHUB_STEP_SUMMARY, '');
+  const logged = [];
+  const original = console.log;
+  console.log = (...args) => logged.push(args.join(' '));
+  let code;
+  try {
+    code = blockers.main('report-rejected', env, () => assert.fail('report-rejected makes no API call'));
+  } finally {
+    console.log = original;
+  }
+  return { code, out: JSON.parse(readFileSync(env.BLOCKERS_OUT, 'utf8')), summary: readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), stdout: logged.join('\n') };
+}
+
+test('main report-rejected: the all-rejected run writes the count to the summary, a warning and the result file, and still exits 0', () => {
+  const r = runReport(agentFile({ items: [{ type: 'report_incomplete' }], errors: ['Line 2: <script>@x', 'Line 3: y'] }));
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, { rejected: 2, readable: true });
+  assert.match(r.summary, /^## External blockers: items rejected by the safe-output validation\n/);
+  assert.match(r.summary, /- 2 reported item\(s\) were rejected by the safe-output validation; see agent_output\.json in the agent artifact/);
+  assert.equal(r.stdout.match(/^::warning title=External blockers::.*$/gm)?.length, 1, 'one warning line');
+  assert.match(r.stdout, /2 reported item\(s\) were rejected/);
+  for (const text of [r.summary, r.stdout, JSON.stringify(r.out)]) {
+    for (const fragment of ['<', '@x', 'Line 2']) assert.ok(!text.includes(fragment), `the error texts stay out: ${fragment}`);
+  }
+});
+
+test('main report-rejected: no rejection means no warning, and an unreadable agent output says the count is unknown, both exit 0', () => {
+  const none = runReport(agentFile({ items: [], errors: [] }));
+  assert.equal(none.code, 0);
+  assert.deepEqual(none.out, { rejected: 0, readable: true });
+  assert.doesNotMatch(none.stdout, /::warning/);
+  for (const agent of [agentFile({ items: [] }), agentFile('{not json'), agentFile(undefined), undefined]) {
+    const r = runReport(agent);
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.out, { rejected: null, readable: false });
+    assert.equal(r.stdout.match(/^::warning title=External blockers::.*could not be read.*unknown/gm)?.length, 1);
+    assert.match(r.summary, /could not be read/);
+  }
+});
+
+test('main report-rejected needs no event name, dry-run variable or detection verdict', () => {
+  const r = runReport(agentFile({ items: [], errors: ['x'] }));
+  assert.equal(r.code, 0);
+  assert.equal(r.out.rejected, 1);
+});
+
+const WATCH_REJECTED_IF = "needs.detection.result == 'success' && needs.detection.outputs.detection_success == 'true' && (!cancelled() && needs.agent.result != 'skipped')";
+
+test('the workflow has a read-only watch_rejected job that does not depend on watch_match, in the source and in the compiled lock', () => {
+  const lock = workflowFile('issue-external-blockers.lock.yml');
+  const source = workflowFile('issue-external-blockers.md');
+  const job = jobSection(lock, 'watch_rejected');
+  assert.ok(job, 'the lock has a watch_rejected job');
+  assert.ok(jobSection(source, 'watch_rejected'), 'the source has a watch_rejected job');
+  const needs = [...(job.match(/\n {4}needs:\n((?: {6}- .+\n)+)/)?.[1] ?? '').matchAll(/- (\S+)/g)].map((m) => m[1]);
+  assert.ok(needs.includes('agent') && needs.includes('detection'), `needs agent and detection, got ${needs}`);
+  assert.ok(!needs.includes('watch_match'), 'does not wait for watch_match');
+  const ifBlock = job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)?.[1] ?? job.match(/\n {4}if: (.+)\n/)?.[1] ?? '';
+  assert.equal(squash(ifBlock).replace(/^"?\$\{\{ /, '').replace(/ \}\}"?$/, ''), WATCH_REJECTED_IF);
+  const permissions = job.match(/\n {4}permissions:\n((?: {6}\S.*\n)+)/)?.[1] ?? '';
+  assert.match(permissions, /contents: read/);
+  assert.doesNotMatch(permissions, /write/, 'no write permission');
+  const download = job.split(/\n {6}- /).find((s) => s.includes('actions/download-artifact'));
+  assert.ok(download, 'a download step');
+  assert.equal((download.match(/^ {8}continue-on-error: true$/gm) ?? []).length, 1, 'a missing artifact must not fail the job');
+  assert.equal((job.match(/node scripts\/external-blockers\.mjs report-rejected/g) ?? []).length, 1);
+  assert.equal((job.match(/name: external-blockers-rejected\n/g) ?? []).length, 1);
+  assert.doesNotMatch(strippedComments(lock), /GH_AW_WORK_QUEUE_ENABLED/, 'work-queue mode, which would let rejected items into the output, is off');
+});
+
+test('adding the watch_rejected job leaves the watch_match job gate and permissions as they were', () => {
+  const job = jobSection(workflowFile('issue-external-blockers.lock.yml'), 'watch_match');
+  assert.equal(squash(job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)[1]), "(!cancelled()) && needs.agent.result != 'skipped' && contains(needs.agent.outputs.output_types, 'watch_match') && needs.detection.result == 'success'");
+  assert.match(job, /\n {4}permissions:\n {6}contents: read\n {6}issues: write[^\n]*\n/);
+});
+
+// The external-blockers bullets of AGENTS.md and CONTRIBUTING.md differ in their opening sentences; the span that describes the
+// step summary is shared, and so is the whole weekly-planning-rules bullet with its sub-list (#485).
+const doc = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const SPAN_START = 'The step summary, in a dry run and in a live run';
+const SPAN_END = 'A certain Watch-for match';
+const sharedSpan = (text) => text.slice(text.indexOf(SPAN_START), text.indexOf(SPAN_END));
+const wholeBullet = (text, name) => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(`- **${name}**`));
+  assert.ok(start >= 0, `${name} bullet`);
+  const end = lines.findIndex((line, i) => i > start && /^(- |#)/.test(line));
+  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+};
+
+test('docs: the external-blockers step summary span and the weekly planning rules bullet are byte-identical in AGENTS.md and CONTRIBUTING.md', () => {
+  const [agents, contributing] = [doc('AGENTS.md'), doc('CONTRIBUTING.md')];
+  for (const text of [agents, contributing]) {
+    assert.equal(text.split(SPAN_START).length - 1, 1, 'the span starts once');
+    assert.equal(text.split(SPAN_END).length - 1, 1, 'the span ends once');
+    assert.ok(text.indexOf(SPAN_START) < text.indexOf(SPAN_END));
+    assert.match(sharedSpan(text), /watch_rejected/, 'the span holds the #485 text');
+  }
+  assert.equal(sharedSpan(agents), sharedSpan(contributing), 'the shared span');
+  const [a, c] = [wholeBullet(agents, 'Weekly planning report rules.'), wholeBullet(contributing, 'Weekly planning report rules.')];
+  assert.ok(a.includes('Defaults the owner confirmed:') && a.includes('\n  - '), 'the bullet includes its sub-list');
+  assert.match(a, /no watch match reported/);
+  assert.equal(a, c, 'the whole bullet');
+});
+
+// applyWatch lists what it skips, with a reason the script wrote and never text the agent wrote (#485 item 2).
+const { REASON: SKIP } = blockers;
+const hostileItem = (extra) => watchItem({ explanation: 'AGENT-EXPLANATION <b>', quote: 'AGENT-QUOTE', ...extra });
+const issueGets = (api, n) => api.calls.filter((c) => c.path === issuePath(n)).length;
+
+test('applyWatch has an empty skipped list when nothing is skipped', () => {
+  const api = fakeApi(routesFor([plainIssue(5)]));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: certainFor([5]) });
+  assert.deepEqual(r.skipped, []);
+  assert.ok(SKIP.invalidIssueNumber && SKIP.duplicateMatch && SKIP.notEligible, 'the three skip reasons exist');
+});
+
+test('applyWatch skips an issue number that is not a positive whole number, with no API call and no agent value in the entry', () => {
+  for (const bad of ['abc', 0, -1, 1.5, '', null, undefined, '5; rm -rf']) {
+    const api = fakeApi(routesFor([plainIssue(5)]));
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [hostileItem({ issue_number: bad })] });
+    assert.deepEqual(r.skipped, [{ issue: null, reason: SKIP.invalidIssueNumber }], `issue_number ${JSON.stringify(bad)}`);
+    assert.deepEqual(api.calls, [], 'no API call');
+  }
+  // The input is declared as a string, so a whole number written as text is a valid number.
+  const api = fakeApi(routesFor([plainIssue(7)]));
+  const ok = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [watchItem({ issue_number: '7' })] });
+  assert.deepEqual(ok.skipped, []);
+  assert.equal(issueGets(api, 7), 1);
+});
+
+test('applyWatch skips a second match for the same issue, as a duplicate, with no second API call', () => {
+  const api = fakeApi(routesFor([plainIssue(5)]));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [watchItem({ certainty: 'possible' }), hostileItem({ certainty: 'possible' })] });
+  assert.deepEqual(r.skipped, [{ issue: 5, reason: SKIP.duplicateMatch }]);
+  assert.equal(issueGets(api, 5), 1);
+  assert.equal(r.check.length, 1, 'the first match was handled');
+});
+
+test('applyWatch skips an issue that is closed, a pull request, not the owner\'s or without the label, and writes nothing for it', () => {
+  const cases = {
+    closed: issue(5, 'Watch for: licence info', { state: 'closed' }),
+    'pull request': { ...issue(5, 'Watch for: licence info'), pull_request: {} },
+    'other author': issue(5, 'Watch for: licence info', { author: 'someone' }),
+    'no label': issue(5, 'Watch for: licence info', { labels: [] }),
+  };
+  for (const [name, target] of Object.entries(cases)) {
+    const api = fakeApi({ [issuePath(5)]: target, ...relRoutes(NOTE) });
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [hostileItem()] });
+    assert.deepEqual(r.skipped, [{ issue: 5, reason: SKIP.notEligible }], name);
+    assert.deepEqual(api.writes(), [], name);
+    assert.deepEqual([r.resolved, r.check, r.held, r.failed], [[], [], [], []], name);
+  }
+});
+
+test('main apply-watch lists skipped items also in a dry run, and an unclean verdict writes an empty skipped list', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  writeFileSync(agent, JSON.stringify({ items: [watchItem({ issue_number: 'abc' }), watchItem({ issue_number: 6 }), watchItem({ issue_number: 6 })] }));
+  const routes = { [issuePath(6)]: issue(6, 'Watch for: licence info', { state: 'closed' }), ...relRoutes(NOTE) };
+  const summary = join(dir, 'summary.md');
+  writeFileSync(summary, '');
+  const env = { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'success', GITHUB_STEP_SUMMARY: summary };
+  const dry = runMain('apply-watch', routes, { ...env, INPUT_DRY_RUN: 'true' });
+  assert.equal(dry.code, 0, 'skipped items do not change the exit code');
+  assert.deepEqual(dry.out.skipped, [
+    { issue: null, reason: SKIP.invalidIssueNumber },
+    { issue: 6, reason: SKIP.notEligible },
+    { issue: 6, reason: SKIP.duplicateMatch },
+  ]);
+  const text = readFileSync(summary, 'utf8');
+  assert.match(text, new RegExp(`^- skipped \\(${SKIP.invalidIssueNumber}\\)$`, 'm'));
+  assert.match(text, new RegExp(`^- #6: skipped \\(${SKIP.notEligible}\\)$`, 'm'));
+  assert.match(text, new RegExp(`^- #6: skipped \\(${SKIP.duplicateMatch}\\)$`, 'm'));
+  const refused = runMain('apply-watch', routes, { ...env, GH_AW_DETECTION_CONCLUSION: 'warning' });
+  assert.equal(refused.code, 1);
+  assert.deepEqual(refused.out.skipped, []);
+});
+
+test('writeSummary lists skipped entries with the script reason, and the apply-upstream summary has none', () => {
+  const base = { resolved: [], check: [], held: [], failed: [] };
+  const text = summaryOf(false, { ...base, skipped: [{ issue: 5, reason: SKIP.duplicateMatch }, { issue: null, reason: SKIP.invalidIssueNumber }] });
+  assert.match(text, new RegExp(`^- #5: skipped \\(${SKIP.duplicateMatch}\\)$`, 'm'));
+  assert.match(text, new RegExp(`^- skipped \\(${SKIP.invalidIssueNumber}\\)$`, 'm'));
+  assert.doesNotMatch(summaryOf(false, base), /skipped/, 'no skipped key, no line (apply-upstream)');
 });

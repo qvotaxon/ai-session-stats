@@ -1,0 +1,241 @@
+# User guide
+
+How to install, use, check and troubleshoot Session Insights. The [README](../README.md) has the short version, including [what it does with your data](../README.md#your-prompts-are-your-business).
+
+- [Install](#install)
+- [Verified install](#verified-install)
+- [Updates](#stable-updates)
+- [Verify a release](#verify-a-release)
+- [Dashboard and MSDC harness health](#dashboard-and-msdc-harness-health)
+- [Evolve](#evolve-find-skill-opportunities)
+- [Troubleshooting](#troubleshooting)
+
+## Install
+
+Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option wait for the server, then open the dashboard. On the first start after an install or update nothing may appear for up to about three minutes; give it that time, because each extra click opens one more dashboard tab once the server answers. If the server does not answer in that time, they show a local startup page. The tray icon opens the dashboard too (the startup page while the server is down). If the startup page ends on "Open Session Insights from the Start Menu or the tray icon", do exactly that once the server runs. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
+
+For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
+
+Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+
+## Verified install
+
+`scripts/install.ps1` downloads the installer, checks where it came from, and only then runs it. It needs no `gh` and no login on the machine. It downloads a pinned GitHub CLI to a temporary folder (checking its SHA-256 against a constant in the script), downloads `SessionInsights-Setup.exe` and its attestation bundle `SessionInsights-Setup.exe.sigstore.json` for a stable release, resolves the commit of that release's tag, and runs `gh attestation verify` with the repository, the packaging workflow as signer, no self-hosted runners, the bundle, and that commit. That `gh` is run by its absolute path from the temporary folder, never one found on `PATH`, with its own configuration, cache and state folders inside that folder and without the environment variables that select another GitHub host, repository or token; proxy settings and the rest of the environment are passed on, so a corporate proxy keeps working. If anything fails it stops before Setup starts. The temporary files are removed when it finishes, on a best-effort basis: it retries, and names the folder if something could not be removed. It is hosted in this repository and fetched from GitHub, like the installer and the updater.
+
+Download it, read it, then run it:
+
+```powershell
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/qvotaxon/ai-session-stats/main/scripts/install.ps1 -OutFile install.ps1
+# read install.ps1 first, then:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`-Version 1.6.0` installs a specific stable release; without it the latest stable release is used. A one-line form exists, `irm https://raw.githubusercontent.com/qvotaxon/ai-session-stats/main/scripts/install.ps1 | iex`, but it runs remote code you have not read, so prefer the form above. Run that way, the script's functions and variables stay in your PowerShell session afterwards (it does not change your error or progress preferences), and on older Windows PowerShell it adds TLS 1.2 to the session's security protocols.
+
+What the script verifies: the installer was built by this repository's packaging workflow on a GitHub-hosted runner, from the commit of the release you asked for, and matches its attestation. What it does not: that the code is harmless, or that the repository, its workflows or its maintainers' accounts are uncompromised; the installer is not code-signed. It does not mark the downloaded file as coming from the internet, as a browser download would. It needs `github.com`, `api.github.com`, `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, and GitHub's unauthenticated API limit of 60 requests per hour is enough for it. It refuses a release that publishes no installer bundle, so it works for releases from the first one that carries the bundle (release 1.5.0 and earlier have none); for those, and as an alternative to the script, download `SessionInsights-Setup.exe` directly or verify it by hand as described under [Verify a release](#verify-a-release).
+
+The web server starts before report history is restored and sessions are indexed. Opening
+http://127.0.0.1:5180 (or http://localhost:5180) directly, from a bookmark or in a tab you open by hand, shows
+"Open Session Insights from the Start Menu or the tray icon": open the dashboard from the
+Start Menu shortcut or the tray icon instead. After an update, tabs that are already open
+need to be reopened the same way. As with any local website, the address cannot respond
+before the server process starts listening; the installed launch paths cover that earlier
+gap with their local startup page. A source install has no Start Menu shortcut: add the tray
+icon with `scripts\install-tray.ps1` (or `scripts\update.ps1 -Tray`) and open the dashboard
+from it.
+
+## Stable updates
+
+After installing a release and registering the tray icon, the server checks GitHub for a stable update at startup and every four hours, and never more than once every 15 minutes. The tray and the browser only read its result and never ask GitHub themselves. Use **Check for updates** in the tray or under **Settings** (**Version**) to check on demand, then **Update to vX.Y.Z** to apply it. The dashboard asks you to confirm and refuses while a report or Evolve run is still going; update when it has finished. It starts the updater through a temporary scheduled task that removes itself, and reloads the page when the new version is running. If the server is not back after five minutes, the dashboard says whether it is unreachable or still on the old version, with **Try again**. The tray remembers the last release it told you about in one registry value (`LastNotifiedUpdateTag`, only a version tag) so it notifies once; uninstalling removes it. The updater downloads only assets attached to this repository's HTTPS releases, verifies the archive SHA-256 and its build provenance before extraction, and performs the file swap in a detached process. Provenance is mandatory: the updater verifies the archive with the installed `gh attestation verify` against the attestation bundle published alongside the release, and refuses the update, leaving the current install untouched, if the verifier is missing, unresponsive or cannot start, if the release has no bundle, or if the verification fails (see [Verify a release](#verify-a-release)). The previous application folder is kept as a backup; user data under `%LOCALAPPDATA%\SessionInsights` remains outside the app folder. If the new server does not pass its health check within 180 seconds, the updater restores the previous app and scheduled tasks. Update status and failures are shown in a tray balloon or dialog and recorded in `update.log`.
+
+### Preview releases
+
+To try a preview, open GitHub Releases, select it, and manually download and run `SessionInsights-Setup.exe`. It replaces any existing installation in the same folder (no side-by-side install), preserving your data. Previews are marked **Pre-release** on GitHub, are not attested, and are never offered by **Check for updates**, on either stable or preview installations. An installed preview can update through the tray to the matching stable version or a newer stable version; it will not downgrade to an older stable version. To replace a preview with an older stable version, manually run that stable release's installer.
+
+## Verify a release
+
+Stable release assets carry a signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) (Sigstore) that records the repository, commit, workflow and runner that produced each artifact, plus an attested SPDX SBOM for the archive. Verify a downloaded asset with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
+```
+
+`--repo` alone accepts any workflow in this repository. `--signer-workflow` pins the check to the packaging workflow that signs releases, and `--deny-self-hosted-runners` rejects builds from self-hosted runners. To also tie an asset to its release, add `--source-digest <commit of the release tag>` and `--source-ref refs/heads/main`.
+
+Online verification queries GitHub's attestations API and needs `gh auth login`, even for this public repository. For a check that needs no authentication, download the published `SessionInsights-win-x64.zip.sigstore.json` bundle next to the archive and pass it with `--bundle`:
+
+```sh
+gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --bundle SessionInsights-win-x64.zip.sigstore.json
+```
+
+The installer has its own published bundle, `SessionInsights-Setup.exe.sigstore.json`, and is verified the same way, again without a login:
+
+```sh
+gh attestation verify SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners --bundle SessionInsights-Setup.exe.sigstore.json
+```
+
+The earlier releases carry no installer bundle: release 1.5.0 is attested but has none, so verify it with the online form above (it needs `gh auth login`), and releases before 1.5.0 carry no attestation at the time of writing.
+
+The tray updater performs this check automatically, with the same signer-workflow and self-hosted-runner flags plus `--source-digest` set to the commit of the release tag it installs (resolved through the GitHub API; the update is refused if it cannot be resolved) and `--source-ref refs/heads/main`, where stable releases are built, after download and before installing, using the published bundle and the verifier described below. The updater also binds the verified archive to the requested release: the application version inside the archive must equal the requested release, and the requested release must be newer than the installed version, otherwise the update is not applied and nothing is replaced. The check is mandatory: the updater never falls back to the SHA-256 checksum alone. If the verifier is not installed, does not respond within two minutes, or cannot start, if the release does not publish its bundle, or if the verification fails, the update is not applied: nothing is extracted or replaced, the current installation is left untouched, the tray is restored, and the dialog says why. Previews are manual installs, are not attested and are never offered by the updater.
+
+The verifier is installed with the app: Setup places a pinned `gh` and the Sigstore trusted root in `%LOCALAPPDATA%\SessionInsights\tools`, outside the folder the updater swaps, so an update can never replace the verifier that checks it. The updater runs that `gh` by absolute path (it does not use a `gh` on `PATH`), with the pinned trusted root, so verifying the published bundle needs no login and no network access. If the pinned root rejects a bundle (it can go stale when Sigstore rotates its root), the updater retries once with the live root, which needs the network, and a failure there is fatal. After an archive has been verified and the new version is healthy, the updater replaces the installed tools with the ones in that archive.
+
+Installs that predate the tools have no verifier. Their first update after this change is started by the older updater already on the machine, which cannot verify it and accepts it on its SHA-256 checksum as before; it runs the new install script, which installs the tools, and the update after that is the first one that is verified. If an install still has no verifier (for example the tools could not be copied), the update is refused with "The provenance verifier is not installed with this copy of Session Insights" and the fix is to run the latest `SessionInsights-Setup.exe` once. If a release has not finished publishing its provenance bundle, the tray reports "The latest release is not ready for update yet. Try again later." and does not offer the update; if the update is started anyway, the updater stops with "The release is missing its application archive, SHA-256 checksum or build provenance bundle. Try again later." In both cases wait for the release to finish publishing and try again. If the installed verifier cannot be started (for example a damaged file), the update is refused with a message that says to run the latest `SessionInsights-Setup.exe` once to reinstall it. The tools include the `gh` licence (MIT, see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)).
+
+## Dashboard and MSDC harness health
+
+**Home** shows four headline figures (sessions active in the last 7 days, sessions indexed, tokens
+recorded and tool failures), the three most recently active sessions, the Claude allowance, a
+warning when the status line is changed, and a banner when a harness update is available. Each
+figure and its threshold is defined in [metrics.md](metrics.md). **Harness** (`/harness`) shows
+local installed-plugin inventories, observed harness versions, supporting sessions, and attributed
+tool/hook failure rates.
+
+Installed versions are read with `claude plugin list --json` and `copilot plugin list --json`.
+Historical evidence is separate: Claude versions are inferred from recorded startup/resume hook
+paths; Copilot versions identify individual recorded skill invocations. Missing evidence stays
+unknown, and a session can contain multiple versions. Historical evidence needs no plugin update
+or access to plugin source.
+
+Update checks are not read-only. At startup, every 4 hours, and when you select **Check for plugin
+updates**, the backend runs `plugin marketplace update msdc-plugins` for each CLI that has the MSDC
+harness installed at user scope. That command contacts the marketplace source, and the backend then
+reads the latest `msdc-harness` version from the refreshed catalog. For Claude Code this refreshes
+the CLI's own marketplace cache. For Copilot the backend uses a temporary cache that is deleted
+afterwards, so the CLI's own cache is not refreshed. `plugin update msdc-harness@msdc-plugins` runs
+only after you select that CLI's **Update `<cli>` to `<version>`** button, and the new version is then
+verified with `plugin list --json`. Only user-scoped installations are touched: if a CLI also has a
+project, local or managed installation, checks and updates are refused for that CLI.
+
+Comparisons keep providers and recorded CLI versions separate. They describe session health,
+not proof that the harness caused a failure; project, task, and model differences still matter.
+Attribution coverage and supporting sessions remain visible. Lifetime token totals are never
+assigned to a harness version. Claude subscription limits are shown only when provided by
+Claude Code's local status line; they are never estimated from session tokens.
+
+This feature makes no model calls and sends no telemetry; update checks do contact the plugin
+marketplace. It retains only allowlisted version evidence and metrics, not raw hook output or
+installation paths. See
+[api-contract.md](api-contract.md) for attribution rules and supported CLI metadata shapes.
+
+The dashboard's Claude allowance card reads the 5-hour and 7-day subscription limits from
+Claude Code's status-line input. To enable it, add a `statusLine` command to
+`%USERPROFILE%\.claude\settings.json` (merge it with existing settings):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\YOUR_NAME\\AppData\\Local\\SessionInsights\\app\\claude-statusline.ps1\""
+  }
+}
+```
+
+Replace `YOUR_NAME` with the Windows account folder name and restart Claude Code. If
+`CLAUDE_CONFIG_DIR` is set, add the setting to that directory's `settings.json` instead.
+The script saves only the current limit percentages, reset times, and update time under
+`%LOCALAPPDATA%\SessionInsights`; the dashboard refreshes every 15 seconds and marks data
+older than 15 minutes as stale. Limits appear when Claude Code supplies them (typically
+after a response). This does not read Claude credentials or expose API-credit balances.
+
+An installed copy also checks, at startup and when the dashboard asks, that `claude-statusline.ps1`
+still matches the release and that the `statusLine` in your own Claude Code `settings.json` is exactly the
+command above. If not, Home shows a warning that says what differs. Only the `statusLine` key is read;
+nothing from the file is stored, logged or sent. In **Settings**, an installed copy can also add, after you
+confirm the exact rules, `Edit` deny rules to that file so Claude Code's file tools cannot edit the app
+folder, the tools folder or the settings file (only `permissions.deny` is touched, the rules can be removed
+again, and no backup copy of the file is made). The rule on the settings file also blocks Claude Code's own
+edits of that file, for example from `/statusline`. They are not a security boundary for shell commands, and
+they are not offered when one of the folders or the file is, or sits under, a junction or symbolic link,
+because Claude Code applies deny rules through links on macOS and Linux only. Uninstalling Session Insights
+removes exactly these rules from your settings file again, and leaves everything else in it. If it cannot,
+for example because the file is not valid JSON at that moment, a message after the uninstall tells you to
+remove them yourself with `/permissions` in Claude Code.
+
+### For administrators: pin the status line with Claude Code managed settings
+
+Claude Code runs `claude-statusline.ps1` from the per-user install folder on every status line update, and
+any process of the same user can change that script or the `statusLine` setting. This is defence in
+depth, not a vulnerability fix: same-user compromise is out of scope (see [SECURITY.md](../SECURITY.md)). An
+administrator can raise the bar with Claude Code managed settings, which a user cannot override.
+
+- **Where.** A file `C:\Program Files\ClaudeCode\managed-settings.json`, or the registry value `Settings`
+  (a `REG_SZ` holding the same JSON) under `HKLM\SOFTWARE\Policies\ClaudeCode`, for example deployed with
+  Intune or Group Policy. Writing either needs local administrator rights, so the user's own account cannot change it.
+- **The first managed source wins.** By default Claude Code uses the first source that sets a policy key
+  and skips the rest, in this order: server-managed settings from claude.ai, then the HKLM registry policy,
+  then `managed-settings.json`. So an HKLM policy takes precedence over the file; put the keys in the
+  source that wins, or Claude Code will not read them from the other.
+- **A managed `statusLine` wins on its own.** Managed settings sit above every other level, so a `statusLine`
+  set there overrides the one in the user's `settings.json` and in project settings.
+- **`allowManagedHooksOnly` goes further, and has a price.** It narrows `statusLine` (and `fileSuggestion`) to
+  managed settings, but it also blocks every user, project, local and plugin hook. Turn it on only if you
+  accept losing those hooks, for example the MSDC harness hooks that users install as plugins.
+- **Deny rules.** `permissions.deny` lists merge across levels, so a managed list stays in force next to the
+  user's own. Use `Edit(...)` rules: a `Write(...)` rule never matches. On Windows a path is normalised to
+  POSIX form (`C:\Users\x` becomes `/c/Users/x`) and an absolute rule starts with `//`. These rules stop
+  Claude Code's file tools only. They are not a security boundary for shell commands.
+
+Example `managed-settings.json` for one user (replace `YOUR_NAME`; the paths are per user, so deploy one
+file per user or generate it per machine):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\YOUR_NAME\\AppData\\Local\\SessionInsights\\app\\claude-statusline.ps1\""
+  },
+  "permissions": {
+    "deny": [
+      "Edit(//c/Users/YOUR_NAME/AppData/Local/SessionInsights/app/**)",
+      "Edit(//c/Users/YOUR_NAME/AppData/Local/SessionInsights/tools/**)",
+      "Edit(//c/Users/YOUR_NAME/.claude/settings.json)"
+    ]
+  }
+}
+```
+
+The dashboard's status line check reads only the user's own `settings.json`. With a managed `statusLine`
+and none in the user's file it shows "Claude Code's status line is not set up" once the allowance has
+worked; that warning can be ignored. An invalid managed file stops Claude Code from starting, so test it on
+one machine first and run `/status` in Claude Code to see which source applies.
+
+Sources (Claude Code documentation, read 2026-12-12):
+[managed settings](https://code.claude.com/docs/en/managed-settings.md),
+[settings](https://code.claude.com/docs/en/settings.md),
+[hooks](https://code.claude.com/docs/en/hooks.md),
+[status line](https://code.claude.com/docs/en/statusline.md) and
+[permissions](https://code.claude.com/docs/en/permissions.md).
+
+## Evolve: find skill opportunities
+
+Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions recorded in the
+same project folder. Optional start and end times filter individual requests, so a resumed
+session can contribute requests even if it started before the range.
+
+Evolve finds recurring patterns in actual requests and asks the selected, locally installed
+Claude Code or GitHub Copilot CLI to draft reusable skill instructions. Analysis does not run
+until you explicitly consent. The selected CLI may send those requests to the AI provider it is
+configured to use, which Session Insights does not check; Session Insights itself does not call an AI web API. Requests are held in memory for
+local analysis and are not returned as such by the Session Insights API, but the session titles it returns
+as evidence can contain the first message of an untitled session. The CLI may retain its own
+session history. Evolve does not create or install skill files.
+
+## Troubleshooting
+
+- **Nothing opens after an install or update.** The first start can take up to three minutes. Open Session Insights once from the Start Menu or the tray icon and wait; every extra click opens one more tab.
+- **"Open Session Insights from the Start Menu or the tray icon".** The dashboard was opened from a bookmark or a hand-typed address. Do what it says: the launchers hand the dashboard its access token.
+- **"Session Insights was copied but could not be registered to start at logon".** Run `SessionInsights-Setup.exe` again.
+- **An update is refused.** The tray or the dashboard says why. If it says the verifier is missing or cannot start, run the latest `SessionInsights-Setup.exe` once. If the release is not ready yet, try again later. See [verify a release](#verify-a-release).
+- **The Claude allowance stays empty, or Home warns about the status line.** Check the `statusLine` command from the [README](../README.md#set-up-the-claude-allowance).
+
+### Changelog
+
+Open **Changelog** from **Settings** or the command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>), or choose **Open changelog** from the tray context menu. The in-app `/changelog` page bundles the repository's `CHANGELOG.md` at build time, so release history is available offline and matches the installed build. It does not fetch newer release notes from GitHub; updating the app updates the bundled history.
+
+### Application log
+
+Open **Settings** and choose **Application log**, or find it in the command palette, to view the latest backend log file. Use **Refresh** after reproducing an issue and **Copy log** to copy the displayed diagnostics. The viewer shows at most the last 256 KiB of the latest `session-insights-*.log` file under `%LOCALAPPDATA%\SessionInsights\logs` (or the configured data root); older logs remain on disk. Logs can include local paths and session identifiers, so review them before sharing.
+
+If GitHub's unauthenticated API rate limit is reached, wait for it to reset before checking again; the 15-minute minimum between checks keeps this rare. This does not make the locally installed version unavailable. On older releases, dismiss all update error dialogs before retrying: those dialogs can keep the update lock held even after rollback has finished.

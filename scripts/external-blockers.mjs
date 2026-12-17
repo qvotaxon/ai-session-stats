@@ -8,6 +8,9 @@
 //                   `matchable`, which the agent job's `if` reads: no Watch-for line or no new release, no agent run.
 //   apply-watch     Runs as a custom safe-output job after the agent. Re-checks every match the agent reports and only then
 //                   acts on it. The agent never writes.
+//   report-rejected Runs as the read-only job `watch_rejected` after the agent, whether or not the watch-match job runs. Counts
+//                   the reported items the safe-output validation rejected and writes the number to the step summary, a
+//                   warning and a small result file. It never fails the run and never writes to an issue (#485).
 //
 // Dry run (resolveDryRun): both apply modes run every check but make none of the four writes (remove blocked:external,
 // remove status:blocked, comment, close); the result JSON and the step summary list what each would do. A manual run
@@ -31,6 +34,30 @@ export const LABEL_EXTERNAL = 'blocked:external';
 export const LABEL_BLOCKED = 'status:blocked';
 export const RELEASE_REPOS = Object.freeze(['anthropics/claude-code', 'github/copilot-cli']);
 export const MAX_CLOSURES_PER_RUN = 1;
+// Every reason text the result files carry. The weekly planning run maps these texts to labels (issue-planning.mjs imports
+// this object), so a reason is written here once and a text that differs can no longer fall through to "other".
+export const REASON = Object.freeze({
+  heldByHand: `${LABEL_EXTERNAL} was changed by hand after the workflow acted`,
+  foreignBlocker: 'a native blocker in another repository is not completed',
+  closureLimit: 'closure limit reached',
+  upstreamUnreadable: 'an upstream item was closed without being completed or merged, or could not be read',
+  noReleaseLink: 'no valid release link',
+  releaseNotCollected: 'the release is not one of the releases collected in this run',
+  releaseUnreadable: 'the release could not be read',
+  possibleMatch: 'possible match, not verified as certain',
+  invalidIssueNumber: 'the issue number is not a positive whole number',
+  duplicateMatch: 'another match for this issue was already handled in this run',
+  notEligible: `not an open issue of the owner labelled ${LABEL_EXTERNAL}`,
+});
+export const DETECTION_REASON_PREFIX = 'threat detection concluded';
+// The most blockers the listing returns (one page, no paging). The agent reports at most one match per blocker, so the
+// safe-output job `watch-match` accepts that many items: `max` in .github/workflows/issue-external-blockers.md must equal
+// this number (a test compares both and the compiled lock). Writes are NOT limited by it: every `certain` match that
+// passes the checks resolves its issue (removes blocked:external, and status:blocked when no other blocker remains, and
+// posts a comment), with no per-run cap, so one run can make one write set per watched blocker, at most this many.
+// Only the closure of a "Close when unblocked: yes" tracker is capped, by MAX_CLOSURES_PER_RUN.
+export const BLOCKER_LIST_LIMIT = 100;
+export const MAX_WATCH_MATCHES = BLOCKER_LIST_LIMIT;
 const MAX_RELEASE_BODY = 4000;
 // The fields collectReleases reads, with the body cut at the same length it applies again below.
 const RELEASE_FIELDS_JQ = `[.[] | {tag_name, html_url, published_at, draft, body: ((.body // "") | .[0:${MAX_RELEASE_BODY}])}]`;
@@ -184,7 +211,7 @@ export function ghApi(path, { method = 'GET', fields = {}, jq } = {}) {
 }
 
 function listOwnerBlockers(api, repo, owner) {
-  const issues = api(`repos/${repo}/issues?state=open&labels=${encodeURIComponent(LABEL_EXTERNAL)}&creator=${encodeURIComponent(owner)}&per_page=100`);
+  const issues = api(`repos/${repo}/issues?state=open&labels=${encodeURIComponent(LABEL_EXTERNAL)}&creator=${encodeURIComponent(owner)}&per_page=${BLOCKER_LIST_LIMIT}`);
   return (issues ?? []).filter((i) => isEligible(i, owner));
 }
 
@@ -240,12 +267,12 @@ export function resolveDryRun({ eventName, inputDryRun, varDryRun }) {
 // `would`. This is the one gate for apply-upstream and apply-watch.
 export function resolveIssue(api, repo, issue, owner, evidence, runUrl, budget, dryRun = true) {
   const held = readHeld(api, repo, issue, owner);
-  if (held.has(LABEL_EXTERNAL)) return { done: false, held: true, reason: `${LABEL_EXTERNAL} was changed by hand after the workflow acted` };
+  if (held.has(LABEL_EXTERNAL)) return { done: false, held: true, reason: REASON.heldByHand };
   if (openForeignBlocker(nativeBlockers(api, repo, issue), repo)) {
-    return { done: false, reason: 'a native blocker in another repository is not completed' };
+    return { done: false, reason: REASON.foreignBlocker };
   }
   const tracker = closeWhenUnblocked(issue.body);
-  if (tracker && budget.closures < 1) return { done: false, reason: 'closure limit reached' };
+  if (tracker && budget.closures < 1) return { done: false, reason: REASON.closureLimit };
   const would = [`remove ${LABEL_EXTERNAL}`];
   const write = (path, options) => {
     if (!dryRun) api(path, options);
@@ -280,7 +307,7 @@ export function applyUpstream({ api, repo, owner, runUrl, closures = MAX_CLOSURE
       const link = (u) => `https://github.com/${u.repo}/issues/${u.number}`;
       const odd = states.filter((s) => s.status === 'check');
       if (odd.length > 0) {
-        result.check.push({ issue: issue.number, reason: 'an upstream item was closed without being completed or merged, or could not be read', items: odd.map(link) });
+        result.check.push({ issue: issue.number, reason: REASON.upstreamUnreadable, items: odd.map(link) });
         continue;
       }
       if (states.some((s) => s.status === 'open') || watch.length > 0) {
@@ -370,35 +397,49 @@ export function collectedWindow(collectedPath) {
 // release page of a watched repository AND one of the releases collected in this run (the window); the quote is whole
 // lines of that release's notes and not trivially short; the agent says `certain`; the issue has exactly one Watch-for
 // line and no unresolved upstream item. Whether the quote really shows the capability is the agent's judgment and is not
-// checked. Anything that fails a check is a "please check" entry.
+// checked. Anything that fails a check is a "please check" entry. An item that never reaches the checks (an issue number that
+// is not a positive whole number, a second match for an issue already handled, an issue that fails the gates) is listed in
+// `skipped` with the script's reason, so no match disappears unseen (#485).
 export function applyWatch({ api, repo, owner, runUrl, items, window = [], closures = MAX_CLOSURES_PER_RUN, dryRun = true }) {
   const budget = { closures };
-  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], held: [], failed: [] };
+  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], held: [], failed: [], skipped: [] };
   const handled = new Set();
   for (const item of items) {
     const number = Number(item.issue_number);
-    if (!Number.isInteger(number) || number < 1 || handled.has(number)) continue;
+    // A skipped entry holds the script's own reason and an issue number, never agent text: the number is null when the
+    // agent's value was not a positive whole number, so that value is not repeated.
+    if (!Number.isInteger(number) || number < 1) {
+      result.skipped.push({ issue: null, reason: REASON.invalidIssueNumber });
+      continue;
+    }
+    if (handled.has(number)) {
+      result.skipped.push({ issue: number, reason: REASON.duplicateMatch });
+      continue;
+    }
     handled.add(number);
     try {
       const issue = api(`repos/${repo}/issues/${number}`);
-      if (!isEligible(issue, owner)) continue;
+      if (!isEligible(issue, owner)) {
+        result.skipped.push({ issue: number, reason: REASON.notEligible });
+        continue;
+      }
       const release = parseReleaseUrl(item.release_url);
       const quote = String(item.quote ?? '').trim();
       const why = String(item.explanation ?? '').trim().slice(0, 500);
       const checkEntry = (reason) => ({ issue: number, release_url: release ? item.release_url : null, reason, agent_explanation: why });
       if (!release) {
-        result.check.push(checkEntry('no valid release link'));
+        result.check.push(checkEntry(REASON.noReleaseLink));
         continue;
       }
       if (!window.some((w) => w.repo === release.repo && w.tag === release.tag)) {
-        result.check.push(checkEntry('the release is not one of the releases collected in this run'));
+        result.check.push(checkEntry(REASON.releaseNotCollected));
         continue;
       }
       let notes;
       try {
         notes = api(`repos/${release.repo}/releases/tags/${encodeURIComponent(release.tag)}`);
       } catch {
-        result.check.push(checkEntry('the release could not be read'));
+        result.check.push(checkEntry(REASON.releaseUnreadable));
         continue;
       }
       const { upstream, watch } = parseBlockers(issue.body, repo);
@@ -408,7 +449,7 @@ export function applyWatch({ api, repo, owner, runUrl, items, window = [], closu
         watch.length === 1 &&
         upstreamStates(api, upstream).every((u) => u.status === 'resolved');
       if (!certain) {
-        result.check.push(checkEntry('possible match, not verified as certain'));
+        result.check.push(checkEntry(REASON.possibleMatch));
         continue;
       }
       const evidence = [`Watched capability: ${sanitizeQuote(watch[0])}`, `Release: ${item.release_url}`, 'Quoted from the release notes:', ...splitLines(quote).map((l) => `> ${sanitizeQuote(l)}`)];
@@ -483,14 +524,64 @@ function setOutput(env, name, value) {
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${name}=${value}\n`);
 }
 
+// applyUpstream records a waiting issue without a reason when an upstream item is still open or a Watch-for line applies.
+const WAITING_REASON = 'an upstream item is still open, or the issue has a Watch-for line';
+
 // Step summary: what the run did, or in a dry run what it would do. Numbers and the words "would ..." only.
-function writeSummary(env, heading, dryRun, result) {
+export function writeSummary(env, heading, dryRun, result) {
   if (!env.GITHUB_STEP_SUMMARY) return;
   const lines = [`## ${heading}${dryRun ? ' (dry run: nothing was written)' : ''}`];
   for (const r of result.wouldResolve ?? []) lines.push(`- #${r.issue}: would ${r.would.join(', ')}`);
   for (const r of result.resolved) lines.push(`- #${r.issue}: resolved${r.closed ? ' and closed' : ''}`);
   if (result.resolved.length + (result.wouldResolve?.length ?? 0) === 0) lines.push('- nothing to resolve');
+  // The entries that need a human look: issue number and the script's own reason, never text the agent wrote.
+  const reason = (r) => (r.reason ? ` (${sanitizeQuote(r.reason, 200)})` : '');
+  for (const r of result.check ?? []) lines.push(`- #${r.issue}: please check${reason(r)}`);
+  for (const r of result.waiting ?? []) lines.push(`- #${r.issue}: waiting (${sanitizeQuote(r.reason ?? WAITING_REASON, 200)})`);
+  for (const r of result.held ?? []) lines.push(`- #${r.issue}: held${reason(r)}`);
+  for (const r of result.failed ?? []) lines.push(`- #${r.issue}: failed (${sanitizeQuote(r.error, 200)})`);
+  for (const r of result.skipped ?? []) lines.push(`- ${r.issue === null ? '' : `#${r.issue}: `}skipped${reason(r)}`);
+  if (result.rejected > 0) lines.push(`- ${result.rejected} reported item(s) were rejected by the safe-output validation before this job; see agent_output.json in the agent artifact`);
   appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+}
+
+// The safe-output layer drops an item that fails its validation (for example one over the `max` of the job) before this
+// script sees it, and records one entry in `errors` of the agent output. Only the number is kept: the text can quote what
+// the agent wrote.
+export function rejectedCount(agentOutput) {
+  return Array.isArray(agentOutput?.errors) ? agentOutput.errors.length : 0;
+}
+
+// The stricter count of the report-rejected mode (#485). It runs in every week the agent ran and the detection verdict was
+// clean, also when ingestion produced nothing, so only an `errors` array counts as a count: a missing file, invalid JSON, a
+// missing `errors` key (the placeholder written when ingestion failed) or a non-array gives null, never 0. rejectedCount
+// stays as it is: apply-watch runs only when an accepted watch_match exists, so ingestion ran.
+export function rejectedReport(agentOutputPath) {
+  try {
+    const errors = JSON.parse(readFileSync(agentOutputPath, 'utf8'))?.errors;
+    return Array.isArray(errors) ? { rejected: errors.length, readable: true } : { rejected: null, readable: false };
+  } catch {
+    return { rejected: null, readable: false };
+  }
+}
+
+// Read-only job `watch_rejected`: shows, in the step summary and as one warning, how many reported items the safe-output
+// validation rejected, also when none passed and the watch-match job did not run. Exits 0 for every count (the run stays
+// green, #467). Only the number is used: the error texts can quote what the agent wrote and never leave agent_output.json.
+function reportRejected(env, out) {
+  const report = rejectedReport(env.GH_AW_AGENT_OUTPUT);
+  writeJson(out, report);
+  const heading = '## External blockers: items rejected by the safe-output validation';
+  if (!report.readable) {
+    const text = 'the agent output could not be read, so the number of rejected items is unknown';
+    console.log(`::warning title=External blockers::${text}`);
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${heading}\n- ${text}\n`);
+    return 0;
+  }
+  const text = `${report.rejected} reported item(s) were rejected by the safe-output validation; see agent_output.json in the agent artifact`;
+  if (report.rejected > 0) console.log(`::warning title=External blockers::${text}`);
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${heading}\n- ${text}\n`);
+  return 0;
 }
 
 // Returns the process exit code. `env` and `api` are injectable so a test drives every mode without the network.
@@ -507,6 +598,7 @@ export function main(mode, env = process.env, api = ghApi) {
     setOutput(env, 'matchable', isMatchable(data) ? 'true' : 'false');
     return 0;
   }
+  if (mode === 'report-rejected') return reportRejected(env, out);
   const dryRun = resolveDryRun({ eventName: env.EVENT_NAME, inputDryRun: env.INPUT_DRY_RUN, varDryRun: env.VAR_DRY_RUN });
   if (mode === 'apply-upstream') {
     const result = applyUpstream({ api, repo, owner, runUrl, dryRun });
@@ -523,11 +615,13 @@ export function main(mode, env = process.env, api = ghApi) {
     // verdict `success` is clean; anything else (warning, failure, skipped, empty, unset) writes nothing.
     const verdict = String(env.GH_AW_DETECTION_CONCLUSION ?? '').trim();
     if (verdict !== 'success') {
-      const refused = { dryRun, resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `threat detection concluded "${verdict}", not "success": nothing was written` })), held: [], failed: [] };
+      const refused = { dryRun, resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `${DETECTION_REASON_PREFIX} "${verdict}", not "success": nothing was written` })), held: [], failed: [], skipped: [], rejected: rejectedCount(raw) };
       writeJson(out, refused);
+      writeSummary(env, 'External blockers: Watch-for matches', dryRun, refused);
       return 1;
     }
     const result = applyWatch({ api, repo, owner, runUrl, items, window: collectedWindow(env.BLOCKERS_COLLECTED), closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT), dryRun });
+    result.rejected = rejectedCount(raw);
     writeJson(out, result);
     writeSummary(env, 'External blockers: Watch-for matches', dryRun, result);
     return result.failed.length > 0 ? 1 : 0;

@@ -12,6 +12,7 @@ using SessionInsights.Infrastructure.Reports;
 using SessionInsights.Infrastructure.Security;
 using SessionInsights.Infrastructure.Sessions;
 using SessionInsights.Infrastructure.Terminals;
+using SessionInsights.Infrastructure.Updates;
 
 namespace SessionInsights.Infrastructure;
 
@@ -36,6 +37,17 @@ public static class DependencyInjection
         services.AddSingleton<HarnessUpdates>();
         services.AddSingleton<IHarnessUpdates>(sp => sp.GetRequiredService<HarnessUpdates>());
         services.AddHostedService(sp => sp.GetRequiredService<HarnessUpdates>());
+        services.AddHttpClient(AppUpdates.ClientName, client =>
+        {
+            client.BaseAddress = new Uri("https://api.github.com/");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SessionInsightsServer");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddSingleton<IUpdateStartGate, UpdateStartGate>();
+        services.AddSingleton<IAppUpdateStarter, AppUpdateStarter>();
+        services.AddSingleton<AppUpdates>();
+        services.AddSingleton<IAppUpdates>(sp => sp.GetRequiredService<AppUpdates>());
+        services.AddHostedService(sp => sp.GetRequiredService<AppUpdates>());
         services.AddSingleton<IClaudeAllowanceReader, ClaudeAllowanceReader>();
         services.AddSingleton<IInstallLayout>(sp =>
             new InstallLayout(sp.GetRequiredService<IFileSystem>(), sp.GetRequiredService<IOptions<SessionInsightsOptions>>(), AppContext.BaseDirectory));

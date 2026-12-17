@@ -72,6 +72,20 @@ liveness check, not an initialization check.
 ### GET /version
 `200 {"version":"1.2.3"}` (the installed application version, without a `v` prefix or build metadata). Preview installs return the upcoming version with a `-preview` suffix, for example `1.2.3-preview`.
 
+### GET /update-status and POST /update-status/check
+Anonymous endpoints for the tray ([ADR-0024](adr/0024-check-for-updates-in-the-server-and-start-them-from-the-dashboard-or-the-tray.md)).
+They sit outside `/api`, so they need no token, and the Host and Origin checks apply: a wrong Host, a foreign `Origin`
+and `Origin: null` get `403`. Responses carry `Cache-Control: no-store`. There is no CORS: a preflight gets no
+`Access-Control-*` header.
+
+- `GET /update-status` returns `200 {"currentVersion","latestVersion","latestTag","available","error"}`. `error` is a
+  fixed code: `none`, `not-checked`, `rate-limited`, `not-ready`, `unreachable`, `invalid-release` or `source-install`.
+  It returns no check time, token, session data, path or response text, and has no side effects: it never asks GitHub.
+- `POST /update-status/check` needs the header `X-Session-Insights-Client: tray` (else `400`) and no body (a body gives
+  `400`; a missing or zero `Content-Length` is accepted, and no content type is needed). It runs a live check and
+  returns the same fields plus `fresh`, still without a check time. It never causes a GitHub call within 15 minutes of
+  the last completed attempt; then `fresh` is `false`. On a source install it makes no GitHub call.
+
 ### GET /api/v1/sessions
 Query: `page` (default 1), `pageSize` (default 25, max 100), `source` (`copilot`|`claude`, optional), `search` (matches title/project/id, optional), `sort` (`lastActivityAt`|`startedAt`|`totalTokens`|`toolCallCount`|`durationSeconds`, default `lastActivityAt`, so a continued old session moves to the top), `direction` (`asc`|`desc`, default `desc`).
 
@@ -323,6 +337,27 @@ registered catalog from a temporary CLI cache (or the registered local directory
 harness entry's version, falling back to the plugin manifest for a plugin bundled with the
 marketplace. Checking does not install or update the plugin.
 
+### Application update ([ADR-0024](adr/0024-check-for-updates-in-the-server-and-start-them-from-the-dashboard-or-the-tray.md))
+- `GET /api/v1/app/update` returns the server's last result: `currentVersion`, `latestVersion`, `latestTag`,
+  `available`, `error`, `checkedAt` and `canUpdate`. `Cache-Control: no-store`. It makes no GitHub call.
+- `POST /api/v1/app/update/check` runs a live check and returns the same fields plus `fresh`. The server is the only
+  component that asks GitHub: at startup, every four hours and on this request. No GitHub call happens within 15
+  minutes of the last completed attempt, whoever asks; then `fresh` is `false` and the existing result comes back.
+  Callers that arrive while a check runs share it.
+- `POST /api/v1/app/update` with `{ "tag": "vX.Y.Z" }` starts the verified update and returns 202. The tag is the only
+  input and must be the available tag; the install path and the port come from the server. 400 when the tag is not a
+  stable release tag. 409, each with a fixed `detail`: a source install ("This installation cannot update itself.
+  Install a release build first."), nothing available or another tag ("The available update changed. Check again."),
+  a start already running ("An update is already starting."), or an active report or Evolve run ("A report or Evolve
+  run is still running. Update when it has finished."). 422 when the task did not start ("Could not start the update
+  (Task Scheduler refused it). Nothing was changed."); nothing was changed then. After a 202, new report and Evolve
+  runs get 409 with `"code": "update_starting"` until the server stops, the start fails, or 10 minutes pass.
+
+`latestVersion`, `latestTag` and `available` are those of the last good check. `error` is the outcome of the last
+attempt, a fixed code without a path or response body: `none`, `not-checked`, `rate-limited`, `not-ready`,
+`unreachable`, `invalid-release` or `source-install`. `canUpdate` is `false` on a source install, which makes no
+GitHub request at all.
+
 ### Reports
 ReportRun:
 ```json
@@ -331,7 +366,7 @@ ReportRun:
   "cli":"copilot|claude","forked":false,"forkedSessionId":"string|null",
   "startedAt":"iso","finishedAt":"iso|null","durationMs":0,"exitCode":0,"error":"string|null" }
 ```
-- `POST /api/v1/sessions/{id}/reports` → `202` ReportRun (new version). `409` if a run for that session is already queued/running. Prompt is fixed server-side: `Give me a session report in markdown format`.
+- `POST /api/v1/sessions/{id}/reports` → `202` ReportRun (new version). `409` with ProblemDetails `"code": "report_running"` if a run for that session is already queued/running, and `409` with `"code": "update_starting"` ("An update is starting. Try again in a few minutes.") while an update is starting; evolve analysis answers the same `update_starting` 409. Prompt is fixed server-side: `Give me a session report in markdown format`.
 - `GET /api/v1/sessions/{id}/reports` → `200 [ReportRun]`, newest first.
 - `GET /api/v1/sessions/{id}/reports/{runId}` → `200 ReportRun`.
 - `GET /api/v1/sessions/{id}/reports/{runId}/content` → `200 text/markdown` (404 until succeeded).

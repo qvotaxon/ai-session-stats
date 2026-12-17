@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DRY_RUN_ARTIFACT } from './external-blockers.mjs';
+import { DETECTION_REASON_PREFIX, DRY_RUN_ARTIFACT, REASON } from './external-blockers.mjs';
 import { ghApi as dependenciesApi } from './issue-dependencies.mjs';
 import { prReferencesIssue } from './issue-housekeeping.mjs';
 import { MARKER, agentReadyCandidate, backlogProjectUrl, eligibleForProject, missingSections, planProjectFields, resolveDryRun, sanitizeText } from './issue-triage.mjs';
@@ -432,12 +432,23 @@ export function upstreamStatus(run, { dryRun = false, dryRuns = 0, unreadable = 
 }
 
 // The watch artifact exists only when the external-blockers `agent` job ran. jobs: the run's jobs (name, conclusion).
-export function watchState({ jobs, watchAvailable }) {
-  const agent = (jobs ?? []).find((job) => job.name === 'agent');
+// When the agent ran but the watch artifact is missing, `watch_match` was skipped: nothing it could use was accepted. That
+// reads "no watch match reported", except in two cases that stay "not available" (#485, owner decision):
+//   - the detection job did not conclude success: `watch_match` is then skipped by its own gate, whatever the agent reported;
+//   - the rejected report is present but has no readable count: the agent output could not be read, so nothing was validated.
+// A missing report (the watch_rejected job was skipped) is not a reason: the line is then given without a count.
+// rejectedReport: the parsed external-blockers-rejected artifact, or null.
+export function watchState({ jobs, watchAvailable, rejectedReport = null }) {
+  const job = (name) => (jobs ?? []).find((entry) => entry.name === name);
+  const agent = job('agent');
   if (!agent) return 'not available';
   if (agent.conclusion === 'skipped') return 'no watch matches to check this week';
-  return watchAvailable ? 'available' : 'not available';
+  if (watchAvailable) return 'available';
+  const reportReadable = rejectedReport == null || (rejectedReport.readable === true && isCount(rejectedReport.rejected));
+  return job('watch_match')?.conclusion === 'skipped' && job('detection')?.conclusion === 'success' && reportReadable ? 'no watch match reported' : 'not available';
 }
+
+const isCount = (value) => Number.isInteger(value) && value >= 0;
 
 export const cap = (items, max = MAX_PER_CATEGORY) => ({ items: items.slice(0, max), more: Math.max(0, items.length - max) });
 export const oneLine = (text) => String(text ?? '').replace(/[\r\n\t]+/g, ' ');
@@ -450,19 +461,50 @@ const HOUSEKEEPING_REASONS = Object.freeze({
   'status:in-progress together with status:blocked': 'in progress with blocked',
   'status:blocked, but no open issue is named under Depends on': 'blocked without an open dependency',
 });
+// Keyed by the reason texts external-blockers.mjs writes (REASON), so a text cannot drift from its label.
 const EXTERNAL_REASONS = Object.freeze({
-  'an upstream item was closed without being completed or merged, or could not be read': 'upstream item closed without completion or unreadable',
-  'no valid release link': 'no valid release link',
-  'the release is not one of the releases collected in this run': 'release not collected in this run',
-  'the release could not be read': 'release unreadable',
-  'possible match, not verified as certain': 'possible match, not verified',
-  'a native blocker in another repository is not completed': 'blocker in another repository not completed',
-  'closure limit reached': 'closure limit reached',
-  '`blocked:external` was changed by hand after the workflow acted': 'label changed by hand',
+  [REASON.upstreamUnreadable]: 'upstream item closed without completion or unreadable',
+  [REASON.noReleaseLink]: 'no valid release link',
+  [REASON.releaseNotCollected]: 'release not collected in this run',
+  [REASON.releaseUnreadable]: 'release unreadable',
+  [REASON.possibleMatch]: 'possible match, not verified',
+  [REASON.foreignBlocker]: 'blocker in another repository not completed',
+  [REASON.closureLimit]: 'closure limit reached',
+  [REASON.heldByHand]: 'label changed by hand',
+  [REASON.invalidIssueNumber]: 'invalid issue number',
+  [REASON.duplicateMatch]: 'duplicate match',
+  [REASON.notEligible]: 'not eligible',
 });
-const DETECTION_PREFIX = 'threat detection concluded';
+const DETECTION_PREFIX = DETECTION_REASON_PREFIX;
 const labelFor = (map, reason) => (Object.hasOwn(map, String(reason)) ? map[String(reason)] : 'other');
-const externalReason = (reason) => (String(reason ?? '').startsWith(DETECTION_PREFIX) ? 'detection not clean' : labelFor(EXTERNAL_REASONS, reason));
+export const externalReason = (reason) => (String(reason ?? '').startsWith(DETECTION_PREFIX) ? 'detection not clean' : labelFor(EXTERNAL_REASONS, reason));
+
+// The two counts of the watch line (#485). Rejected comes from one source: the rejected report when it holds a readable
+// count, else the watch artifact; the two are never added. Skipped entries are only counted, by the label of the script's
+// own reason (unknown text: other). Their issue numbers never pass through issueEntry, so `dropped` does not change.
+export function watchCounts({ watch, rejectedReport }) {
+  const fromReport = rejectedReport?.readable === true && isCount(rejectedReport.rejected) ? rejectedReport.rejected : null;
+  const rejected = fromReport ?? (isCount(watch?.rejected) ? watch.rejected : null);
+  const byLabel = {};
+  const entries = Array.isArray(watch?.skipped) ? watch.skipped : [];
+  for (const entry of entries) {
+    const label = labelFor(EXTERNAL_REASONS, entry?.reason);
+    byLabel[label] = (byLabel[label] ?? 0) + 1;
+  }
+  return { rejected, skipped: { total: entries.length, byLabel } };
+}
+
+// The watch line of the upstream section: the state, plus the counts when they are above 0. Both counts at 0 leave the
+// line exactly as the state. Only integers and fixed labels are printed, so the suffix is one safe line.
+export function watchLine({ jobs, watch, rejectedReport }) {
+  const state = watchState({ jobs, watchAvailable: watch != null, rejectedReport });
+  if (state !== 'available' && state !== 'no watch match reported') return state;
+  const { rejected, skipped } = watchCounts({ watch, rejectedReport });
+  const parts = Object.entries(skipped.byLabel)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([label, count]) => `${label} ${count}`);
+  return `${state}${rejected > 0 ? `, rejected by validation: ${rejected}` : ''}${skipped.total > 0 ? `, skipped: ${skipped.total} (${parts.join('; ')})` : ''}`;
+}
 
 // Findings of the week's housekeeping and external-blockers runs. From an artifact only issue numbers and fixed
 // reasons are read (plus branch names, sanitised). Every number must be an open issue of the owner (gate 1) in the
@@ -1462,6 +1504,7 @@ export async function collect({ env, outDir, now = new Date(), api }) {
   const housekeepingActions = artifact(housekeepingRun, 'issue-housekeeping-actions', 'actions.json');
   const upstream = artifact(externalRun, 'external-blockers-upstream', 'external-blockers-upstream.json');
   const watch = artifact(externalRun, 'external-blockers-watch', 'external-blockers-watch.json');
+  const rejectedReport = artifact(externalRun, 'external-blockers-rejected', 'external-blockers-rejected.json');
   // A failed jobs call reads like a missing artifact: the watch line says "not available", the run goes on.
   let jobs = null;
   if (externalRun) {
@@ -1494,7 +1537,7 @@ export async function collect({ env, outDir, now = new Date(), api }) {
     upstream: {
       housekeeping: upstreamStatus(housekeepingRun, { dryRun: housekeepingReport?.dryRun === true }),
       externalBlockers: upstreamStatus(externalRun, { dryRun: upstream?.dryRun === true, dryRuns: externalDryRuns, unreadable: externalUnreadable }),
-      watch: externalRun ? watchState({ jobs, watchAvailable: watch != null }) : 'not available',
+      watch: externalRun ? watchLine({ jobs, watch, rejectedReport }) : 'not available',
     },
   };
   writeFileSync(join(outDir, 'model.json'), JSON.stringify(serializeCollected({ window, model, prs, facts })));

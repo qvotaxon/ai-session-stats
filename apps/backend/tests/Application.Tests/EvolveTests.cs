@@ -25,7 +25,7 @@ public sealed class EvolveTests
         var b = Make("/a/demo/", SessionSource.Claude);
         var unrelated = Make("/b/demo", SessionSource.Copilot);
         index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>([a, b, unrelated]));
-        var handler = new EvolveQueryHandler(index, analyzer);
+        var handler = new EvolveQueryHandler(index, analyzer, Substitute.For<IUpdateStartGate>());
         var ct = TestContext.Current.CancellationToken;
 
         var projects = await handler.Handle(new ListEvolveProjectsQuery(), ct);
@@ -56,7 +56,7 @@ public sealed class EvolveTests
     {
         var session = Make(null, SessionSource.Claude);
         index.FindAsync(session.Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(session));
-        var handler = new EvolveQueryHandler(index, analyzer);
+        var handler = new EvolveQueryHandler(index, analyzer, Substitute.For<IUpdateStartGate>());
         var ct = TestContext.Current.CancellationToken;
 
         await handler.Handle(new AnalyzeSkillsQuery(session.Id, null, null, null, "copilot", true), ct);

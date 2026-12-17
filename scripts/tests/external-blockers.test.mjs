@@ -3,6 +3,7 @@ import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import * as blockers from '../external-blockers.mjs';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
@@ -1021,4 +1022,115 @@ test('main apply-watch with an unclean detection verdict still records the rejec
   const text = readFileSync(summary, 'utf8');
   assert.match(text, /- #5: please check \(threat detection concluded "warning"/);
   assert.match(text, /- 1 reported item\(s\) were rejected/);
+});
+
+// --- #485: a run in which every watch_match was rejected is visible, and applyWatch lists what it skips ---
+
+const strippedComments = (text) => text.replace(/^[ \t]*#.*\n/gm, '');
+// One job of the `jobs:` map (two-space keys), comments removed, in the workflow source or the compiled lock.
+const jobSection = (text, name) => {
+  const body = strippedComments(text.replace(/\r\n/g, '\n'));
+  const start = body.indexOf(`\n  ${name}:\n`);
+  if (start < 0) return null;
+  const rest = body.slice(start + 1);
+  const next = rest.slice(1).search(/\n(?: {2}\S[^\n]*:\n|\S)/);
+  return next < 0 ? rest : rest.slice(0, next + 2);
+};
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+
+function agentFile(content) {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const file = join(dir, 'agent_output.json');
+  if (content !== undefined) writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  return file;
+}
+
+test('rejectedReport counts the errors of the agent output, also when no item passed, and says when it cannot know', () => {
+  const allRejected = { items: [{ type: 'report_incomplete' }], errors: ['Line 1: a', 'Line 2: b', 'Line 3: c'] };
+  assert.deepEqual(blockers.rejectedReport(agentFile(allRejected)), { rejected: 3, readable: true });
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [], errors: [] })), { rejected: 0, readable: true });
+  // The placeholder written when ingestion produced nothing has no `errors` key: nothing was validated, so the count is unknown.
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [] })), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [], errors: 'not an array' })), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile('{not json')), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile(undefined)), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(undefined), { rejected: null, readable: false });
+});
+
+// Runs report-rejected with only the variables the job sets; the stdout lines (workflow commands) are captured.
+function runReport(agent, extraEnv = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: OWNER, BLOCKERS_OUT: join(dir, 'rejected.json'), GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), ...(agent !== undefined && { GH_AW_AGENT_OUTPUT: agent }), ...extraEnv };
+  writeFileSync(env.GITHUB_STEP_SUMMARY, '');
+  const logged = [];
+  const original = console.log;
+  console.log = (...args) => logged.push(args.join(' '));
+  let code;
+  try {
+    code = blockers.main('report-rejected', env, () => assert.fail('report-rejected makes no API call'));
+  } finally {
+    console.log = original;
+  }
+  return { code, out: JSON.parse(readFileSync(env.BLOCKERS_OUT, 'utf8')), summary: readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), stdout: logged.join('\n') };
+}
+
+test('main report-rejected: the all-rejected run writes the count to the summary, a warning and the result file, and still exits 0', () => {
+  const r = runReport(agentFile({ items: [{ type: 'report_incomplete' }], errors: ['Line 2: <script>@x', 'Line 3: y'] }));
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, { rejected: 2, readable: true });
+  assert.match(r.summary, /^## External blockers: items rejected by the safe-output validation\n/);
+  assert.match(r.summary, /- 2 reported item\(s\) were rejected by the safe-output validation; see agent_output\.json in the agent artifact/);
+  assert.equal(r.stdout.match(/^::warning title=External blockers::.*$/gm)?.length, 1, 'one warning line');
+  assert.match(r.stdout, /2 reported item\(s\) were rejected/);
+  for (const text of [r.summary, r.stdout, JSON.stringify(r.out)]) assert.doesNotMatch(text, /<script>|@x|Line 2/, 'the error texts stay out');
+});
+
+test('main report-rejected: no rejection means no warning, and an unreadable agent output says the count is unknown, both exit 0', () => {
+  const none = runReport(agentFile({ items: [], errors: [] }));
+  assert.equal(none.code, 0);
+  assert.deepEqual(none.out, { rejected: 0, readable: true });
+  assert.doesNotMatch(none.stdout, /::warning/);
+  for (const agent of [agentFile({ items: [] }), agentFile('{not json'), agentFile(undefined), undefined]) {
+    const r = runReport(agent);
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.out, { rejected: null, readable: false });
+    assert.equal(r.stdout.match(/^::warning title=External blockers::.*could not be read.*unknown/gm)?.length, 1);
+    assert.match(r.summary, /could not be read/);
+  }
+});
+
+test('main report-rejected needs no event name, dry-run variable or detection verdict', () => {
+  const r = runReport(agentFile({ items: [], errors: ['x'] }));
+  assert.equal(r.code, 0);
+  assert.equal(r.out.rejected, 1);
+});
+
+const WATCH_REJECTED_IF = "needs.detection.result == 'success' && needs.detection.outputs.detection_success == 'true' && (!cancelled() && needs.agent.result != 'skipped')";
+
+test('the workflow has a read-only watch_rejected job that does not depend on watch_match, in the source and in the compiled lock', () => {
+  const lock = workflowFile('issue-external-blockers.lock.yml');
+  const source = workflowFile('issue-external-blockers.md');
+  const job = jobSection(lock, 'watch_rejected');
+  assert.ok(job, 'the lock has a watch_rejected job');
+  assert.ok(jobSection(source, 'watch_rejected'), 'the source has a watch_rejected job');
+  const needs = [...(job.match(/\n {4}needs:\n((?: {6}- .+\n)+)/)?.[1] ?? '').matchAll(/- (\S+)/g)].map((m) => m[1]);
+  assert.ok(needs.includes('agent') && needs.includes('detection'), `needs agent and detection, got ${needs}`);
+  assert.ok(!needs.includes('watch_match'), 'does not wait for watch_match');
+  const ifBlock = job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)?.[1] ?? job.match(/\n {4}if: (.+)\n/)?.[1] ?? '';
+  assert.equal(squash(ifBlock).replace(/^"?\$\{\{ /, '').replace(/ \}\}"?$/, ''), WATCH_REJECTED_IF);
+  const permissions = job.match(/\n {4}permissions:\n((?: {6}\S.*\n)+)/)?.[1] ?? '';
+  assert.match(permissions, /contents: read/);
+  assert.doesNotMatch(permissions, /write/, 'no write permission');
+  const download = job.split(/\n {6}- /).find((s) => s.includes('actions/download-artifact'));
+  assert.ok(download, 'a download step');
+  assert.equal((download.match(/continue-on-error: true/g) ?? []).length, 1, 'a missing artifact must not fail the job');
+  assert.equal((job.match(/node scripts\/external-blockers\.mjs report-rejected/g) ?? []).length, 1);
+  assert.equal((job.match(/name: external-blockers-rejected\n/g) ?? []).length, 1);
+  assert.doesNotMatch(strippedComments(lock), /GH_AW_WORK_QUEUE_ENABLED/, 'work-queue mode, which would let rejected items into the output, is off');
+});
+
+test('adding the watch_rejected job leaves the watch_match job gate and permissions as they were', () => {
+  const job = jobSection(workflowFile('issue-external-blockers.lock.yml'), 'watch_match');
+  assert.equal(squash(job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)[1]), "(!cancelled()) && needs.agent.result != 'skipped' && contains(needs.agent.outputs.output_types, 'watch_match') && needs.detection.result == 'success'");
+  assert.match(job, /\n {4}permissions:\n {6}contents: read\n {6}issues: write[^\n]*\n/);
 });

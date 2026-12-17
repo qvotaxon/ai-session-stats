@@ -8,6 +8,9 @@
 //                   `matchable`, which the agent job's `if` reads: no Watch-for line or no new release, no agent run.
 //   apply-watch     Runs as a custom safe-output job after the agent. Re-checks every match the agent reports and only then
 //                   acts on it. The agent never writes.
+//   report-rejected Runs as the read-only job `watch_rejected` after the agent, whether or not the watch-match job runs. Counts
+//                   the reported items the safe-output validation rejected and writes the number to the step summary, a
+//                   warning and a small result file. It never fails the run and never writes to an issue (#485).
 //
 // Dry run (resolveDryRun): both apply modes run every check but make none of the four writes (remove blocked:external,
 // remove status:blocked, comment, close); the result JSON and the step summary list what each would do. A manual run
@@ -531,6 +534,38 @@ export function rejectedCount(agentOutput) {
   return Array.isArray(agentOutput?.errors) ? agentOutput.errors.length : 0;
 }
 
+// The stricter count of the report-rejected mode (#485). It runs in every week the agent ran and the detection verdict was
+// clean, also when ingestion produced nothing, so only an `errors` array counts as a count: a missing file, invalid JSON, a
+// missing `errors` key (the placeholder written when ingestion failed) or a non-array gives null, never 0. rejectedCount
+// stays as it is: apply-watch runs only when an accepted watch_match exists, so ingestion ran.
+export function rejectedReport(agentOutputPath) {
+  try {
+    const errors = JSON.parse(readFileSync(agentOutputPath, 'utf8'))?.errors;
+    return Array.isArray(errors) ? { rejected: errors.length, readable: true } : { rejected: null, readable: false };
+  } catch {
+    return { rejected: null, readable: false };
+  }
+}
+
+// Read-only job `watch_rejected`: shows, in the step summary and as one warning, how many reported items the safe-output
+// validation rejected, also when none passed and the watch-match job did not run. Exits 0 for every count (the run stays
+// green, #467). Only the number is used: the error texts can quote what the agent wrote and never leave agent_output.json.
+function reportRejected(env, out) {
+  const report = rejectedReport(env.GH_AW_AGENT_OUTPUT);
+  writeJson(out, report);
+  const heading = '## External blockers: items rejected by the safe-output validation';
+  if (!report.readable) {
+    const text = 'the agent output could not be read, so the number of rejected items is unknown';
+    console.log(`::warning title=External blockers::${text}`);
+    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${heading}\n- ${text}\n`);
+    return 0;
+  }
+  const text = `${report.rejected} reported item(s) were rejected by the safe-output validation; see agent_output.json in the agent artifact`;
+  if (report.rejected > 0) console.log(`::warning title=External blockers::${text}`);
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${heading}\n- ${text}\n`);
+  return 0;
+}
+
 // Returns the process exit code. `env` and `api` are injectable so a test drives every mode without the network.
 export function main(mode, env = process.env, api = ghApi) {
   const repo = env.GITHUB_REPOSITORY;
@@ -545,6 +580,7 @@ export function main(mode, env = process.env, api = ghApi) {
     setOutput(env, 'matchable', isMatchable(data) ? 'true' : 'false');
     return 0;
   }
+  if (mode === 'report-rejected') return reportRejected(env, out);
   const dryRun = resolveDryRun({ eventName: env.EVENT_NAME, inputDryRun: env.INPUT_DRY_RUN, varDryRun: env.VAR_DRY_RUN });
   if (mode === 'apply-upstream') {
     const result = applyUpstream({ api, repo, owner, runUrl, dryRun });

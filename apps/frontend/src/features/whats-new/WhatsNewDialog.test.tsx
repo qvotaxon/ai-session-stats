@@ -72,6 +72,14 @@ describe("WhatsNewDialog", () => {
     expect(within(found).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
+  it("sets no font size of its own on the body text, so it follows the density's body size", async () => {
+    // jsdom has no stylesheet, so the class is what can be checked: text-sm would pin 14 px in compact density too.
+    await app();
+    const body = (await dialog()).querySelector("ul")?.parentElement;
+    expect(body).not.toBeNull();
+    expect(body?.className).not.toMatch(/\btext-(xs|sm|base|lg)\b/);
+  });
+
   it("shows the counts line and, for a dependency-only release, one short line", async () => {
     useChangelog(DEPS_ONLY);
     await app();

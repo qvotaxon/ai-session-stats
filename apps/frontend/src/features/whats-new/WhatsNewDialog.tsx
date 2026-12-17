@@ -87,7 +87,7 @@ export const WhatsNewDialog = ({ pathname, blocked }: WhatsNewDialogProps) => {
                 Session Insights was updated to v{shown.version}. Here is what changed.
               </DialogDescription>
             </div>
-            <div className="space-y-3 px-4 pb-3 text-sm">
+            <div className="space-y-3 px-4 pb-3">
               {shown.summary.kind === "deps-only" ? (
                 <p>This version updates dependencies only.</p>
               ) : (

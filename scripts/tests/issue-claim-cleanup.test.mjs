@@ -297,7 +297,9 @@ test('workflow: concurrency is per issue and never cancels', () => {
 });
 
 test('workflow: every ${{ }} expression is pinned to its place, so a new one anywhere fails', () => {
-  const text = stripComments(WORKFLOW);
+  // The RAW text, comments included: inside a `run: |` block a line starting with # is script text, and Actions still
+  // substitutes ${{ }} in it. So a YAML comment that contains an expression fails here too; word comments without one.
+  const text = WORKFLOW;
   assert.equal(count(text, '${{'), 8, 'one in the concurrency group and seven in the env of the script step');
   const expected = [
     '      group: issue-claim-cleanup-${{ github.event.issue.number || inputs.issue }}',
@@ -316,7 +318,7 @@ test('workflow: every ${{ }} expression is pinned to its place, so a new one any
 });
 
 test('workflow: no run value holds an expression, block scalars included, and no title, body or whole event payload is read', () => {
-  const text = stripComments(WORKFLOW);
+  const text = WORKFLOW; // raw, comments included, for the reason given in the test above
   for (const step of steps()) {
     const at = step.findIndex((line) => /^ {8}run:/.test(line));
     if (at === -1) continue;

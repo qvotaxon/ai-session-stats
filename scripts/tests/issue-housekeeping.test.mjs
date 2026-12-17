@@ -926,6 +926,24 @@ test('claim sweep 9: a rate limit stops the writes, defers the rest and gives on
   assert.equal(out.lines.filter((l) => l.startsWith('::error::')).length, 1);
 });
 
+test('claim sweep 9c: a rate limit on the re-read or on the events read stops the writes too', () => {
+  const rate = httpError(403, 'API rate limit exceeded for user');
+  for (const [name, patch] of [['re-read', 'getIssue'], ['events read', 'events']]) {
+    const w = world({ 1: {}, 2: {}, 3: {} });
+    const original = w.api[patch].bind(w.api);
+    w.api[patch] = (number) => {
+      if (number === 2) throw rate;
+      return original(number);
+    };
+    const out = claimsCommandOutput(w, false);
+    assert.equal(out.result.status, 'stopped (rate-limited)', name);
+    assert.deepEqual(out.result.removed, [1], name);
+    assert.deepEqual(out.result.deferred, [2, 3], name);
+    assert.deepEqual(writes(w.calls).map(([, n]) => n), [1], `${name}: no write after the rate limit (mutant: a read failure is a plain failure)`);
+    assert.equal(out.lines.filter((l) => l.startsWith('::error::')).length, 1, name);
+  }
+});
+
 test('claim sweep 9b: classifyGhError reads the HTTP status and the rate limit from stderr', () => {
   assert.deepEqual(classifyGhError(httpError(404)), { status: 404, rateLimited: false });
   assert.deepEqual(classifyGhError(httpError(422)), { status: 422, rateLimited: false });
@@ -1058,12 +1076,24 @@ test('claim sweep 18: planClaimAfterClose follows the close outcome and both swi
 test('claim sweep 18b: apply plans the claim after the close and reads no events', () => {
   const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
   const apply = source.slice(source.indexOf('function apply('));
-  assert.ok(apply.indexOf('planClaimAfterClose(') > apply.indexOf("'issue', 'close'"), 'mutant: order swapped');
+  const closeAt = apply.indexOf("'issue', 'close'");
+  assert.ok(closeAt >= 0, 'the close call is still in apply');
+  assert.ok(apply.indexOf('planClaimAfterClose(') > closeAt, 'mutant: order swapped');
+  assert.ok(apply.includes('planClaimAfterClose({ entry: outcome,'), 'mutant: the planned entry instead of the close outcome');
   assert.match(apply, /removeClaimIfClosed\(\{[^}]*seenBeforeClose: true/);
   assert.doesNotMatch(apply, /\.events\(|EVENTS_JQ|lastClosedAt\(/, 'mutant: events read on the apply path');
   assert.doesNotMatch(apply, /decideClosures\(/);
-  const values = [...apply.matchAll(/claim: ('[^']*')/g)].map((m) => m[1]);
-  assert.ok(values.length > 0);
+});
+
+test('claim sweep 22: apply and the claims command are switched by the sweep switch only', () => {
+  const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
+  const apply = source.slice(source.indexOf('function apply('));
+  assert.ok(apply.includes('const claimSweepDryRun = claimSweepDryRunFromEnv();'), 'mutant: apply reads the closure switch for the sweep');
+  assert.match(apply, /planClaimAfterClose\(\{[^}]*closureDryRun: dryRun, claimSweepDryRun \}\)/);
+  const claims = source.slice(source.indexOf('function claims('), source.indexOf('// Pure: what to do with the claim label'));
+  assert.ok(claims.includes('const dryRun = claimSweepDryRunFromEnv();'));
+  assert.ok(!claims.includes('dryRunFromEnv()'), 'mutant: claims reads the closure switch');
+  assert.match(claims, /process\.exitCode = claimsCommand\([^\n]*\)\.exitCode;/, 'mutant: a fallback exit code of 1');
 });
 
 test('claim sweep 19: seenBeforeClose makes no events call and skips the held check', () => {
@@ -1131,6 +1161,8 @@ test('workflow shape: the claims job has exact permissions, the kill switch and 
     assert.doesNotMatch(job, /INPUT_DRY_RUN|VAR_DRY_RUN|inputs\.dry_run|ISSUE_HOUSEKEEPING_DRY_RUN/, `${name}: mutant inputs.dry_run wired`);
     assert.match(job, /persist-credentials: false/);
     assert.match(job, /issue-housekeeping-claims/);
+    // The upload must not fail the job either: nothing but a crash of the command itself may fail claims.
+    assert.match(job.slice(job.indexOf('name: Keep the sweep result')), /continue-on-error: true/, `${name}: mutant upload step can fail the job`);
   }
   assert.ok(frontmatter.includes(`\nif: ${KILL_SWITCH}\n`), 'the workflow-level if is the one the claims job copies');
   assert.ok(lock.indexOf('\n  agent:') < lock.indexOf('\n  claims:') && lock.indexOf('\n  claims:') < lock.indexOf('\n  conclusion:'));

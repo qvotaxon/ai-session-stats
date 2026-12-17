@@ -95,6 +95,7 @@ jobs:
         run: node scripts/issue-housekeeping.mjs claims --out "$RUNNER_TEMP/housekeeping"
       - name: Keep the sweep result
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v7.0.2
         with:
           name: issue-housekeeping-claims

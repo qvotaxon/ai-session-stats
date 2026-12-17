@@ -1120,7 +1120,8 @@ test('workflow shape: the claims job has exact permissions, the kill switch and 
   const mdJob = slice(frontmatter, '\n  claims:', '\n  agent:');
   const lockJob = slice(lock, '\n  claims:', '\n  conclusion:');
   for (const [name, job] of [['source', mdJob], ['lock', lockJob]]) {
-    assert.match(job, /permissions:\n\s+contents: read\n\s+issues: write\n/, `${name}: exact permissions`);
+    // The compiler appends a comment to the issues line; nothing else may follow the two permissions.
+    assert.match(job, /permissions:\n\s+contents: read\n\s+issues: write(?: #[^\n]*)?\n\s+(?!\S+: (?:read|write))/, `${name}: exact permissions`);
     assert.doesNotMatch(job, /id-token|pull-requests|actions: /, name);
     assert.match(job, /continue-on-error: true/, `${name}: mutant continue-on-error dropped`);
     assert.ok(job.includes(`if: ${KILL_SWITCH}`), `${name}: if equals the workflow kill switch (mutant: narrowed)`);

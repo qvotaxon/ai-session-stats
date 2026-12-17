@@ -116,7 +116,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
         {
             if (runs.Values.Any(r => r.Run.SessionId.Equals(sessionId, StringComparison.OrdinalIgnoreCase) && r.Run.IsActive))
             {
-                throw new ConflictException($"A report run for session {sessionId} is already queued or running.");
+                throw new ConflictException($"A report run for session {sessionId} is already queued or running.", UpdateStartGateMessages.ReportRunningCode);
             }
 
             var version = runs.Values.Where(r => r.Run.SessionId.Equals(sessionId, StringComparison.OrdinalIgnoreCase)).Select(r => r.Run.Version).DefaultIfEmpty(0).Max() + 1;

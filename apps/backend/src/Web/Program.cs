@@ -65,6 +65,7 @@ builder.AddServiceDefaults();
 builder.Services.AddSingleton(new StatusLineExpectation(
     typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(a => a.Key == "StatusLineScriptSha256").Value ?? string.Empty));
+builder.Services.AddSingleton<IInstalledVersion>(new SessionInsights.Web.AssemblyInstalledVersion(typeof(Program).Assembly));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddControllers();
@@ -110,11 +111,7 @@ app.MapGet("/startup", (HttpContext context, ApplicationReadiness readiness) =>
     context.Response.Headers.CacheControl = "no-store";
     return new { status = readiness.Status };
 });
-app.MapGet("/version", () => new
-{
-    version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-        .InformationalVersion.Split('+')[0],
-});
+app.MapGet("/version", (IInstalledVersion installed) => new { version = installed.Value });
 app.MapControllers();
 
 // SPA fallback (never for /api): unknown GET routes get index.html so client-side routing works.

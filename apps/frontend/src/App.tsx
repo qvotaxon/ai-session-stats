@@ -6,6 +6,7 @@ import { StartupGate } from "@/common/StartupGate";
 import SomethingWentWrong from "@/common/SomethingWentWrong";
 import { ThemeProvider } from "@/common/theme/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
+import { UpdateRestartProvider } from "@/common/updateRestart/UpdateRestartProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { router } from "@/routes/routes";
 
@@ -14,9 +15,11 @@ export const App = () => (
     <ErrorBoundary FallbackComponent={SomethingWentWrong}>
       <TooltipProvider>
         <StartupGate>
-          <Suspense fallback={<Loader />}>
-            <RouterProvider router={router} />
-          </Suspense>
+          <UpdateRestartProvider>
+            <Suspense fallback={<Loader />}>
+              <RouterProvider router={router} />
+            </Suspense>
+          </UpdateRestartProvider>
         </StartupGate>
       </TooltipProvider>
       <Toaster position="bottom-right" richColors closeButton />

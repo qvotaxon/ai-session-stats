@@ -73,6 +73,7 @@ jobs:
           cp -R apps/frontend/dist/. release/app/wwwroot/
           cp scripts/tray.ps1 release/app/tray.ps1
           cp scripts/update-release.ps1 release/app/update-release.ps1
+          cp scripts/start-update.ps1 release/app/start-update.ps1
           cp scripts/uninstall-task.ps1 release/app/uninstall-task.ps1
           cp scripts/remove-claude-protection.ps1 release/app/remove-claude-protection.ps1
           cp scripts/start-session-insights.ps1 release/app/start-session-insights.ps1

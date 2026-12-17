@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Info } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { otherDialogOpen } from "@/common/keyboard/useGlobalShortcuts";
+import { anyDialogOpen } from "@/common/keyboard/useGlobalShortcuts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LAST_SEEN_KEY, isPlainVersion, readLastSeen } from "./lastSeen";
@@ -11,13 +11,13 @@ import { useWhatsNew } from "./useWhatsNew";
 
 type Phase = { kind: "waiting" } | { kind: "open"; summary: Summary; version: string } | { kind: "closed" };
 
-/** Whether some other dialog is in the document. Dialogs are portalled into the body, so its children are watched. */
+/** Whether a dialog is in the document, one that is still closing included. Dialogs are portalled into the body. */
 const subscribeToDialogs = (onChange: () => void) => {
   const observer = new MutationObserver(onChange);
   observer.observe(document.body, { childList: true, subtree: true });
   return () => observer.disconnect();
 };
-const useOtherDialogOpen = () => useSyncExternalStore(subscribeToDialogs, otherDialogOpen, () => false);
+const useOtherDialogOpen = () => useSyncExternalStore(subscribeToDialogs, anyDialogOpen, () => false);
 
 const MAIN_CONTENT_ID = "main-content";
 

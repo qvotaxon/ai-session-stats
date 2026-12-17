@@ -206,6 +206,23 @@ describe("WhatsNewDialog waits for other dialogs", () => {
     expect(stored()).toBe("1.9.0");
   });
 
+  it("does not open while the command palette is still in the document after closing, only once it is gone", async () => {
+    let answer: (version: string) => void = () => undefined;
+    vi.spyOn(appUpdateApi, "version").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await app();
+    // Radix keeps a closing dialog in the document until its exit animation ends.
+    const fading = document.createElement("div");
+    fading.setAttribute("role", "dialog");
+    fading.setAttribute("data-command-palette", "");
+    document.body.append(fading);
+    await act(async () => answer("1.9.0"));
+    await wait(60);
+    expect(queryDialog()).toBeNull();
+    expect(stored()).toBe("1.8.4");
+    fading.remove();
+    await dialog();
+  });
+
   it("records the version and never opens when the user moves to the Changelog page while it waits", async () => {
     const { user, router } = await withPaletteOpenFirst();
     await act(async () => {

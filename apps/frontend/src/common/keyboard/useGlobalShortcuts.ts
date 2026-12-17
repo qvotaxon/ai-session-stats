@@ -23,6 +23,12 @@ const inOverlay = (target: EventTarget | null) =>
 export const otherDialogOpen = () =>
   document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !== null;
 
+/**
+ * True while any dialog is in the document, the palette included: Radix keeps a closing dialog in the document until
+ * its exit animation ends, so a dialog that opens by itself waits for that too. Ctrl+K uses `otherDialogOpen` instead.
+ */
+export const anyDialogOpen = () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+
 /** A Radix Select trigger keeps its typeahead keys. */
 const onSelectTrigger = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[role="combobox"]') !== null;

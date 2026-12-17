@@ -100,18 +100,19 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 
-Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
+Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once. When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
 
-Uninstalling deletes the whole folder, the shortcut, the Installed apps entry and the tasks, and removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
+Uninstalling deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it), and removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
 
 ### What goes over the network by itself
 
-Only update checks, at startup and every four hours:
+Only update checks:
 
-- The tray icon asks GitHub whether there's a new release.
+- The Session Insights server asks GitHub whether there's a new release: at startup, every four hours, and when you choose **Check for updates** in the dashboard or the tray. It never asks more than once every 15 minutes. The request fetches public release information.
+- The tray icon and the browser never ask GitHub themselves. They read the result from the local server. Two local endpoints that need no token (`/update-status` and `/update-status/check`) answer with version numbers only.
 - If you use the MSDC harness, your CLI checks its plugin marketplace.
 
-Neither sends your prompts or session data. The dashboard loads no outside fonts, scripts or trackers, and the browser is told to block them.
+None of these sends your prompts or session data. The dashboard loads no outside fonts, scripts or trackers, and the browser is told to block them.
 
 ### GDPR (or AVG, if you're Dutch)
 
@@ -131,7 +132,7 @@ You need Windows and some Claude Code or Copilot CLI sessions. You don't need ad
 2. Windows may warn you, because the installer isn't code-signed yet. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
 3. Open **Session Insights** from the Start Menu. The first start can take up to three minutes, so resist the urge to click again.
 
-After that, the tray icon's menu offers an update when there is one, and checks it before installing. Stuck? See the [user guide](docs/user-guide.md#troubleshooting).
+After that, the dashboard (Home and **Settings**) and the tray icon's menu offer an update when there is one, and check it before installing. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting).
 
 ### Set up the Claude allowance
 

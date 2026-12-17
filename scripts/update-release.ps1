@@ -437,7 +437,7 @@ function Get-AppVersion([string] $path) {
 # stable X. The installed version is cut at '+' like /version does. Called before anything is downloaded.
 function Assert-NewerThanInstalled([string] $ExpectedTag, [string] $installedVersion) {
     $installed = ([string]$installedVersion -split '\+')[0]
-    if ($installed -notmatch '^\d+\.\d+\.\d+(-preview)?$') {
+    if ($installed -notmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-preview)?$') {
         throw 'The installed application version could not be read, so the update was not applied. Run the latest SessionInsights-Setup.exe from the GitHub release page once, then update again.'
     }
     $isPreview = $installed.EndsWith('-preview')
@@ -459,7 +459,7 @@ function Assert-ArchiveVersion([string] $ExpectedTag, [string] $archiveVersion) 
 
 try {
     $oldTrayInstalled = [bool](Get-ScheduledTask -TaskName 'SessionInsightsTray' -ErrorAction SilentlyContinue)
-    if ($ExpectedTag -notmatch '^v\d+\.\d+\.\d+$') {
+    if ($ExpectedTag -notmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$') {
         throw 'The requested release tag is invalid.'
     }
     if (-not (Test-Path (Join-Path $InstallPath 'SessionInsights.Web.exe'))) {

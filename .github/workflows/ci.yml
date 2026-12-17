@@ -82,6 +82,10 @@ jobs:
         run: ./scripts/tests/claude-statusline.tests.ps1
       - name: Claude protection removal tests
         run: ./scripts/tests/remove-claude-protection.tests.ps1
+      - name: Start update tests
+        run: ./scripts/tests/start-update.tests.ps1
+      - name: Tray update notice tests
+        run: ./scripts/tests/tray-update-notice.tests.ps1
       - name: Launch URL tests
         run: ./scripts/tests/launch-url.tests.ps1
       - name: Test summary tests

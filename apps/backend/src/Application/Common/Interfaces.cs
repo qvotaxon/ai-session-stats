@@ -7,6 +7,12 @@ using SessionInsights.Domain.Sessions;
 
 namespace SessionInsights.Application.Common;
 
+/// <summary>The version of the running application, without build metadata (for example <c>1.8.1</c> or <c>1.8.1-preview</c>).</summary>
+public interface IInstalledVersion
+{
+    string Value { get; }
+}
+
 public interface ISessionIndex
 {
     /// <summary>All listable sessions. Report forks are never part of the result.</summary>

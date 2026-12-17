@@ -452,6 +452,15 @@ try {
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
 }
 
+# The updater and the server (AppUpdatesTests) keep the "newer than installed" rule in two copies. The shared vectors file
+# keeps them in step: whatever the server offers, the updater accepts, and what it does not offer, the updater refuses.
+$vectors = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'update-version-vectors.json') -Raw | ConvertFrom-Json
+foreach ($vector in $vectors.availability) {
+    $accepted = $true
+    try { Assert-NewerThanInstalled $vector.tag $vector.installed } catch { $accepted = $false }
+    Assert ($accepted -eq [bool]$vector.available) "The updater and the shared vectors disagree for installed $($vector.installed) and $($vector.tag): the vectors say available is $($vector.available)."
+}
+
 Write-Host 'Provenance verification tests passed.'
 
 # The mocked gh child process leaves a non-zero $LASTEXITCODE; exit explicitly so a

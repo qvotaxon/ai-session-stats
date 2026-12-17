@@ -9,6 +9,10 @@ on:
         description: "List what would be closed and write nothing. Set to false only after reading a dry run."
         type: boolean
         default: true
+      claim_sweep_dry_run:
+        description: "Remove the claim label only when false. Independent of dry_run, which governs closures."
+        type: boolean
+        default: true
       inactive_weeks:
         description: "Weeks without activity before an issue, draft pull request or branch is reported"
         type: string
@@ -62,6 +66,40 @@ jobs:
         with:
           name: issue-housekeeping-report
           path: ${{ runner.temp }}/housekeeping/report.json
+          retention-days: 14
+          if-no-files-found: error
+  # The compiler makes the agent job need this job. Its `if` therefore equals the workflow's, and it fails on nothing it
+  # can handle: a skipped or failed claims job would skip the agent (ADR-0018, amendment of #482).
+  claims:
+    needs: [activation]
+    if: github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/issue-housekeeping.mjs
+          sparse-checkout-cone-mode: false
+      - name: Remove the claim label from closed issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_CLAIM_SWEEP_DRY_RUN: ${{ inputs.claim_sweep_dry_run }}
+          VAR_CLAIM_SWEEP_DRY_RUN: ${{ vars.ISSUE_CLAIM_SWEEP_DRY_RUN }}
+        run: node scripts/issue-housekeeping.mjs claims --out "$RUNNER_TEMP/housekeeping"
+      - name: Keep the sweep result
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: issue-housekeeping-claims
+          path: ${{ runner.temp }}/housekeeping/claims.json
           retention-days: 14
           if-no-files-found: error
   agent:
@@ -123,6 +161,8 @@ safe-outputs:
             EVENT_NAME: ${{ github.event_name }}
             INPUT_DRY_RUN: ${{ inputs.dry_run }}
             VAR_DRY_RUN: ${{ vars.ISSUE_HOUSEKEEPING_DRY_RUN }}
+            INPUT_CLAIM_SWEEP_DRY_RUN: ${{ inputs.claim_sweep_dry_run }}
+            VAR_CLAIM_SWEEP_DRY_RUN: ${{ vars.ISSUE_CLAIM_SWEEP_DRY_RUN }}
             INACTIVE_WEEKS: ${{ inputs.inactive_weeks || vars.ISSUE_HOUSEKEEPING_INACTIVE_WEEKS }}
           run: node scripts/issue-housekeeping.mjs apply --agent-output "$GH_AW_AGENT_OUTPUT" --out "$RUNNER_TEMP/housekeeping"
         - name: Keep the actions for the weekly planning run

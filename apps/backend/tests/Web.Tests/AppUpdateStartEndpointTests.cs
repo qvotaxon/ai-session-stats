@@ -212,7 +212,9 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
         using var response = await client.SendAsync(report, TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await Detail(response)).ShouldBe(UpdateStartGateMessages.Refusal);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        problem.GetProperty("detail").GetString().ShouldBe(UpdateStartGateMessages.Refusal);
+        problem.GetProperty("code").GetString().ShouldBe("update_starting");
     }
 
     [Fact]

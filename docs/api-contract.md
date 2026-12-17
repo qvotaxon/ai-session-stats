@@ -351,7 +351,7 @@ marketplace. Checking does not install or update the plugin.
   a start already running ("An update is already starting."), or an active report or Evolve run ("A report or Evolve
   run is still running. Update when it has finished."). 422 when the task did not start ("Could not start the update
   (Task Scheduler refused it). Nothing was changed."); nothing was changed then. After a 202, new report and Evolve
-  runs get 409 until the server stops, the start fails, or 10 minutes pass.
+  runs get 409 with `"code": "update_starting"` until the server stops, the start fails, or 10 minutes pass.
 
 `latestVersion`, `latestTag` and `available` are those of the last good check. `error` is the outcome of the last
 attempt, a fixed code without a path or response body: `none`, `not-checked`, `rate-limited`, `not-ready`,
@@ -366,7 +366,7 @@ ReportRun:
   "cli":"copilot|claude","forked":false,"forkedSessionId":"string|null",
   "startedAt":"iso","finishedAt":"iso|null","durationMs":0,"exitCode":0,"error":"string|null" }
 ```
-- `POST /api/v1/sessions/{id}/reports` → `202` ReportRun (new version). `409` if a run for that session is already queued/running. Prompt is fixed server-side: `Give me a session report in markdown format`.
+- `POST /api/v1/sessions/{id}/reports` → `202` ReportRun (new version). `409` with ProblemDetails `"code": "report_running"` if a run for that session is already queued/running, and `409` with `"code": "update_starting"` ("An update is starting. Try again in a few minutes.") while an update is starting; evolve analysis answers the same `update_starting` 409. Prompt is fixed server-side: `Give me a session report in markdown format`.
 - `GET /api/v1/sessions/{id}/reports` → `200 [ReportRun]`, newest first.
 - `GET /api/v1/sessions/{id}/reports/{runId}` → `200 ReportRun`.
 - `GET /api/v1/sessions/{id}/reports/{runId}/content` → `200 text/markdown` (404 until succeeded).

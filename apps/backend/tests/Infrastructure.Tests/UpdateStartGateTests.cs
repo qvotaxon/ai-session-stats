@@ -93,7 +93,9 @@ public sealed class UpdateStartGateTests
         var gate = new UpdateStartGate(new Clock());
         gate.TryMarkStarting().ShouldBeTrue();
 
-        Should.Throw<ConflictException>(() => gate.EnterStart()).Message.ShouldBe(UpdateStartGateMessages.Refusal);
+        var refusal = Should.Throw<ConflictException>(() => gate.EnterStart());
+        refusal.Message.ShouldBe(UpdateStartGateMessages.Refusal);
+        refusal.Code.ShouldBe("update_starting");
         gate.HasStartsInFlight.ShouldBeFalse();
 
         gate.Clear();

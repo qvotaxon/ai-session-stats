@@ -41,6 +41,7 @@ public sealed class UpdateGateEndpointTests(SecurityFixture factory)
                 response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
                 var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
                 problem.GetProperty("detail").GetString().ShouldBe(UpdateStartGateMessages.Refusal);
+                problem.GetProperty("code").GetString().ShouldBe("update_starting");
             }
         }
         finally

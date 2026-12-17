@@ -31,4 +31,10 @@ public interface IUpdateStartGate
 public static class UpdateStartGateMessages
 {
     public const string Refusal = "An update is starting. Try again in a few minutes.";
+
+    /// <summary>The ProblemDetails `code` of that 409, so a client can tell it from "a report is already running".</summary>
+    public const string RefusalCode = "update_starting";
+
+    /// <summary>The ProblemDetails `code` of the 409 for a report start while a run of that session is queued or running.</summary>
+    public const string ReportRunningCode = "report_running";
 }

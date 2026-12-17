@@ -34,7 +34,7 @@ internal sealed class UpdateStartGate(TimeProvider clock) : IUpdateStartGate
     {
         lock (gate)
         {
-            if (IsSet()) { throw new ConflictException(UpdateStartGateMessages.Refusal); }
+            if (IsSet()) { throw new ConflictException(UpdateStartGateMessages.Refusal, UpdateStartGateMessages.RefusalCode); }
             startsInFlight++;
         }
 

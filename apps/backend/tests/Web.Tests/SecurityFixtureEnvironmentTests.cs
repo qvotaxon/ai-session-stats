@@ -13,6 +13,7 @@ public sealed class SecurityFixtureEnvironmentTests
         "SessionInsights__DataRoot",
         "SessionInsights__CopilotRoot",
         "SessionInsights__ClaudeRoot",
+        "SessionInsights__ClaudeConfigDir",
         "SessionInsights__StaticFilesPath",
     ];
 

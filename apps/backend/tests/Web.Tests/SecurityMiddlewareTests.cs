@@ -27,6 +27,7 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         "SessionInsights__DataRoot",
         "SessionInsights__CopilotRoot",
         "SessionInsights__ClaudeRoot",
+        "SessionInsights__ClaudeConfigDir",
         "SessionInsights__StaticFilesPath",
     ];
 

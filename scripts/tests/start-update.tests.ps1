@@ -140,3 +140,6 @@ finally {
 }
 
 'Start update tests passed.'
+# The last stubbed run of start-update.ps1 leaves a non-zero $LASTEXITCODE; exit explicitly so a passing run reports
+# success whatever the last native command returned (the Actions PowerShell wrapper exits with it).
+exit 0

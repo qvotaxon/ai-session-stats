@@ -13,7 +13,7 @@ public sealed partial class AppUpdateController(IAppUpdates updates, IAppUpdateS
 {
     public sealed record StartRequest(string? Tag);
 
-    [GeneratedRegex(@"^v\d+\.\d+\.\d+\z")]
+    [GeneratedRegex(@"^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z")]
     private static partial Regex StableTag();
 
     [HttpGet]

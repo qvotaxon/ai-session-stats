@@ -180,7 +180,11 @@ internal sealed class AppUpdates(
         }
 
         var tag = release.TagName!;
-        var available = AppUpdateRules.IsAvailable(installed.Value, tag);
+        if (!AppUpdateRules.TryIsAvailable(installed.Value, tag, out var available))
+        {
+            return Failed(AppUpdateErrors.InvalidRelease);
+        }
+
         if (available && !AppUpdateRules.HasAllAssets((release.Assets ?? []).Select(a => (a.Name, a.State))))
         {
             return Failed(AppUpdateErrors.NotReady);

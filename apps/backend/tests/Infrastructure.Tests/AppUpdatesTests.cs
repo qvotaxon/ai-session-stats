@@ -471,6 +471,33 @@ public sealed class AppUpdatesTests : IAsyncDisposable
         updates.Current.Error.ShouldBe(AppUpdateErrors.SourceInstall);
     }
 
+    [Theory]
+    [InlineData("v٣.٣.٣")]
+    [InlineData("v1.2.3000000000")]
+    [InlineData("v2147483648.0.0")]
+    public async Task A_tag_with_other_digits_or_an_oversized_part_is_an_invalid_release_on_every_path(string tag)
+    {
+        github.Respond = _ => Task.FromResult(Release(tag));
+        var updates = Create();
+
+        // The live check answers instead of throwing.
+        var live = await updates.CheckNowAsync(TestContext.Current.CancellationToken);
+        live.Status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
+        live.Status.Available.ShouldBeFalse();
+        live.Status.LatestTag.ShouldBeNull();
+
+        // The startup check and the four-hour timer ask the same way and must survive it.
+        await updates.StartAsync(TestContext.Current.CancellationToken);
+        await clock.WaitForTimerAsync();
+        clock.Advance(TimeSpan.FromHours(4), utcToo: false);
+        clock.FireTimer();
+        await github.WaitForRequestAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        updates.Current.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
+        (await updates.CheckNowAsync(TestContext.Current.CancellationToken)).Status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
+    }
+
     [Fact]
     public async Task A_source_install_makes_no_call_at_startup_either()
     {

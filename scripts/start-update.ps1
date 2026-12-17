@@ -23,7 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ($ExpectedTag -cnotmatch '^v\d+\.\d+\.\d+\z') {
+if ($ExpectedTag -cnotmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z') {
     Write-Output 'The release tag is not a stable version tag.'
     exit 2
 }

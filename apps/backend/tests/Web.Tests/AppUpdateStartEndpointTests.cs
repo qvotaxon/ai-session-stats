@@ -106,6 +106,8 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     [InlineData("{\"tag\":\"v1.2.4-preview\"}")]
     [InlineData("{\"tag\":\"v1.2.4; calc\"}")]
     [InlineData("{\"tag\":\"v1.2.4\\n\"}")]
+    [InlineData("{\"tag\":\"v\u0663.\u0663.\u0663\"}")]
+    [InlineData("{\"tag\":\"v1.2.3000000000\"}")]
     public async Task A_tag_that_is_not_a_stable_release_tag_gets_400(string json)
     {
         var h = Create();

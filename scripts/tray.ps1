@@ -72,7 +72,7 @@ function Open-Dashboard([string] $Path) {
 function Get-StoredNoticeTag {
     try {
         $stored = Get-ItemPropertyValue -Path 'HKCU:\Software\SessionInsights\Tray' -Name 'LastNotifiedUpdateTag' -ErrorAction Stop
-        if ($stored -is [string] -and $stored -cmatch '^v\d+\.\d+\.\d+\z') { return $stored }
+        if ($stored -is [string] -and $stored -cmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z') { return $stored }
     } catch { }
     return $null
 }
@@ -87,14 +87,14 @@ function Set-StoredNoticeTag([string] $Tag) {
 # Remembers a tag, in memory (the fallback when the registry fails) and in the registry. Only a well-formed tag is kept.
 $script:noticeTagInMemory = $null
 function Save-NoticeTag([string] $Tag) {
-    if ($Tag -cnotmatch '^v\d+\.\d+\.\d+\z') { return }
+    if ($Tag -cnotmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z') { return }
     $script:noticeTagInMemory = $Tag
     Set-StoredNoticeTag $Tag
 }
 
 # True when an automatic read found a tag the user has not been told about yet (once per tag, P2).
 function Test-NoticeIsNew([string] $Tag) {
-    if ($Tag -cnotmatch '^v\d+\.\d+\.\d+\z') { return $false }
+    if ($Tag -cnotmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z') { return $false }
     if ($script:noticeTagInMemory -ceq $Tag) { return $false }
     return -not ((Get-StoredNoticeTag) -ceq $Tag)
 }
@@ -189,7 +189,7 @@ $script:updateCheckScript = {
     param($port, $manual)
     $ErrorActionPreference = 'Stop'
     $current = Invoke-RestMethod -Uri "http://127.0.0.1:$port/version" -TimeoutSec 5
-    if ($current.version -notmatch '^\d+\.\d+\.\d+(-preview)?$') {
+    if ($current.version -notmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-preview)?$') {
         throw 'The installed application returned an invalid version.'
     }
 
@@ -223,8 +223,8 @@ $script:updateCheckScript = {
         $status.currentVersion -is [string] -and $status.currentVersion -ceq $current.version -and
         $status.available -is [bool] -and
         $status.error -is [string] -and $errorTexts.ContainsKey($status.error) -and
-        ($null -eq $tagText -or ($tagText -is [string] -and $tagText -cmatch '^v\d+\.\d+\.\d+\z')) -and
-        ($null -eq $versionText -or ($versionText -is [string] -and $versionText -cmatch '^\d+\.\d+\.\d+\z')) -and
+        ($null -eq $tagText -or ($tagText -is [string] -and $tagText -cmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z')) -and
+        ($null -eq $versionText -or ($versionText -is [string] -and $versionText -cmatch '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z')) -and
         (($null -eq $tagText) -eq ($null -eq $versionText)) -and
         ($null -eq $tagText -or $tagText -ceq ('v' + $versionText)) -and
         (-not $status.available -or $null -ne $tagText) -and
@@ -265,7 +265,7 @@ $checkForUpdates.add_Click({
 })
 $updateAvailable.add_Click({
     $tag = $script:latestTag
-    if (-not $tag -or $tag -notmatch '^v\d+\.\d+\.\d+$') { return }
+    if (-not $tag -or $tag -notmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$') { return }
     $updater = Join-Path $PSScriptRoot 'update-release.ps1'
     if (-not (Test-Path $updater)) {
         $notify.ShowBalloonTip(5000, 'Session Insights', 'This installation cannot update itself. Install a release build first.', [System.Windows.Forms.ToolTipIcon]::Error)

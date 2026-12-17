@@ -91,6 +91,12 @@ try {
         Assert ($global:testCalls.Count -eq 0) "The tag '$bad' changed something."
     }
 
+    # 2b. Digits of other scripts and parts too large for an int are not a tag.
+    foreach ($badTag in @("v$([char]0x0663).$([char]0x0663).$([char]0x0663)", 'v1.2.3000000000', 'v2147483648.0.0')) {
+        $code = Invoke-Script $badTag
+        Assert ($code -eq 2 -and $global:testCalls.Count -eq 0) "The tag '$badTag' was not refused without changes."
+    }
+
     # 3. An install path that could break out of the quoted argument is refused.
     $code = Invoke-Script 'v1.2.4' ($app + '" -Foo "bar')
     Assert ($code -eq 2 -and $global:testCalls.Count -eq 0) 'An install path with a quote was not refused without changes.'

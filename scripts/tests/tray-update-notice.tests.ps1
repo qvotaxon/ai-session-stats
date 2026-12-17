@@ -202,7 +202,7 @@ Assert ($null -eq (Get-StoredNoticeTag)) 'A stored value that is not a tag was r
 $script:registry['LastNotifiedUpdateTag'] = 5
 Assert ($null -eq (Get-StoredNoticeTag)) 'A stored number was returned as a tag.'
 $script:registry = @{}
-foreach ($bad in @('1.0.4', 'v1.0.4-preview', "v1.0.4`n", '', $null)) {
+foreach ($bad in @('1.0.4', 'v1.0.4-preview', "v1.0.4`n", '', $null, "v$([char]0x0663).$([char]0x0663).$([char]0x0663)", 'v1.2.3000000000', 'v2147483648.0.0')) {
     Save-NoticeTag $bad
     Assert (-not $script:registry.ContainsKey('LastNotifiedUpdateTag') -and -not $script:noticeTagInMemory) "A tag that is not well-formed was stored: '$bad'."
     Assert (-not (Test-NoticeIsNew $bad)) "A tag that is not well-formed counted as new: '$bad'."

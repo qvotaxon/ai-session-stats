@@ -24,6 +24,13 @@
     { "tag": "v1.2.3-preview.7", "stable": false },
     { "tag": "v1.2.3-rc.1", "stable": false },
     { "tag": "vx.y.z", "stable": false },
+    { "tag": "v999999999.999999999.999999999", "stable": true },
+    { "tag": "v1.2.3000000000", "stable": false },
+    { "tag": "v2147483648.0.0", "stable": false },
+    { "tag": "v1.2.99999999999999999999", "stable": false },
+    { "tag": "v٣.٣.٣", "stable": false },
+    { "tag": "v1.2.٣", "stable": false },
+    { "tag": "v１.2.3", "stable": false },
     { "tag": "", "stable": false }
   ]
 }

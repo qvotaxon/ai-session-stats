@@ -296,14 +296,42 @@ test('workflow: concurrency is per issue and never cancels', () => {
   ]);
 });
 
-test('workflow: no title or body of an issue, no other issue expression in a run line', () => {
+test('workflow: every ${{ }} expression is pinned to its place, so a new one anywhere fails', () => {
   const text = stripComments(WORKFLOW);
-  assert.equal(count(text, 'issue.title'), 0);
-  assert.equal(count(text, 'issue.body'), 0);
-  assert.equal(count(text, 'github.event.issue.labels'), 1, 'only the if reads the labels');
+  assert.equal(count(text, '${{'), 8, 'one in the concurrency group and seven in the env of the script step');
+  const expected = [
+    '      group: issue-claim-cleanup-${{ github.event.issue.number || inputs.issue }}',
+    '          GH_TOKEN: ${{ github.token }}',
+    '          REPOSITORY: ${{ github.repository }}',
+    '          REPO_OWNER: ${{ github.repository_owner }}',
+    '          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue }}',
+    '          EVENT_NAME: ${{ github.event_name }}',
+    '          INPUT_DRY_RUN: ${{ inputs.dry_run }}',
+    '          VAR_DRY_RUN: ${{ vars.ISSUE_CLAIM_CLEANUP_DRY_RUN }}',
+  ];
+  assert.deepEqual(text.split(/\r?\n/).filter((line) => line.includes('${{')), expected);
+  // The expressions of the env belong to the script step, the others have none.
+  assert.equal(count(steps().at(-1).join('\n'), '${{'), 7);
+  assert.equal(count(jobMap('concurrency').join('\n'), '${{'), 1);
+});
+
+test('workflow: no run value holds an expression, block scalars included, and no title, body or whole event payload is read', () => {
+  const text = stripComments(WORKFLOW);
   for (const step of steps()) {
-    for (const line of step.filter((l) => /^ {8}run:/.test(l))) assert.equal(count(line, '${{'), 0, `no expression in ${line}`);
+    const at = step.findIndex((line) => /^ {8}run:/.test(line));
+    if (at === -1) continue;
+    // The run value: its key line and every following line indented deeper than the key (a block scalar).
+    const value = [step[at]];
+    for (const line of step.slice(at + 1)) {
+      if (!/^ {9,}\S/.test(line)) break;
+      value.push(line);
+    }
+    assert.equal(count(value.join('\n'), '${{'), 0, `no expression in the run value of ${step[0]}`);
   }
+  for (const forbidden of ['issue.title', 'issue.body', 'github.event.issue[', 'toJSON(github.event', 'github.event.issue }}', 'github.event }}']) {
+    assert.equal(count(text, forbidden), 0, forbidden);
+  }
+  assert.equal(count(text, 'github.event.issue.labels'), 1, 'only the if reads the labels');
 });
 
 test('workflow: actions are pinned to a full SHA, nothing else is used, credentials are not persisted', () => {

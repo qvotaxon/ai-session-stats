@@ -37,8 +37,9 @@ jobs:
       (vars.ISSUE_MANAGEMENT_ENABLED == 'true' &&
       github.event.issue.user.login == github.repository_owner &&
       contains(github.event.issue.labels.*.name, 'status:in-progress'))
-    # One group per issue, on the job, so a skipped run joins no group. A queued run waits for the running one and
-    # nothing is cancelled; the script reads the live state, so a second run finds nothing to do.
+    # One group per issue, on the job, so a skipped run joins no group and runs for different issues never replace
+    # each other. Within one issue a newer pending run replaces an older pending one, which is safe because the
+    # script reads the live state and a second run finds nothing to do. A running run is never cancelled.
     concurrency:
       group: issue-claim-cleanup-${{ github.event.issue.number || inputs.issue }}
       cancel-in-progress: false

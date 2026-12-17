@@ -94,6 +94,8 @@ jobs:
         run: node --test scripts/tests/external-blockers.test.mjs
       - name: Issue housekeeping tests
         run: node --test scripts/tests/issue-housekeeping.test.mjs
+      - name: Issue claim cleanup tests
+        run: node --test scripts/tests/issue-claim-cleanup.test.mjs
       - name: Issue triage tests
         run: node --test scripts/tests/issue-triage.test.mjs
       - name: Workflow token job tests

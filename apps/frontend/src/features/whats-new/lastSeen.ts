@@ -1,5 +1,7 @@
-const KEY = "si-whats-new-seen";
+export const LAST_SEEN_KEY = "si-whats-new-seen";
 const VERSION = /^\d+\.\d+\.\d+$/;
+/** True for a plain `x.y.z` version, the only kind that is ever stored. */
+export const isPlainVersion = (value: string): boolean => VERSION.test(value);
 
 /**
  * The last version whose what's-new was shown: a version string, never personal data, kept only in this browser.
@@ -8,7 +10,7 @@ const VERSION = /^\d+\.\d+\.\d+$/;
  */
 export const readLastSeen = (): string | null | "unavailable" => {
   try {
-    const value = window.localStorage.getItem(KEY);
+    const value = window.localStorage.getItem(LAST_SEEN_KEY);
     return value !== null && VERSION.test(value) ? value : null;
   } catch {
     return "unavailable";
@@ -19,7 +21,7 @@ export const readLastSeen = (): string | null | "unavailable" => {
 export const writeLastSeen = (version: string): boolean => {
   if (!VERSION.test(version)) return false;
   try {
-    window.localStorage.setItem(KEY, version);
+    window.localStorage.setItem(LAST_SEEN_KEY, version);
     return true;
   } catch {
     return false;

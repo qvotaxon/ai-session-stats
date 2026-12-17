@@ -43,6 +43,8 @@ export interface WhatsNew {
   /** What to show, or null. Always null on the Changelog page, which already lists everything. */
   summary: Summary | null;
   /** Records the version as seen, as the dialog opens. False when it could not be stored: then it must not open. */
+  /** The installed version the summary is for. */
+  version: string | null;
   markShown: () => boolean;
   /** Forgets the pending summary without writing, for when another tab has shown it. */
   drop: () => void;
@@ -87,5 +89,10 @@ export const useWhatsNew = (pathname: string): WhatsNew => {
   const markShown = useCallback(() => (pending ? writeLastSeen(pending.version) : false), [pending]);
   const drop = useCallback(() => setPending(null), []);
 
-  return { summary: onChangelog || skipped ? null : (pending?.summary ?? null), markShown, drop };
+  return {
+    summary: onChangelog || skipped ? null : (pending?.summary ?? null),
+    version: pending?.version ?? null,
+    markShown,
+    drop,
+  };
 };

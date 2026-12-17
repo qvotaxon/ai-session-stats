@@ -1,4 +1,7 @@
-import { formatInteger } from "@/lib/format";
+import type { Counts } from "./countsLine";
+
+export { countsLine } from "./countsLine";
+export type { Counts } from "./countsLine";
 
 export type SectionKey = "features" | "fixes" | "perf" | "deps";
 
@@ -6,12 +9,6 @@ export interface Release {
   version: string;
   sections: Record<SectionKey, string[]>;
   hasUserFacingContent: boolean;
-}
-
-export interface Counts {
-  moreFeatures: number;
-  moreFixes: number;
-  deps: number;
 }
 
 export interface Summary {
@@ -130,19 +127,4 @@ export const summarise = (
 
   const kind = features.length + fixes.length > 0 ? "summary" : deps > 0 ? "deps-only" : "none";
   return { kind, heading, listed: { features: listedFeatures, fixes: listedFixes }, counts };
-};
-
-const part = (count: number, one: string, many: string): string | null =>
-  count === 0 ? null : `${formatInteger(count)} ${count === 1 ? one : many}`;
-
-/** "And 2 more features, 5 more fixes and 3 dependency updates."; null when every count is zero. */
-export const countsLine = (counts: Counts): string | null => {
-  const parts = [
-    part(counts.moreFeatures, "more feature", "more features"),
-    part(counts.moreFixes, "more fix", "more fixes"),
-    part(counts.deps, "dependency update", "dependency updates"),
-  ].filter((p): p is string => p !== null);
-  if (parts.length === 0) return null;
-  const last = parts.pop();
-  return `And ${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last}.`;
 };

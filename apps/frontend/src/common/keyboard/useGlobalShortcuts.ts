@@ -20,7 +20,7 @@ const inOverlay = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 
 /** True while a dialog other than the palette is open: the palette dialog is marked, so it may close itself. */
-const otherDialogOpen = () =>
+export const otherDialogOpen = () =>
   document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !== null;
 
 /** A Radix Select trigger keeps its typeahead keys. */

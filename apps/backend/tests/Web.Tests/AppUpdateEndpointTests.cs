@@ -77,7 +77,7 @@ public sealed class AppUpdateEndpointTests(SecurityFixture factory)
         var updates = Substitute.For<IAppUpdates>();
         updates.Current.Returns(Status());
         using var app = WithUpdates(updates, installed: true);
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Request(HttpMethod.Get, "/api/v1/app/update"), TestContext.Current.CancellationToken);
 
@@ -101,7 +101,7 @@ public sealed class AppUpdateEndpointTests(SecurityFixture factory)
         var updates = Substitute.For<IAppUpdates>();
         updates.CheckNowAsync(Arg.Any<CancellationToken>()).Returns(new AppUpdateCheckResult(Status(AppUpdateErrors.RateLimited), fresh));
         using var app = WithUpdates(updates, installed: true);
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Request(HttpMethod.Post, "/api/v1/app/update/check"), TestContext.Current.CancellationToken);
 

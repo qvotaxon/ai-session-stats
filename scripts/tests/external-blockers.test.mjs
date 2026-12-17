@@ -1082,7 +1082,9 @@ test('main report-rejected: the all-rejected run writes the count to the summary
   assert.match(r.summary, /- 2 reported item\(s\) were rejected by the safe-output validation; see agent_output\.json in the agent artifact/);
   assert.equal(r.stdout.match(/^::warning title=External blockers::.*$/gm)?.length, 1, 'one warning line');
   assert.match(r.stdout, /2 reported item\(s\) were rejected/);
-  for (const text of [r.summary, r.stdout, JSON.stringify(r.out)]) assert.doesNotMatch(text, /<script>|@x|Line 2/, 'the error texts stay out');
+  for (const text of [r.summary, r.stdout, JSON.stringify(r.out)]) {
+    for (const fragment of ['<', '@x', 'Line 2']) assert.ok(!text.includes(fragment), `the error texts stay out: ${fragment}`);
+  }
 });
 
 test('main report-rejected: no rejection means no warning, and an unreadable agent output says the count is unknown, both exit 0', () => {

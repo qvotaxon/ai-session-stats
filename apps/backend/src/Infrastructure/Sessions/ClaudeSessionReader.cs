@@ -257,6 +257,7 @@ internal sealed class ClaudeSessionReader(
             UserTurns = humanTurns,
             Interruptions = acc.Interruptions,
             AssistantTurns = messages.Values.Count(m => m.Main),
+            SubagentAssistantTurns = messages.Values.Count(m => !m.Main),
             ApiRequestCount = messages.Count,
             ApiDurationMs = apiDuration,
             Cost = null,

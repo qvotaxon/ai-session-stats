@@ -194,7 +194,7 @@ unreadable or different is `scriptChanged`, which is reported before the setting
     "items": [{ "kind":"blockedHook|permissionDenial|hookFailure","name":"","count":0 }] },
   "subagents": { "total":0, "byType": [{ "name":"","count":0 }] },
   "skills": [{ "name":"","count":0 }],
-  "turns": { "user":0, "assistant":0, "interruptions":0 },
+  "turns": { "user":0, "assistant":0, "interruptions":0, "subagentAssistant":0 },
   "api": { "requestCount":0, "totalApiDurationMs":0 },
   "cost": { "premiumRequests": 0, "nanoAiu": 0 },
   "codeChanges": { "linesAdded":0, "linesRemoved":0, "filesModified":0 },
@@ -202,6 +202,8 @@ unreadable or different is `scriptChanged`, which is reported before the setting
   "notes": ["string"]
 }
 ```
+`turns.subagentAssistant` is an additive integer for both CLIs: the assistant turns taken by subagents, next to the main agent's `turns.assistant`, which does not change (`0` means none; the frontend schema reads an absent field, as in an older payload, as `null` and shows "not available"). See [metrics.md](metrics.md#subagent-assistant-turns).
+
 `cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token, request, tool call, hook, guard, subagent, skill and interruption counts, for both CLIs. Both CLIs decide a tool call by the start of the call. They differ in three ways (see [metrics.md](metrics.md#assistant-turns)): a Claude slash command leaves the report turn open while a Copilot `/command` message ends it; a Claude subagent row belongs to the report turn when its timestamp lies in the time window of the turn, where Copilot decides by the order of events; and a Claude hook is decided by its attachment row, where Copilot decides by the start of the hook. API duration is not filtered for Claude (the cumulative `totalAPIDuration`, which includes the report turn); for Copilot it is the cumulative shutdown total, which may include report turns, plus the durations of later usage records outside a report turn. What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:

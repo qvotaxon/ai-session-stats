@@ -93,6 +93,20 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_only_main_transcript_messages_as_assistant_turns()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "m2"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(3, "s1"), Assistant(4, "s2")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.ApiRequestCount.ShouldBe(4);
+    }
+
+    [Fact]
     public void Parse_skips_title_only_stub_files()
     {
         var id = NewId();
@@ -746,6 +760,91 @@ public sealed class ClaudeSessionReaderTests
         session.AssistantTurns.ShouldBe(2);
         session.Tokens.Output.ShouldBe(20);
         session.UserTurns.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Parse_counts_distinct_subagent_messages_apart_from_the_main_agent()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "m2"));
+        WriteLines(
+            fs,
+            $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl",
+            [
+                Assistant(3, "s1"),
+                Assistant(4, "s1", output: 30),
+                Assistant(5, "s2"),
+                """{"type":"assistant","timestamp":"2026-01-10T10:06:00Z","message":{"id":"s9","model":"<synthetic>","usage":{"input_tokens":1,"output_tokens":1},"content":[]}}""",
+                """{"type":"assistant","isApiErrorMessage":true,"timestamp":"2026-01-10T10:07:00Z","message":{"id":"s8","model":"claude-x","usage":{"input_tokens":1,"output_tokens":1},"content":[]}}""",
+            ]);
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-2.jsonl", [Assistant(8, "s3")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.SubagentAssistantTurns.ShouldBe(3);
+        (session.AssistantTurns + session.SubagentAssistantTurns).ShouldBe((int)session.ApiRequestCount);
+    }
+
+    [Fact]
+    public void Parse_counts_a_subagent_row_outside_the_report_turn_window_but_not_one_inside_it()
+    {
+        var id = NewId();
+        Write(id, User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"), User(6, "more work"), Assistant(7, "m3"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(4, "s1"), Assistant(8, "s2")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.SubagentAssistantTurns.ShouldBe(1, "s1 lies inside the report turn window, s2 after it");
+        session.ApiRequestCount.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_a_subagent_row_after_a_final_report_prompt_as_a_subagent_turn()
+    {
+        var id = NewId();
+        Write(id, User(0, "work"), Assistant(1, "m1"), User(2, ReportConstants.Prompt), Assistant(3, "m2"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(4, "s1")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(1);
+        session.SubagentAssistantTurns.ShouldBe(0, "the report turn is the last turn, so its window is open-ended");
+        session.ApiRequestCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_counts_a_message_id_found_in_both_a_main_and_a_subagent_file_as_a_subagent_turn()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "shared"));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(3, "shared"), Assistant(4, "s1")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(1);
+        session.SubagentAssistantTurns.ShouldBe(2);
+        session.ApiRequestCount.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Parse_counts_a_message_id_found_in_both_files_as_a_main_turn_when_the_main_row_has_more_tokens()
+    {
+        var id = NewId();
+        Write(id, User(0, "hello"), Assistant(1, "m1"), Assistant(2, "shared", output: 50));
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", [Assistant(3, "shared"), Assistant(4, "s1")]);
+        var group = Reader().Discover().Single(g => g.SessionId == id);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(2);
+        session.SubagentAssistantTurns.ShouldBe(1);
+        session.ApiRequestCount.ShouldBe(3);
     }
 
     [Fact]

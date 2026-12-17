@@ -112,7 +112,12 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   subagents: z.object({ total: count, byType: z.array(nameCount).default([]) }),
   skills: z.array(nameCount).default([]),
-  turns: z.object({ user: count, assistant: count, interruptions: count }),
+  turns: z.object({
+    user: count,
+    assistant: count,
+    interruptions: count,
+    subagentAssistant: z.number().nullable().default(null),
+  }),
   api: z.object({ requestCount: count, totalApiDurationMs: count }),
   cost: z.object({ premiumRequests: count, nanoAiu: count }).nullable().default(null),
   codeChanges: z.object({ linesAdded: count, linesRemoved: count, filesModified: count }).nullable().default(null),

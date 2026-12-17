@@ -16,6 +16,7 @@ import { KpiGrid } from "./detail/KpiGrid";
 import { TimelineChart } from "./detail/TimelineChart";
 import { TokenBreakdownChart } from "./detail/TokenBreakdownChart";
 import { TokensByModelChart } from "./detail/TokensByModelChart";
+import { TurnsCard } from "./detail/TurnsCard";
 import { ToolCallsChart, ToolDurationChart } from "./detail/ToolCharts";
 import { ProviderLabel } from "./SessionCells";
 
@@ -133,6 +134,7 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
           <ToolDurationChart tools={session.toolCalls.byTool} />
           <HooksChart hooks={session.hooks} />
           <GuardsPanel guards={session.guards} />
+          <TurnsCard turns={session.turns} />
           <CountListCard
             title="Subagents"
             description="Subagent runs by type"

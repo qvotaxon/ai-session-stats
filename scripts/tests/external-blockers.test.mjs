@@ -3,6 +3,7 @@ import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import * as blockers from '../external-blockers.mjs';
 import {
   applyUpstream as applyUpstreamDry,
   applyWatch as applyWatchDry,
@@ -239,7 +240,7 @@ test('applyWatch refuses an issue by another author, an unlabelled issue, and an
     const api = fakeApi({ [`repos/${REPO}/issues/5`]: i, ...relRoutes(NOTE) });
     const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
     assert.deepEqual(api.writes(), []);
-    assert.deepEqual(r, { dryRun: false, resolved: [], check: [], held: [], failed: [] });
+    assert.deepEqual(r, { dryRun: false, resolved: [], check: [], held: [], failed: [], skipped: [{ issue: 5, reason: blockers.REASON.notEligible }] }, 'no longer skipped silently (#485)');
   }
   const api = fakeApi({ [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: a\nWatch for: b'), ...relRoutes(NOTE) });
   const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: [watchItem()] });
@@ -1021,4 +1022,229 @@ test('main apply-watch with an unclean detection verdict still records the rejec
   const text = readFileSync(summary, 'utf8');
   assert.match(text, /- #5: please check \(threat detection concluded "warning"/);
   assert.match(text, /- 1 reported item\(s\) were rejected/);
+});
+
+// --- #485: a run in which every watch_match was rejected is visible, and applyWatch lists what it skips ---
+
+// Full-line comments and trailing ` # ...` comments, so a pinned line cannot be satisfied by a comment.
+const strippedComments = (text) => text.replace(/^[ \t]*#.*\n/gm, '').replace(/(\S)[ \t]+#[^\n]*$/gm, '$1');
+// One job of the `jobs:` map (two-space keys), comments removed, in the workflow source or the compiled lock.
+const jobSection = (text, name) => {
+  const body = strippedComments(text.replace(/\r\n/g, '\n'));
+  const start = body.indexOf(`\n  ${name}:\n`);
+  if (start < 0) return null;
+  const rest = body.slice(start + 1);
+  const next = rest.slice(1).search(/\n(?: {2}\S[^\n]*:\n|\S)/);
+  return next < 0 ? rest : rest.slice(0, next + 2);
+};
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+
+function agentFile(content) {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const file = join(dir, 'agent_output.json');
+  if (content !== undefined) writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  return file;
+}
+
+test('rejectedReport counts the errors of the agent output, also when no item passed, and says when it cannot know', () => {
+  const allRejected = { items: [{ type: 'report_incomplete' }], errors: ['Line 1: a', 'Line 2: b', 'Line 3: c'] };
+  assert.deepEqual(blockers.rejectedReport(agentFile(allRejected)), { rejected: 3, readable: true });
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [], errors: [] })), { rejected: 0, readable: true });
+  // The placeholder written when ingestion produced nothing has no `errors` key: nothing was validated, so the count is unknown.
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [] })), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile({ items: [], errors: 'not an array' })), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile('{not json')), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(agentFile(undefined)), { rejected: null, readable: false });
+  assert.deepEqual(blockers.rejectedReport(undefined), { rejected: null, readable: false });
+});
+
+// Runs report-rejected with only the variables the job sets; the stdout lines (workflow commands) are captured.
+function runReport(agent, extraEnv = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const env = { GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: OWNER, BLOCKERS_OUT: join(dir, 'rejected.json'), GITHUB_STEP_SUMMARY: join(dir, 'summary.md'), ...(agent !== undefined && { GH_AW_AGENT_OUTPUT: agent }), ...extraEnv };
+  writeFileSync(env.GITHUB_STEP_SUMMARY, '');
+  const logged = [];
+  const original = console.log;
+  console.log = (...args) => logged.push(args.join(' '));
+  let code;
+  try {
+    code = blockers.main('report-rejected', env, () => assert.fail('report-rejected makes no API call'));
+  } finally {
+    console.log = original;
+  }
+  return { code, out: JSON.parse(readFileSync(env.BLOCKERS_OUT, 'utf8')), summary: readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), stdout: logged.join('\n') };
+}
+
+test('main report-rejected: the all-rejected run writes the count to the summary, a warning and the result file, and still exits 0', () => {
+  const r = runReport(agentFile({ items: [{ type: 'report_incomplete' }], errors: ['Line 2: <script>@x', 'Line 3: y'] }));
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, { rejected: 2, readable: true });
+  assert.match(r.summary, /^## External blockers: items rejected by the safe-output validation\n/);
+  assert.match(r.summary, /- 2 reported item\(s\) were rejected by the safe-output validation; see agent_output\.json in the agent artifact/);
+  assert.equal(r.stdout.match(/^::warning title=External blockers::.*$/gm)?.length, 1, 'one warning line');
+  assert.match(r.stdout, /2 reported item\(s\) were rejected/);
+  for (const text of [r.summary, r.stdout, JSON.stringify(r.out)]) {
+    for (const fragment of ['<', '@x', 'Line 2']) assert.ok(!text.includes(fragment), `the error texts stay out: ${fragment}`);
+  }
+});
+
+test('main report-rejected: no rejection means no warning, and an unreadable agent output says the count is unknown, both exit 0', () => {
+  const none = runReport(agentFile({ items: [], errors: [] }));
+  assert.equal(none.code, 0);
+  assert.deepEqual(none.out, { rejected: 0, readable: true });
+  assert.doesNotMatch(none.stdout, /::warning/);
+  for (const agent of [agentFile({ items: [] }), agentFile('{not json'), agentFile(undefined), undefined]) {
+    const r = runReport(agent);
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.out, { rejected: null, readable: false });
+    assert.equal(r.stdout.match(/^::warning title=External blockers::.*could not be read.*unknown/gm)?.length, 1);
+    assert.match(r.summary, /could not be read/);
+  }
+});
+
+test('main report-rejected needs no event name, dry-run variable or detection verdict', () => {
+  const r = runReport(agentFile({ items: [], errors: ['x'] }));
+  assert.equal(r.code, 0);
+  assert.equal(r.out.rejected, 1);
+});
+
+const WATCH_REJECTED_IF = "needs.detection.result == 'success' && needs.detection.outputs.detection_success == 'true' && (!cancelled() && needs.agent.result != 'skipped')";
+
+test('the workflow has a read-only watch_rejected job that does not depend on watch_match, in the source and in the compiled lock', () => {
+  const lock = workflowFile('issue-external-blockers.lock.yml');
+  const source = workflowFile('issue-external-blockers.md');
+  const job = jobSection(lock, 'watch_rejected');
+  assert.ok(job, 'the lock has a watch_rejected job');
+  assert.ok(jobSection(source, 'watch_rejected'), 'the source has a watch_rejected job');
+  const needs = [...(job.match(/\n {4}needs:\n((?: {6}- .+\n)+)/)?.[1] ?? '').matchAll(/- (\S+)/g)].map((m) => m[1]);
+  assert.ok(needs.includes('agent') && needs.includes('detection'), `needs agent and detection, got ${needs}`);
+  assert.ok(!needs.includes('watch_match'), 'does not wait for watch_match');
+  const ifBlock = job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)?.[1] ?? job.match(/\n {4}if: (.+)\n/)?.[1] ?? '';
+  assert.equal(squash(ifBlock).replace(/^"?\$\{\{ /, '').replace(/ \}\}"?$/, ''), WATCH_REJECTED_IF);
+  const permissions = job.match(/\n {4}permissions:\n((?: {6}\S.*\n)+)/)?.[1] ?? '';
+  assert.match(permissions, /contents: read/);
+  assert.doesNotMatch(permissions, /write/, 'no write permission');
+  const download = job.split(/\n {6}- /).find((s) => s.includes('actions/download-artifact'));
+  assert.ok(download, 'a download step');
+  assert.equal((download.match(/^ {8}continue-on-error: true$/gm) ?? []).length, 1, 'a missing artifact must not fail the job');
+  assert.equal((job.match(/node scripts\/external-blockers\.mjs report-rejected/g) ?? []).length, 1);
+  assert.equal((job.match(/name: external-blockers-rejected\n/g) ?? []).length, 1);
+  assert.doesNotMatch(strippedComments(lock), /GH_AW_WORK_QUEUE_ENABLED/, 'work-queue mode, which would let rejected items into the output, is off');
+});
+
+test('adding the watch_rejected job leaves the watch_match job gate and permissions as they were', () => {
+  const job = jobSection(workflowFile('issue-external-blockers.lock.yml'), 'watch_match');
+  assert.equal(squash(job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)[1]), "(!cancelled()) && needs.agent.result != 'skipped' && contains(needs.agent.outputs.output_types, 'watch_match') && needs.detection.result == 'success'");
+  assert.match(job, /\n {4}permissions:\n {6}contents: read\n {6}issues: write[^\n]*\n/);
+});
+
+// The external-blockers bullets of AGENTS.md and CONTRIBUTING.md differ in their opening sentences; the span that describes the
+// step summary is shared, and so is the whole weekly-planning-rules bullet with its sub-list (#485).
+const doc = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const SPAN_START = 'The step summary, in a dry run and in a live run';
+const SPAN_END = 'A certain Watch-for match';
+const sharedSpan = (text) => text.slice(text.indexOf(SPAN_START), text.indexOf(SPAN_END));
+const wholeBullet = (text, name) => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(`- **${name}**`));
+  assert.ok(start >= 0, `${name} bullet`);
+  const end = lines.findIndex((line, i) => i > start && /^(- |#)/.test(line));
+  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+};
+
+test('docs: the external-blockers step summary span and the weekly planning rules bullet are byte-identical in AGENTS.md and CONTRIBUTING.md', () => {
+  const [agents, contributing] = [doc('AGENTS.md'), doc('CONTRIBUTING.md')];
+  for (const text of [agents, contributing]) {
+    assert.equal(text.split(SPAN_START).length - 1, 1, 'the span starts once');
+    assert.equal(text.split(SPAN_END).length - 1, 1, 'the span ends once');
+    assert.ok(text.indexOf(SPAN_START) < text.indexOf(SPAN_END));
+    assert.match(sharedSpan(text), /watch_rejected/, 'the span holds the #485 text');
+  }
+  assert.equal(sharedSpan(agents), sharedSpan(contributing), 'the shared span');
+  const [a, c] = [wholeBullet(agents, 'Weekly planning report rules.'), wholeBullet(contributing, 'Weekly planning report rules.')];
+  assert.ok(a.includes('Defaults the owner confirmed:') && a.includes('\n  - '), 'the bullet includes its sub-list');
+  assert.match(a, /no watch match reported/);
+  assert.equal(a, c, 'the whole bullet');
+});
+
+// applyWatch lists what it skips, with a reason the script wrote and never text the agent wrote (#485 item 2).
+const { REASON: SKIP } = blockers;
+const hostileItem = (extra) => watchItem({ explanation: 'AGENT-EXPLANATION <b>', quote: 'AGENT-QUOTE', ...extra });
+const issueGets = (api, n) => api.calls.filter((c) => c.path === issuePath(n)).length;
+
+test('applyWatch has an empty skipped list when nothing is skipped', () => {
+  const api = fakeApi(routesFor([plainIssue(5)]));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: certainFor([5]) });
+  assert.deepEqual(r.skipped, []);
+  assert.ok(SKIP.invalidIssueNumber && SKIP.duplicateMatch && SKIP.notEligible, 'the three skip reasons exist');
+});
+
+test('applyWatch skips an issue number that is not a positive whole number, with no API call and no agent value in the entry', () => {
+  for (const bad of ['abc', 0, -1, 1.5, '', null, undefined, '5; rm -rf']) {
+    const api = fakeApi(routesFor([plainIssue(5)]));
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [hostileItem({ issue_number: bad })] });
+    assert.deepEqual(r.skipped, [{ issue: null, reason: SKIP.invalidIssueNumber }], `issue_number ${JSON.stringify(bad)}`);
+    assert.deepEqual(api.calls, [], 'no API call');
+  }
+  // The input is declared as a string, so a whole number written as text is a valid number.
+  const api = fakeApi(routesFor([plainIssue(7)]));
+  const ok = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [watchItem({ issue_number: '7' })] });
+  assert.deepEqual(ok.skipped, []);
+  assert.equal(issueGets(api, 7), 1);
+});
+
+test('applyWatch skips a second match for the same issue, as a duplicate, with no second API call', () => {
+  const api = fakeApi(routesFor([plainIssue(5)]));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [watchItem({ certainty: 'possible' }), hostileItem({ certainty: 'possible' })] });
+  assert.deepEqual(r.skipped, [{ issue: 5, reason: SKIP.duplicateMatch }]);
+  assert.equal(issueGets(api, 5), 1);
+  assert.equal(r.check.length, 1, 'the first match was handled');
+});
+
+test('applyWatch skips an issue that is closed, a pull request, not the owner\'s or without the label, and writes nothing for it', () => {
+  const cases = {
+    closed: issue(5, 'Watch for: licence info', { state: 'closed' }),
+    'pull request': { ...issue(5, 'Watch for: licence info'), pull_request: {} },
+    'other author': issue(5, 'Watch for: licence info', { author: 'someone' }),
+    'no label': issue(5, 'Watch for: licence info', { labels: [] }),
+  };
+  for (const [name, target] of Object.entries(cases)) {
+    const api = fakeApi({ [issuePath(5)]: target, ...relRoutes(NOTE) });
+    const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, runUrl: '', items: [hostileItem()] });
+    assert.deepEqual(r.skipped, [{ issue: 5, reason: SKIP.notEligible }], name);
+    assert.deepEqual(api.writes(), [], name);
+    assert.deepEqual([r.resolved, r.check, r.held, r.failed], [[], [], [], []], name);
+  }
+});
+
+test('main apply-watch lists skipped items also in a dry run, and an unclean verdict writes an empty skipped list', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  writeFileSync(agent, JSON.stringify({ items: [watchItem({ issue_number: 'abc' }), watchItem({ issue_number: 6 }), watchItem({ issue_number: 6 })] }));
+  const routes = { [issuePath(6)]: issue(6, 'Watch for: licence info', { state: 'closed' }), ...relRoutes(NOTE) };
+  const summary = join(dir, 'summary.md');
+  writeFileSync(summary, '');
+  const env = { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'success', GITHUB_STEP_SUMMARY: summary };
+  const dry = runMain('apply-watch', routes, { ...env, INPUT_DRY_RUN: 'true' });
+  assert.equal(dry.code, 0, 'skipped items do not change the exit code');
+  assert.deepEqual(dry.out.skipped, [
+    { issue: null, reason: SKIP.invalidIssueNumber },
+    { issue: 6, reason: SKIP.notEligible },
+    { issue: 6, reason: SKIP.duplicateMatch },
+  ]);
+  const text = readFileSync(summary, 'utf8');
+  assert.match(text, new RegExp(`^- skipped \\(${SKIP.invalidIssueNumber}\\)$`, 'm'));
+  assert.match(text, new RegExp(`^- #6: skipped \\(${SKIP.notEligible}\\)$`, 'm'));
+  assert.match(text, new RegExp(`^- #6: skipped \\(${SKIP.duplicateMatch}\\)$`, 'm'));
+  const refused = runMain('apply-watch', routes, { ...env, GH_AW_DETECTION_CONCLUSION: 'warning' });
+  assert.equal(refused.code, 1);
+  assert.deepEqual(refused.out.skipped, []);
+});
+
+test('writeSummary lists skipped entries with the script reason, and the apply-upstream summary has none', () => {
+  const base = { resolved: [], check: [], held: [], failed: [] };
+  const text = summaryOf(false, { ...base, skipped: [{ issue: 5, reason: SKIP.duplicateMatch }, { issue: null, reason: SKIP.invalidIssueNumber }] });
+  assert.match(text, new RegExp(`^- #5: skipped \\(${SKIP.duplicateMatch}\\)$`, 'm'));
+  assert.match(text, new RegExp(`^- skipped \\(${SKIP.invalidIssueNumber}\\)$`, 'm'));
+  assert.doesNotMatch(summaryOf(false, base), /skipped/, 'no skipped key, no line (apply-upstream)');
 });

@@ -96,6 +96,43 @@ jobs:
         run: |
           echo "A write failed for at least one issue; see the result artifact." >&2
           exit 1
+  # Read-only (#485): no issues: write. When every watch_match item is rejected by the safe-output validation, the
+  # watch-match job below does not run (its condition needs an accepted item), so nothing else records the loss. This job
+  # does not depend on watch_match: it counts the rejected items in agent_output.json and writes the number to the step
+  # summary and a warning, and exits 0. gh-aw adds the detection gate to its condition, so it runs when the verdict is clean.
+  watch_rejected:
+    needs: [agent]
+    if: ${{ !cancelled() && needs.agent.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Download the agent output
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{agent,agent-output-fallback}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/agent
+      - name: Count the rejected items
+        env:
+          BLOCKERS_OUT: ${{ runner.temp }}/external-blockers-rejected.json
+          GH_AW_AGENT_OUTPUT: ${{ runner.temp }}/agent/agent_output.json
+        run: node scripts/external-blockers.mjs report-rejected
+      - name: Upload the count for the weekly planning run
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: external-blockers-rejected
+          path: ${{ runner.temp }}/external-blockers-rejected.json
+          retention-days: 30
+          if-no-files-found: ignore
 steps:
   - name: Download the collected data
     uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

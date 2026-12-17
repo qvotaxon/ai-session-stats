@@ -79,6 +79,14 @@ if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Tray settings', 'Re
         if (Test-Path -LiteralPath $trayKey) {
             Remove-Item -LiteralPath $trayKey -Recurse -Force -ErrorAction Stop
         }
+        # The parent key goes only when nothing else is left in it (another feature may keep its own subkeys or values there).
+        $parentKey = 'HKCU:\Software\SessionInsights'
+        if (Test-Path -LiteralPath $parentKey) {
+            $parent = Get-Item -LiteralPath $parentKey -ErrorAction Stop
+            if ($parent.SubKeyCount -eq 0 -and $parent.ValueCount -eq 0) {
+                Remove-Item -LiteralPath $parentKey -Force -ErrorAction Stop
+            }
+        }
     }
     catch {
         try {

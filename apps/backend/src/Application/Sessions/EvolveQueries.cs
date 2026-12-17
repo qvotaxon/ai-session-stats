@@ -79,10 +79,8 @@ public sealed class EvolveQueryHandler(ISessionIndex index, ISkillAnalyzer analy
 
     public async ValueTask<SkillAnalysis> Handle(AnalyzeSkillsQuery query, CancellationToken cancellationToken)
     {
-        if (updateGate.IsStarting)
-        {
-            throw new ConflictException(UpdateStartGateMessages.Refusal);
-        }
+        // Held for the whole analysis: its activity only begins after the index read, and an update start must not slip in before.
+        using var start = updateGate.EnterStart();
 
         IReadOnlyList<Session> sessions;
         if (query.SessionId is { } id)

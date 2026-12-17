@@ -48,6 +48,36 @@ public sealed class AppUpdateStarterTests
     }
 
     [Fact]
+    public async Task A_run_start_that_passed_the_gate_but_has_not_begun_yet_stops_the_update_from_starting()
+    {
+        // The start is registered with the gate, but its activity has not begun: HasActiveRun and HasActiveAnalysis are still false.
+        using var start = gate.EnterStart();
+
+        (await Refused(Create())).Message.ShouldBe("A report or Evolve run is still running. Update when it has finished.");
+        gate.IsStarting.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_run_start_that_comes_after_the_update_was_accepted_is_refused_and_never_begins()
+    {
+        await Create().StartAsync(Tag, TestContext.Current.CancellationToken);
+
+        Should.Throw<ConflictException>(() => gate.EnterStart()).Message.ShouldBe(UpdateStartGateMessages.Refusal);
+    }
+
+    [Fact]
+    public async Task The_update_start_is_accepted_again_once_the_registered_run_start_is_over()
+    {
+        var start = gate.EnterStart();
+        await Refused(Create());
+        start.Dispose();
+
+        await Create().StartAsync(Tag, TestContext.Current.CancellationToken);
+
+        gate.IsStarting.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_source_install_cannot_update_itself()
     {
         layout.IsInstalled.Returns(false);

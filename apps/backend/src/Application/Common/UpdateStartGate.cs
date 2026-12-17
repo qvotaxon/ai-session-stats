@@ -1,3 +1,5 @@
+using System;
+
 namespace SessionInsights.Application.Common;
 
 /// <summary>
@@ -14,6 +16,16 @@ public interface IUpdateStartGate
 
     /// <summary>Opens the gate again, when the start failed.</summary>
     void Clear();
+
+    /// <summary>
+    /// Registers a report or Evolve start that has passed the gate but whose run has not ended yet. Throws a conflict when the
+    /// gate is set. The check and the registration are one step, and <see cref="TryMarkStarting"/> sees the registration, so an
+    /// update start and a run start can never both succeed. Dispose it when the start is over.
+    /// </summary>
+    IDisposable EnterStart();
+
+    /// <summary>True while a start registered with <see cref="EnterStart"/> has not been disposed.</summary>
+    bool HasStartsInFlight { get; }
 }
 
 public static class UpdateStartGateMessages

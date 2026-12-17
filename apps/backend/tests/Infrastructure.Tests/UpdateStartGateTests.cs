@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using SessionInsights.Application.Common;
 using SessionInsights.Infrastructure.Updates;
 using Shouldly;
 using Xunit;
@@ -68,6 +69,35 @@ public sealed class UpdateStartGateTests
 
         clock.Advance(TimeSpan.FromMinutes(5), utcToo: false);
         gate.IsStarting.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_start_that_entered_is_counted_until_it_is_disposed_once()
+    {
+        var gate = new UpdateStartGate(new Clock());
+
+        var first = gate.EnterStart();
+        var second = gate.EnterStart();
+        gate.HasStartsInFlight.ShouldBeTrue();
+
+        first.Dispose();
+        first.Dispose();
+        gate.HasStartsInFlight.ShouldBeTrue();
+        second.Dispose();
+        gate.HasStartsInFlight.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_start_cannot_enter_once_the_gate_is_set_and_enters_again_when_it_is_cleared()
+    {
+        var gate = new UpdateStartGate(new Clock());
+        gate.TryMarkStarting().ShouldBeTrue();
+
+        Should.Throw<ConflictException>(() => gate.EnterStart()).Message.ShouldBe(UpdateStartGateMessages.Refusal);
+        gate.HasStartsInFlight.ShouldBeFalse();
+
+        gate.Clear();
+        gate.EnterStart().Dispose();
     }
 
     private sealed class Clock : TimeProvider

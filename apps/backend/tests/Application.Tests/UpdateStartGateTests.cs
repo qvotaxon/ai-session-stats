@@ -27,7 +27,7 @@ public sealed class UpdateStartGateTests
     [Fact]
     public async Task A_report_start_is_refused_while_an_update_is_starting()
     {
-        gate.IsStarting.Returns(true);
+        gate.EnterStart().Returns(_ => throw new ConflictException(Refusal));
         var handler = new StartReportCommandHandler(coordinator, gate);
 
         var thrown = await Should.ThrowAsync<ConflictException>(async () =>
@@ -40,7 +40,8 @@ public sealed class UpdateStartGateTests
     [Fact]
     public async Task A_report_start_goes_through_when_no_update_is_starting()
     {
-        gate.IsStarting.Returns(false);
+        var registration = Substitute.For<IDisposable>();
+        gate.EnterStart().Returns(registration);
         coordinator.StartAsync(SessionId, Arg.Any<CancellationToken>()).Returns(new ReportRun
         {
             Id = "r1",
@@ -56,12 +57,31 @@ public sealed class UpdateStartGateTests
 
         run.SessionId.ShouldBe(SessionId);
         await coordinator.Received(1).StartAsync(SessionId, Arg.Any<CancellationToken>());
+        registration.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task A_report_start_stays_registered_until_the_run_is_counted_and_is_released_when_it_fails()
+    {
+        var registration = Substitute.For<IDisposable>();
+        gate.EnterStart().Returns(registration);
+        coordinator.StartAsync(SessionId, Arg.Any<CancellationToken>()).Returns<Task<ReportRun>>(_ =>
+        {
+            registration.DidNotReceive().Dispose();
+            throw new NotFoundException("Session was not found.");
+        });
+        var handler = new StartReportCommandHandler(coordinator, gate);
+
+        await Should.ThrowAsync<NotFoundException>(async () =>
+            await handler.Handle(new StartReportCommand(SessionId), TestContext.Current.CancellationToken));
+
+        registration.Received(1).Dispose();
     }
 
     [Fact]
     public async Task An_evolve_analysis_is_refused_while_an_update_is_starting_before_anything_is_looked_up()
     {
-        gate.IsStarting.Returns(true);
+        gate.EnterStart().Returns(_ => throw new ConflictException(Refusal));
         var handler = new EvolveQueryHandler(index, analyzer, gate);
         var query = new AnalyzeSkillsQuery(SessionId, null, null, null, "claude", Consent: true);
 
@@ -76,7 +96,7 @@ public sealed class UpdateStartGateTests
     [Fact]
     public async Task Listing_the_evolve_projects_is_not_refused_while_an_update_is_starting()
     {
-        gate.IsStarting.Returns(true);
+        gate.EnterStart().Returns(_ => throw new ConflictException(Refusal));
         index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>([]));
         var handler = new EvolveQueryHandler(index, analyzer, gate);
 

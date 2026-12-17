@@ -47,8 +47,9 @@ internal sealed class AppUpdateStarter(
             throw new ConflictException("An update is already starting.");
         }
 
-        // The gate is set first, so no new run can begin while the active ones are looked at.
-        if (reports.HasActiveRun || evolve.HasActiveAnalysis)
+        // The gate is set first, and a run start registers with it in one step, so a start is either seen here (in flight or
+        // active) or refused by the gate: no run can begin unseen while the active ones are looked at.
+        if (gate.HasStartsInFlight || reports.HasActiveRun || evolve.HasActiveAnalysis)
         {
             gate.Clear();
             throw new ConflictException("A report or Evolve run is still running. Update when it has finished.");

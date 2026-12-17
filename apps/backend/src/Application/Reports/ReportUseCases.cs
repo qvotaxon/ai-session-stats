@@ -43,11 +43,8 @@ public sealed class StartReportCommandHandler(IReportCoordinator coordinator, IU
 {
     public async ValueTask<ReportRunDto> Handle(StartReportCommand command, CancellationToken cancellationToken)
     {
-        if (updateGate.IsStarting)
-        {
-            throw new ConflictException(UpdateStartGateMessages.Refusal);
-        }
-
+        // Held until the run is queued and counted as active, so an update start cannot slip in between the check and the run.
+        using var start = updateGate.EnterStart();
         return (await coordinator.StartAsync(command.SessionId, cancellationToken)).ToDto();
     }
 }

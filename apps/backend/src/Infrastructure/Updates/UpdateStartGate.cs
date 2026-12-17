@@ -12,12 +12,47 @@ internal sealed class UpdateStartGate(TimeProvider clock) : IUpdateStartGate
     private readonly Lock gate = new();
     private bool marked;
     private long markedAt;
+    private int startsInFlight;
 
     public bool IsStarting
     {
         get
         {
             lock (gate) { return IsSet(); }
+        }
+    }
+
+    public bool HasStartsInFlight
+    {
+        get
+        {
+            lock (gate) { return startsInFlight > 0; }
+        }
+    }
+
+    public IDisposable EnterStart()
+    {
+        lock (gate)
+        {
+            if (IsSet()) { throw new ConflictException(UpdateStartGateMessages.Refusal); }
+            startsInFlight++;
+        }
+
+        return new Registration(this);
+    }
+
+    private void Leave()
+    {
+        lock (gate) { startsInFlight--; }
+    }
+
+    private sealed class Registration(UpdateStartGate owner) : IDisposable
+    {
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0) { owner.Leave(); }
         }
     }
 

@@ -16,7 +16,7 @@ Download `SessionInsights-Setup.exe` from the [latest release](https://github.co
 
 For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
 
-Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](../README.md#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 
 ## Verified install
 

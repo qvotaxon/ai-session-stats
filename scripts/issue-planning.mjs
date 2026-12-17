@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DRY_RUN_ARTIFACT } from './external-blockers.mjs';
+import { DETECTION_REASON_PREFIX, DRY_RUN_ARTIFACT, REASON } from './external-blockers.mjs';
 import { ghApi as dependenciesApi } from './issue-dependencies.mjs';
 import { prReferencesIssue } from './issue-housekeeping.mjs';
 import { MARKER, agentReadyCandidate, backlogProjectUrl, eligibleForProject, missingSections, planProjectFields, resolveDryRun, sanitizeText } from './issue-triage.mjs';
@@ -450,19 +450,20 @@ const HOUSEKEEPING_REASONS = Object.freeze({
   'status:in-progress together with status:blocked': 'in progress with blocked',
   'status:blocked, but no open issue is named under Depends on': 'blocked without an open dependency',
 });
+// Keyed by the reason texts external-blockers.mjs writes (REASON), so a text cannot drift from its label.
 const EXTERNAL_REASONS = Object.freeze({
-  'an upstream item was closed without being completed or merged, or could not be read': 'upstream item closed without completion or unreadable',
-  'no valid release link': 'no valid release link',
-  'the release is not one of the releases collected in this run': 'release not collected in this run',
-  'the release could not be read': 'release unreadable',
-  'possible match, not verified as certain': 'possible match, not verified',
-  'a native blocker in another repository is not completed': 'blocker in another repository not completed',
-  'closure limit reached': 'closure limit reached',
-  '`blocked:external` was changed by hand after the workflow acted': 'label changed by hand',
+  [REASON.upstreamUnreadable]: 'upstream item closed without completion or unreadable',
+  [REASON.noReleaseLink]: 'no valid release link',
+  [REASON.releaseNotCollected]: 'release not collected in this run',
+  [REASON.releaseUnreadable]: 'release unreadable',
+  [REASON.possibleMatch]: 'possible match, not verified',
+  [REASON.foreignBlocker]: 'blocker in another repository not completed',
+  [REASON.closureLimit]: 'closure limit reached',
+  [REASON.heldByHand]: 'label changed by hand',
 });
-const DETECTION_PREFIX = 'threat detection concluded';
+const DETECTION_PREFIX = DETECTION_REASON_PREFIX;
 const labelFor = (map, reason) => (Object.hasOwn(map, String(reason)) ? map[String(reason)] : 'other');
-const externalReason = (reason) => (String(reason ?? '').startsWith(DETECTION_PREFIX) ? 'detection not clean' : labelFor(EXTERNAL_REASONS, reason));
+export const externalReason = (reason) => (String(reason ?? '').startsWith(DETECTION_PREFIX) ? 'detection not clean' : labelFor(EXTERNAL_REASONS, reason));
 
 // Findings of the week's housekeeping and external-blockers runs. From an artifact only issue numbers and fixed
 // reasons are read (plus branch names, sanitised). Every number must be an open issue of the owner (gate 1) in the

@@ -19,7 +19,7 @@ export const AppUpdateBanner = () => {
       </div>
       <Button asChild variant="outline" size="sm">
         <Link to="/settings" hash="version">
-          Go to Version
+          View update
         </Link>
       </Button>
     </Alert>

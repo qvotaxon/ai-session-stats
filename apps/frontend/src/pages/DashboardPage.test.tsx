@@ -123,7 +123,7 @@ describe("Home and harness", () => {
     const banner = await screen.findByRole("status", { name: "Application update" });
     expect(within(banner).getByText("Session Insights v1.2.4 is available")).toBeInTheDocument();
     expect(within(banner).getByText(/You have 1\.2\.3/)).toBeInTheDocument();
-    const link = within(banner).getByRole("link", { name: "Go to Version" });
+    const link = within(banner).getByRole("link", { name: "View update" });
     expect(link).toHaveAttribute("href", "/settings#version");
   });
 

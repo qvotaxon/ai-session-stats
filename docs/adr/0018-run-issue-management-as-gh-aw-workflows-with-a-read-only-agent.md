@@ -384,3 +384,18 @@ Consequences of the amendment:
 - Follow-up: a workflow that removes the label when the owner closes an issue appends its own amendment where it deviates from this one. Owner: the agent that builds it. Trigger: that change.
 
 > TODO: confirm that a job with `continue-on-error: true` that fails does not skip the jobs that need it. The design does not depend on it for handled failures, which exit 0; it matters only for a crash, a checkout failure or a timeout of the `claims` job (its artifact upload has `continue-on-error: true` too, so that it is not one more way to fail), which would then skip the agent for that week. Owner: the repository owner. Trigger: the first such failure, visible in that run's job list.
+
+## Amendment 2026-12-17: The external-blockers workflow records a new artifact, external-blockers-rejected (#485)
+
+Issue #485 asks for this amendment. It changes none of the text above, the earlier amendments included, and it edits no TODO line. It completes the list of named artifacts that decision 3 of the amendment for #328 recorded ("The workflows' own named artifacts keep the explicit retention in their sources: ..."), which stops being complete when the change of #485 merges. It changes no decision: the new job is read-only, writes nothing to an issue, a label or the Project, and uses no token beyond `contents: read`.
+
+Decisions, each with its reason:
+
+1. **The new artifact is `external-blockers-rejected`.** The external-blockers workflow gets a read-only job `watch_rejected` that runs after the agent, counts the reported items the safe-output validation rejected, and uploads the result. The artifact holds one small JSON file with two fields: a count of rejected items (or null) and whether the agent output could be read. It holds no error text, no issue number and nothing the agent wrote, so it contains no personal data, and the weekly planning run reads only those two fields.
+2. **Its retention is as compiled: `${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '30' }}`.** The source sets `retention-days: 30`, and the compiler rewrites that into the expression above for an authored job, as it does for `external-blockers-watch` in the safe-output job. While `GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS` is unset, which decision 3 of the amendment for #328 keeps, the retention is 30 days, the same as `external-blockers-upstream` and `external-blockers-watch`. If the owner sets the variable, its value applies instead, as it does for the artifacts that have the same expression.
+3. **The list of decision 3 is read with this addition.** The named artifacts of the external-blockers workflow are `external-blockers-collected` (1 day), `external-blockers-upstream`, `external-blockers-watch` and `external-blockers-rejected` (30 days each), and the dry-run marker `external-blockers-dry-run` (90 days). Nothing else in that list changes.
+
+Consequences of the amendment:
+
+- Positive: the recorded artifact list matches the workflow files again, and the retention of the new artifact is on record.
+- Negative: the list is again a copy of the workflow files and can go stale at the next new artifact. Owner: the agent that adds a named artifact. Trigger: that change.

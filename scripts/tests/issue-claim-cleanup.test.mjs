@@ -248,7 +248,7 @@ const JOB_TEXT = () => job().join('\n');
 // The lines of a mapping directly under a job key at four spaces.
 function jobMap(key) {
   const block = job();
-  const start = block.findIndex((line) => line === `    ${key}:`);
+  const start = block.findIndex((line) => line === `    ${key}:` || line.startsWith(`    ${key}: `));
   assert.ok(start >= 0, `job has ${key}`);
   const end = block.findIndex((line, index) => index > start && /^ {4}\S/.test(line));
   return block.slice(start + 1, end === -1 ? undefined : end);
@@ -279,14 +279,14 @@ test('workflow: permissions are empty at the top and exactly contents read and i
 });
 
 test('workflow: the job if checks manual run, kill switch, owner authorship and the label, each once', () => {
-  const condition = jobMap('if').join(' ');
+  const condition = jobMap('if').join(' ').replace(/\s+/g, ' ').trim();
   assert.equal(count(condition, "github.event_name == 'workflow_dispatch'"), 1);
   assert.equal(count(condition, "vars.ISSUE_MANAGEMENT_ENABLED == 'true'"), 1);
   assert.equal(count(condition, 'github.event.issue.user.login == github.repository_owner'), 1);
   assert.equal(count(condition, "contains(github.event.issue.labels.*.name, 'status:in-progress')"), 1);
   assert.equal(count(condition, '||'), 1, 'one alternative: manual or the event conditions');
   assert.equal(count(condition, '&&'), 2, 'the three event conditions are all required');
-  assert.match(condition, /^>?-?\s*github\.event_name == 'workflow_dispatch' \|\| \(.*\)$/);
+  assert.match(condition, /^github\.event_name == 'workflow_dispatch' \|\| \(.*\)$/);
 });
 
 test('workflow: concurrency is per issue and never cancels', () => {

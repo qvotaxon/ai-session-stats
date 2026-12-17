@@ -1,0 +1,68 @@
+name: Issue claim cleanup
+
+# Plain Actions, no AI step. When the owner closes an issue that carries status:in-progress, this removes that one
+# label from that one issue and nothing else. Logic and tests: scripts/claim-cleanup.mjs (it calls the per-issue routine
+# of scripts/issue-housekeeping.mjs), scripts/tests/issue-claim-cleanup.test.mjs.
+#
+# ADR-0018 rules for an issue-management workflow:
+# - Kill switch: the repository variable ISSUE_MANAGEMENT_ENABLED must be "true". A manual run does not need it.
+# - Event runs only start for an issue authored by the repository owner that carries the label when it is closed; the
+#   script re-reads the issue and checks the author, the state and the label again, also on manual runs.
+# - It writes no comment and touches no other label.
+# Dry or live is decided in scripts/claim-cleanup.mjs: a manual run is live only when the dry_run input is exactly
+# "false"; an event run is live only when the repository variable ISSUE_CLAIM_CLEANUP_DRY_RUN is exactly "false".
+# A manual run also leaves a label that was added after the issue was last closed.
+# A closure made with GITHUB_TOKEN (the weekly housekeeping run) starts no run; the claim sweep of that run covers it.
+
+on:
+  issues:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Number of the closed issue to clean up
+        type: string
+        required: true
+      dry_run:
+        description: Report what would change and write nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  cleanup:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.ISSUE_MANAGEMENT_ENABLED == 'true' &&
+      github.event.issue.user.login == github.repository_owner &&
+      contains(github.event.issue.labels.*.name, 'status:in-progress'))
+    # One group per issue, on the job, so a skipped run joins no group. A queued run waits for the running one and
+    # nothing is cancelled; the script reads the live state, so a second run finds nothing to do.
+    concurrency:
+      group: issue-claim-cleanup-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Test the claim cleanup logic
+        run: node --test scripts/tests/issue-claim-cleanup.test.mjs
+      - name: Remove the claim label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_DRY_RUN: ${{ vars.ISSUE_CLAIM_CLEANUP_DRY_RUN }}
+        run: node scripts/claim-cleanup.mjs

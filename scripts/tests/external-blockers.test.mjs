@@ -1026,7 +1026,8 @@ test('main apply-watch with an unclean detection verdict still records the rejec
 
 // --- #485: a run in which every watch_match was rejected is visible, and applyWatch lists what it skips ---
 
-const strippedComments = (text) => text.replace(/^[ \t]*#.*\n/gm, '');
+// Full-line comments and trailing ` # ...` comments, so a pinned line cannot be satisfied by a comment.
+const strippedComments = (text) => text.replace(/^[ \t]*#.*\n/gm, '').replace(/(\S)[ \t]+#[^\n]*$/gm, '$1');
 // One job of the `jobs:` map (two-space keys), comments removed, in the workflow source or the compiled lock.
 const jobSection = (text, name) => {
   const body = strippedComments(text.replace(/\r\n/g, '\n'));
@@ -1125,7 +1126,7 @@ test('the workflow has a read-only watch_rejected job that does not depend on wa
   assert.doesNotMatch(permissions, /write/, 'no write permission');
   const download = job.split(/\n {6}- /).find((s) => s.includes('actions/download-artifact'));
   assert.ok(download, 'a download step');
-  assert.equal((download.match(/continue-on-error: true/g) ?? []).length, 1, 'a missing artifact must not fail the job');
+  assert.equal((download.match(/^ {8}continue-on-error: true$/gm) ?? []).length, 1, 'a missing artifact must not fail the job');
   assert.equal((job.match(/node scripts\/external-blockers\.mjs report-rejected/g) ?? []).length, 1);
   assert.equal((job.match(/name: external-blockers-rejected\n/g) ?? []).length, 1);
   assert.doesNotMatch(strippedComments(lock), /GH_AW_WORK_QUEUE_ENABLED/, 'work-queue mode, which would let rejected items into the output, is off');
@@ -1135,6 +1136,35 @@ test('adding the watch_rejected job leaves the watch_match job gate and permissi
   const job = jobSection(workflowFile('issue-external-blockers.lock.yml'), 'watch_match');
   assert.equal(squash(job.match(/\n {4}if: >\n((?: {6}.+\n)+)/)[1]), "(!cancelled()) && needs.agent.result != 'skipped' && contains(needs.agent.outputs.output_types, 'watch_match') && needs.detection.result == 'success'");
   assert.match(job, /\n {4}permissions:\n {6}contents: read\n {6}issues: write[^\n]*\n/);
+});
+
+// The external-blockers bullets of AGENTS.md and CONTRIBUTING.md differ in their opening sentences; the span that describes the
+// step summary is shared, and so is the whole weekly-planning-rules bullet with its sub-list (#485).
+const doc = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const SPAN_START = 'The step summary, in a dry run and in a live run';
+const SPAN_END = 'A certain Watch-for match';
+const sharedSpan = (text) => text.slice(text.indexOf(SPAN_START), text.indexOf(SPAN_END));
+const wholeBullet = (text, name) => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => line.startsWith(`- **${name}**`));
+  assert.ok(start >= 0, `${name} bullet`);
+  const end = lines.findIndex((line, i) => i > start && /^(- |#)/.test(line));
+  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+};
+
+test('docs: the external-blockers step summary span and the weekly planning rules bullet are byte-identical in AGENTS.md and CONTRIBUTING.md', () => {
+  const [agents, contributing] = [doc('AGENTS.md'), doc('CONTRIBUTING.md')];
+  for (const text of [agents, contributing]) {
+    assert.equal(text.split(SPAN_START).length - 1, 1, 'the span starts once');
+    assert.equal(text.split(SPAN_END).length - 1, 1, 'the span ends once');
+    assert.ok(text.indexOf(SPAN_START) < text.indexOf(SPAN_END));
+    assert.match(sharedSpan(text), /watch_rejected/, 'the span holds the #485 text');
+  }
+  assert.equal(sharedSpan(agents), sharedSpan(contributing), 'the shared span');
+  const [a, c] = [wholeBullet(agents, 'Weekly planning report rules.'), wholeBullet(contributing, 'Weekly planning report rules.')];
+  assert.ok(a.includes('Defaults the owner confirmed:') && a.includes('\n  - '), 'the bullet includes its sub-list');
+  assert.match(a, /no watch match reported/);
+  assert.equal(a, c, 'the whole bullet');
 });
 
 // applyWatch lists what it skips, with a reason the script wrote and never text the agent wrote (#485 item 2).

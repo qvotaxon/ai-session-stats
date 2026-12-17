@@ -286,6 +286,24 @@ describe("The Version row", () => {
         await vi.advanceTimersByTimeAsync(ms);
       });
 
+    it("still reloads when the polled state shows the new version before /version does", async () => {
+      // /version fails for 70 s, so the once-a-minute state poll reaches the new server first.
+      const startedAt = Date.now();
+      vi.mocked(appUpdateApi.version).mockImplementation(() =>
+        Date.now() - startedAt < 70_000 ? Promise.reject(new Error("down")) : Promise.resolve("1.2.4"),
+      );
+      await accept();
+      vi.mocked(appUpdateApi.get).mockResolvedValue(
+        state({ currentVersion: "1.2.4", available: false, latestVersion: "1.2.4", latestTag: "v1.2.4" }),
+      );
+
+      await wait(80_000);
+
+      await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1));
+      expect(window.sessionStorage.getItem("si-updated-to")).toBe("1.2.4");
+      expect(screen.queryByText(/back on 1\.2\.4/)).not.toBeInTheDocument();
+    });
+
     it("reloads the page when /version shows another version, and says what was installed after the reload", async () => {
       vi.mocked(appUpdateApi.version)
         .mockResolvedValueOnce("1.2.3")

@@ -29,7 +29,10 @@ export const AppVersionRow = () => {
   const [phase, setPhase] = useState<Phase>("idle");
   const [outcome, setOutcome] = useState<CheckOutcome | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const reconnect = useUpdateReconnect(phase === "reconnecting", query.data?.currentVersion ?? null);
+  // The installed version and the tag at the moment the user confirmed. The polled state changes when the new server
+  // answers, so it cannot be the baseline for "the version changed".
+  const [started, setStarted] = useState<{ from: string; tag: string } | null>(null);
+  const reconnect = useUpdateReconnect(phase === "reconnecting", started?.from ?? null);
 
   useEffect(() => {
     const version = takeUpdateNotice();
@@ -87,6 +90,7 @@ export const AppVersionRow = () => {
   const confirmUpdate = () => {
     if (!tag) return;
     // The confirmation is replaced at once, so a double click cannot send a second request.
+    setStarted({ from: state.currentVersion, tag });
     setPhase("starting");
     start.mutate(tag, {
       onSuccess: () => setPhase("reconnecting"),
@@ -119,7 +123,7 @@ export const AppVersionRow = () => {
             {phase === "reconnecting" || phase === "starting" ? (
               <>
                 <Button variant="outline" state="busy" disabled>
-                  Updating to {tag}…
+                  Updating to {started?.tag ?? tag}…
                 </Button>
                 <ReconnectStatus
                   reconnect={reconnect}

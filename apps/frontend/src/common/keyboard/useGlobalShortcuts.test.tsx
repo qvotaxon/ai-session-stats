@@ -9,7 +9,35 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { useGlobalShortcuts } from "./useGlobalShortcuts";
+import { anyDialogOpen, otherDialogOpen, useGlobalShortcuts } from "./useGlobalShortcuts";
+
+describe("dialog checks", () => {
+  const add = (attributes: Record<string, string>) => {
+    const node = document.createElement("div");
+    Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+    document.body.append(node);
+    return node;
+  };
+
+  it("sees no dialog in an empty document", () => {
+    expect([otherDialogOpen(), anyDialogOpen()]).toEqual([false, false]);
+  });
+
+  it("counts the palette for anyDialogOpen only: Ctrl+K may close the palette, a dialog that opens itself must wait", () => {
+    const palette = add({ role: "dialog", "data-command-palette": "" });
+    expect([otherDialogOpen(), anyDialogOpen()]).toEqual([false, true]);
+    palette.remove();
+  });
+
+  it("counts every other dialog and alert dialog for both", () => {
+    const dialog = add({ role: "dialog" });
+    expect([otherDialogOpen(), anyDialogOpen()]).toEqual([true, true]);
+    dialog.remove();
+    const alert = add({ role: "alertdialog" });
+    expect([otherDialogOpen(), anyDialogOpen()]).toEqual([true, true]);
+    alert.remove();
+  });
+});
 
 const Harness = ({ onTogglePalette, children }: { onTogglePalette: () => void; children?: React.ReactNode }) => {
   useGlobalShortcuts({

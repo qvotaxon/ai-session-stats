@@ -146,6 +146,14 @@ Shown only while a system status is at warning or critical, for example "98 GB f
 
 Centered near the top (12 vh), `--card`, `--radius-xl`, `--shadow-overlay`, on the backdrop. Title with icon, a lead sentence, the body, and a footer with actions right-aligned (primary last). Closes with Esc and on a backdrop click (unless it holds unsaved input), and returns focus to the element that opened it. Use for short forms (add a finding) and for confirmations that cannot happen inline. Never stack a dialog on a dialog.
 
+**What's new dialog — an agreed deviation (#480).** It is the one dialog that opens by itself, on load, after an update, which departs from "short forms and confirmations" and from "come to the user only when it matters". The reason: the owner asked for a popup in #480 so that a user sees what changed without looking for it, and agreed to this deviation on 2026-12-17. It is built from `Dialog` and `Button` (`WhatsNewDialog.tsx`) and stays within these limits:
+
+- It opens once per version, on load, and then not again. The version is recorded as it opens, and it does not open if that cannot be recorded.
+- It never opens over another dialog (the command palette, the shortcut help or any other) and waits until they are closed. It never opens on the Changelog page, which already lists everything.
+- It is shown in one browser tab only: when another tab of the same profile records the version, a waiting tab does not open it and an open one closes it (`si-whats-new-seen`, see [patterns](patterns.md)).
+- Nothing opened it, so focus does not return to a trigger: it moves to the main content when the dialog closes. It closes with Esc, a backdrop click, **Close** or **Open the changelog**, and holds no input.
+- It adds no animation beyond what `Dialog` already has.
+
 ## Info dialog — new
 
 Opened from the info button next to a metric or card title. Four fixed sections: **What it shows**, **How it is calculated** (with the formula in monospace where there is one), **Use it to** (a short list) and **Keep in mind** (caveats, privacy). The text comes from `docs/metrics.md` so the docs and the UI say the same. That file comes with #68 and #251; until a metric is defined there, it gets no info dialog and no comparison.

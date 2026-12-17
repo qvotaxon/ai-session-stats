@@ -968,9 +968,9 @@ test('claim sweep 12: the cap counts removal attempts in ascending order, held a
   assert.deepEqual(dryResult.wouldRemove, result.removed, 'dry predicts the same 50');
 
   const mixed = {};
-  for (let n = 1; n <= 52; n += 1) mixed[n] = n <= 3 ? { events: `closed ${CLOSED_AT}\nlabeled ${AFTER}\n` } : n <= 5 ? { user: 'someone' } : {};
+  for (let n = 1; n <= 55; n += 1) mixed[n] = n <= 3 ? { events: `closed ${CLOSED_AT}\nlabeled ${AFTER}\n` } : n <= 5 ? { user: 'someone' } : {};
   const m = runClaimSweep({ api: world(mixed).api, owner: OWNER, dryRun: false });
-  assert.deepEqual([m.held.length, m.skipped.length, m.removed.length, m.deferred], [3, 2, 47, []], 'mutant: held counted against the cap');
+  assert.deepEqual([m.held.length, m.skipped.length, m.removed.length, m.deferred], [3, 2, 50, []], 'mutant: held counted against the cap');
 
   const failing = {};
   for (let n = 1; n <= 51; n += 1) failing[n] = n === 1 ? { removeError: httpError(500) } : {};
@@ -1041,6 +1041,7 @@ test('claim sweep 17: closed events are read, the claim time never comes from on
   assert.equal(lastClosedAt(out), AFTER);
   assert.equal(lastClosedAt('labeled x\n'), null);
   assert.deepEqual(parseEventLines(out), { reopened: true, claimedAt: BEFORE }, 'mutant: claimedAt taken from a closed line');
+  assert.deepEqual(parseEventLines(`closed ${AFTER}\n`), { reopened: false, claimedAt: null }, 'mutant: claimedAt taken from a closed line');
 });
 
 test('claim sweep 18: planClaimAfterClose follows the close outcome and both switches', () => {

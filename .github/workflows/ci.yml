@@ -102,6 +102,8 @@ jobs:
         run: node --test scripts/tests/issue-dependencies.test.mjs
       - name: Issue planning tests
         run: node --test scripts/tests/issue-planning.test.mjs scripts/tests/issue-planning-workflow.test.mjs
+      - name: README facts tests
+        run: node --test scripts/tests/readme-facts.test.mjs
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install release-please
         run: pnpm install --frozen-lockfile --filter ai-session-stats

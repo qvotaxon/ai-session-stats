@@ -9,6 +9,7 @@ import { reloadPage } from "@/lib/reloadPage";
 import { SettingsRow } from "@/features/settings/components/SettingsCard";
 import { appUpdateErrorText } from "./api";
 import { describeCheck, type CheckOutcome } from "./checkOutcome";
+import { useAnnounceUpdateRestart } from "@/common/updateRestart/updateRestartContext";
 import { useAppUpdate, useCheckAppUpdate, useStartAppUpdate, useUpdateReconnect } from "./hooks";
 import { rememberUpdate, takeUpdateNotice } from "./updatedNotice";
 
@@ -33,6 +34,9 @@ export const AppVersionRow = () => {
   // answers, so it cannot be the baseline for "the version changed".
   const [started, setStarted] = useState<{ from: string; tag: string } | null>(null);
   const reconnect = useUpdateReconnect(phase === "reconnecting", started?.from ?? null);
+
+  // The other cards on the page may show the calm state while exactly this wait runs, and not a moment longer.
+  useAnnounceUpdateRestart(phase === "reconnecting" && started !== null && reconnect.status === "waiting");
 
   useEffect(() => {
     const version = takeUpdateNotice();

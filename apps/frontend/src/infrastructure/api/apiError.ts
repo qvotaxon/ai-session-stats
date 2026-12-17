@@ -16,6 +16,8 @@ export class ApiError extends Error {
   readonly detail: string | null;
   /** Machine-readable ProblemDetails extension, e.g. `session_active`. */
   readonly code: string | null;
+  /** True when the request got no answer at all (the server is down or unreachable), not an error response. */
+  readonly unreachable: boolean;
 
   constructor(
     message: string,
@@ -23,6 +25,7 @@ export class ApiError extends Error {
     title: string,
     detail: string | null,
     code: string | null = null,
+    unreachable = false,
   ) {
     super(message);
     this.name = "ApiError";
@@ -30,6 +33,7 @@ export class ApiError extends Error {
     this.title = title;
     this.detail = detail;
     this.code = code;
+    this.unreachable = unreachable;
   }
 }
 
@@ -47,10 +51,13 @@ export const toApiError = (error: unknown): ApiError => {
     const problem = parsed.success ? parsed.data : undefined;
     const title = problem?.title ?? (status === null ? "Cannot reach the Session Insights service" : "Request failed");
     const detail = problem?.detail ?? null;
-    return new ApiError(detail ?? title, status, title, detail, problem?.code ?? null);
+    return new ApiError(detail ?? title, status, title, detail, problem?.code ?? null, error.response === undefined);
   }
   return new ApiError(error instanceof Error ? error.message : "Unexpected error", null, "Unexpected error", null);
 };
+
+/** A failure with no answer from the server, as opposed to an error answered by a live one. */
+export const isUnreachable = (error: unknown): boolean => error instanceof ApiError && error.unreachable;
 
 export const isApiError = (error: unknown, status?: number): error is ApiError =>
   error instanceof ApiError && (status === undefined || error.status === status);

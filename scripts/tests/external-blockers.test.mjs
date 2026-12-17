@@ -875,23 +875,72 @@ test('the watch-match limit is one constant, capped at the blocker listing ceili
   const job = source.slice(source.indexOf('    watch-match:'));
   assert.equal(Number(job.match(/^ {6}max: (\d+)\s*$/m)?.[1]), MAX_WATCH_MATCHES, 'max of the watch-match job in the workflow source');
   const lock = workflowFile('issue-external-blockers.lock.yml');
-  assert.match(lock, new RegExp(`\\\\"watch-match\\\\":\\{[^]*?\\\\"max\\\\":${MAX_WATCH_MATCHES}[,}]`), 'max of the watch-match job in the compiled lock');
+  // The max sits between the inputs and the output text of the watch-match config, so a `"max":100` elsewhere (noop) cannot stand in for it.
+  assert.match(lock, new RegExp(`\\\\"watch-match\\\\":\\{[^]*?\\}\\},\\\\"max\\\\":${MAX_WATCH_MATCHES},\\\\"output\\\\":\\\\"Watch-for matches checked\\\\"`), 'max of the watch-match job in the compiled lock');
   assert.equal(MAX_CLOSURES_PER_RUN, 1, 'the closure budget is not raised by a higher match limit');
   assert.match(source, /Report at most one match per issue/);
 });
 
-test('applyWatch handles one match per watched blocker, and the closure budget still allows one write set', () => {
-  const tracker = (n) => issue(n, 'Watch for: licence info\nClose when unblocked: yes');
-  const routes = { ...relRoutes(NOTE) };
+const trackerIssue = (n) => issue(n, 'Watch for: licence info\nClose when unblocked: yes');
+const plainIssue = (n, labels = ['blocked:external']) => issue(n, 'Watch for: licence info', { labels });
+const routesFor = (issues) => Object.fromEntries([...issues.map((i) => [`repos/${REPO}/issues/${i.number}`, i]), ...Object.entries(relRoutes(NOTE))]);
+const certainFor = (numbers) => numbers.map((n) => watchItem({ issue_number: n }));
+const issuePath = (n) => `repos/${REPO}/issues/${n}`;
+const resolveWrites = (n) => [`DELETE ${issuePath(n)}/labels/blocked%3Aexternal`, `POST ${issuePath(n)}/comments`];
+
+test('applyWatch resolves every blocker with a certain match, tracker or not: one write set each, and only a tracker closure is capped (live)', () => {
+  // The review's reproduction: four certain matches for four blockers without "Close when unblocked: yes".
   const numbers = [5, 6, 7, 8];
-  for (const n of numbers) routes[`repos/${REPO}/issues/${n}`] = tracker(n);
-  const api = fakeApi(routes);
-  const items = numbers.map((n) => watchItem({ issue_number: n, certainty: n === 5 ? 'possible' : 'certain' }));
-  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items });
-  assert.deepEqual(r.resolved.map((x) => x.issue), [6]);
-  assert.deepEqual(r.check.map((x) => x.issue), [5, 7, 8]);
-  assert.deepEqual(r.check.slice(1).map((x) => x.reason), ['closure limit reached', 'closure limit reached']);
-  assert.equal(api.calls.filter((c) => c.method === 'PATCH').length, 1);
+  const api = fakeApi(routesFor(numbers.map((n) => plainIssue(n))));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor(numbers) });
+  assert.deepEqual(r.resolved.map((x) => x.issue), numbers);
+  assert.deepEqual(r.check, []);
+  assert.deepEqual(api.writes(), numbers.flatMap(resolveWrites), '4 label removals and 4 comments, nothing else');
+});
+
+test('applyWatch removes status:blocked too where no other blocker remains, and that is part of the write set', () => {
+  const api = fakeApi(routesFor([plainIssue(5, ['blocked:external', 'status:blocked']), plainIssue(6)]));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor([5, 6]) });
+  assert.deepEqual(r.resolved.map((x) => x.issue), [5, 6]);
+  assert.deepEqual(api.writes(), [
+    `DELETE ${issuePath(5)}/labels/blocked%3Aexternal`,
+    `DELETE ${issuePath(5)}/labels/status%3Ablocked`,
+    `POST ${issuePath(5)}/comments`,
+    ...resolveWrites(6),
+  ]);
+});
+
+test('applyWatch in a dry run lists the four resolutions as wouldResolve and writes nothing', () => {
+  const numbers = [5, 6, 7, 8];
+  const api = fakeApi(routesFor(numbers.map((n) => plainIssue(n))));
+  const r = applyWatchDry({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor(numbers) });
+  assert.deepEqual(api.writes(), []);
+  assert.deepEqual(r.resolved, []);
+  assert.deepEqual(r.wouldResolve.map((x) => x.issue), numbers);
+  assert.deepEqual(r.check, []);
+});
+
+test('applyWatch with trackers and plain blockers mixed: tracker closures stay at MAX_CLOSURES_PER_RUN while every plain blocker is resolved', () => {
+  const issues = [plainIssue(5), trackerIssue(6), plainIssue(7, ['blocked:external', 'status:blocked']), trackerIssue(8)];
+  const api = fakeApi(routesFor(issues));
+  const r = applyWatch({ window: WIN, api, repo: REPO, owner: OWNER, items: certainFor([5, 6, 7, 8]) });
+  assert.deepEqual(r.resolved.map((x) => x.issue), [5, 6, 7]);
+  assert.deepEqual(r.check.map((x) => [x.issue, x.reason]), [[8, 'closure limit reached']]);
+  assert.deepEqual(api.writes(), [
+    ...resolveWrites(5),
+    ...resolveWrites(6),
+    `PATCH ${issuePath(6)}`,
+    `DELETE ${issuePath(7)}/labels/blocked%3Aexternal`,
+    `DELETE ${issuePath(7)}/labels/status%3Ablocked`,
+    `POST ${issuePath(7)}/comments`,
+  ]);
+  assert.equal(api.calls.filter((c) => c.method === 'PATCH').length, MAX_CLOSURES_PER_RUN);
+  // The budget apply-upstream used is not available to apply-watch: no tracker closes, the plain blockers still resolve.
+  const spent = fakeApi(routesFor(issues));
+  const r2 = applyWatch({ window: WIN, api: spent, repo: REPO, owner: OWNER, items: certainFor([5, 6, 7, 8]), closures: 0 });
+  assert.deepEqual(r2.resolved.map((x) => x.issue), [5, 7]);
+  assert.deepEqual(r2.check.map((x) => x.reason), ['closure limit reached', 'closure limit reached']);
+  assert.equal(spent.calls.filter((c) => c.method === 'PATCH').length, 0);
 });
 
 function summaryOf(dryRun, result) {
@@ -912,13 +961,23 @@ test('writeSummary lists check, waiting, held and failed entries with number and
   for (const dryRun of [true, false]) {
     const text = summaryOf(dryRun, dryRun ? { ...result, wouldResolve: [] } : result);
     assert.match(text, /- #4: please check \(possible match, not verified as certain\)/);
-    assert.match(text, /- #9: waiting/);
+    assert.match(text, /- #9: waiting \(an upstream item is still open, or the issue has a Watch-for line\)/);
     assert.match(text, /- #10: waiting \(closure limit reached\)/);
     assert.match(text, /- #5: held \(blocked:external was changed by hand after the workflow acted\)/);
     assert.match(text, /- #6: failed \(gh: HTTP 500\)/);
     assert.doesNotMatch(text, /AGENT/);
   }
   assert.match(summaryOf(true, { resolved: [], wouldResolve: [], check: [], held: [], failed: [] }), /nothing to resolve/);
+});
+
+test('writeSummary makes a hostile reason or error inert: no mention, no HTML, no closing keyword', () => {
+  const hostile = 'ping @someone <img src=x> fixes #1';
+  const text = summaryOf(false, { resolved: [], check: [{ issue: 4, reason: hostile }], waiting: [{ issue: 5, reason: hostile }], held: [{ issue: 6, reason: hostile }], failed: [{ issue: 7, error: hostile }] });
+  assert.doesNotMatch(text, /@someone/, 'the mention is broken by a zero-width space');
+  assert.doesNotMatch(text, /<img/);
+  assert.doesNotMatch(text, /fixes #1/);
+  assert.equal(text.match(/&lt;img/g).length, 4);
+  assert.equal(text.match(/fixes `#1`/g).length, 4);
 });
 
 test('writeSummary counts the matches the safe output rejected, only when there are some', () => {
@@ -946,4 +1005,20 @@ test('main apply-watch reports matches the safe-output layer dropped, from the e
   assert.doesNotMatch(dropped.text, /Too many items|Maximum allowed/, 'no safe-output text in the summary');
   assert.deepEqual(dropped.out.check.map((c) => c.issue), [5]);
   for (const none of [undefined, [], 'not an array']) assert.equal(run(none).out.rejected, 0);
+});
+
+test('main apply-watch with an unclean detection verdict still records the rejected count and writes a step summary, and writes nothing else', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eb-'));
+  const agent = join(dir, 'agent.json');
+  writeFileSync(agent, JSON.stringify({ items: [{ type: 'watch_match', ...watchItem() }], errors: ['Line 2: Too many items'] }));
+  const summary = join(dir, 'summary.md');
+  writeFileSync(summary, '');
+  const routes = { [`repos/${REPO}/issues/5`]: issue(5, 'Watch for: licence info'), ...relRoutes(NOTE) };
+  const r = runMain('apply-watch', routes, { GH_AW_AGENT_OUTPUT: agent, BLOCKERS_COLLECTED: collectedFile(), GH_AW_DETECTION_CONCLUSION: 'warning', GITHUB_STEP_SUMMARY: summary });
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.out.rejected, 1);
+  const text = readFileSync(summary, 'utf8');
+  assert.match(text, /- #5: please check \(threat detection concluded "warning"/);
+  assert.match(text, /- 1 reported item\(s\) were rejected/);
 });

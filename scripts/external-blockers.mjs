@@ -33,8 +33,10 @@ export const RELEASE_REPOS = Object.freeze(['anthropics/claude-code', 'github/co
 export const MAX_CLOSURES_PER_RUN = 1;
 // The most blockers the listing returns (one page, no paging). The agent reports at most one match per blocker, so the
 // safe-output job `watch-match` accepts that many items: `max` in .github/workflows/issue-external-blockers.md must equal
-// this number (a test compares both and the compiled lock). A higher limit adds no writes: MAX_CLOSURES_PER_RUN still
-// limits them, and a match that is not acted on is only a "please check" entry.
+// this number (a test compares both and the compiled lock). Writes are NOT limited by it: every `certain` match that
+// passes the checks resolves its issue (removes blocked:external, and status:blocked when no other blocker remains, and
+// posts a comment), with no per-run cap, so one run can make one write set per watched blocker, at most this many.
+// Only the closure of a "Close when unblocked: yes" tracker is capped, by MAX_CLOSURES_PER_RUN.
 export const BLOCKER_LIST_LIMIT = 100;
 export const MAX_WATCH_MATCHES = BLOCKER_LIST_LIMIT;
 const MAX_RELEASE_BODY = 4000;
@@ -489,6 +491,9 @@ function setOutput(env, name, value) {
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${name}=${value}\n`);
 }
 
+// applyUpstream records a waiting issue without a reason when an upstream item is still open or a Watch-for line applies.
+const WAITING_REASON = 'an upstream item is still open, or the issue has a Watch-for line';
+
 // Step summary: what the run did, or in a dry run what it would do. Numbers and the words "would ..." only.
 export function writeSummary(env, heading, dryRun, result) {
   if (!env.GITHUB_STEP_SUMMARY) return;
@@ -499,7 +504,7 @@ export function writeSummary(env, heading, dryRun, result) {
   // The entries that need a human look: issue number and the script's own reason, never text the agent wrote.
   const reason = (r) => (r.reason ? ` (${sanitizeQuote(r.reason, 200)})` : '');
   for (const r of result.check ?? []) lines.push(`- #${r.issue}: please check${reason(r)}`);
-  for (const r of result.waiting ?? []) lines.push(`- #${r.issue}: waiting${reason(r)}`);
+  for (const r of result.waiting ?? []) lines.push(`- #${r.issue}: waiting (${sanitizeQuote(r.reason ?? WAITING_REASON, 200)})`);
   for (const r of result.held ?? []) lines.push(`- #${r.issue}: held${reason(r)}`);
   for (const r of result.failed ?? []) lines.push(`- #${r.issue}: failed (${sanitizeQuote(r.error, 200)})`);
   if (result.rejected > 0) lines.push(`- ${result.rejected} reported item(s) were rejected by the safe-output validation before this job; see agent_output.json in the agent artifact`);
@@ -545,6 +550,7 @@ export function main(mode, env = process.env, api = ghApi) {
     if (verdict !== 'success') {
       const refused = { dryRun, resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `threat detection concluded "${verdict}", not "success": nothing was written` })), held: [], failed: [], rejected: rejectedCount(raw) };
       writeJson(out, refused);
+      writeSummary(env, 'External blockers: Watch-for matches', dryRun, refused);
       return 1;
     }
     const result = applyWatch({ api, repo, owner, runUrl, items, window: collectedWindow(env.BLOCKERS_COLLECTED), closures: closuresLeft(env.BLOCKERS_UPSTREAM_RESULT), dryRun });

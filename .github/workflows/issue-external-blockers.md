@@ -116,8 +116,10 @@ safe-outputs:
     watch-match:
       # One call per watched blocker (the prompt asks for at most one match per issue), so the limit is the most blockers the
       # script lists: BLOCKER_LIST_LIMIT in scripts/external-blockers.mjs, which a test compares with this number and the
-      # lock. Without `max` gh-aw accepts one item per run and drops the rest (#467). The limit adds no writes: at most one
-      # issue is closed per run (MAX_CLOSURES_PER_RUN), and the agent is bounded by max-turns and max-ai-credits.
+      # lock. Without `max` gh-aw accepts one item per run and drops the rest (#467). The limit does not bound the writes:
+      # each certain match on a watched blocker resolves that issue (removes blocked:external, and status:blocked when no
+      # other blocker remains, and comments), so one run can make one write set per watched blocker, up to this limit. Only
+      # the closure of a "Close when unblocked: yes" tracker is capped, at one per run (MAX_CLOSURES_PER_RUN).
       max: 100
       description: "Report that a release of Claude Code or the GitHub Copilot CLI matches the Watch-for line of a blocker issue. The workflow checks mechanically that the release is one collected in this run, that the quote is whole lines of its notes, and the issue gates; it does not check that the quote shows the capability."
       runs-on: ubuntu-latest

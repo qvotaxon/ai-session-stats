@@ -48,10 +48,12 @@ try {
         Add-Call 'Start-ScheduledTask' @{ TaskName = $TaskName } }
     function Unregister-ScheduledTask { param($TaskName, $Confirm, $ErrorAction) Add-Call 'Unregister-ScheduledTask' @{ TaskName = $TaskName } }
 
+    $env:TEMP = $tempFolder
+    $env:TMP = $tempFolder
     function Invoke-Script([string] $Tag, [string] $InstallPath = $app, [int] $Port = 5180) {
         $global:testCalls.Clear()
         $global:LASTEXITCODE = $null
-        $global:testOutput = @(& $script -ExpectedTag $Tag -InstallPath $InstallPath -Port $Port -TempPath $tempFolder)
+        $global:testOutput = @(& $script -ExpectedTag $Tag -InstallPath $InstallPath -Port $Port)
         return $LASTEXITCODE
     }
 
@@ -77,7 +79,7 @@ try {
 
     $action = (Get-Calls 'New-ScheduledTaskAction')[0].Detail
     Assert ($action.Execute -eq "$env:SystemRoot\System32\conhost.exe") 'The task does not run through conhost.exe.'
-    Assert ($action.WorkingDirectory -eq $tempFolder) 'The working directory of the task is not the temp folder.'
+    Assert ($action.WorkingDirectory.TrimEnd([char]92) -eq $tempFolder) 'The working directory of the task is not the temp folder.'
     $expectedArguments = "--headless powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$($copy.Destination)`" " +
         "-ExpectedTag `"v1.2.4`" -InstallPath `"$app`" -Port 5180 -UpdateTaskName `"$taskName`""
     Assert ($action.Argument -ceq $expectedArguments) "The task action is not the tray's action. Got: $($action.Argument)"
@@ -129,6 +131,7 @@ try {
     # 9. Structural: no elevation, no shell string, no dynamic code.
     $text = Get-Content -LiteralPath $script -Raw
     Assert ($text -notmatch 'RunLevel\s+Highest|-Verb\s+RunAs|Invoke-Expression|\biex\b|Start-Process') 'start-update.ps1 elevates, starts a process or runs dynamic code.'
+    Assert ($text -notmatch '\[string\]\s+\$TempPath') 'start-update.ps1 takes the temp folder as a parameter.'
     Assert ($text -match 'RunLevel Limited') 'start-update.ps1 does not state the Limited run level.'
 }
 finally {

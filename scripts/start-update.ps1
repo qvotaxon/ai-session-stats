@@ -18,10 +18,7 @@ param(
     [string] $InstallPath,
     [Parameter(Mandatory)]
     [ValidateRange(1, 65535)]
-    [int] $Port,
-    # The folder for the copy of the updater. Only the tests change it.
-    [Parameter(DontShow)]
-    [string] $TempPath = [System.IO.Path]::GetTempPath()
+    [int] $Port
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,6 +39,7 @@ if (-not (Test-Path -LiteralPath $updater -PathType Leaf)) {
     exit 3
 }
 
+$TempPath = [System.IO.Path]::GetTempPath()
 $updateTaskName = 'SessionInsightsUpdate-' + [guid]::NewGuid().ToString('N')
 $tempUpdater = Join-Path $TempPath ('SessionInsightsUpdate-' + [guid]::NewGuid().ToString('N') + '.ps1')
 $registered = $false

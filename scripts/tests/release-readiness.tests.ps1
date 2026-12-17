@@ -32,15 +32,19 @@ $script:sleeps = 0
 $script:apiError = $null
 $script:localError = $null
 $script:localVersion = '1.0.3'
+$script:status = $null
+$script:requested = [System.Collections.Generic.List[object]]::new()
 $releaseApi = 'https://api.github.com/repos/qvotaxon/ai-session-stats/releases/latest'
 $headers = @{ 'Cache-Control' = 'no-cache' }
 $ExpectedTag = 'v1.0.4'
 
 function Invoke-RestMethod {
-    param($Uri, $Headers, $TimeoutSec)
+    param($Uri, $Headers, $TimeoutSec, $Method)
     if ($Uri -like 'http://127.0.0.1:*') {
         if ($script:localError) { Write-Error $script:localError; return }
-        return [pscustomobject]@{ version = $script:localVersion }
+        $script:requested.Add([pscustomobject]@{ Uri = $Uri; Method = $Method; Headers = $Headers; TimeoutSec = $TimeoutSec })
+        if ($Uri -like '*/version') { return [pscustomobject]@{ version = $script:localVersion } }
+        return $script:status
     }
     if ($Headers['Cache-Control'] -ne 'no-cache') { throw 'Missing no-cache header.' }
     if ($script:apiError) {
@@ -101,43 +105,7 @@ $script:releases = @($incomplete, (New-Release 'v1.0.5' @($zip, $checksum, $bund
 Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release'
 Assert ($script:calls -eq 2) 'Updater did not revalidate the tag on retry.'
 
-$script:calls = 0
-$script:releases = @($incomplete)
-$result = & $trayCheck 5180
-Assert ($result.CheckError -like '*not ready for update yet*' -and -not $result.Available) 'Tray offered an incomplete release.'
-Assert ($result.CurrentVersion -eq '1.0.3') 'Tray lost the installed version on a GitHub error.'
-$script:calls = 0
-$script:releases = @($noBundle)
-$result = & $trayCheck 5180
-Assert ($result.CheckError -like '*not ready for update yet*' -and -not $result.Available) 'Tray offered a release without its provenance bundle.'
-$script:calls = 0
-$script:releases = @($complete)
-$result = & $trayCheck 5180
-Assert ($result.Available -and $result.LatestTag -eq 'v1.0.4') 'Tray did not offer the complete release.'
-$script:calls = 0
-$script:releases = @((New-Release 'v1.0.3' @()))
-$result = & $trayCheck 5180
-Assert (-not $result.Available) 'Tray offered the installed release.'
-
-foreach ($currentVersion in @('1.0.4-preview', '1.0.3-preview')) {
-    $script:localVersion = $currentVersion
-    $script:calls = 0
-    $script:releases = @($complete)
-    $result = & $trayCheck 5180
-    Assert ($result.Available -and $result.LatestTag -eq 'v1.0.4') "Tray did not offer stable from $currentVersion."
-    Assert ($result.CurrentVersion -eq $currentVersion) 'Tray hid the preview suffix.'
-}
-$script:localVersion = '1.0.5-preview'
-$script:calls = 0
-$result = & $trayCheck 5180
-Assert (-not $result.Available) 'Tray offered a downgrade from a newer preview.'
-$script:localVersion = '1.0.4-preview'
-$script:releases = @($incomplete)
-$script:calls = 0
-$result = & $trayCheck 5180
-Assert (-not $result.Available -and $result.CheckError -like '*not ready for update yet*') 'Tray offered an incomplete matching stable release to a preview.'
-$script:localVersion = '1.0.3'
-
+# The updater's rule for what it accepts: a prerelease, a draft or a preview tag is no longer "the latest stable release".
 foreach ($kind in @('prerelease', 'draft', 'preview-tag', 'numbered-preview-tag')) {
     $unsupported = New-Release 'v1.0.4' @($zip, $checksum)
     if ($kind -eq 'preview-tag') {
@@ -149,53 +117,123 @@ foreach ($kind in @('prerelease', 'draft', 'preview-tag', 'numbered-preview-tag'
     }
     $script:releases = @($unsupported)
     $script:calls = 0
-    $result = & $trayCheck 5180
-    Assert (-not $result.Available -and -not $result.LatestTag -and $result.CheckError) "Tray offered $kind to a stable install."
-    $script:localVersion = '1.0.3-preview'
-    $script:calls = 0
-    $result = & $trayCheck 5180
-    Assert (-not $result.Available -and $result.CheckError) "Tray offered $kind to a preview install."
-    $script:localVersion = '1.0.3'
-    $script:calls = 0
     Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release'
 }
-
-$script:localVersion = '1.0.3-invalid'
-Assert-Throws { & $trayCheck 5180 } 'invalid version'
-$script:localVersion = '1.0.3'
 
 $zipPending = [pscustomobject]@{ name = $zip.name; state = 'new' }
 $script:calls = 0
 $script:releases = @((New-Release 'v1.0.4' @($zipPending, $checksum)))
-$result = & $trayCheck 5180
-Assert ($result.CheckError -like '*not ready for update yet*' -and -not $result.Available) 'Tray offered an asset still uploading.'
-$script:calls = 0
 Assert-Throws { Get-ReleaseAssets } 'missing its application archive, SHA-256 checksum or build provenance bundle'
 
 $script:apiError = '{"message":"API rate limit exceeded for the network."}'
-$result = & $trayCheck 5180
-Assert ($result.CurrentVersion -eq '1.0.3') 'Rate limiting hid the installed version.'
-Assert ($result.CheckError -like '*GitHub API rate limit reached*') 'Rate limiting was not reported accurately.'
-Assert (-not $result.Available -and -not $result.LatestTag) 'A failed check left an update available.'
 Assert-Throws { Get-ReleaseAssets } '403'
+$script:apiError = $null
 
+# The tray no longer asks GitHub: it maps the installed server's answer (ADR-0024). The release rules it used to hold are
+# tested against the server (AppUpdatesTests). Here: the mapping of the server's answer to the tray's result and texts.
+function New-Status([hashtable] $overrides = @{}) {
+    $status = [ordered]@{
+        currentVersion = '1.0.3'; latestVersion = '1.0.4'; latestTag = 'v1.0.4'; available = $true; error = 'none'; fresh = $true
+    }
+    foreach ($key in $overrides.Keys) { $status[$key] = $overrides[$key] }
+    return [pscustomobject]$status
+}
+function Invoke-TrayCheck([bool] $manual = $false) {
+    $script:requested.Clear()
+    return & $trayCheck 5180 $manual
+}
+
+$script:status = New-Status
+$result = Invoke-TrayCheck
+Assert ($result.Available -and $result.LatestTag -eq 'v1.0.4' -and $result.LatestVersion -eq '1.0.4' -and -not $result.CheckError) 'The tray did not map an available update.'
+Assert ($result.CurrentVersion -eq '1.0.3') 'The tray lost the installed version.'
+Assert ($script:requested.Count -eq 2 -and $script:requested[0].Uri -eq 'http://127.0.0.1:5180/version' -and $script:requested[1].Uri -eq 'http://127.0.0.1:5180/update-status' -and $script:requested[1].Method -ne 'Post') 'An automatic read must be the version plus one GET of /update-status.'
+Assert (-not ($script:requested | Where-Object { $_.Uri -notlike 'http://127.0.0.1:5180/*' })) 'The tray asked a host other than the local server.'
+
+$result = Invoke-TrayCheck $true
+Assert ($script:requested[1].Uri -eq 'http://127.0.0.1:5180/update-status/check' -and $script:requested[1].Method -eq 'Post') 'A manual check must POST /update-status/check.'
+Assert ($script:requested[1].Headers['X-Session-Insights-Client'] -eq 'tray') 'The live check lacks the client header.'
+Assert ($script:requested[1].TimeoutSec -ge 20 -and $script:requested[1].TimeoutSec -le 30) 'The live check has no timeout of about 25 seconds.'
+Assert ($result.Fresh) 'A fresh answer was not reported as fresh.'
+$script:status = New-Status @{ fresh = $false }
+Assert (-not (Invoke-TrayCheck $true).Fresh) 'A cached answer was not reported as not fresh.'
+
+# Error codes map to the tray's texts. The last good result stays visible next to a code.
+$texts = [ordered]@{
+    'not-checked' = 'has not checked for updates yet'
+    'rate-limited' = 'GitHub API rate limit reached'
+    'not-ready' = 'not ready for update yet'
+    'unreachable' = 'could not be reached'
+    'invalid-release' = 'did not return a supported stable release'
+    'source-install' = 'cannot check for updates'
+}
+foreach ($code in $texts.Keys) {
+    $script:status = New-Status @{ error = $code; available = $false; latestTag = $null; latestVersion = $null }
+    $result = Invoke-TrayCheck
+    Assert ($result.CheckError -like "*$($texts[$code])*") "The code $code did not map to its text: $($result.CheckError)"
+    Assert (-not $result.Available -and -not $result.LatestTag -and $result.CurrentVersion -eq '1.0.3') "The code $code left an update available or hid the installed version."
+}
+$script:status = New-Status @{ error = 'rate-limited' }
+$result = Invoke-TrayCheck
+Assert ($result.Available -and $result.CheckError -like '*rate limit reached*') 'A failed check hid the last good result instead of showing both.'
+
+# The answer is checked strictly.
+$invalid = [ordered]@{
+    'an unknown error code' = @{ error = 'surprise' }
+    'a non-string error code' = @{ error = 5 }
+    'available given as text' = @{ available = 'true' }
+    'available given as a number' = @{ available = 1 }
+    'a tag without the v' = @{ latestTag = '1.0.4' }
+    'a preview tag' = @{ latestTag = 'v1.0.4-preview'; latestVersion = '1.0.4' }
+    'a tag with trailing text' = @{ latestTag = "v1.0.4`n" }
+    'a version that is not X.Y.Z' = @{ latestVersion = '1.0' }
+    'a tag and a version that differ' = @{ latestVersion = '1.0.5' }
+    'a tag without a version' = @{ latestVersion = $null }
+    'a version without a tag' = @{ latestTag = $null }
+    'available without a tag' = @{ latestTag = $null; latestVersion = $null }
+    'a different installed version' = @{ currentVersion = '9.9.9' }
+    'a missing installed version' = @{ currentVersion = $null }
+    'an installed version that is a number' = @{ currentVersion = 1.0 }
+}
+foreach ($case in $invalid.Keys) {
+    $script:status = New-Status $invalid[$case]
+    $result = Invoke-TrayCheck
+    Assert (-not $result.Available -and -not $result.LatestTag -and $result.CheckError -like '*invalid update status*') "The tray accepted $case."
+}
+$script:status = New-Status @{ fresh = 'yes' }
+$result = Invoke-TrayCheck $true
+Assert (-not $result.Available -and $result.CheckError -like '*invalid update status*') 'The tray accepted a live answer whose fresh is not a boolean.'
+$script:status = $null
+$result = Invoke-TrayCheck
+Assert (-not $result.Available -and $result.CheckError -like '*invalid update status*') 'The tray accepted an empty answer.'
+
+$script:localVersion = '1.0.3-preview'
+$script:status = New-Status @{ currentVersion = '1.0.3-preview' }
+Assert ((Invoke-TrayCheck).Available) 'The tray refused a preview install whose answer names the same version.'
+$script:localVersion = '1.0.3-invalid'
+Assert-Throws { Invoke-TrayCheck } 'invalid version'
+$script:localVersion = '1.0.3'
+$script:status = $null
+$script:requested = [System.Collections.Generic.List[object]]::new()
+$script:status = New-Status
+
+# A local error (the server is not answering) is an error, also in the background runspace where a failed request is
+# not terminating by default.
+$script:localError = 'The local server is unavailable.'
+Assert-Throws { Invoke-TrayCheck } 'local server is unavailable'
+$script:localError = $null
 $runspace = [powershell]::Create()
 try {
     $mock = 'function Invoke-RestMethod {' + (Get-Command Invoke-RestMethod).Definition + '}'
-    $null = $runspace.AddScript($mock).AddScript('$script:localVersion = ''1.0.3''; $script:apiError = ''{"message":"API rate limit exceeded."}''; $ErrorActionPreference = ''Continue''')
-    $null = $runspace.AddScript($trayCheck.ToString()).AddArgument(5180)
+    $null = $runspace.AddScript($mock).AddScript('$script:requested = [System.Collections.Generic.List[object]]::new(); $script:localVersion = ''1.0.3''; $script:localError = ''The local server is unavailable.''; $ErrorActionPreference = ''Continue''')
+    $null = $runspace.AddScript($trayCheck.ToString()).AddArgument(5180).AddArgument($false)
     $handle = $runspace.BeginInvoke()
-    $results = @($runspace.EndInvoke($handle))
-    Assert ($results.Count -eq 1 -and $results[0].CurrentVersion -eq '1.0.3') 'Background check did not preserve the installed version.'
-    Assert ($results[0].CheckError -like '*GitHub API rate limit reached*') 'Background check masked a non-terminating HTTP error.'
+    $threw = $false
+    try { $null = $runspace.EndInvoke($handle) } catch { $threw = $_.Exception.GetBaseException().Message -like '*local server is unavailable*' }
+    Assert ($threw) 'The background check did not report that the local server is unavailable.'
 } finally {
     $runspace.Dispose()
 }
-
-$script:apiError = $null
-$script:localError = 'The local server is unavailable.'
-Assert-Throws { & $trayCheck 5180 } 'local server is unavailable'
-$script:localError = $null
 
 $pollCall = $trayAst.Find({
     param($node)
@@ -357,7 +395,7 @@ $verifyIndex = $updaterText.IndexOf('Test-ReleaseProvenance $archivePath $bundle
 $extractIndex = $updaterText.IndexOf('ExtractToDirectory')
 Assert ($verifyIndex -gt 0 -and $extractIndex -gt $verifyIndex) 'The archive must be verified before it is extracted.'
 $trayText = Get-Content (Join-Path $root 'scripts/tray.ps1') -Raw
-Assert ($trayText -match '\x27SessionInsights-win-x64\.zip\.sigstore\.json\x27 -notin \$assetNames') 'The tray offers an update whose release has no provenance bundle.'
+Assert ($trayText -notmatch 'github.com|api.github') 'The tray names a GitHub host: the server is the only component that asks GitHub (ADR-0024).'
 # A stable release is published only with its provenance bundle: the publish job requires the attestation jobs and
 # checks that the bundle is among the uploaded assets before it publishes.
 Assert ($workflow -match "needs\.attest-archive\.result == 'success' && needs\.attest-installer\.result == 'success'") 'The publish job does not require the attestation jobs for a stable release.'

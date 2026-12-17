@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
+import { appUpdateApi, type AppUpdate } from "@/features/app-update/api";
 import { overviewApi, type Overview } from "@/features/overview/api";
 
+vi.spyOn(appUpdateApi, "get");
 vi.spyOn(overviewApi, "get");
 vi.spyOn(overviewApi, "installations");
 vi.spyOn(overviewApi, "updates");
@@ -42,6 +44,17 @@ const overview = (): Overview => ({
   ],
 });
 
+const appUpdate = (overrides: Partial<AppUpdate> = {}): AppUpdate => ({
+  currentVersion: "1.2.3",
+  latestVersion: null,
+  latestTag: null,
+  available: false,
+  error: "none",
+  checkedAt: "2026-12-16T10:05:00Z",
+  canUpdate: true,
+  ...overrides,
+});
+
 const updateState = (overrides: Partial<Awaited<ReturnType<typeof overviewApi.updates>>[number]> = {}) => ({
   source: "claude" as const,
   status: "checked" as const,
@@ -77,6 +90,7 @@ describe("Home and harness", () => {
   });
 
   beforeEach(() => {
+    vi.mocked(appUpdateApi.get).mockReset().mockResolvedValue(appUpdate());
     vi.mocked(overviewApi.get).mockReset().mockResolvedValue(overview());
     vi.mocked(overviewApi.installations)
       .mockReset()
@@ -98,6 +112,30 @@ describe("Home and harness", () => {
       sevenDay: null,
       message: "Connect Claude Code's status line to provide subscription usage limits.",
     });
+  });
+
+  it("shows an info banner with both versions when a newer Session Insights is available, linking to the Version row", async () => {
+    vi.mocked(appUpdateApi.get).mockResolvedValue(
+      appUpdate({ available: true, latestVersion: "1.2.4", latestTag: "v1.2.4" }),
+    );
+    renderApp("/");
+
+    const banner = await screen.findByRole("status", { name: "Application update" });
+    expect(within(banner).getByText("Session Insights v1.2.4 is available")).toBeInTheDocument();
+    expect(within(banner).getByText(/You have 1\.2\.3/)).toBeInTheDocument();
+    const link = within(banner).getByRole("link", { name: "Go to Version" });
+    expect(link).toHaveAttribute("href", "/settings#version");
+  });
+
+  it("shows no application update banner when nothing is available or the state cannot be read", async () => {
+    renderApp("/");
+    await screen.findByRole("heading", { name: "Home" });
+    expect(screen.queryByRole("status", { name: "Application update" })).not.toBeInTheDocument();
+
+    vi.mocked(appUpdateApi.get).mockRejectedValue(new Error("down"));
+    renderApp("/");
+    await screen.findAllByRole("heading", { name: "Home" });
+    expect(screen.queryByRole("status", { name: "Application update" })).not.toBeInTheDocument();
   });
 
   it("uses the root for Home, labels the basis of every figure, and links to sessions", async () => {

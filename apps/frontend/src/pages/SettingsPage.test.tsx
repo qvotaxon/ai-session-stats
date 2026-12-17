@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SINGLE_KEY_SHORTCUTS_KEY } from "@/common/preferences/preferences";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { showToast } from "@/common/toast";
+import { appUpdateApi } from "@/features/app-update/api";
 import { settingsApi } from "@/features/settings/api/settingsApi";
 
 vi.mock("@/common/toast", () => ({ showToast: vi.fn() }));
+vi.spyOn(appUpdateApi, "get");
 vi.mock("@/features/settings/api/settingsApi", () => ({ settingsApi: { get: vi.fn(), setTerminal: vi.fn() } }));
 vi.mock("@/features/settings/api/protectionApi", () => ({
   protectionApi: {
@@ -34,6 +36,15 @@ describe("Settings", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.mocked(showToast).mockReset();
+    vi.mocked(appUpdateApi.get).mockReset().mockResolvedValue({
+      currentVersion: "1.2.3",
+      latestVersion: null,
+      latestTag: null,
+      available: false,
+      error: "none",
+      checkedAt: null,
+      canUpdate: true,
+    });
     vi.mocked(settingsApi.get).mockResolvedValue(SETTINGS);
     vi.mocked(settingsApi.setTerminal).mockResolvedValue({ ...SETTINGS, terminal: "wt-pwsh" });
   });
@@ -49,7 +60,8 @@ describe("Settings", () => {
     expect(within(keyboard).getByRole("switch", { name: "Single-key shortcuts" })).toHaveAccessibleDescription(
       /Ctrl\+K and Esc stay on/,
     );
-    expect(screen.getByRole("region", { name: "About and diagnostics" })).toBeInTheDocument();
+    const about = screen.getByRole("region", { name: "About and diagnostics" });
+    expect(await within(about).findByText("Installed version: 1.2.3")).toBeInTheDocument();
   });
 
   it("saves a terminal choice at once and confirms it with a toast", async () => {

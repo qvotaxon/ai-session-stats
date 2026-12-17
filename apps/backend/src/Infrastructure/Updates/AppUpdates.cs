@@ -108,12 +108,6 @@ internal sealed class AppUpdates(
         await base.StopAsync(cancellationToken);
     }
 
-    public override void Dispose()
-    {
-        shutdown.Dispose();
-        base.Dispose();
-    }
-
     private AppUpdateStatus Snapshot(string? errorOverride = null) =>
         new(installed.Value, lastGood?.Version, lastGood?.Tag, lastGood?.Available ?? false,
             errorOverride ?? (layout.IsInstalled ? error : AppUpdateErrors.SourceInstall), checkedAt);

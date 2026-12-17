@@ -40,6 +40,17 @@ public interface IAppUpdates
     Task<AppUpdateCheckResult> CheckNowAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>Starts the verified update of the installed application to the available release (ADR-0024).</summary>
+public interface IAppUpdateStarter
+{
+    /// <summary>
+    /// Returns once the on-demand updater task is started. Throws <see cref="ConflictException"/> (409) with a fixed text
+    /// when the update cannot start now, and <see cref="UnprocessableException"/> when the task could not be started.
+    /// A caller that leaves does not stop the start.
+    /// </summary>
+    Task StartAsync(string tag, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// The anonymous view for the tray (ADR-0024). Version numbers and a fixed error code only: no check time, token,
 /// session data, path or response text.

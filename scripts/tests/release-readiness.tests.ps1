@@ -331,6 +331,8 @@ foreach ($repository in 'runtime', 'aspnetcore') {
         Assert ($tag.Groups[1].Value -eq $noticePacks.Groups[1].Value) "The dotnet/$repository link $($tag.Value) in the third-party notice names a different version than the one it was checked against."
     }
 }
+$packagingText = Get-Content (Join-Path $root '.github/workflows/package-release.yml') -Raw
+Assert ($packagingText -match [regex]::Escape('cp scripts/start-update.ps1 release/app/start-update.ps1')) 'The packaging workflow does not ship start-update.ps1 next to the updater, so the dashboard could not start an update.'
 $updaterText = Get-Content (Join-Path $root 'scripts/update-release.ps1') -Raw
 Assert ($updaterText -match "\`$toolsRoot = Join-Path \`$dataRoot 'tools'") 'The updater does not look for the verifier outside the app folder.'
 $healthIndex = $updaterText.IndexOf('did not become healthy')

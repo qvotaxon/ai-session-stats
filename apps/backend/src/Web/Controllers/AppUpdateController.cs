@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -8,8 +9,13 @@ namespace SessionInsights.Web.Controllers;
 [ApiController]
 [Route("api/v1/app/update")]
 [Produces("application/json")]
-public sealed class AppUpdateController(IAppUpdates updates, IInstallLayout layout) : ControllerBase
+public sealed partial class AppUpdateController(IAppUpdates updates, IAppUpdateStarter starter, IInstallLayout layout) : ControllerBase
 {
+    public sealed record StartRequest(string? Tag);
+
+    [GeneratedRegex(@"^v\d+\.\d+\.\d+\z")]
+    private static partial Regex StableTag();
+
     [HttpGet]
     public ActionResult<AppUpdateStateDto> Get()
     {
@@ -23,5 +29,18 @@ public sealed class AppUpdateController(IAppUpdates updates, IInstallLayout layo
         Response.Headers.CacheControl = "no-store";
         var result = await updates.CheckNowAsync(cancellationToken);
         return Ok(AppUpdateCheckDto.From(result, layout.IsInstalled));
+    }
+
+    /// <summary>Starts the update to the available release. The tag is the only input and must be the available one.</summary>
+    [HttpPost]
+    public async Task<IActionResult> Start([FromBody] StartRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Tag is not { } tag || !StableTag().IsMatch(tag))
+        {
+            throw new RequestValidationException("tag must be a stable release tag such as v1.2.3.");
+        }
+
+        await starter.StartAsync(tag, cancellationToken);
+        return Accepted();
     }
 }

@@ -45,6 +45,9 @@ export const REASON = Object.freeze({
   releaseNotCollected: 'the release is not one of the releases collected in this run',
   releaseUnreadable: 'the release could not be read',
   possibleMatch: 'possible match, not verified as certain',
+  invalidIssueNumber: 'the issue number is not a positive whole number',
+  duplicateMatch: 'another match for this issue was already handled in this run',
+  notEligible: `not an open issue of the owner labelled ${LABEL_EXTERNAL}`,
 });
 export const DETECTION_REASON_PREFIX = 'threat detection concluded';
 // The most blockers the listing returns (one page, no paging). The agent reports at most one match per blocker, so the
@@ -394,18 +397,32 @@ export function collectedWindow(collectedPath) {
 // release page of a watched repository AND one of the releases collected in this run (the window); the quote is whole
 // lines of that release's notes and not trivially short; the agent says `certain`; the issue has exactly one Watch-for
 // line and no unresolved upstream item. Whether the quote really shows the capability is the agent's judgment and is not
-// checked. Anything that fails a check is a "please check" entry.
+// checked. Anything that fails a check is a "please check" entry. An item that never reaches the checks (an issue number that
+// is not a positive whole number, a second match for an issue already handled, an issue that fails the gates) is listed in
+// `skipped` with the script's reason, so no match disappears unseen (#485).
 export function applyWatch({ api, repo, owner, runUrl, items, window = [], closures = MAX_CLOSURES_PER_RUN, dryRun = true }) {
   const budget = { closures };
-  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], held: [], failed: [] };
+  const result = { dryRun, resolved: [], ...(dryRun && { wouldResolve: [] }), check: [], held: [], failed: [], skipped: [] };
   const handled = new Set();
   for (const item of items) {
     const number = Number(item.issue_number);
-    if (!Number.isInteger(number) || number < 1 || handled.has(number)) continue;
+    // A skipped entry holds the script's own reason and an issue number, never agent text: the number is null when the
+    // agent's value was not a positive whole number, so that value is not repeated.
+    if (!Number.isInteger(number) || number < 1) {
+      result.skipped.push({ issue: null, reason: REASON.invalidIssueNumber });
+      continue;
+    }
+    if (handled.has(number)) {
+      result.skipped.push({ issue: number, reason: REASON.duplicateMatch });
+      continue;
+    }
     handled.add(number);
     try {
       const issue = api(`repos/${repo}/issues/${number}`);
-      if (!isEligible(issue, owner)) continue;
+      if (!isEligible(issue, owner)) {
+        result.skipped.push({ issue: number, reason: REASON.notEligible });
+        continue;
+      }
       const release = parseReleaseUrl(item.release_url);
       const quote = String(item.quote ?? '').trim();
       const why = String(item.explanation ?? '').trim().slice(0, 500);
@@ -523,6 +540,7 @@ export function writeSummary(env, heading, dryRun, result) {
   for (const r of result.waiting ?? []) lines.push(`- #${r.issue}: waiting (${sanitizeQuote(r.reason ?? WAITING_REASON, 200)})`);
   for (const r of result.held ?? []) lines.push(`- #${r.issue}: held${reason(r)}`);
   for (const r of result.failed ?? []) lines.push(`- #${r.issue}: failed (${sanitizeQuote(r.error, 200)})`);
+  for (const r of result.skipped ?? []) lines.push(`- ${r.issue === null ? '' : `#${r.issue}: `}skipped${reason(r)}`);
   if (result.rejected > 0) lines.push(`- ${result.rejected} reported item(s) were rejected by the safe-output validation before this job; see agent_output.json in the agent artifact`);
   appendFileSync(env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
 }
@@ -597,7 +615,7 @@ export function main(mode, env = process.env, api = ghApi) {
     // verdict `success` is clean; anything else (warning, failure, skipped, empty, unset) writes nothing.
     const verdict = String(env.GH_AW_DETECTION_CONCLUSION ?? '').trim();
     if (verdict !== 'success') {
-      const refused = { dryRun, resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `${DETECTION_REASON_PREFIX} "${verdict}", not "success": nothing was written` })), held: [], failed: [], rejected: rejectedCount(raw) };
+      const refused = { dryRun, resolved: [], check: items.map((i) => ({ issue: Number(i.issue_number) || null, reason: `${DETECTION_REASON_PREFIX} "${verdict}", not "success": nothing was written` })), held: [], failed: [], skipped: [], rejected: rejectedCount(raw) };
       writeJson(out, refused);
       writeSummary(env, 'External blockers: Watch-for matches', dryRun, refused);
       return 1;

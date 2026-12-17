@@ -460,6 +460,9 @@ const EXTERNAL_REASONS = Object.freeze({
   [REASON.foreignBlocker]: 'blocker in another repository not completed',
   [REASON.closureLimit]: 'closure limit reached',
   [REASON.heldByHand]: 'label changed by hand',
+  [REASON.invalidIssueNumber]: 'invalid issue number',
+  [REASON.duplicateMatch]: 'duplicate match',
+  [REASON.notEligible]: 'not eligible',
 });
 const DETECTION_PREFIX = DETECTION_REASON_PREFIX;
 const labelFor = (map, reason) => (Object.hasOwn(map, String(reason)) ? map[String(reason)] : 'other');

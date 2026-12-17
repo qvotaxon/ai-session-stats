@@ -28,7 +28,7 @@ public sealed class UpdateGateEndpointTests(SecurityFixture factory)
     {
         using var app = factory.WithWebHostBuilder(_ => { });
         var gate = app.Services.GetRequiredService<IUpdateStartGate>();
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
         gate.TryMarkStarting().ShouldBeTrue();
         try
         {
@@ -54,7 +54,7 @@ public sealed class UpdateGateEndpointTests(SecurityFixture factory)
     public async Task Once_the_gate_is_cleared_a_report_start_is_no_longer_refused_by_it()
     {
         using var app = factory.WithWebHostBuilder(_ => { });
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var report = await client.SendAsync(Post($"/api/v1/sessions/{SessionId}/reports"), TestContext.Current.CancellationToken);
 

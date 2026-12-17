@@ -1073,11 +1073,22 @@ test('claim sweep 18: planClaimAfterClose follows the close outcome and both swi
   assert.equal(plan('closed', { labels: ['area:ci'] }), null, 'mutant: label check dropped');
 });
 
+// The source pins below read code, not comments: text in a comment must not satisfy them. No string literal in
+// the sliced functions contains a double slash, so stripping from `//` to the end of the line is safe (checked here).
+const codeOnly = (text) => {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.ok(!/['"`][^'"`\n]*\/\/[^'"`\n]*['"`]/.test(text), 'a string literal with a double slash would make the comment stripping unsafe');
+  return code;
+};
+const sourceOf = () => readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
+const occurrences = (text, part) => text.split(part).length - 1;
+
 test('claim sweep 18b: apply plans the claim after the close and reads no events', () => {
-  const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
-  const apply = source.slice(source.indexOf('function apply('));
+  const source = sourceOf();
+  const apply = codeOnly(source.slice(source.indexOf('function apply(')));
   const closeAt = apply.indexOf("'issue', 'close'");
   assert.ok(closeAt >= 0, 'the close call is still in apply');
+  assert.equal(occurrences(apply, 'planClaimAfterClose('), 1, 'mutant: a second, commented or dead call');
   assert.ok(apply.indexOf('planClaimAfterClose(') > closeAt, 'mutant: order swapped');
   assert.ok(apply.includes('planClaimAfterClose({ entry: outcome,'), 'mutant: the planned entry instead of the close outcome');
   assert.match(apply, /removeClaimIfClosed\(\{[^}]*seenBeforeClose: true/);
@@ -1086,14 +1097,17 @@ test('claim sweep 18b: apply plans the claim after the close and reads no events
 });
 
 test('claim sweep 22: apply and the claims command are switched by the sweep switch only', () => {
-  const source = readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
-  const apply = source.slice(source.indexOf('function apply('));
+  const source = sourceOf();
+  const apply = codeOnly(source.slice(source.indexOf('function apply(')));
+  assert.equal(occurrences(apply, 'const claimSweepDryRun = '), 1);
   assert.ok(apply.includes('const claimSweepDryRun = claimSweepDryRunFromEnv();'), 'mutant: apply reads the closure switch for the sweep');
   assert.match(apply, /planClaimAfterClose\(\{[^}]*closureDryRun: dryRun, claimSweepDryRun \}\)/);
-  const claims = source.slice(source.indexOf('function claims('), source.indexOf('// Pure: what to do with the claim label'));
+  const claims = codeOnly(source.slice(source.indexOf('function claims('), source.indexOf('// Pure: what to do with the claim label')));
+  assert.ok(claims.includes('claimSweepDryRunFromEnv()'));
   assert.ok(claims.includes('const dryRun = claimSweepDryRunFromEnv();'));
   assert.ok(!claims.includes('dryRunFromEnv()'), 'mutant: claims reads the closure switch');
-  assert.match(claims, /process\.exitCode = claimsCommand\([^\n]*\)\.exitCode;/, 'mutant: a fallback exit code of 1');
+  assert.equal(occurrences(claims, 'process.exitCode'), 1, 'mutant: a second exit code');
+  assert.match(claims, /^\s*process\.exitCode = claimsCommand\(.*\)\.exitCode;\s*$/m, 'mutant: a fallback exit code of 1, or more code on the line');
 });
 
 test('claim sweep 19: seenBeforeClose makes no events call and skips the held check', () => {

@@ -101,11 +101,15 @@ describe("useWhatsNew", () => {
     expect(result.current.summary?.counts.deps).toBe(1);
   });
 
-  it("shows the current release when the stored version is not in the changelog", async () => {
+  // Changed from "shows the current release when the stored version is not in the changelog": that encoded the wrong
+  // behaviour. A stored version missing from the bundled changelog is newer than this build (a downgrade): the owner's
+  // default is to show nothing and store the installed version.
+  it("on a downgrade (stored version not in the changelog) shows nothing and stores the installed version", async () => {
     window.localStorage.setItem(KEY, "2.0.0");
     installed("1.9.0");
     const { result } = await settle();
-    expect(result.current.summary?.heading).toBe("New in this version");
+    expect(result.current.summary).toBeNull();
+    expect(stored()).toBe("1.9.0");
   });
 
   it("writes and shows nothing when the new release has nothing to tell", async () => {

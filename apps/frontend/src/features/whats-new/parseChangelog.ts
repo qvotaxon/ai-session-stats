@@ -107,9 +107,10 @@ export const summarise = (
   const seenIndex = releases.findIndex((r) => r.version === lastSeen);
 
   let picked: Release[];
-  if (seenIndex < 0) picked = [releases[currentIndex]!];
-  else if (seenIndex === currentIndex) return NONE("New in this version");
+  if (seenIndex === currentIndex) return NONE("New in this version");
+  // Every release has an entry, so a stored version that is not in this changelog is newer than this build: a downgrade.
   else if (seenIndex < currentIndex) {
+    // Includes -1, a stored version that is not in the changelog at all.
     if (onDowngrade === "store-silently") return NONE("New in this version");
     picked = [releases[currentIndex]!];
   } else picked = releases.slice(currentIndex, seenIndex);

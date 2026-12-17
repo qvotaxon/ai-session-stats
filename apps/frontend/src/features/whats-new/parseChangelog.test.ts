@@ -165,6 +165,18 @@ describe("the bundled CHANGELOG.md", () => {
     expect(releases[0]?.version).toBe(manifest["."]);
   });
 
+  it("has an entry for every release: each compare link starts at the version of the next entry", () => {
+    // This is why a stored version missing from the bundled changelog can only be newer than the build.
+    const headings = changelog.split(/\r?\n/).filter((line) => line.startsWith("## "));
+    expect(headings.length).toBeGreaterThan(1);
+    headings.slice(0, -1).forEach((heading, index) => {
+      const match = /compare\/v(\d+\.\d+\.\d+)\.\.\.v(\d+\.\d+\.\d+)/.exec(heading);
+      expect(match, heading).not.toBeNull();
+      expect(match?.[2]).toBe(releases[index]?.version);
+      expect(match?.[1]).toBe(releases[index + 1]?.version);
+    });
+  });
+
   it("leaves no link, bold marker or closes clause in any item", () => {
     const items = releases.flatMap((r) => Object.values(r.sections).flat());
     expect(items.length).toBeGreaterThan(0);
@@ -205,8 +217,14 @@ describe("summarise", () => {
     expect(s.counts.deps).toBe(2);
   });
 
-  it("shows the current release only when the stored entry is not found", () => {
-    const s = summarise(LOG, "1.9.0", "7.7.7");
+  // Changed from "shows the current release when the stored entry is not found": that encoded the wrong behaviour.
+  // Every release has an entry (see the real-file test), so a stored version missing here is newer than this build.
+  it("treats a stored version that is not in the changelog as a downgrade: shows nothing", () => {
+    expect(summarise(LOG, "1.9.0", "7.7.7").kind).toBe("none");
+  });
+
+  it("can show the current release when the stored version is not in the changelog", () => {
+    const s = summarise(LOG, "1.9.0", "7.7.7", undefined, "show-current");
     expect(s.heading).toBe("New in this version");
     expect(s.listed.features).toEqual(["F1", "F2"]);
   });

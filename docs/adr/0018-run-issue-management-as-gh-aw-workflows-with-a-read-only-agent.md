@@ -384,3 +384,21 @@ Consequences of the amendment:
 - Follow-up: a workflow that removes the label when the owner closes an issue appends its own amendment where it deviates from this one. Owner: the agent that builds it. Trigger: that change.
 
 > TODO: confirm that a job with `continue-on-error: true` that fails does not skip the jobs that need it. The design does not depend on it for handled failures, which exit 0; it matters only for a crash, a checkout failure or a timeout of the `claims` job (its artifact upload has `continue-on-error: true` too, so that it is not one more way to fail), which would then skip the agent for that week. Owner: the repository owner. Trigger: the first such failure, visible in that run's job list.
+
+## Amendment 2026-12-17: The claim cleanup workflow for issues the owner closes (#483)
+
+Issue #483 asks for this amendment, as the follow-up of the amendment of #482 requires ("a workflow that removes the label when the owner closes an issue appends its own amendment where it deviates from this one"). It changes none of the text above, the earlier amendments included. The amendment of #482 already sets, for `status:in-progress` on a closed issue, the per-label rule that the label stays only when it was added after the issue's last `closed` event, in words that cover any workflow; this amendment adds what it lacks for the workflow `Issue claim cleanup`, which is a plain GitHub Actions workflow with no agent.
+
+Decisions, each with its reason:
+
+1. **Token table.** The job `cleanup` of `Issue claim cleanup` uses `GITHUB_TOKEN` with `contents: read` and `issues: write`. Like the housekeeping `claims` job and `apply_upstream` named in the amendment of #482, it is a deterministic job that is not a safe-output job. `contents: read` is there because the job checks out the script and its tests (the owner's decision in #483). It uses no other token and no secret.
+2. **Bounded damage.** At most one removal of `status:in-progress` per run, on the closed issue that started the run, and from no other issue. It posts no comment and touches no other label. It re-reads the issue first and removes the label only when the issue is closed, authored by the repository owner, not a pull request, and carries the label. It reads the issue number, state, author login, label names and event types and times, never a title or a body. A removal is undone with `gh issue edit <n> --add-label status:in-progress`.
+3. **Event runs.** The job starts only for an `issues: closed` event when `ISSUE_MANAGEMENT_ENABLED` is `true`, the issue is authored by the repository owner and carried the label when it was closed, so that a close without the label starts no runner. The event run reads no events: the label was in the payload of the close. A manual run takes one issue number and reads the events, so it leaves a label that was added after the issue's last close.
+4. **Dry runs.** By the rule of decision 5 of the amendment for #308: event runs remove the label only when the repository variable `ISSUE_CLAIM_CLEANUP_DRY_RUN` is exactly `false`; a manual run follows its input `dry_run`, which defaults to `true`, and is live only when it is exactly `false`. A dry run makes every read of a live run, writes nothing, and says in its step summary that it would remove the label and why it was dry. The variable is independent of `ISSUE_CLAIM_SWEEP_DRY_RUN` and `ISSUE_HOUSEKEEPING_DRY_RUN`.
+5. **Scope of the gap.** A closure made with `GITHUB_TOKEN`, such as one by the housekeeping run, starts no workflow run, so this workflow never sees it; the claim sweep of the amendment of #482 covers those.
+
+Consequences of the amendment:
+
+- Positive: a claimed issue the owner closes loses `status:in-progress` at once, not at the next weekly sweep.
+- Negative: a reopened issue no longer carries the label and the owner adds it again; the claim comment stays. Each removal bumps the issue's `updatedAt`, so the planning run reads that issue's events that week. The owner's own closes run the job once each.
+- Follow-up: rehearse with throwaway issues before the variable is set to `false`: a dry event run, a manual live run, then an event run with the variable `false`. Owner: the repository owner. Trigger: after this amendment merges.

@@ -14,7 +14,13 @@ const Kpi = ({ label, value, hint }: { label: string; value: ReactNode; hint?: R
 );
 
 export const KpiGrid = ({ session }: { session: SessionDetail }) => {
-  const { tokens, toolCalls, hooks, guards, subagents, api, cost, codeChanges } = session;
+  const { tokens, toolCalls, hooks, guards, subagents, api, cost, codeChanges, turns } = session;
+  const subagentTurnsHint =
+    turns.subagentAssistant === null
+      ? "subagent turns not available"
+      : turns.subagentAssistant === 0
+        ? "no subagent turns"
+        : `${formatInteger(turns.subagentAssistant)} more by subagents`;
   const failureRate = toolCalls.total > 0 ? toolCalls.failed / toolCalls.total : 0;
 
   const apiTimeNotRecorded = api.totalApiDurationMs === 0 && api.requestCount > 0;
@@ -42,6 +48,7 @@ export const KpiGrid = ({ session }: { session: SessionDetail }) => {
         hint={`${formatInteger(guards.blockedHooks)} blocked · ${formatInteger(guards.permissionDenials)} denied`}
       />
       <Kpi label="Subagents" value={formatInteger(subagents.total)} />
+      <Kpi label="Assistant turns" value={formatInteger(turns.assistant)} hint={`main agent · ${subagentTurnsHint}`} />
       <Kpi
         label="API time"
         value={

@@ -151,6 +151,88 @@ try {
         Assert-Notice 'A broken removal script'
     }
 
+    # 6e. The uninstall also removes the tray's per-user registry key (the last notified update tag, ADR-0024), and then its
+    #     parent key HKCU:\Software\SessionInsights only when that is empty. It is the uninstall branch only: an update passes
+    #     -KeepClaudeProtection and leaves both. The registry is never touched here: the head runs with stand-ins for
+    #     Test-Path, Get-Item and Remove-Item that answer for HKCU: paths from files in the scratch folder.
+    $keyPath = 'HKCU:\Software\SessionInsights\Tray'
+    $parentPath = 'HKCU:\Software\SessionInsights'
+    $keyFlag = Join-Path $trial 'key-exists.txt'
+    $parentFlag = Join-Path $trial 'parent-exists.txt'
+    $parentOther = Join-Path $trial 'parent-other.txt'
+    $keyFails = Join-Path $trial 'key-fails.txt'
+    $keyCalls = Join-Path $trial 'key-calls.txt'
+    $stubs = @"
+function Test-Path { param(`$LiteralPath, `$Path, `$PathType)
+    `$p = "`$LiteralPath`$Path"
+    if (`$p -like 'HKCU:*\Tray') { return (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFlag') }
+    if (`$p -like 'HKCU:*') { return (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$parentFlag') }
+    Microsoft.PowerShell.Management\Test-Path @PSBoundParameters }
+function Get-Item { param(`$LiteralPath, `$Path, `$ErrorAction)
+    if ("`$LiteralPath`$Path" -notlike 'HKCU:*') { return Microsoft.PowerShell.Management\Get-Item @PSBoundParameters }
+    `$subKeys = 0; `$values = 0
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFlag') { `$subKeys++ }
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$parentOther') {
+        if ((Microsoft.PowerShell.Management\Get-Content -LiteralPath '$parentOther') -eq 'value') { `$values++ } else { `$subKeys++ } }
+    [pscustomobject]@{ SubKeyCount = `$subKeys; ValueCount = `$values } }
+function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch] `$Force, `$ErrorAction)
+    Add-Content -LiteralPath '$keyCalls' -Value ("`$LiteralPath`$Path recurse=`$(`$Recurse.IsPresent)")
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFails') { throw "Requested registry access is not allowed: `$LiteralPath`$Path" }
+    if ("`$LiteralPath`$Path" -like 'HKCU:*\Tray') { Microsoft.PowerShell.Management\Remove-Item -LiteralPath '$keyFlag' -Force }
+    else { Microsoft.PowerShell.Management\Remove-Item -LiteralPath '$parentFlag' -Force } }
+
+"@
+    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head.Replace("`$ErrorActionPreference = 'Stop'", "`$ErrorActionPreference = 'Stop'`r`n" + $stubs) + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
+    Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value $standIn
+    # $other: '' for nothing else under the parent, 'subkey' or 'value' for other content that must keep it.
+    function Reset-Key([bool] $exists, [bool] $fails = $false, [string] $other = '', [bool] $parentExists = $true) {
+        Remove-Item -LiteralPath $keyFlag, $parentFlag, $parentOther, $keyFails, $keyCalls -Force -ErrorAction SilentlyContinue
+        if ($exists) { Set-Content -LiteralPath $keyFlag -Value 'x' }
+        if ($parentExists) { Set-Content -LiteralPath $parentFlag -Value 'x' }
+        if ($other) { Set-Content -LiteralPath $parentOther -Value $other }
+        if ($fails) { Set-Content -LiteralPath $keyFails -Value 'x' }
+    }
+
+    Reset-Key $true
+    Assert ((Invoke-Head) -eq 0) 'The uninstall head failed with the tray key present.'
+    Assert (-not (Test-Path -LiteralPath $keyFlag)) 'An uninstall did not remove the tray registry key.'
+    Assert (-not (Test-Path -LiteralPath $parentFlag)) 'An uninstall did not remove the empty SessionInsights registry key.'
+    Assert ((@(Get-Content -LiteralPath $keyCalls) -join '|') -eq "$keyPath recurse=True|$parentPath recurse=False") "The uninstall removed something other than the tray key and its empty parent: $(Get-Content -LiteralPath $keyCalls)"
+    Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after removing the tray key.'
+
+    foreach ($other in @('subkey', 'value')) {
+        Reset-Key $true $false $other
+        Assert ((Invoke-Head) -eq 0) "The uninstall head failed with another $other under the SessionInsights key."
+        Assert (-not (Test-Path -LiteralPath $keyFlag)) "With another $other under the parent, the tray key was not removed."
+        Assert ((Test-Path -LiteralPath $parentFlag) -and (@(Get-Content -LiteralPath $keyCalls) -join '|') -eq "$keyPath recurse=True") "A SessionInsights key with another $other was removed."
+    }
+
+    Reset-Key $true
+    Assert ((Invoke-Head @('-KeepClaudeProtection')) -eq 0) 'The uninstall head failed with -KeepClaudeProtection and the tray key present.'
+    Assert ((Test-Path -LiteralPath $keyFlag) -and (Test-Path -LiteralPath $parentFlag) -and -not (Test-Path -LiteralPath $keyCalls)) 'An update or reinstall removed a registry key.'
+
+    Reset-Key $false
+    Assert ((Invoke-Head) -eq 0) 'The uninstall head failed with a leftover empty parent key.'
+    Assert (-not (Test-Path -LiteralPath $parentFlag)) 'An empty parent key left by an earlier run was not removed.'
+    Reset-Key $false $false '' $false
+    Assert ((Invoke-Head) -eq 0) 'The uninstall head failed with no registry keys.'
+    Assert (-not (Test-Path -LiteralPath $keyCalls)) 'The uninstall tried to remove registry keys that are not there.'
+    Assert (-not (Test-Path -LiteralPath $trialLog)) 'Missing registry keys were logged as a problem.'
+
+    Reset-Key $true $true
+    Assert ((Invoke-Head) -eq 0) 'A failing registry removal made the uninstall fail.'
+    Assert (Test-Path -LiteralPath (Join-Path $trial 'continued.txt')) 'The uninstall did not go on after a failing registry removal.'
+    $keyLog = Get-Content -LiteralPath $trialLog -Raw
+    Assert ($keyLog -match 'tray settings: skipped, the registry key could not be removed') 'A failing registry removal is not logged.'
+    Assert ($keyLog -notmatch [regex]::Escape($scratch) -and $keyLog -notmatch 'HKCU' -and $keyLog -notmatch 'not allowed') 'The log of a failing registry removal names a path or the error text.'
+    Assert (-not (Test-Path -LiteralPath $notice)) 'A failing registry removal showed the Claude Code notice.'
+
+    # With -WhatIf nothing is removed.
+    Reset-Key $true
+    Assert ((Invoke-Head @('-WhatIf')) -eq 0) 'The uninstall head failed with -WhatIf.'
+    Assert ((Test-Path -LiteralPath $keyFlag) -and (Test-Path -LiteralPath $parentFlag) -and -not (Test-Path -LiteralPath $keyCalls)) '-WhatIf removed a registry key.'
+    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
+
     # 7. Every caller of uninstall-task.ps1 that is not the uninstall passes -KeepClaudeProtection, and the uninstall command has no switch.
     $installer = Get-Content -LiteralPath (Join-Path $scriptsRoot 'installer/SessionInsights.iss') -Raw
     Assert ($installer -match '(?m)^\[UninstallRun\][^\[]*uninstall-task\.ps1"" -InstallPath ""\{app\}"""; Flags') 'The [UninstallRun] command is not the plain uninstall-task.ps1 call.'

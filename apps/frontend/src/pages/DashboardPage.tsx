@@ -5,6 +5,7 @@ import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card"
 import { KpiTile, KpiTileSkeleton } from "@/components/ui/kpi-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
+import { AppUpdateBanner } from "@/features/app-update/AppUpdateBanner";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { StatusLineWarning } from "@/features/overview/StatusLineWarning";
@@ -68,6 +69,7 @@ const DashboardPage = () => {
         title="Home"
         description="What needs your attention now, and your recent work. Analysis stays on this machine."
       />
+      <AppUpdateBanner />
       <PluginUpdateBanner />
       {query.isPending ? (
         <KpiSkeleton />

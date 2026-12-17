@@ -39,13 +39,19 @@ const useRefreshAfterRunChange = (sessionId: string) => {
     ]);
 };
 
+/** The ProblemDetails code of the 409 the server answers while an update is starting (ADR-0024). */
+const UPDATE_STARTING = "update_starting";
+
 export const useGenerateReport = (sessionId: string) => {
   const refresh = useRefreshAfterRunChange(sessionId);
   return useMutation({
     mutationFn: () => reportsApi.create(sessionId),
     onSuccess: () => refresh(),
     onError: (error) => {
-      if (isApiError(error, 409)) {
+      if (isApiError(error, 409) && error.code === UPDATE_STARTING) {
+        // Not "already running": the card under the button says what the server answered.
+        void refresh();
+      } else if (isApiError(error, 409)) {
         showToast("warn", "A report is already running", "Wait for it to finish or cancel it first.");
         void refresh();
       } else {

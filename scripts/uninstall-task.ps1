@@ -70,6 +70,33 @@ if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Claude Code setting
     }
 }
 
+# The tray remembers the last release it told the user about in a per-user registry key (ADR-0024). An uninstall removes it,
+# an update or a reinstall (-KeepClaudeProtection) leaves it. Like the removal above it never stops the uninstall: a failure is
+# logged without a path or error text. This script, not Setup, does it, so installs that were updated also get it.
+if (-not $KeepClaudeProtection -and $PSCmdlet.ShouldProcess('Tray settings', 'Remove the registry key')) {
+    $trayKey = 'HKCU:\Software\SessionInsights\Tray'
+    try {
+        if (Test-Path -LiteralPath $trayKey) {
+            Remove-Item -LiteralPath $trayKey -Recurse -Force -ErrorAction Stop
+        }
+        # The parent key goes only when nothing else is left in it (another feature may keep its own subkeys or values there).
+        $parentKey = 'HKCU:\Software\SessionInsights'
+        if (Test-Path -LiteralPath $parentKey) {
+            $parent = Get-Item -LiteralPath $parentKey -ErrorAction Stop
+            if ($parent.SubKeyCount -eq 0 -and $parent.ValueCount -eq 0) {
+                Remove-Item -LiteralPath $parentKey -Force -ErrorAction Stop
+            }
+        }
+    }
+    catch {
+        try {
+            Add-Content -LiteralPath (Join-Path (Split-Path -Parent $InstallPath) 'uninstall.log') -ErrorAction Stop `
+                -Value ('{0:u} Tray settings: skipped, the registry key could not be removed.' -f (Get-Date))
+        }
+        catch { }
+    }
+}
+
 if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
     if ($PSCmdlet.ShouldProcess($taskName, 'Unregister scheduled task')) {
         Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue

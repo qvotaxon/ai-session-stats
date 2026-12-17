@@ -816,7 +816,8 @@ public sealed class ReportCoordinatorTests
         var coordinator = Coordinator();
         await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 
-        await Should.ThrowAsync<ConflictException>(() => coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken));
+        (await Should.ThrowAsync<ConflictException>(() => coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken)))
+            .Code.ShouldBe(UpdateStartGateMessages.ReportRunningCode);
     }
 
     [Fact]

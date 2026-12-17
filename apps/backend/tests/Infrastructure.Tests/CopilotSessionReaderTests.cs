@@ -485,6 +485,34 @@ public sealed class CopilotSessionReaderTests
     }
 
     [Fact]
+    public void Parse_counts_the_turns_of_subagents_apart_from_the_main_agent()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"Fix the build"}"""),
+            // Main agent: a missing, an empty and a non-string agentId.
+            Json("assistant.turn_start", Ts(2), """{"turnId":"0"}"""),
+            Json("assistant.turn_start", Ts(3), """{"turnId":"1"}"""),
+            Json("assistant.turn_start", Ts(4), """{"turnId":"2"}"""),
+            Json("assistant.turn_start", Ts(5), """{"turnId":"3"}""", ""),
+            $$$"""{"type":"assistant.turn_start","agentId":7,"timestamp":"{{{Ts(6)}}}","data":{"turnId":"4"}}""",
+            // Subagents: a non-empty string agentId.
+            Json("assistant.turn_start", Ts(7), """{"turnId":"5"}""", "agent-a"),
+            Json("assistant.turn_start", Ts(8), """{"turnId":"6"}""", "agent-a"),
+            Json("assistant.turn_start", Ts(9), """{"turnId":"7"}""", "agent-b"),
+            // Inside a report turn nothing is counted, subagent turns included.
+            Json("user.message", Ts(10), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("assistant.turn_start", Ts(11), """{"turnId":"8"}""", "agent-c"));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.AssistantTurns.ShouldBe(5);
+        session.SubagentAssistantTurns.ShouldBe(3);
+        (session.AssistantTurns + session.SubagentAssistantTurns).ShouldBe(8, "every turn start outside the report turn is either main or subagent");
+    }
+
+    [Fact]
     public void Discover_ignores_non_guid_folders()
     {
         fs.AddFile($@"{CopilotRoot}\.session-operation-locks\events.jsonl", new MockFileData("{}"));

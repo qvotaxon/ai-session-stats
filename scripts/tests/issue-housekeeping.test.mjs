@@ -28,6 +28,18 @@ import {
   sanitizeText,
   unjudgedDone,
   validateClosure,
+  CLAIM_SWEEP_CAP,
+  claimApi,
+  claimDecision,
+  claimSweepDryRunFromEnv,
+  claimSweepSummary,
+  claimsCommand,
+  classifyGhError,
+  lastClosedAt,
+  planClaimAfterClose,
+  planClaimSweep,
+  removeClaimIfClosed,
+  runClaimSweep,
 } from '../issue-housekeeping.mjs';
 
 const OWNER = 'owner';
@@ -791,4 +803,404 @@ test('workflow shape: the compiled housekeeping lock has no step that can open a
   assert.equal(lock.includes('Log detection run'), false);
   const conclusion = lock.slice(lock.indexOf('\n  conclusion:'), lock.indexOf('\n  detection:'));
   assert.doesNotMatch(conclusion, /issues: write/);
+});
+
+// ---- Claim sweep (issue #482): status:in-progress on closed issues ----
+// Each test names the hand mutant it is meant to kill.
+
+const CLAIM = 'status:in-progress';
+const CLOSED_AT = '2026-12-10T10:00:00Z';
+const BEFORE = '2026-12-09T10:00:00Z';
+const AFTER = '2026-12-11T10:00:00Z';
+
+const httpError = (status, text = '') => Object.assign(new Error(`gh failed ${status}`), { stderr: `${text}\ngh: Something (HTTP ${status})\n` });
+
+// A fake GitHub: `specs` per issue number. The api has no comment method and records every call.
+function world(specs, { listFails = false } = {}) {
+  const state = new Map(Object.entries(specs).map(([number, spec]) => [Number(number), {
+    state: 'CLOSED',
+    user: OWNER,
+    labels: [CLAIM],
+    pull_request: false,
+    events: `labeled ${BEFORE}\nclosed ${CLOSED_AT}\n`,
+    ...spec,
+  }]));
+  const calls = [];
+  const api = {
+    calls,
+    listClosedClaimed() {
+      calls.push(['list']);
+      if (listFails) throw httpError(500);
+      return [...state].filter(([, s]) => s.labels.includes(CLAIM)).map(([number, s]) => ({ number, state: s.state, user: s.user, labels: [...s.labels], pull_request: s.pull_request }));
+    },
+    getIssue(number) {
+      calls.push(['get', number]);
+      const s = state.get(number);
+      return { number, state: s.state, user: s.user, labels: [...s.labels], pull_request: s.pull_request };
+    },
+    events(number) {
+      calls.push(['events', number]);
+      return state.get(number).events;
+    },
+    removeLabel(number) {
+      calls.push(['remove', number]);
+      const s = state.get(number);
+      if (s.removeError) {
+        if (s.goneOnError) s.labels = s.labels.filter((l) => l !== CLAIM);
+        throw s.removeError;
+      }
+      s.labels = s.labels.filter((l) => l !== CLAIM);
+    },
+  };
+  return { api, calls, state };
+}
+const writes = (calls) => calls.filter(([kind]) => kind === 'remove');
+
+function claimsCommandOutput(w, dryRun, extra = {}) {
+  const lines = [];
+  const files = {};
+  const outcome = claimsCommand({ api: w.api, owner: OWNER, dryRun, dryNote: 'test', writeFile: (name, text) => { files[name] = text; }, log: (line) => lines.push(line), ...extra });
+  return { ...outcome, lines, files };
+}
+
+test('claim sweep 1: a closed owner issue claimed before its close loses only the claim label (live) or would (dry)', () => {
+  const live = world({ 221: { labels: [CLAIM, 'status:blocked'] } });
+  const result = runClaimSweep({ api: live.api, owner: OWNER, dryRun: false });
+  assert.deepEqual(result.removed, [221]);
+  assert.deepEqual(live.state.get(221).labels, ['status:blocked']);
+  const dry = world({ 221: {} });
+  const dryResult = runClaimSweep({ api: dry.api, owner: OWNER, dryRun: true });
+  assert.deepEqual(dryResult.wouldRemove, [221]);
+  assert.equal(writes(dry.calls).length, 0, 'mutant: dry comparison inverted');
+});
+
+test('claim sweep 2-6: skips for another author, absent label, open, pull request, both state spellings', () => {
+  const w = world({ 1: { user: 'someone' }, 2: { labels: [] }, 3: { state: 'OPEN' }, 4: { pull_request: true }, 5: { state: 'closed' }, 6: { state: 'CLOSED' } });
+  // Issue 2 reaches the decision with the label gone (the list is stale); the others come straight from the list.
+  const stale = { ...w.api, listClosedClaimed: () => [1, 2, 3, 4, 5, 6].map((n) => ({ ...w.api.getIssue(n), labels: [CLAIM] })) };
+  const result = runClaimSweep({ api: stale, owner: OWNER, dryRun: false });
+  assert.deepEqual(result.skipped, [
+    { number: 1, reason: "not the owner's" },
+    { number: 2, reason: 'label absent' },
+    { number: 3, reason: 'open' },
+    { number: 4, reason: 'pull request' },
+  ]);
+  assert.deepEqual(result.removed, [5, 6], 'mutant: only one spelling of closed accepted');
+  assert.deepEqual(writes(w.calls).map(([, n]) => n), [5, 6], 'mutants: author check, presence check or re-read removed');
+});
+
+test('claim sweep 7: held when labelled after the last close, a tie is removed, no close event is skipped', () => {
+  const decide = (claimedAt, closedAt) => claimDecision({ issue: { number: 1, state: 'CLOSED', user: OWNER, labels: [CLAIM], pull_request: false }, claimedAt, closedAt, owner: OWNER });
+  assert.deepEqual(decide(AFTER, CLOSED_AT), { skip: 'held' });
+  assert.deepEqual(decide(CLOSED_AT, CLOSED_AT), { remove: true }, 'mutant: >= instead of >');
+  assert.deepEqual(decide(BEFORE, CLOSED_AT), { remove: true });
+  assert.deepEqual(decide(BEFORE, null), { skip: 'close time unknown' }, 'mutant: missing close time treated as removable');
+  const w = world({ 1: { events: `closed ${CLOSED_AT}\nlabeled ${AFTER}\n` }, 2: { events: `labeled ${BEFORE}\n` } });
+  const result = runClaimSweep({ api: w.api, owner: OWNER, dryRun: false });
+  assert.deepEqual(result.held, [1]);
+  assert.deepEqual(result.skipped, [{ number: 2, reason: 'close time unknown' }]);
+  assert.equal(writes(w.calls).length, 0, 'mutant: held rule bypassed');
+});
+
+test('claim sweep 8: a failed removal with the label gone is already absent, with the label still there it is failed and the next goes on', () => {
+  const w = world({
+    1: { removeError: httpError(404), goneOnError: true },
+    2: { removeError: httpError(422), goneOnError: true },
+    3: { removeError: httpError(500) },
+    4: {},
+  });
+  const result = runClaimSweep({ api: w.api, owner: OWNER, dryRun: false });
+  assert.deepEqual(result.failed, [{ number: 3, class: 'HTTP 500' }], 'mutant: any error counted as failed, or as success');
+  assert.deepEqual(result.skipped.map((s) => [s.number, s.reason]), [[1, 'already absent'], [2, 'already absent']]);
+  assert.deepEqual(result.removed, [4]);
+});
+
+test('claim sweep 9: a rate limit stops the writes, defers the rest and gives one error line', () => {
+  const rate = httpError(403, 'API rate limit exceeded for user');
+  const w = world({ 1: {}, 2: { removeError: rate }, 3: {}, 4: {} });
+  const out = claimsCommandOutput(w, false);
+  assert.equal(out.result.status, 'stopped (rate-limited)');
+  assert.deepEqual(out.result.removed, [1]);
+  assert.deepEqual(out.result.deferred, [2, 3, 4]);
+  assert.deepEqual(writes(w.calls).map(([, n]) => n), [1, 2], 'no write after the rate limit');
+  assert.equal(out.lines.filter((l) => l.startsWith('::error::')).length, 1);
+});
+
+test('claim sweep 9c: a rate limit on the re-read or on the events read stops the writes too', () => {
+  const rate = httpError(403, 'API rate limit exceeded for user');
+  for (const [name, patch] of [['re-read', 'getIssue'], ['events read', 'events']]) {
+    const w = world({ 1: {}, 2: {}, 3: {} });
+    const original = w.api[patch].bind(w.api);
+    w.api[patch] = (number) => {
+      if (number === 2) throw rate;
+      return original(number);
+    };
+    const out = claimsCommandOutput(w, false);
+    assert.equal(out.result.status, 'stopped (rate-limited)', name);
+    assert.deepEqual(out.result.removed, [1], name);
+    assert.deepEqual(out.result.deferred, [2, 3], name);
+    assert.deepEqual(writes(w.calls).map(([, n]) => n), [1], `${name}: no write after the rate limit (mutant: a read failure is a plain failure)`);
+    assert.equal(out.lines.filter((l) => l.startsWith('::error::')).length, 1, name);
+  }
+});
+
+test('claim sweep 9b: classifyGhError reads the HTTP status and the rate limit from stderr', () => {
+  assert.deepEqual(classifyGhError(httpError(404)), { status: 404, rateLimited: false });
+  assert.deepEqual(classifyGhError(httpError(422)), { status: 422, rateLimited: false });
+  assert.deepEqual(classifyGhError(httpError(429)), { status: 429, rateLimited: true });
+  assert.deepEqual(classifyGhError(httpError(403, 'You have exceeded a secondary rate limit')), { status: 403, rateLimited: true });
+  assert.deepEqual(classifyGhError(httpError(403, 'Resource not accessible by integration')), { status: 403, rateLimited: false }, 'mutant: any 403 is a rate limit');
+  assert.deepEqual(classifyGhError(Object.assign(new Error('x'), { stderr: 'boom' })), { status: null, rateLimited: false });
+  assert.deepEqual(classifyGhError(new Error('x')), { status: null, rateLimited: false }, 'no stderr at all');
+  assert.deepEqual(classifyGhError(Object.assign(new Error('HTTP 429'), { stderr: '' })), { status: null, rateLimited: false }, 'mutant: the message is read instead of stderr');
+});
+
+test('claim sweep 10: one failure in three leaves the others removed, annotates #2 and exits 0', () => {
+  const w = world({ 1: {}, 2: { removeError: httpError(500) }, 3: {} });
+  const out = claimsCommandOutput(w, false);
+  assert.deepEqual(out.result.removed, [1, 3]);
+  assert.equal(out.result.failed.length, 1);
+  assert.deepEqual(out.lines.filter((l) => l.startsWith('::error::')), ['::error::claim sweep: #2 failed (HTTP 500)']);
+  assert.equal(out.exitCode, 0, 'mutant: exit 1 would skip the agent');
+});
+
+test('claim sweep 11: a list failure writes nothing, says so and exits 0', () => {
+  const w = world({ 1: {} }, { listFails: true });
+  const out = claimsCommandOutput(w, false);
+  assert.equal(out.result.status, 'stopped (list failed)');
+  assert.equal(writes(w.calls).length, 0);
+  assert.equal(out.lines.filter((l) => l.startsWith('::error::')).length, 1);
+  assert.equal(out.exitCode, 0, 'mutant: exit 1');
+});
+
+test('claim sweep 12: the cap counts removal attempts in ascending order, held and skipped do not count, a failed attempt does', () => {
+  const specs = {};
+  for (let n = 1; n <= 51; n += 1) specs[n] = {};
+  const result = runClaimSweep({ api: world(specs).api, owner: OWNER, dryRun: false });
+  assert.equal(CLAIM_SWEEP_CAP, 50, 'mutant: cap 25');
+  assert.equal(result.removed.length, 50, 'mutant: <= instead of <');
+  assert.deepEqual(result.removed.slice(0, 2), [1, 2], 'mutant: descending order');
+  assert.deepEqual(result.deferred, [51]);
+  assert.match(claimSweepSummary(result, 'x'), /deferred issues: #51/);
+  const dryResult = runClaimSweep({ api: world(specs).api, owner: OWNER, dryRun: true });
+  assert.deepEqual(dryResult.wouldRemove, result.removed, 'dry predicts the same 50');
+
+  const mixed = {};
+  for (let n = 1; n <= 55; n += 1) mixed[n] = n <= 3 ? { events: `closed ${CLOSED_AT}\nlabeled ${AFTER}\n` } : n <= 5 ? { user: 'someone' } : {};
+  const m = runClaimSweep({ api: world(mixed).api, owner: OWNER, dryRun: false });
+  assert.deepEqual([m.held.length, m.skipped.length, m.removed.length, m.deferred], [3, 2, 50, []], 'mutant: held counted against the cap');
+
+  const failing = {};
+  for (let n = 1; n <= 51; n += 1) failing[n] = n === 1 ? { removeError: httpError(500) } : {};
+  const f = runClaimSweep({ api: world(failing).api, owner: OWNER, dryRun: false });
+  assert.deepEqual([f.failed.length, f.removed.length, f.deferred], [1, 49, [51]], 'a failed attempt consumes the cap');
+});
+
+test('claim sweep 13: the output has the header, one line per issue, totals, deferred line and numbers only', () => {
+  const w = world({ 1: {}, 2: { events: `closed ${CLOSED_AT}\nlabeled ${AFTER}\n` }, 3: { state: 'OPEN' } });
+  const dry = claimsCommandOutput(w, true);
+  assert.match(dry.files['summary.md'], /^## Claim labels on closed issues \(dry run\)/);
+  assert.match(dry.files['summary.md'], /#1: would remove status:in-progress/);
+  assert.match(dry.files['summary.md'], /#2: held/);
+  assert.match(dry.files['summary.md'], /#3: skipped \(open\)/);
+  assert.match(dry.files['summary.md'], /found 3, cap 50, would remove 1, deferred 0, held 1, skipped 1, failed 0/);
+  assert.match(dry.files['summary.md'], /deferred issues: none/);
+  const json = JSON.parse(dry.files['claims.json']);
+  assert.deepEqual(Object.keys(json), ['dryRun', 'status', 'found', 'cap', 'wouldRemove', 'deferred', 'held', 'skipped', 'failed']);
+  assert.doesNotMatch(dry.files['claims.json'] + dry.files['summary.md'], /"?(title|body)"?:/);
+  const live = claimsCommandOutput(world({ 1: {} }), false);
+  assert.match(live.files['summary.md'], /^## Claim labels on closed issues \(live\)/);
+  assert.match(live.files['summary.md'], /#1: removed status:in-progress/);
+  assert.ok('removed' in JSON.parse(live.files['claims.json']));
+  assert.ok(!live.files['summary.md'].includes('would remove'), 'mutant: dry comparison inverted');
+});
+
+test('claim sweep 14: the only write is a DELETE of one label and other labels stay', () => {
+  const calls = [];
+  const api = claimApi('o/r', (args) => {
+    calls.push(args);
+    return '';
+  });
+  api.removeLabel(7);
+  assert.deepEqual(calls, [['api', '--method', 'DELETE', 'repos/o/r/issues/7/labels/status%3Ain-progress']], 'mutants: startsWith status, or a set-replace of the labels');
+  const w = world({ 1: { labels: [CLAIM, 'status:blocked', 'area:ci'] } });
+  runClaimSweep({ api: w.api, owner: OWNER, dryRun: false });
+  assert.deepEqual(w.state.get(1).labels, ['status:blocked', 'area:ci']);
+});
+
+test('claim sweep 15 and 16: the list URL and the re-read projection', () => {
+  const calls = [];
+  const api = claimApi('o/r', (args) => {
+    calls.push(args);
+    if (args.includes('--slurp')) {
+      return JSON.stringify([[
+        { number: 5, state: 'closed', user: { login: 'owner' }, labels: [{ name: CLAIM }], title: 'secret', body: 'secret' },
+        { number: 6, state: 'closed', user: { login: 'owner' }, labels: [{ name: CLAIM }], pull_request: {} },
+      ], [{ number: 7, state: 'closed', user: { login: 'owner' }, labels: [{ name: CLAIM }] }]]);
+    }
+    return '{}';
+  });
+  const listed = api.listClosedClaimed('owner');
+  assert.deepEqual(listed.map((i) => i.number), [5, 7], 'mutant: pull request filter removed');
+  assert.deepEqual(Object.keys(listed[0]).sort(), ['labels', 'number', 'pull_request', 'state', 'user']);
+  const url = calls[0].at(-1);
+  assert.ok(calls[0].includes('--paginate') && calls[0].includes('--slurp'));
+  assert.ok(url.includes('state=closed') && url.includes('creator=owner') && url.includes('per_page=100') && url.includes('labels=status%3Ain-progress'), 'mutants: creator missing, state=all');
+  api.getIssue(5);
+  const read = calls.at(-1);
+  const jq = read[read.indexOf('--jq') + 1];
+  assert.ok(jq && !/\bbody\b|\btitle\b/.test(jq), 'mutant: full object requested');
+});
+
+test('claim sweep 17: closed events are read, the claim time never comes from one', () => {
+  assert.ok(EVENTS_JQ.includes('.event=="closed"'));
+  assert.ok(EVENTS_JQ.includes(String.raw`"\(.event) \(.created_at)"`));
+  const out = `labeled ${BEFORE}\nclosed ${CLOSED_AT}\nreopened 2026-12-10T11:00:00Z\nclosed ${AFTER}\n`;
+  assert.equal(lastClosedAt(out), AFTER);
+  assert.equal(lastClosedAt('labeled x\n'), null);
+  assert.deepEqual(parseEventLines(out), { reopened: true, claimedAt: BEFORE }, 'mutant: claimedAt taken from a closed line');
+  assert.deepEqual(parseEventLines(`closed ${AFTER}\n`), { reopened: false, claimedAt: null }, 'mutant: claimedAt taken from a closed line');
+});
+
+test('claim sweep 18: planClaimAfterClose follows the close outcome and both switches', () => {
+  const plan = (action, { labels = [CLAIM], closure = false, sweep = false } = {}) => planClaimAfterClose({ entry: { action, issue: 9 }, collectedLabels: labels, closureDryRun: closure, claimSweepDryRun: sweep });
+  assert.deepEqual(plan('closed'), { claim: 'remove' });
+  assert.deepEqual(plan('closed', { sweep: true }), { claim: 'would-remove' }, 'mutant: removal following only the closure switch');
+  assert.deepEqual(plan('closed', { closure: true }), { claim: 'would-remove' });
+  assert.deepEqual(plan('would-close', { closure: true, sweep: true }), { claim: 'would-remove' });
+  assert.equal(plan('failed'), null, 'mutant: removal after a failed close');
+  assert.equal(plan('rejected'), null);
+  assert.equal(plan('closed', { labels: ['area:ci'] }), null, 'mutant: label check dropped');
+});
+
+// The source pins below read code, not comments: text in a comment must not satisfy them. No string literal in
+// the sliced functions contains a double slash, so stripping from `//` to the end of the line is safe (checked here).
+const codeOnly = (text) => {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.ok(!/['"`][^'"`\n]*\/\/[^'"`\n]*['"`]/.test(text), 'a string literal with a double slash would make the comment stripping unsafe');
+  return code;
+};
+const sourceOf = () => readFileSync(new URL('../issue-housekeeping.mjs', import.meta.url), 'utf8');
+const occurrences = (text, part) => text.split(part).length - 1;
+
+test('claim sweep 18b: apply plans the claim after the close and reads no events', () => {
+  const source = sourceOf();
+  const apply = codeOnly(source.slice(source.indexOf('function apply(')));
+  const closeAt = apply.indexOf("'issue', 'close'");
+  assert.ok(closeAt >= 0, 'the close call is still in apply');
+  assert.equal(occurrences(apply, 'planClaimAfterClose('), 1, 'mutant: a second, commented or dead call');
+  assert.ok(apply.indexOf('planClaimAfterClose(') > closeAt, 'mutant: order swapped');
+  assert.ok(apply.includes('planClaimAfterClose({ entry: outcome,'), 'mutant: the planned entry instead of the close outcome');
+  assert.match(apply, /removeClaimIfClosed\(\{[^}]*seenBeforeClose: true/);
+  assert.doesNotMatch(apply, /\.events\(|EVENTS_JQ|lastClosedAt\(/, 'mutant: events read on the apply path');
+  assert.doesNotMatch(apply, /decideClosures\(/);
+});
+
+test('claim sweep 22: apply and the claims command are switched by the sweep switch only', () => {
+  const source = sourceOf();
+  const apply = codeOnly(source.slice(source.indexOf('function apply(')));
+  assert.equal(occurrences(apply, 'const claimSweepDryRun = '), 1);
+  assert.ok(apply.includes('const claimSweepDryRun = claimSweepDryRunFromEnv();'), 'mutant: apply reads the closure switch for the sweep');
+  assert.match(apply, /planClaimAfterClose\(\{[^}]*closureDryRun: dryRun, claimSweepDryRun \}\)/);
+  const claims = codeOnly(source.slice(source.indexOf('function claims('), source.indexOf('// Pure: what to do with the claim label')));
+  assert.ok(claims.includes('claimSweepDryRunFromEnv()'));
+  assert.ok(claims.includes('const dryRun = claimSweepDryRunFromEnv();'));
+  assert.ok(!claims.includes('dryRunFromEnv()'), 'mutant: claims reads the closure switch');
+  assert.equal(occurrences(claims, 'process.exitCode'), 1, 'mutant: a second exit code');
+  assert.match(claims, /^\s*process\.exitCode = claimsCommand\(.*\)\.exitCode;\s*$/m, 'mutant: a fallback exit code of 1, or more code on the line');
+});
+
+test('claim sweep 19: seenBeforeClose makes no events call and skips the held check', () => {
+  const w = world({ 1: { events: `closed ${CLOSED_AT}\nlabeled ${AFTER}\n` } });
+  const result = removeClaimIfClosed({ api: w.api, number: 1, owner: OWNER, dryRun: false, seenBeforeClose: true });
+  assert.equal(result.outcome, 'removed');
+  assert.ok(!w.calls.some(([kind]) => kind === 'events'), 'mutant: held check on the apply path');
+  const reopened = world({ 2: { state: 'OPEN' } });
+  assert.equal(removeClaimIfClosed({ api: reopened.api, number: 2, owner: OWNER, dryRun: false, seenBeforeClose: true }).reason, 'open');
+});
+
+test('claim sweep 21: the sweep switch has its own env names and the fail-safe rule', () => {
+  const run = (env) => {
+    const saved = { ...process.env };
+    for (const key of ['EVENT_NAME', 'INPUT_CLAIM_SWEEP_DRY_RUN', 'VAR_CLAIM_SWEEP_DRY_RUN', 'INPUT_DRY_RUN', 'VAR_DRY_RUN']) delete process.env[key];
+    Object.assign(process.env, env);
+    try {
+      return claimSweepDryRunFromEnv();
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  };
+  assert.equal(run({ EVENT_NAME: 'schedule' }), true);
+  assert.equal(run({ EVENT_NAME: 'schedule', VAR_CLAIM_SWEEP_DRY_RUN: 'false' }), false);
+  assert.equal(run({ EVENT_NAME: 'schedule', VAR_CLAIM_SWEEP_DRY_RUN: 'true', VAR_DRY_RUN: 'false' }), true, 'the closure variable does not count');
+  assert.equal(run({ EVENT_NAME: 'workflow_dispatch', INPUT_CLAIM_SWEEP_DRY_RUN: 'false', INPUT_DRY_RUN: 'true' }), false);
+  assert.equal(run({ EVENT_NAME: 'workflow_dispatch', INPUT_CLAIM_SWEEP_DRY_RUN: 'true', INPUT_DRY_RUN: 'false', VAR_CLAIM_SWEEP_DRY_RUN: 'false' }), true);
+  assert.equal(run({ EVENT_NAME: 'workflow_dispatch', INPUT_CLAIM_SWEEP_DRY_RUN: 'TRUE' }), true, 'mutant: unblock rule === true');
+  assert.equal(run({ EVENT_NAME: 'workflow_dispatch', INPUT_CLAIM_SWEEP_DRY_RUN: 'FALSE' }), true);
+});
+
+test('planClaimSweep lists the candidates in ascending order once', () => {
+  assert.deepEqual(planClaimSweep({ found: [{ number: 9 }, { number: 2 }, { number: 9 }, { number: 5 }] }), [2, 5, 9]);
+});
+
+// ---- Workflow shape: the claims job and the claim-sweep wiring ----
+
+const workflowSources = () => {
+  const root = new URL('../../.github/workflows/', import.meta.url);
+  return { md: readFileSync(new URL('issue-housekeeping.md', root), 'utf8'), lock: readFileSync(new URL('issue-housekeeping.lock.yml', root), 'utf8') };
+};
+const KILL_SWITCH = "github.event_name == 'workflow_dispatch' || vars.ISSUE_MANAGEMENT_ENABLED == 'true'";
+const slice = (text, from, to) => {
+  const start = text.indexOf(from);
+  assert.ok(start >= 0, `${from} is missing`);
+  const end = text.indexOf(to, start + 1);
+  assert.ok(end > start, `${to} is missing after ${from}`);
+  return text.slice(start, end);
+};
+
+test('workflow shape: the claims job has exact permissions, the kill switch and only the sweep env', () => {
+  const { md, lock } = workflowSources();
+  const frontmatter = md.split('\n---\n')[0];
+  const mdJob = slice(frontmatter, '\n  claims:', '\n  agent:');
+  const lockJob = slice(lock, '\n  claims:', '\n  conclusion:');
+  for (const [name, job] of [['source', mdJob], ['lock', lockJob]]) {
+    // The compiler appends a comment to the issues line; nothing else may follow the two permissions.
+    assert.match(job, /permissions:\n\s+contents: read\n\s+issues: write(?: #[^\n]*)?\n\s+(?!\S+: (?:read|write))/, `${name}: exact permissions`);
+    assert.doesNotMatch(job, /id-token|pull-requests|actions: /, name);
+    assert.match(job, /continue-on-error: true/, `${name}: mutant continue-on-error dropped`);
+    assert.ok(job.includes(`if: ${KILL_SWITCH}`), `${name}: if equals the workflow kill switch (mutant: narrowed)`);
+    assert.match(job, /INPUT_CLAIM_SWEEP_DRY_RUN: \$\{\{ inputs\.claim_sweep_dry_run \}\}/);
+    assert.match(job, /VAR_CLAIM_SWEEP_DRY_RUN: \$\{\{ vars\.ISSUE_CLAIM_SWEEP_DRY_RUN \}\}/);
+    assert.doesNotMatch(job, /INPUT_DRY_RUN|VAR_DRY_RUN|inputs\.dry_run|ISSUE_HOUSEKEEPING_DRY_RUN/, `${name}: mutant inputs.dry_run wired`);
+    assert.match(job, /persist-credentials: false/);
+    assert.match(job, /issue-housekeeping-claims/);
+    // The upload must not fail the job either: nothing but a crash of the command itself may fail claims.
+    assert.match(job.slice(job.indexOf('name: Keep the sweep result')), /continue-on-error: true/, `${name}: mutant upload step can fail the job`);
+  }
+  assert.ok(frontmatter.includes(`\nif: ${KILL_SWITCH}\n`), 'the workflow-level if is the one the claims job copies');
+  assert.ok(lock.indexOf('\n  agent:') < lock.indexOf('\n  claims:') && lock.indexOf('\n  claims:') < lock.indexOf('\n  conclusion:'));
+});
+
+test('workflow shape: the compiler makes the agent need claims, and serialization survives the new input', () => {
+  const { md, lock } = workflowSources();
+  const agent = slice(lock, '\n  agent:', '\n  claims:');
+  assert.match(agent, /needs:\n\s+- activation\n\s+- claims\n\s+- prepare\n/, 'agent needs exactly activation, claims, prepare');
+  const header = lock.slice(0, lock.indexOf('\njobs:'));
+  assert.match(header, /concurrency:\n\s+group: "gh-aw-\$\{\{ github\.workflow \}\}"\n\s+queue: max/, 'mutant: an issues word in an input description');
+  assert.match(agent, /group: "gh-aw-copilot-\$\{\{ github\.workflow \}\}"/);
+  const onSection = md.slice(md.indexOf('\non:'), md.indexOf('\nif:'));
+  const input = /claim_sweep_dry_run:\n\s+description: "([^"]*)"\n\s+type: boolean\n\s+default: true/.exec(onSection);
+  assert.ok(input, 'claim_sweep_dry_run is a boolean input that defaults to true');
+  assert.doesNotMatch(input[1], /issues|pull_request/);
+  assert.equal(input[1], 'Remove the claim label only when false. Independent of dry_run, which governs closures.');
+});
+
+test('workflow shape: the closure job wires the two claim-sweep values in source and lock', () => {
+  const { md, lock } = workflowSources();
+  const lockJob = slice(lock, '\n  housekeeping_close_issue:', '\n  prepare:');
+  for (const [name, text] of [['source', md], ['lock', lockJob]]) {
+    assert.match(text, /INPUT_CLAIM_SWEEP_DRY_RUN: \$\{\{ inputs\.claim_sweep_dry_run \}\}/, `${name}: mutant wire missing`);
+    assert.match(text, /VAR_CLAIM_SWEEP_DRY_RUN: \$\{\{ vars\.ISSUE_CLAIM_SWEEP_DRY_RUN \}\}/, `${name}: mutant wire missing`);
+  }
 });

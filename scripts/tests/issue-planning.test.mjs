@@ -54,18 +54,32 @@ import {
   setPlanningRunner,
   statusDrift,
   syncLine,
+  externalReason,
   upstreamFindings,
   upstreamStatus,
   watchState,
   waveOf,
   weekWindow,
 } from '../issue-planning.mjs';
+import { DETECTION_REASON_PREFIX, REASON } from '../external-blockers.mjs';
 import { MARKER, eligibleForProject } from '../issue-triage.mjs';
 
 const OWNER = 'octo-owner';
 const WAVES = ['Wave 0', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5'];
 const GOOD_BODY = '### Context\nwhy\n\n### Acceptance criteria\n- [ ] one';
 const READY_LABELS = ['type:task', 'area:ci', 'priority:should', 'effort:S'];
+
+test('externalReason labels the held reason exactly as external-blockers.mjs writes it, not as other', () => {
+  assert.equal(externalReason('blocked:external was changed by hand after the workflow acted'), 'label changed by hand');
+});
+
+test('every reason text external-blockers.mjs can write has its own label in the weekly report, and the detection text has one too', () => {
+  const labels = Object.values(REASON).map((text) => externalReason(text));
+  assert.equal(labels.includes('other'), false, `unmapped: ${Object.values(REASON).filter((t) => externalReason(t) === 'other').join(' | ')}`);
+  assert.equal(new Set(labels).size, labels.length, 'one label per reason');
+  assert.equal(externalReason(`${DETECTION_REASON_PREFIX} "warning", not "success": nothing was written`), 'detection not clean');
+  assert.equal(externalReason('some text nobody wrote'), 'other');
+});
 
 // The shape the collect step hands over: author is the REST `user.login`, labels are names, milestone is its title.
 const issue = (number, labels = [], extra = {}) => ({

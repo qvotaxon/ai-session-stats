@@ -121,6 +121,40 @@ describe("ReportPanel", () => {
     );
   });
 
+  it("toasts as already running only for a real running report, with its own code", async () => {
+    const user = userEvent.setup();
+    api.create.mockRejectedValue(
+      new ApiError("conflict", 409, "Conflict", "A report run is already queued.", "report_running"),
+    );
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    await user.click(await screen.findByRole("button", { name: "Generate session report" }));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith("warn", "A report is already running", expect.any(String)),
+    );
+  });
+
+  it("does not say a report is already running when an update is starting, and the card says why", async () => {
+    const user = userEvent.setup();
+    api.create.mockRejectedValue(
+      new ApiError(
+        "An update is starting. Try again in a few minutes.",
+        409,
+        "Conflict",
+        "An update is starting. Try again in a few minutes.",
+        "update_starting",
+      ),
+    );
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    await user.click(await screen.findByRole("button", { name: "Generate session report" }));
+
+    expect(await screen.findByText("Could not start the report")).toBeInTheDocument();
+    expect(screen.getByText(/An update is starting. Try again in a few minutes./)).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalledWith("warn", "A report is already running", expect.anything());
+  });
+
   it("shows a failed start inline with Try again", async () => {
     const user = userEvent.setup();
     api.create.mockRejectedValueOnce(new Error("backend down")).mockResolvedValueOnce(makeRun({ status: "queued" }));

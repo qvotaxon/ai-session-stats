@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { FileText, History } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
+import { AppVersionRow } from "@/features/app-update/AppVersionRow";
 import { KeyboardCard } from "@/features/settings/components/KeyboardCard";
 import { NotificationsCard } from "@/features/settings/components/NotificationsCard";
 import { ProtectionCard } from "@/features/settings/components/ProtectionCard";
@@ -17,6 +18,7 @@ const SettingsPage = () => (
       <KeyboardCard />
       <ProtectionCard />
       <SettingsCard title="About and diagnostics">
+        <AppVersionRow />
         <SettingsRow title="Release history" description="What changed in each version, included with this build.">
           <Button variant="outline" asChild>
             <Link to="/changelog">

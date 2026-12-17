@@ -178,6 +178,20 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
     [Fact]
     public async Task Health_is_anonymous() => (await Status(Get("/health"))).ShouldBe(HttpStatusCode.OK);
 
+    // The anonymous surface: every endpoint outside /api needs no token and still gets the Host and Origin checks.
+    [Theory]
+    [InlineData("/health")]
+    [InlineData("/startup")]
+    [InlineData("/version")]
+    [InlineData("/update-status")]
+    public async Task An_anonymous_endpoint_needs_no_token_but_refuses_a_wrong_host_and_a_foreign_or_null_origin(string path)
+    {
+        (await Status(Get(path))).ShouldBe(HttpStatusCode.OK);
+        (await Status(Get(path, host: "evil.example"))).ShouldBe(HttpStatusCode.Forbidden);
+        (await Status(Get(path, origin: "https://evil.example"))).ShouldBe(HttpStatusCode.Forbidden);
+        (await Status(Get(path, origin: "null"))).ShouldBe(HttpStatusCode.Forbidden);
+    }
+
     [Fact]
     public async Task Version_is_anonymous_and_returns_the_application_version()
     {

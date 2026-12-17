@@ -454,9 +454,9 @@ function listBranches(repository) {
   }
 }
 
-// jq filter for an issue's events: one line "<event> <created_at>" per reopening and per claim label. It must be
-// a raw string: in a plain template literal "\(" loses its backslash and jq prints the text "(.event)" instead.
-export const EVENTS_JQ = String.raw`.[] | select(.event=="reopened" or (.event=="labeled" and .label.name=="${CLAIM_LABEL}")) | "\(.event) \(.created_at)"`;
+// jq filter for an issue's events: one line "<event> <created_at>" per reopening, per closing and per claim label. It
+// must be a raw string: in a plain template literal "\(" loses its backslash and jq prints the text "(.event)" instead.
+export const EVENTS_JQ = String.raw`.[] | select(.event=="reopened" or .event=="closed" or (.event=="labeled" and .label.name=="${CLAIM_LABEL}")) | "\(.event) \(.created_at)"`;
 
 export const eventsPath = (repository, number) => `repos/${repository}/issues/${number}/events?per_page=100`;
 
@@ -465,6 +465,12 @@ export function parseEventLines(output) {
   const lines = String(output).split('\n').map((line) => line.trim()).filter(Boolean);
   const claims = lines.filter((line) => line.startsWith('labeled ')).map((line) => line.slice('labeled '.length)).sort();
   return { reopened: lines.some((line) => line.startsWith('reopened ')), claimedAt: claims.at(-1) ?? null };
+}
+
+// When the issue was last closed, from the same lines, or null when no closing is listed.
+export function lastClosedAt(output) {
+  const times = String(output).split('\n').map((line) => line.trim()).filter((line) => line.startsWith('closed ')).map((line) => line.slice('closed '.length)).sort();
+  return times.at(-1) ?? null;
 }
 
 function collectContext(repository, owner, now) {
@@ -619,13 +625,231 @@ export function planClosures({ items, analysis, readDiffs: read, ...rest }) {
   return decideClosures({ items, analysis: guardAnalysis(analysis, diffs), ...rest });
 }
 
+// ---- Claim sweep (ADR-0018 amendment of #482): status:in-progress on closed issues ----
+//
+// A closed issue keeps the claim label. The `claims` command removes it from closed issues of the owner, and `apply`
+// removes it right after a closure it made itself. Only that one label is touched, never a comment, never a body or
+// title. Everything new sits above the apply command: the test that apply decides only through planClosures slices
+// the source from the apply declaration to the end of the file.
+
+export const CLAIM_SWEEP_CAP = 50;
+
+const ISSUE_JQ = '{number: .number, state: .state, user: .user.login, labels: [.labels[].name], pull_request: (.pull_request != null)}';
+
+// Like gh(), but stderr is piped so that a failure can be classified. gh() itself stays as it is.
+function ghCall(args) {
+  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+// Pure: the HTTP status gh printed on stderr (null when none) and whether it is a rate limit (429, or a 403 that says so).
+export function classifyGhError(error) {
+  const text = String(error?.stderr ?? '');
+  const match = /HTTP (\d{3})/.exec(text);
+  const status = match ? Number(match[1]) : null;
+  return { status, rateLimited: status === 429 || (status === 403 && /rate limit/i.test(text)) };
+}
+
+const errorClass = (error) => {
+  const { status } = classifyGhError(error);
+  return status ? `HTTP ${status}` : 'unknown';
+};
+
+// The GitHub reads and the one write of the sweep. `call` is injectable for the tests.
+export function claimApi(repository, call = ghCall) {
+  const issuePath = (number) => `repos/${repository}/issues/${number}`;
+  return {
+    listClosedClaimed(owner) {
+      const path = `repos/${repository}/issues?state=closed&labels=${encodeURIComponent(CLAIM_LABEL)}&creator=${encodeURIComponent(owner)}&per_page=100`;
+      return JSON.parse(call(['api', '--paginate', '--slurp', path])).flat()
+        .filter((entry) => !entry.pull_request)
+        .map((entry) => ({ number: entry.number, state: entry.state, user: entry.user?.login ?? null, labels: labelNames(entry), pull_request: false }));
+    },
+    getIssue: (number) => JSON.parse(call(['api', issuePath(number), '--jq', ISSUE_JQ])),
+    events: (number) => call(['api', '--paginate', eventsPath(repository, number), '--jq', EVENTS_JQ]),
+    removeLabel: (number) => call(['api', '--method', 'DELETE', `${issuePath(number)}/labels/${encodeURIComponent(CLAIM_LABEL)}`]),
+  };
+}
+
+// Pure: may the claim label come off this issue? `issue` is the re-read projection {number, state, user, labels,
+// pull_request}. Held: the label was added after the issue's last close (an equal time is not held). With
+// checkHeld false the events are not consulted at all.
+export function claimDecision({ issue, claimedAt, closedAt, owner, checkHeld = true }) {
+  if (issue.user !== owner) return { skip: "not the owner's" };
+  if (issue.pull_request) return { skip: 'pull request' };
+  if (String(issue.state).toUpperCase() !== 'CLOSED') return { skip: 'open' };
+  if (!issue.labels.includes(CLAIM_LABEL)) return { skip: 'label absent' };
+  if (!checkHeld) return { remove: true };
+  if (!closedAt) return { skip: 'close time unknown' };
+  if (claimedAt && Date.parse(claimedAt) > Date.parse(closedAt)) return { skip: 'held' };
+  return { remove: true };
+}
+
+// Pure: the order of the sweep, ascending and once per issue.
+export function planClaimSweep({ found }) {
+  return [...new Set(found.map((issue) => issue.number))].sort((a, b) => a - b);
+}
+
+// One issue: re-read it, decide, then remove the label (live) or say so (dry). A failed removal re-reads: a label that
+// is gone is not a failure. `seenBeforeClose` is for callers that saw the label before this close (apply, and event
+// runs): no events are read, because a read seconds after one's own close could miss the new closed event.
+// Returns { number, outcome, attempted, reason?, class? }; an `attempted` outcome counts against the cap.
+export function removeClaimIfClosed({ api, number, owner, dryRun, seenBeforeClose = false }) {
+  const failure = (error, attempted) => (classifyGhError(error).rateLimited
+    ? { number, outcome: 'rate-limited', attempted }
+    : { number, outcome: 'failed', class: errorClass(error), attempted });
+  let issue;
+  try {
+    issue = api.getIssue(number);
+  } catch (error) {
+    return failure(error, false);
+  }
+  let decision = claimDecision({ issue, owner, checkHeld: false });
+  if (decision.remove && !seenBeforeClose) {
+    try {
+      const output = api.events(number);
+      decision = claimDecision({ issue, claimedAt: parseEventLines(output).claimedAt, closedAt: lastClosedAt(output), owner });
+    } catch (error) {
+      return failure(error, false);
+    }
+  }
+  if (decision.skip === 'held') return { number, outcome: 'held', attempted: false };
+  if (decision.skip) return { number, outcome: 'skipped', reason: decision.skip, attempted: false };
+  if (dryRun) return { number, outcome: 'would-remove', attempted: true };
+  try {
+    api.removeLabel(number);
+    return { number, outcome: 'removed', attempted: true };
+  } catch (error) {
+    let gone = false;
+    try {
+      gone = !api.getIssue(number).labels.includes(CLAIM_LABEL);
+    } catch {
+      gone = false;
+    }
+    return gone ? { number, outcome: 'already-absent', attempted: true } : failure(error, true);
+  }
+}
+
+// The whole sweep. Never throws for a GitHub failure and does not exit: the caller reports. A list failure writes
+// nothing; a failed removal goes on with the next issue; a rate limit stops the writes and defers the rest.
+export function runClaimSweep({ api, owner, dryRun, cap = CLAIM_SWEEP_CAP }) {
+  const result = { dryRun, status: 'ok', found: 0, cap, removed: [], wouldRemove: [], deferred: [], held: [], skipped: [], failed: [] };
+  let found;
+  try {
+    found = api.listClosedClaimed(owner);
+  } catch {
+    return { ...result, status: 'stopped (list failed)' };
+  }
+  const order = planClaimSweep({ found });
+  result.found = order.length;
+  let attempts = 0;
+  for (const number of order) {
+    if (result.status !== 'ok' || attempts >= cap) {
+      result.deferred.push(number);
+      continue;
+    }
+    const outcome = removeClaimIfClosed({ api, number, owner, dryRun });
+    if (outcome.attempted) attempts += 1;
+    if (outcome.outcome === 'removed') result.removed.push(number);
+    else if (outcome.outcome === 'would-remove') result.wouldRemove.push(number);
+    else if (outcome.outcome === 'held') result.held.push(number);
+    else if (outcome.outcome === 'skipped') result.skipped.push({ number, reason: outcome.reason });
+    else if (outcome.outcome === 'already-absent') result.skipped.push({ number, reason: 'already absent' });
+    else if (outcome.outcome === 'failed') result.failed.push({ number, class: outcome.class });
+    else {
+      result.status = 'stopped (rate-limited)';
+      result.deferred.push(number);
+    }
+  }
+  return result;
+}
+
+// Pure: the step summary section. Numbers and reasons only.
+export function claimSweepSummary(result, dryNote) {
+  const verb = result.dryRun ? 'would remove' : 'removed';
+  const done = result.dryRun ? result.wouldRemove : result.removed;
+  const lines = [
+    ...done.map((number) => [number, `${verb} ${CLAIM_LABEL}`]),
+    ...result.held.map((number) => [number, 'held']),
+    ...result.skipped.map(({ number, reason }) => [number, `skipped (${reason})`]),
+    ...result.failed.map(({ number, class: kind }) => [number, `failed (${kind})`]),
+    ...result.deferred.map((number) => [number, 'deferred']),
+  ].sort((a, b) => a[0] - b[0]).map(([number, text]) => `- #${number}: ${text}`);
+  return [
+    `## Claim labels on closed issues (${result.dryRun ? 'dry run' : 'live'})`,
+    '',
+    `Status: ${result.status}. Mode: ${dryNote}.`,
+    '',
+    ...(lines.length ? lines : ['- nothing found']),
+    '',
+    `found ${result.found}, cap ${result.cap}, ${verb} ${done.length}, deferred ${result.deferred.length}, held ${result.held.length}, skipped ${result.skipped.length}, failed ${result.failed.length}`,
+    `deferred issues: ${result.deferred.length ? result.deferred.map((number) => `#${number}`).join(', ') : 'none'}`,
+    '',
+  ].join('\n');
+}
+
+// Runs the sweep and reports it. It always exits 0: the agent job needs this job, so a handled failure is shown by
+// an error annotation, the summary and claims.json, and never by a failed job.
+export function claimsCommand({ api, owner, dryRun, dryNote, writeFile, log }) {
+  const result = runClaimSweep({ api, owner, dryRun });
+  const { removed, wouldRemove, ...rest } = result;
+  const { dryRun: mode, status, found, cap, deferred, held, skipped, failed } = rest;
+  writeFile('claims.json', JSON.stringify({ dryRun: mode, status, found, cap, [dryRun ? 'wouldRemove' : 'removed']: dryRun ? wouldRemove : removed, deferred, held, skipped, failed }, null, 2));
+  const summary = claimSweepSummary(result, dryNote);
+  writeFile('summary.md', summary);
+  log(summary);
+  if (status === 'stopped (list failed)') log('::error::claim sweep: list failed');
+  else if (status !== 'ok') log(`::error::claim sweep: ${status}, ${deferred.length} deferred`);
+  for (const { number, class: kind } of failed) log(`::error::claim sweep: #${number} failed (${kind})`);
+  return { result, exitCode: 0 };
+}
+
+// The sweep has its own switch: INPUT_CLAIM_SWEEP_DRY_RUN for a manual run, VAR_CLAIM_SWEEP_DRY_RUN otherwise. The
+// closure switch (INPUT_DRY_RUN, VAR_DRY_RUN) never counts here.
+export function claimSweepDryRunFromEnv() {
+  return resolveDryRun({
+    eventName: process.env.EVENT_NAME,
+    inputDryRun: process.env.INPUT_CLAIM_SWEEP_DRY_RUN,
+    varDryRun: process.env.VAR_CLAIM_SWEEP_DRY_RUN,
+  });
+}
+
+function claims(outDir) {
+  const repository = requireEnv('GITHUB_REPOSITORY');
+  const owner = requireEnv('REPO_OWNER');
+  const dryRun = claimSweepDryRunFromEnv();
+  const manual = process.env.EVENT_NAME === 'workflow_dispatch';
+  const dryNote = !dryRun ? 'live' : manual ? 'dry because the input claim_sweep_dry_run is not false' : 'dry because the variable ISSUE_CLAIM_SWEEP_DRY_RUN is not false';
+  mkdirSync(outDir, { recursive: true });
+  const writeFile = (name, text) => {
+    if (name === 'summary.md') {
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+    } else {
+      writeFileSync(join(outDir, name), text);
+    }
+  };
+  process.exitCode = claimsCommand({ api: claimApi(repository), owner, dryRun, dryNote, writeFile, log: console.log }).exitCode;
+}
+
+// Pure: what to do with the claim label of an issue that apply just handled. `entry` is the outcome of the closure
+// ({ action: 'closed' | 'would-close' | 'failed' | ... }). A closure that did not happen, or an issue whose label was
+// not collected, plans nothing. The removal is live only when the closure and the sweep switch are both live.
+export function planClaimAfterClose({ entry, collectedLabels, closureDryRun, claimSweepDryRun }) {
+  if (entry.action !== 'closed' && entry.action !== 'would-close') return null;
+  if (!collectedLabels.includes(CLAIM_LABEL)) return null;
+  if (entry.action === 'would-close' || closureDryRun || claimSweepDryRun) return { claim: 'would-remove' };
+  return { claim: 'remove' };
+}
+
 function apply(agentOutputPath, outDir) {
   const repository = requireEnv('GITHUB_REPOSITORY');
   const owner = requireEnv('REPO_OWNER');
   const dryRun = dryRunFromEnv();
+  const claimSweepDryRun = claimSweepDryRunFromEnv();
   const runUrl = process.env.GITHUB_SERVER_URL && process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : '';
   const items = (JSON.parse(readFileSync(agentOutputPath, 'utf8')).items ?? []).filter((item) => item.type === CLOSE_TYPE);
-  const analysis = analyse(collectContext(repository, owner, Date.now()), parseWeeks(process.env.INACTIVE_WEEKS));
+  const context = collectContext(repository, owner, Date.now());
+  const labelsOf = new Map(context.issues.map((collected) => [collected.number, labelNames(collected)]));
+  const analysis = analyse(context, parseWeeks(process.env.INACTIVE_WEEKS));
   const canonicals = {};
   for (const item of items.filter((i) => i.class === 'duplicate')) {
     const original = asNumber(item.canonical);
@@ -641,18 +865,32 @@ function apply(agentOutputPath, outDir) {
   let failed = false;
   const actions = planned.map((entry) => {
     const { args, comment, ...recorded } = entry;
-    if (entry.action !== 'close') return entry.action === 'would-close' ? { ...recorded, comment } : recorded;
-    try {
-      gh(['issue', 'close', String(entry.issue), '--repo', repository, ...args, '--comment', comment]);
-      return { ...recorded, action: 'closed' };
-    } catch (error) {
-      failed = true;
-      return { ...recorded, action: 'failed', reason: String(error.message).split('\n')[0].slice(0, 200) };
+    let outcome;
+    if (entry.action !== 'close') {
+      outcome = entry.action === 'would-close' ? { ...recorded, comment } : recorded;
+    } else {
+      try {
+        gh(['issue', 'close', String(entry.issue), '--repo', repository, ...args, '--comment', comment]);
+        outcome = { ...recorded, action: 'closed' };
+      } catch (error) {
+        failed = true;
+        outcome = { ...recorded, action: 'failed', reason: String(error.message).split('\n')[0].slice(0, 200) };
+      }
     }
+    // The claim label of an issue this run closed itself comes off right after the close (never before it, never after a failed one).
+    const claimPlan = planClaimAfterClose({ entry: outcome, collectedLabels: labelsOf.get(Number(outcome.issue)) ?? [], closureDryRun: dryRun, claimSweepDryRun });
+    if (!claimPlan) return outcome;
+    if (claimPlan.claim === 'would-remove') return { ...outcome, claim: 'would-remove' };
+    const removal = removeClaimIfClosed({ api: claimApi(repository), number: Number(outcome.issue), owner, dryRun: false, seenBeforeClose: true });
+    if (removal.outcome === 'removed') return { ...outcome, claim: 'removed' };
+    if (removal.outcome === 'already-absent') return { ...outcome, claim: 'absent' };
+    if (removal.outcome === 'skipped') return { ...outcome, claim: `skipped (${removal.reason})` };
+    failed = true;
+    return { ...outcome, claim: 'failed' };
   });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'actions.json'), JSON.stringify({ dryRun, actions }, null, 2));
-  const lines = actions.map((a) => `- ${a.action}${a.issue ? ` #${a.issue}` : ''}${a.kind ? ` (${a.kind})` : ''}${a.reason ? `: ${a.reason}` : ''}`);
+  const lines = actions.map((a) => `- ${a.action}${a.issue ? ` #${a.issue}` : ''}${a.kind ? ` (${a.kind})` : ''}${a.reason ? `: ${a.reason}` : ''}${a.claim ? ` [claim label: ${a.claim}]` : ''}`);
   const text = `## Issue housekeeping actions${dryRun ? ' (dry run)' : ''}\n${lines.length ? lines.join('\n') : '- none requested'}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   console.log(text);
@@ -664,8 +902,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const option = (name) => rest[rest.indexOf(name) + 1];
   if (command === 'collect') collect(option('--out'));
   else if (command === 'apply') apply(option('--agent-output'), option('--out'));
+  else if (command === 'claims') claims(option('--out'));
   else {
-    console.error('usage: issue-housekeeping.mjs collect --out <dir> | apply --agent-output <file> --out <dir>');
+    console.error('usage: issue-housekeeping.mjs collect --out <dir> | apply --agent-output <file> --out <dir> | claims --out <dir>');
     process.exit(2);
   }
 }

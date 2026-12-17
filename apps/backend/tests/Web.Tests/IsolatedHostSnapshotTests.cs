@@ -29,6 +29,8 @@ public sealed class IsolatedHostSnapshotTests : IDisposable
     [InlineData("Claude-Allowance.json")]
     [InlineData("claude-allowance.json.4242.tmp")]
     [InlineData("notifications-state.json")]
+    [InlineData("notifications-state.0123456789abcdef0123456789abcdef.tmp")]
+    [InlineData("Notifications-State.0123456789ABCDEF0123456789ABCDEF.TMP")]
     public void A_write_by_a_known_outside_program_does_not_change_the_snapshot(string name)
     {
         Write("token", "x");
@@ -48,6 +50,12 @@ public sealed class IsolatedHostSnapshotTests : IDisposable
     [InlineData("sub/claude-allowance.json")]
     [InlineData("sub/notifications-state.json")]
     [InlineData("sub/claude-allowance.json.4242.tmp")]
+    [InlineData("notifications-state.abc.tmp")]
+    [InlineData("notifications-state.0123456789abcdef0123456789abcdef.tmp.x")]
+    [InlineData("notifications-state.0123456789abcdef0123456789abcdef.bak")]
+    [InlineData("notifications-state.01234567-89ab-cdef-0123-456789abcdef.tmp")]
+    [InlineData("notifications-state.0123456789abcdef0123456789abcdeg.tmp")]
+    [InlineData("sub/notifications-state.0123456789abcdef0123456789abcdef.tmp")]
     public void A_write_to_any_other_file_changes_the_snapshot(string name)
     {
         Write("token", "x");

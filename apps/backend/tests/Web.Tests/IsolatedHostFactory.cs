@@ -133,9 +133,16 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
     private static readonly Regex OutsideWriterTemporaryFile = new(
         @"^claude-allowance\.json\.\d+\.tmp$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // The tray writes the notification state through "notifications-state.<guid>.tmp" (the GUID as 32 hex digits, no hyphens) and then
+    // replaces the state file with it, so the GUID is the only part that varies.
+    private static readonly Regex TrayTemporaryFile = new(
+        @"^notifications-state\.[0-9a-f]{32}\.tmp$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     private static bool IsOutsideWriter(string folder, FileInfo file) =>
         string.Equals(file.DirectoryName, folder, StringComparison.OrdinalIgnoreCase)
-        && (OutsideWriterNames.Contains(file.Name, StringComparer.OrdinalIgnoreCase) || OutsideWriterTemporaryFile.IsMatch(file.Name));
+        && (OutsideWriterNames.Contains(file.Name, StringComparer.OrdinalIgnoreCase)
+            || OutsideWriterTemporaryFile.IsMatch(file.Name)
+            || TrayTemporaryFile.IsMatch(file.Name));
 }
 
 [CollectionDefinition("IsolatedHost", DisableParallelization = true)]

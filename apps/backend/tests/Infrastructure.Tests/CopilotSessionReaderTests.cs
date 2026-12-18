@@ -7,6 +7,7 @@ using Shouldly;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Infrastructure.Sessions;
 using Xunit;
+using PermissionDenialSplit = SessionInsights.Domain.Sessions.PermissionDenialSplit;
 using static SessionInsights.Infrastructure.Tests.TestSupport;
 
 namespace SessionInsights.Infrastructure.Tests;
@@ -613,6 +614,179 @@ public sealed class CopilotSessionReaderTests
 
         session.GuardTotal.ShouldBe(0);
         session.ToolCallsFailed.ShouldBe(0);
+    }
+
+    private const string Person = "human_response";
+    private const string Interactive = "denied-interactively-by-user";
+    private const string NoApproval = "denied-no-approval-rule-and-could-not-request-from-user";
+
+    private static string Started(int second, string callId) =>
+        Json("tool.execution_start", Ts(2, second), $$$"""{"toolCallId":"{{{callId}}}","toolName":"powershell"}""");
+
+    private static string Result(int second, string callId, string errorCode) =>
+        Json("tool.execution_complete", Ts(2, second), $$$"""{"toolCallId":"{{{callId}}}","success":false,"error":{"code":"{{{errorCode}}}"}}""");
+
+    /// <summary>A permission.completed line; a null kind leaves out the result, a null source leaves out decisionSource, a null callId leaves out toolCallId.</summary>
+    private static string Decided(int second, string? callId, string? kind, string? source)
+    {
+        var parts = new System.Collections.Generic.List<string> { "\"requestId\":\"pr-1\"" };
+        if (callId is not null)
+        {
+            parts.Add($"\"toolCallId\":\"{callId}\"");
+        }
+
+        if (kind is not null)
+        {
+            parts.Add($"\"result\":{{\"kind\":\"{kind}\"}}");
+        }
+
+        if (source is not null)
+        {
+            parts.Add($"\"decisionSource\":\"{source}\"");
+        }
+
+        return Json("permission.completed", Ts(2, second), "{" + string.Join(",", parts) + "}");
+    }
+
+    private SessionInsights.Domain.Sessions.Session ParseEvents(params string[] events) =>
+        Reader().Parse(
+            Write(
+                NewId(),
+                [Json("session.start", Ts(0), "{}"), Json("user.message", Ts(1), """{"content":"hello"}"""), .. events]),
+            Now)!;
+
+    [Fact]
+    public void Parse_attributes_a_refusal_by_a_person()
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Decided(1, "tc-1", Interactive, Person), Result(2, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(1, 0, 0));
+    }
+
+    [Theory]
+    [InlineData(NoApproval, "unattended_fallback", "denied")]
+    [InlineData(Interactive, "unattended_fallback", "denied")] // the 1.0.103 shape
+    [InlineData("denied-by-rules", "host_policy", "denied")] // synthetic (SDK-documented kind)
+    [InlineData("denied-by-content-exclusion-policy", "host_policy", "denied")] // synthetic (SDK-documented kind)
+    [InlineData("denied-by-permission-request-hook", "some_future_source", "denied")] // synthetic (SDK-documented kind, unknown source)
+    public void Parse_attributes_an_automatic_refusal(string kind, string source, string errorCode)
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Decided(1, "tc-1", kind, source), Result(2, "tc-1", errorCode));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 1, 0));
+    }
+
+    [Theory]
+    [InlineData("rejected")]
+    [InlineData("denied")]
+    public void Parse_marks_a_denial_without_a_permission_event_as_not_recorded(string errorCode)
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Result(1, "tc-1", errorCode));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 1));
+    }
+
+    [Fact]
+    public void Parse_marks_a_denial_whose_permission_event_has_no_result_kind_as_not_recorded()
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Decided(1, "tc-1", null, Person), Result(2, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 1));
+    }
+
+    [Fact]
+    public void Parse_marks_a_denial_whose_permission_event_has_no_decision_source_as_not_recorded()
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Decided(1, "tc-1", Interactive, null), Result(2, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 1));
+    }
+
+    [Theory]
+    [InlineData("approved", Person, "denied")]
+    [InlineData("cancelled", null, "denied")]
+    [InlineData("denied-some-future-kind", Person, "rejected")] // synthetic (not an SDK kind)
+    public void Parse_ignores_a_non_denial_permission_event_for_the_split(string kind, string? source, string errorCode)
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Decided(1, "tc-1", kind, source), Result(2, "tc-1", errorCode));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 1));
+        session.GuardTotal.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_splits_every_counted_denial_exactly_once()
+    {
+        var session = ParseEvents(
+            Started(0, "tc-1"), Decided(1, "tc-1", Interactive, Person), Result(2, "tc-1", "rejected"),
+            Started(3, "tc-2"), Decided(4, "tc-2", NoApproval, "unattended_fallback"), Result(5, "tc-2", "denied"),
+            Started(6, "tc-3"), Result(7, "tc-3", "denied"),
+            Started(8, "tc-4"), Decided(9, "tc-4", Interactive, null), Result(10, "tc-4", "rejected"),
+            Started(11, "tc-5"), Decided(12, "tc-5", "approved", Person), Result(13, "tc-5", "denied"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(1, 1, 3));
+        session.Guards.Where(g => g.Kind == SessionInsights.Domain.Sessions.GuardKind.PermissionDenial).Sum(g => g.Count).ShouldBe(5);
+    }
+
+    [Fact]
+    public void Parse_attributes_a_refusal_whose_permission_event_comes_after_the_tool_result() // synthetic order
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Result(1, "tc-1", "rejected"), Decided(2, "tc-1", Interactive, Person));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(1, 0, 0));
+    }
+
+    [Fact]
+    public void Parse_uses_the_last_denial_event_for_a_tool_call() // synthetic
+    {
+        var session = ParseEvents(
+            Started(0, "tc-1"),
+            Decided(1, "tc-1", NoApproval, "unattended_fallback"),
+            Decided(2, "tc-1", Interactive, Person),
+            Result(3, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(1, 0, 0));
+    }
+
+    [Fact]
+    public void Parse_lets_a_later_denial_event_without_a_source_make_the_call_not_recorded() // synthetic
+    {
+        var session = ParseEvents(
+            Started(0, "tc-1"),
+            Decided(1, "tc-1", Interactive, Person),
+            Decided(2, "tc-1", Interactive, null),
+            Result(3, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 1));
+    }
+
+    [Fact]
+    public void Parse_leaves_report_turn_denials_out_of_the_split()
+    {
+        var session = ParseEvents(
+            Json("user.message", Ts(1, 30), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Started(31, "tc-1"), Decided(32, "tc-1", Interactive, Person), Result(33, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 0));
+        session.GuardTotal.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Parse_does_not_join_a_permission_event_without_a_tool_call_id()
+    {
+        var session = ParseEvents(Started(0, "tc-1"), Decided(1, null, Interactive, Person), Result(2, "tc-1", "rejected"));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 1));
+    }
+
+    [Fact]
+    public void Parse_gives_an_empty_split_to_a_session_without_denials()
+    {
+        var session = ParseEvents(
+            Started(0, "tc-1"),
+            Json("tool.execution_complete", Ts(2, 1), """{"toolCallId":"tc-1","success":true}"""));
+
+        session.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplit(0, 0, 0));
     }
 
     [Fact]

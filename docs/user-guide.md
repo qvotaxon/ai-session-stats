@@ -234,6 +234,8 @@ session history. Evolve does not create or install skill files.
 
 Open **Changelog** from **Settings** or the command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>), or choose **Open changelog** from the tray context menu. The in-app `/changelog` page bundles the repository's `CHANGELOG.md` at build time, so release history is available offline and matches the installed build. It does not fetch newer release notes from GitHub; updating the app updates the bundled history.
 
+The first time you open the dashboard after an update, it also shows a short note with what is new in that release, taken from the same changelog: a few features and fixes, with the rest counted, and **Open the changelog** for the full list. If you skipped versions, it covers everything since the last one you saw. It appears once per version in this browser and does not come back after you close it. The first time it runs in a browser it only remembers the version and shows nothing, and it stays closed after going back to an older version, on a preview build and on the Changelog page. If another dialog is open it waits until that one is closed. The Changelog page always has the full history.
+
 ### Application log
 
 Open **Settings** and choose **Application log**, or find it in the command palette, to view the latest backend log file. Use **Refresh** after reproducing an issue and **Copy log** to copy the displayed diagnostics. The viewer shows at most the last 256 KiB of the latest `session-insights-*.log` file under `%LOCALAPPDATA%\SessionInsights\logs` (or the configured data root); older logs remain on disk. Logs can include local paths and session identifiers, so review them before sharing.

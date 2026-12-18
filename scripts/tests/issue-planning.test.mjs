@@ -61,6 +61,7 @@ import {
   waveOf,
   weekWindow,
 } from '../issue-planning.mjs';
+import * as planning from '../issue-planning.mjs';
 import { DETECTION_REASON_PREFIX, REASON } from '../external-blockers.mjs';
 import { MARKER, eligibleForProject } from '../issue-triage.mjs';
 
@@ -2763,4 +2764,129 @@ test('#315 sync: the same holds when an earlier run holds the planned item lines
     }
   }
   assert.ok(passed > 0);
+});
+
+// ---- #485: the rejected and skipped counts on the external-blockers watch line ----
+
+const jobsOf = (...entries) => entries.map(([name, conclusion]) => ({ name, conclusion }));
+// The agent ran, detection ended with success, and watch_match was skipped because no item was accepted.
+const SKIPPED_WATCH = jobsOf(['agent', 'success'], ['detection', 'success'], ['watch_match', 'skipped'], ['watch_rejected', 'success']);
+const READABLE = (rejected) => ({ rejected, readable: true });
+const UNREADABLE = { rejected: null, readable: false };
+
+test('#485 watchCounts takes rejected from one source, the rejected report first, and never adds the two', () => {
+  assert.equal(planning.watchCounts({ watch: { rejected: 2 }, rejectedReport: READABLE(3) }).rejected, 3, 'the stricter report wins');
+  assert.equal(planning.watchCounts({ watch: { rejected: 2 }, rejectedReport: null }).rejected, 2);
+  assert.equal(planning.watchCounts({ watch: { rejected: 2 }, rejectedReport: UNREADABLE }).rejected, 2, 'an unreadable report gives way to the watch artifact');
+  assert.equal(planning.watchCounts({ watch: { rejected: 2 }, rejectedReport: READABLE(0) }).rejected, 0, 'a readable zero is a count');
+  assert.equal(planning.watchCounts({ watch: null, rejectedReport: null }).rejected, null);
+  assert.equal(planning.watchCounts({ watch: { rejected: -1 }, rejectedReport: { rejected: 1.5, readable: true } }).rejected, null);
+  assert.equal(planning.watchCounts({ watch: { rejected: 'many' }, rejectedReport: null }).rejected, null);
+});
+
+test('#485 watchCounts counts skipped entries by their label, unknown texts as other, a non-array as 0', () => {
+  const skipped = [{ issue: 5, reason: REASON.duplicateMatch }, { issue: 6, reason: REASON.notEligible }, { issue: null, reason: REASON.notEligible }, { issue: 7, reason: 'text nobody wrote' }];
+  assert.deepEqual(planning.watchCounts({ watch: { skipped }, rejectedReport: null }).skipped, { total: 4, byLabel: { 'duplicate match': 1, 'not eligible': 2, other: 1 } });
+  for (const bad of [undefined, null, 'x', { length: 3 }]) assert.deepEqual(planning.watchCounts({ watch: { skipped: bad }, rejectedReport: null }).skipped, { total: 0, byLabel: {} });
+});
+
+test('#485 the watch line with both counts at 0 is exactly what it was, and the counts show only above 0, rejected first', () => {
+  const ran = jobsOf(['agent', 'success'], ['watch_match', 'success']);
+  const line = (watch, rejectedReport = null, jobs = ran) => planning.watchLine({ jobs, watch, rejectedReport });
+  assert.equal(line({ skipped: [], rejected: 0 }), 'available');
+  assert.equal(line({}), 'available');
+  assert.equal(line({ rejected: 2 }), 'available, rejected by validation: 2');
+  const skipped = [{ issue: 5, reason: REASON.duplicateMatch }, { issue: 6, reason: REASON.notEligible }, { issue: 7, reason: REASON.notEligible }];
+  assert.equal(line({ skipped }), 'available, skipped: 3 (duplicate match 1; not eligible 2)');
+  assert.equal(line({ skipped, rejected: 1 }), 'available, rejected by validation: 1, skipped: 3 (duplicate match 1; not eligible 2)');
+  assert.equal(line({ skipped: [], rejected: 0 }, READABLE(0)), 'available');
+  assert.equal(line({ rejected: 4 }, READABLE(1)), 'available, rejected by validation: 1', 'one source, not 4 + 1');
+});
+
+test('#485 a maximal suffix is still one sanitized line', () => {
+  const skipped = [REASON.invalidIssueNumber, REASON.duplicateMatch, REASON.notEligible, 'text nobody wrote'].flatMap((reason) => Array.from({ length: 100 }, () => ({ issue: 1, reason })));
+  const text = planning.watchLine({ jobs: jobsOf(['agent', 'success']), watch: { skipped, rejected: 100 }, rejectedReport: null });
+  assert.doesNotMatch(text, /[\r\n]/);
+  assert.match(text, /^available, rejected by validation: 100, skipped: 400 \(duplicate match 100; invalid issue number 100; not eligible 100; other 100\)$/);
+  assert.ok(text.length < 160, String(text.length));
+});
+
+test('#485 a week where the agent ran and watch_match was skipped reads "no watch match reported", also at zero (the owner exception)', () => {
+  assert.equal(watchState({ jobs: SKIPPED_WATCH, watchAvailable: false, rejectedReport: READABLE(0) }), 'no watch match reported', 'a plain noop week');
+  assert.equal(planning.watchLine({ jobs: SKIPPED_WATCH, watch: null, rejectedReport: READABLE(0) }), 'no watch match reported');
+  assert.equal(planning.watchLine({ jobs: SKIPPED_WATCH, watch: null, rejectedReport: READABLE(3) }), 'no watch match reported, rejected by validation: 3', 'the all-rejected week');
+  assert.equal(planning.watchLine({ jobs: SKIPPED_WATCH.filter((j) => j.name !== 'watch_rejected'), watch: null, rejectedReport: null }), 'no watch match reported', 'a flagged verdict: no report, no count (the accepted blind spot)');
+});
+
+test('#485 guard 1: a detection job that did not conclude success keeps the line at "not available"', () => {
+  for (const conclusion of ['failure', 'skipped', 'cancelled', null, undefined]) {
+    const jobs = jobsOf(['agent', 'success'], ['detection', conclusion], ['watch_match', 'skipped']);
+    assert.equal(watchState({ jobs, watchAvailable: false, rejectedReport: READABLE(0) }), 'not available', String(conclusion));
+  }
+  assert.equal(watchState({ jobs: jobsOf(['agent', 'success'], ['watch_match', 'skipped']), watchAvailable: false, rejectedReport: READABLE(0) }), 'not available', 'no detection job in the list');
+});
+
+test('#485 guard 2: an unreadable agent output keeps the line at "not available"', () => {
+  for (const report of [UNREADABLE, { rejected: null }, { rejected: 2 }, { rejected: -1, readable: true }, 'x']) {
+    assert.equal(watchState({ jobs: SKIPPED_WATCH, watchAvailable: false, rejectedReport: report }), 'not available', JSON.stringify(report));
+  }
+});
+
+test('#485 watchState keeps its other states: agent skipped, watch_match not skipped, no agent, no jobs', () => {
+  assert.equal(watchState({ jobs: jobsOf(['agent', 'skipped']), watchAvailable: false, rejectedReport: READABLE(0) }), 'no watch matches to check this week');
+  assert.equal(watchState({ jobs: jobsOf(['agent', 'success'], ['detection', 'success'], ['watch_match', 'failure']), watchAvailable: false, rejectedReport: READABLE(0) }), 'not available');
+  assert.equal(watchState({ jobs: jobsOf(['agent', 'success'], ['detection', 'success'], ['watch_match', 'success']), watchAvailable: true }), 'available');
+  assert.equal(watchState({ jobs: jobsOf(['agent', 'success'], ['detection', 'success'], ['watch_match', 'success']), watchAvailable: true, rejectedReport: UNREADABLE }), 'available', 'the guards apply to a skipped watch_match only');
+  assert.equal(watchState({ jobs: null, watchAvailable: false, rejectedReport: READABLE(0) }), 'not available');
+  assert.equal(planning.watchLine({ jobs: jobsOf(['agent', 'skipped']), watch: null, rejectedReport: READABLE(5) }), 'no watch matches to check this week', 'no suffix outside the two states');
+  assert.equal(planning.watchLine({ jobs: null, watch: { rejected: 2 }, rejectedReport: null }), 'not available');
+});
+
+test('#485 the skipped numbers are counted only: they do not pass through issueEntry, so dropped stays as it was', () => {
+  const model = findingsModel();
+  const watch = { skipped: [{ issue: 99, reason: REASON.notEligible }, { issue: 1, reason: REASON.duplicateMatch }, { issue: null, reason: REASON.invalidIssueNumber }] };
+  const result = upstreamFindings({ model, livePrs: [], housekeepingReport: null, upstream: null, watch });
+  assert.equal(result.dropped, 0);
+  assert.deepEqual([result.needsOwner, result.risks], [[], []]);
+});
+
+test('#485 collect: the rejected report of a live run is downloaded and the all-rejected week reads as such', async () => {
+  const { data, body } = await collectWith({
+    ...blockersRoutes([{ ...upstreamRun, id: 78 }], {}),
+    '/runs/78/jobs': { jobs: SKIPPED_WATCH },
+    'external-blockers-upstream': (args) => {
+      mkdirSyncFor(args.at(-1));
+      writeFileSync(join(args.at(-1), 'external-blockers-upstream.json'), '{}');
+      return '';
+    },
+    'external-blockers-rejected': (args) => {
+      mkdirSyncFor(args.at(-1));
+      writeFileSync(join(args.at(-1), 'external-blockers-rejected.json'), JSON.stringify({ rejected: 3, readable: true }));
+      return '';
+    },
+  });
+  assert.equal(data.facts.upstream.watch, 'no watch match reported, rejected by validation: 3');
+  assert.match(sectionOf(body, 'Upstream runs'), /^- external blockers watch: no watch match reported, rejected by validation: 3$/m);
+});
+
+test('#485 collect: a failed download of the rejected report is a missing report, never a crash', async () => {
+  const { data } = await collectWith({
+    ...blockersRoutes([{ ...upstreamRun, id: 78 }], {}),
+    '/runs/78/jobs': { jobs: SKIPPED_WATCH },
+    'external-blockers-rejected': () => {
+      throw new Error('404');
+    },
+  });
+  assert.equal(data.facts.upstream.watch, 'no watch match reported');
+});
+
+test('#485 collect: with no live external run the watch line is "not available" and nothing extra is downloaded', async () => {
+  const { data } = await collectWith({
+    ...blockersRoutes([{ ...upstreamRun }], { dry: [77] }),
+    '/runs/77/jobs': { jobs: SKIPPED_WATCH },
+    'external-blockers-rejected': () => {
+      throw new Error('a dry run must not be downloaded');
+    },
+  });
+  assert.equal(data.facts.upstream.watch, 'not available');
 });

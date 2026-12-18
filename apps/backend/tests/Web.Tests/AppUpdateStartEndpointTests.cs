@@ -75,7 +75,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create();
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Post(new { tag = Tag }, token: false), TestContext.Current.CancellationToken);
 
@@ -91,7 +91,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create();
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Post(new { tag = Tag }, host: host, origin: origin), TestContext.Current.CancellationToken);
 
@@ -112,7 +112,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create();
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
         using var request = Post(null);
         request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 
@@ -127,7 +127,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create(installed: false);
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
 
@@ -142,7 +142,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create(available: available);
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Post(new { tag = requested }), TestContext.Current.CancellationToken);
 
@@ -156,7 +156,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
         var h = Create();
         h.Reports.HasActiveRun.Returns(true);
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
 
@@ -171,7 +171,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
         var h = Create();
         h.Evolve.HasActiveAnalysis.Returns(true);
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var response = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
 
@@ -185,7 +185,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create();
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var first = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
         using var second = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
@@ -203,7 +203,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
     {
         var h = Create();
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
         using var accepted = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
         accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
 
@@ -223,7 +223,7 @@ public sealed class AppUpdateStartEndpointTests(SecurityFixture factory)
         var h = Create();
         h.Runner.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(new ProcessResult(4, "", ""));
         using var app = h.App;
-        using var client = app.CreateClient();
+        using var client = await app.CreateReadyClientAsync(TestContext.Current.CancellationToken);
 
         using var failed = await client.SendAsync(Post(new { tag = Tag }), TestContext.Current.CancellationToken);
         h.Runner.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(new ProcessResult(0, "", ""));

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.9.0...v1.10.0) (2026-12-17)
+
+
+### Features
+
+* show newer Session Insights versions on the dashboard and update from there ([#481](https://github.com/qvotaxon/ai-session-stats/pull/481)) ([a3505e4](https://github.com/qvotaxon/ai-session-stats/commit/a3505e48f8012866ca344a4050bfacb781fa5e3a))
+* show what's new after an app update ([#490](https://github.com/qvotaxon/ai-session-stats/pull/490)) ([20a1d34](https://github.com/qvotaxon/ai-session-stats/commit/20a1d34ad1626536d98ca9c9a6836b04180d34f8))
+
 ## [1.9.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.8.4...v1.9.0) (2026-12-13)
 
 

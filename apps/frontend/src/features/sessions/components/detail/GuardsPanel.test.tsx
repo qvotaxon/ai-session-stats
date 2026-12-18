@@ -76,4 +76,31 @@ describe("GuardsPanel permission denials by who decided", () => {
     expect(heading()).toBeNull();
     expect(countOf("By a person")).toBeNull();
   });
+
+  describe("accessible name of the card (its content is inside a role=img wrapper)", () => {
+    const nameOf = () => screen.getByRole("img", { name: /^Guards\./ }).getAttribute("aria-label");
+
+    it("says who decided for a Copilot split", () => {
+      render(<GuardsPanel guards={guardsWith(3, { person: 1, automatic: 1, notRecorded: 1 })} />);
+
+      expect(nameOf()).toBe(
+        "Guards. Permission denied 3. Permission denials by who decided: 1 by a person, 1 automatic, 1 not recorded",
+      );
+    });
+
+    it("says that who decided is not available when the split is null", () => {
+      render(<GuardsPanel guards={guardsWith(2, null)} />);
+
+      expect(nameOf()).toBe(
+        "Guards. Permission denied 2. Permission denials by who decided: not available for this CLI",
+      );
+    });
+
+    it("does not mention who decided without denials", () => {
+      const guards = { ...guardsWith(0, { person: 0, automatic: 0, notRecorded: 0 }), total: 1, blockedHooks: 1 };
+      render(<GuardsPanel guards={{ ...guards, items: [{ kind: "blockedHook", name: "no-secrets", count: 1 }] }} />);
+
+      expect(nameOf()).toBe("Guards. Blocked by hook 1");
+    });
+  });
 });

@@ -70,6 +70,15 @@ const PermissionDenialsByDecider = ({ guards }: { guards: SessionDetail["guards"
   );
 };
 
+/** The split as one sentence for the card's accessible name, which hides the table inside it from assistive tech. */
+const decidedBySummary = (guards: SessionDetail["guards"]) => {
+  const split = guards.permissionDenialsByDecider;
+  const parts = split
+    ? `${formatInteger(split.person)} by a person, ${formatInteger(split.automatic)} automatic, ${formatInteger(split.notRecorded)} not recorded`
+    : "not available for this CLI";
+  return `Permission denials by who decided: ${parts}`;
+};
+
 export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => {
   const totals: Array<{ kind: Kind; value: number }> = [
     { kind: "blockedHook", value: guards.blockedHooks },
@@ -83,7 +92,12 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
     <ChartCard
       title="Guards"
       description="Blocked hooks, permission denials and hook failures"
-      summary={data.map((d) => `${config[d.kind].label} ${formatInteger(d.value)}`).join(", ")}
+      summary={[
+        data.map((d) => `${config[d.kind].label} ${formatInteger(d.value)}`).join(", "),
+        guards.permissionDenials > 0 ? decidedBySummary(guards) : "",
+      ]
+        .filter(Boolean)
+        .join(". ")}
       empty={guards.total === 0 && items.length === 0}
       emptyMessage="No guards triggered in this session."
     >

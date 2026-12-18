@@ -77,7 +77,10 @@ public sealed class ClickLockTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows named mutex.");
         var name = UniqueName();
-        OnNewThread(() => new ClickLock(name).TryAcquire()).ShouldBe(LockResult.Acquired);
+        // The holder stays referenced until the end: if it were collected after its thread ended, its finalizer would close
+        // the mutex handle, Windows would remove the mutex and nothing would be abandoned.
+        var holder = new ClickLock(name);
+        OnNewThread(() => holder.TryAcquire()).ShouldBe(LockResult.Acquired);
 
         var next = new ClickLock(name);
         next.TryAcquire().ShouldBe(LockResult.Abandoned);
@@ -86,5 +89,6 @@ public sealed class ClickLockTests
         var after = new ClickLock(name);
         after.TryAcquire().ShouldBe(LockResult.Acquired);
         after.Release();
+        GC.KeepAlive(holder);
     }
 }

@@ -150,7 +150,7 @@ Changes to ADR-0022's threat model:
 
 Positive:
 
-- The click path loses the PowerShell start and the module and CIM lookups. Estimated from the stage medians: about 0.2 to 0.4 s from click to browser start. The baseline of about 2.7 s is derived (the sum of the stage medians of the executable start, the entry point start and the two listener lookups); the measured wall clock of the whole entry point process was 3.5 s (median 3514 ms), consistent with the owner's 3 to 4 s.
+- The click path loses the PowerShell start and the module and CIM lookups. Estimated from the stage medians: about 0.2 to 0.4 s from click to browser start. The baseline of about 2.7 s is derived (the sum of the stage medians of the executable start, the entry point start and the two listener lookups). The probe also timed the entry point in its natural mode, which took 3.5 s (median 3514 ms), in line with the owner's 3 to 4 s; that run did extra lookups (a warm listener lookup, a second health call and a read of the TCP table), so it is not the baseline.
 - No `-ExecutionPolicy Bypass`, no script file and no second command line on the click path.
 - All three launchers apply the same rule when another process holds the port.
 - The executable is the first step of the move to .NET (#499).

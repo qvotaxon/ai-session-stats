@@ -128,6 +128,22 @@ public sealed class SessionQueryTests
     }
 
     [Fact]
+    public void Detail_maps_the_permission_denial_split()
+    {
+        var session = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Copilot, PermissionDenialsByDecider = new PermissionDenialSplit(1, 2, 3) };
+
+        session.ToDetailDto(null).Guards.PermissionDenialsByDecider.ShouldBe(new PermissionDenialSplitDto(1, 2, 3));
+    }
+
+    [Fact]
+    public void Detail_maps_a_missing_permission_denial_split_to_null()
+    {
+        var session = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Claude };
+
+        session.ToDetailDto(null).Guards.PermissionDenialsByDecider.ShouldBeNull();
+    }
+
+    [Fact]
     public void Detail_maps_the_subagent_assistant_turns_of_each_source()
     {
         var claude = new Session { Id = Guid.NewGuid().ToString("D"), Source = SessionSource.Claude, AssistantTurns = 9, SubagentAssistantTurns = 12 };

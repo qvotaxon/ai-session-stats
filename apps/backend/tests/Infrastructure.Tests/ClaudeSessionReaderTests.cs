@@ -440,6 +440,21 @@ public sealed class ClaudeSessionReaderTests
     }
 
     [Fact]
+    public void Parse_has_no_permission_denial_split()
+    {
+        var group = Write(
+            NewId(),
+            User(0, "Add a login page"),
+            Assistant(1, "m1", """{"type":"tool_use","id":"t1","name":"Bash"}"""),
+            $$$"""{"type":"user","timestamp":"{{{Ts(2)}}}","permissionDecision":{"decision":"reject","source":"user_reject"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true}]}}""");
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.GuardTotal.ShouldBe(1);
+        session.PermissionDenialsByDecider.ShouldBeNull();
+    }
+
+    [Fact]
     public void Parse_flags_a_headless_report_fork_followed_by_non_prompt_rows()
     {
         var group = Write(

@@ -22,7 +22,25 @@ internal sealed class CopilotSessionReader(
     [
         "session.start", "session.shutdown", "user.message", "assistant.turn_start", "tool.execution_start", "tool.execution_complete",
         "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete", "abort",
+        "permission.completed",
     ];
+
+    // The five denial kinds of the Copilot SDK. A permission.completed with any other kind is never attributed.
+    private static readonly HashSet<string> PermissionDenialKinds = new(StringComparer.Ordinal)
+    {
+        "denied-by-rules",
+        "denied-interactively-by-user",
+        "denied-no-approval-rule-and-could-not-request-from-user",
+        "denied-by-content-exclusion-policy",
+        "denied-by-permission-request-hook",
+    };
+
+    private enum Decider
+    {
+        Person,
+        Automatic,
+        NotRecorded,
+    }
 
     private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
 
@@ -86,6 +104,8 @@ internal sealed class CopilotSessionReader(
         var models = new HashSet<string>(StringComparer.Ordinal);
         var toolStarts = new Dictionary<string, (string Name, DateTimeOffset? At, bool InWindow, bool Child)>(StringComparer.Ordinal);
         var hookStarts = new Dictionary<string, (DateTimeOffset? At, bool InWindow)>(StringComparer.Ordinal);
+        var deniedCallIds = new List<string>();
+        var deciders = new Dictionary<string, Decider>(StringComparer.Ordinal);
 
         var inWindow = false;
         var hasReportTurn = false;
@@ -109,7 +129,10 @@ internal sealed class CopilotSessionReader(
                 var type = root.Str("type");
                 var data = root.Get("data");
                 var at = root.Time("timestamp");
-                acc.Seen(at);
+                if (type != "permission.completed")
+                {
+                    acc.Seen(at);
+                }
 
                 switch (type)
                 {
@@ -192,8 +215,17 @@ internal sealed class CopilotSessionReader(
                         if (denied)
                         {
                             acc.Guard(GuardKind.PermissionDenial, start.Name, at);
+                            deniedCallIds.Add(callId);
                         }
 
+                        break;
+
+                    // Reads only toolCallId, result.kind and decisionSource. The last denial event of a tool call decides.
+                    case "permission.completed" when data.Str("toolCallId") is { } permissionCallId
+                        && data.Get("result").Str("kind") is { } permissionKind && PermissionDenialKinds.Contains(permissionKind):
+                        var decisionSource = data.Str("decisionSource");
+                        deciders[permissionCallId] = string.IsNullOrEmpty(decisionSource) ? Decider.NotRecorded
+                            : decisionSource == "human_response" ? Decider.Person : Decider.Automatic;
                         break;
 
                     case "hook.start" when data.Str("hookInvocationId") is { } hookId:
@@ -311,6 +343,12 @@ internal sealed class CopilotSessionReader(
         var effectiveEnd = ended ?? now;
         var duration = Math.Max(0, (long)(effectiveEnd - started).TotalSeconds);
 
+        var decided = deniedCallIds.Select(id => deciders.GetValueOrDefault(id, Decider.NotRecorded)).ToList();
+        var permissionDenialSplit = new PermissionDenialSplit(
+            decided.Count(d => d == Decider.Person),
+            decided.Count(d => d == Decider.Automatic),
+            decided.Count(d => d == Decider.NotRecorded));
+
         var notes = new List<string>
         {
             "Hook blocks are only detected when a hook returns an explicit deny/block decision; Copilot does not log a separate hook-block event.",
@@ -354,6 +392,7 @@ internal sealed class CopilotSessionReader(
             HookFailed = acc.HookFailed,
             HookTypes = acc.HookStats(),
             Guards = acc.GuardItems(),
+            PermissionDenialsByDecider = permissionDenialSplit,
             SubagentTotal = acc.SubagentCount,
             SubagentTypes = acc.SubagentCounts(),
             Skills = acc.SkillCounts(),

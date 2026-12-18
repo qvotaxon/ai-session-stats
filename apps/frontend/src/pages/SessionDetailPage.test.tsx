@@ -240,14 +240,14 @@ describe("SessionDetailPage", () => {
       expect(overviewCard()?.textContent).toBe(expected);
     });
 
-    it("places the Overview KPI directly after Subagents and before API time", async () => {
+    it("places the Overview KPI directly after Subagents", async () => {
       get.mockResolvedValue(makeDetail(turnsOf(31, 19)));
       renderApp("/sessions/s-1");
 
       await screen.findByRole("heading", { name: "Fix the scheduler" });
       const labels = [...screen.getByLabelText("Key metrics").querySelectorAll("dt")].map((dt) => dt.textContent);
       const at = labels.indexOf("Subagents");
-      expect(labels.slice(at, at + 3)).toEqual(["Subagents", "Assistant turns", "API time"]);
+      expect(labels.slice(at, at + 3)).toEqual(["Subagents", "Assistant turns", "Permission denials"]);
     });
 
     it.each([

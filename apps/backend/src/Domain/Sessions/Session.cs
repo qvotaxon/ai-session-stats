@@ -45,6 +45,7 @@ public sealed class Session
 
     public IReadOnlyList<GuardItem> Guards { get; init; } = [];
     public int GuardTotal => Guards.Sum(g => g.Count);
+    public PermissionDenialSplit? PermissionDenialsByDecider { get; init; }
 
     public int SubagentTotal { get; init; }
     public IReadOnlyList<NamedCount> SubagentTypes { get; init; } = [];

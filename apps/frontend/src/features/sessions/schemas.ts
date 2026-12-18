@@ -109,6 +109,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     items: z
       .array(z.object({ kind: z.enum(["blockedHook", "permissionDenial", "hookFailure"]), name: z.string(), count }))
       .default([]),
+    permissionDenialsByDecider: z.object({ person: count, automatic: count, notRecorded: count }).nullable().optional(),
   }),
   subagents: z.object({ total: count, byType: z.array(nameCount).default([]) }),
   skills: z.array(nameCount).default([]),

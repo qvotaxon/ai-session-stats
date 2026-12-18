@@ -17,3 +17,31 @@ describe("sessionDetailSchema turns", () => {
     expect(parseTurns({ user: 3, assistant: 9, interruptions: 1, subagentAssistant: 19 }).subagentAssistant).toBe(19);
   });
 });
+
+describe("sessionDetailSchema guards.permissionDenialsByDecider", () => {
+  const parseGuards = (extra: Record<string, unknown>) =>
+    sessionDetailSchema.parse({ ...makeDetail(), guards: { ...makeDetail().guards, ...extra } }).guards;
+
+  it("parses a payload without the key, and the field is undefined", () => {
+    const withoutKey = { ...makeDetail().guards } as Record<string, unknown>;
+    delete withoutKey.permissionDenialsByDecider;
+    expect(
+      sessionDetailSchema.parse({ ...makeDetail(), guards: withoutKey }).guards.permissionDenialsByDecider,
+    ).toBeUndefined();
+  });
+
+  it("parses null as null", () => {
+    expect(parseGuards({ permissionDenialsByDecider: null }).permissionDenialsByDecider).toBeNull();
+  });
+
+  it("parses the object as given", () => {
+    expect(
+      parseGuards({ permissionDenialsByDecider: { person: 1, automatic: 2, notRecorded: 3 } })
+        .permissionDenialsByDecider,
+    ).toEqual({
+      person: 1,
+      automatic: 2,
+      notRecorded: 3,
+    });
+  });
+});

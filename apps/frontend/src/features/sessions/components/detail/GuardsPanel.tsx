@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Cell, Pie, PieChart } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -21,6 +22,63 @@ const config = {
 
 type Kind = keyof typeof config;
 
+const PermissionDenialsByDecider = ({ guards }: { guards: SessionDetail["guards"] }) => {
+  const headingId = useId();
+  const split = guards.permissionDenialsByDecider;
+  const rows = split
+    ? [
+        { label: "By a person", value: split.person },
+        { label: "Automatic", value: split.automatic },
+        { label: "Not recorded", value: split.notRecorded },
+      ]
+    : [];
+
+  return (
+    <section aria-labelledby={headingId} className="mt-4 space-y-2">
+      <h4 id={headingId} className="text-sm font-medium">
+        Permission denials by who decided
+      </h4>
+      {split ? (
+        <>
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Decided by</TableHead>
+                  <TableHead className="text-right">Denials</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.label}>
+                    <TableCell>{row.label}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatInteger(row.value)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            From Copilot&apos;s permission events. Not recorded: Copilot&apos;s log does not say who decided for that
+            call.
+          </p>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">Who decided is not available for this CLI.</p>
+      )}
+    </section>
+  );
+};
+
+/** The split as one sentence for the card's accessible name, which hides the table inside it from assistive tech. */
+const decidedBySummary = (guards: SessionDetail["guards"]) => {
+  const split = guards.permissionDenialsByDecider;
+  const parts = split
+    ? `${formatInteger(split.person)} by a person, ${formatInteger(split.automatic)} automatic, ${formatInteger(split.notRecorded)} not recorded`
+    : "not available for this CLI";
+  return `Permission denials by who decided: ${parts}`;
+};
+
 export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => {
   const totals: Array<{ kind: Kind; value: number }> = [
     { kind: "blockedHook", value: guards.blockedHooks },
@@ -34,7 +92,12 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
     <ChartCard
       title="Guards"
       description="Blocked hooks, permission denials and hook failures"
-      summary={data.map((d) => `${config[d.kind].label} ${formatInteger(d.value)}`).join(", ")}
+      summary={[
+        data.map((d) => `${config[d.kind].label} ${formatInteger(d.value)}`).join(", "),
+        guards.permissionDenials > 0 ? decidedBySummary(guards) : "",
+      ]
+        .filter(Boolean)
+        .join(". ")}
       empty={guards.total === 0 && items.length === 0}
       emptyMessage="No guards triggered in this session."
     >
@@ -73,6 +136,7 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
           </Table>
         </div>
       </div>
+      {guards.permissionDenials > 0 && <PermissionDenialsByDecider guards={guards} />}
     </ChartCard>
   );
 };

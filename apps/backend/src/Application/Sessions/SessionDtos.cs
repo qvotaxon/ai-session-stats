@@ -71,7 +71,9 @@ public sealed record HooksDto(int Total, int Failed, IReadOnlyList<HookTypeDto> 
 
 public sealed record GuardItemDto(string Kind, string Name, int Count);
 
-public sealed record GuardsDto(int Total, int BlockedHooks, int PermissionDenials, int HookFailures, IReadOnlyList<GuardItemDto> Items);
+public sealed record PermissionDenialSplitDto(int Person, int Automatic, int NotRecorded);
+
+public sealed record GuardsDto(int Total, int BlockedHooks, int PermissionDenials, int HookFailures, IReadOnlyList<GuardItemDto> Items, PermissionDenialSplitDto? PermissionDenialsByDecider);
 
 public sealed record NamedCountDto(string Name, int Count);
 

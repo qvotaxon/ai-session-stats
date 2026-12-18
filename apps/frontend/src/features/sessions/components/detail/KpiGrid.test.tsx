@@ -73,4 +73,12 @@ describe("KpiGrid permission denials tile", () => {
     const order = labels();
     expect(order[order.indexOf("Assistant turns") + 1]).toBe("Permission denials");
   });
+
+  it("keeps API time directly after the tile", () => {
+    render(<KpiGrid session={sessionWith(1, { person: 1, automatic: 0, notRecorded: 0 })} />);
+
+    const order = labels();
+    const at = order.indexOf("Assistant turns");
+    expect(order.slice(at, at + 3)).toEqual(["Assistant turns", "Permission denials", "API time"]);
+  });
 });

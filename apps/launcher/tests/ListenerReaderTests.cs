@@ -48,7 +48,8 @@ public sealed class ListenerReaderTests
                 return FirstResult;
             }
 
-            BufferLengthSecond = buffer!.Length;
+            buffer.ShouldNotBeNull();
+            BufferLengthSecond = buffer.Length;
             if (SecondResult == Native.NoError)
             {
                 Table.CopyTo(buffer, 0);

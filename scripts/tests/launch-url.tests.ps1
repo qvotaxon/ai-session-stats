@@ -1424,6 +1424,20 @@ try {
     if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# --- The startup page address: the shared vectors (startupUris) against the expression both launchers use ---
+# Neither launcher has a function for this address: each builds it inline from its own folder. So the test checks that
+# both files hold exactly that expression, and runs the same expression on every folder of the vectors under this runtime.
+$startupVectors = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).startupUris)
+$startupAssignment = '$startingPageUri = ([System.Uri](Join-Path $PSScriptRoot ''wwwroot\starting.html'')).AbsoluteUri'
+Assert-That ($startupVectors.Count -ge 5) 'test setup: the shared vectors list startup page folders'
+foreach ($startupFile in @($trayPath, $launcherPath)) {
+    Assert-That ((Get-Content -LiteralPath $startupFile -Raw).Contains($startupAssignment)) "$(Split-Path -Leaf $startupFile) builds the startup page address from its own folder with the shared expression"
+}
+for ($row = 0; $row -lt $startupVectors.Count; $row++) {
+    $startupAddress = ([System.Uri](Join-Path ([string] $startupVectors[$row].folder) 'wwwroot\starting.html')).AbsoluteUri
+    Assert-That ($startupAddress -ceq [string] $startupVectors[$row].uri) "startup page vector $row gives the shared address"
+}
+
 if ($script:failures.Count -gt 0) {
     Write-Host "Launch URL tests failed: $($script:failures.Count) assertion(s)."
     exit 1

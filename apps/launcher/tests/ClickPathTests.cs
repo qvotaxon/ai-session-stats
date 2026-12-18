@@ -458,7 +458,7 @@ public sealed class ClickPathTests
                     refusedFinished.Signal();
                 }
             },
-            CancellationToken.None,
+            TestContext.Current.CancellationToken,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default)).ToArray();
         await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(60));

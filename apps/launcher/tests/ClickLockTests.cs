@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using Shouldly;
@@ -14,13 +15,13 @@ public sealed class ClickLockTests
     // Runs the work on its own thread (a mutex belongs to the thread that took it) and brings an exception back.
     internal static T OnNewThread<T>(Func<T> work)
     {
-        T result = default!;
+        var results = new List<T>(1);
         Exception? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
-                result = work();
+                results.Add(work());
             }
             catch (Exception exception)
             {
@@ -34,7 +35,7 @@ public sealed class ClickLockTests
             ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
-        return result;
+        return results[0];
     }
 
     [Fact]

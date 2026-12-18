@@ -7,8 +7,8 @@
   itself (a WinForms script that cannot be dot-sourced) is not run. Nothing real is shown, removed or cleared: the three
   Windows calls (show, remove, clear) are replaced by recording stubs, and the decisions around them are tested for real.
   The one real run of tray.ps1 is a copy with a throwaway application id, started with -ClearNotifications. Everything
-  stays on this machine: the data folder and the registry key are throwaway ones that the test removes, and the entry point
-  runs in-process with its listener lookup stubbed. Assertion messages never carry a token or an address.
+  stays on this machine: the data folder and the registry key are throwaway ones that the test removes, and the launch links
+  are compared with the shared vectors file of the launcher executable. Assertion messages never carry a token or an address.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -20,7 +20,7 @@ if ($PSVersionTable.PSEdition -ne 'Desktop') {
 $scriptsRoot = Split-Path -Parent $PSScriptRoot
 $repoRoot = Split-Path -Parent $scriptsRoot
 $trayPath = Join-Path $scriptsRoot 'tray.ps1'
-$entryPath = Join-Path $scriptsRoot 'open-session-insights.ps1'
+$vectorsPath = Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json'
 $readerPath = Join-Path $repoRoot 'apps\backend\src\Infrastructure\Notifications\WindowsNotificationStateFileReader.cs'
 $script:failures = New-Object System.Collections.Generic.List[string]
 $script:assertionCount = 0
@@ -198,35 +198,28 @@ foreach ($caseName in $refusedEntries.Keys) {
 Assert-That ($null -eq (New-ToastXml $null)) 'toast XML is refused for no entry'
 Assert-That ($null -eq (New-ToastXml 'sessions')) 'toast XML is refused for a plain string'
 
-# --- Part 2: the launch link, against the entry point's own checks ---
-$entryAst = Read-ScriptAst $entryPath
-$entryText = [System.IO.File]::ReadAllText($entryPath)
-foreach ($stubbedName in 'Get-ListenerState', 'Test-ServerHealthy', 'Test-InstalledServerListening') {
-    $definition = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $stubbedName })
-    Assert-That ($definition.Count -eq 1) "test setup: the entry point defines $stubbedName once"
-}
-$stubbedDefinitions = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and @('Get-ListenerState', 'Test-ServerHealthy', 'Test-InstalledServerListening') -ccontains $n.Name })
-foreach ($definition in ($stubbedDefinitions | Sort-Object { $_.Extent.StartOffset } -Descending)) {
-    $entryText = $entryText.Remove($definition.Extent.StartOffset, $definition.Extent.EndOffset - $definition.Extent.StartOffset)
-}
-$entryText = $entryText.Replace('[void][System.Diagnostics.Process]::Start($psi)', '$null = $psi.FileName')
-$entryText = $entryText.Replace('$MutexHoldSeconds = 3', '$MutexHoldSeconds = 0')
-$entryText = $entryText.Replace("'Local\SessionInsights.ProtocolOpen'", "'Local\SessionInsights.ProtocolOpen.ToastTest$([guid]::NewGuid().ToString('N'))'")
-$entryText = $entryText.Replace('$PSScriptRoot', "'C:\toast-test-app'")
-$script:entryLookups = 0
+# --- Part 2: the launch link, against the accepted links of the launcher executable's shared vectors ---
+# The executable's own tests (LaunchVectorsTests) run every accepted link of this file through its link rule, so a link
+# in the list is one the executable acts on. A session link carries a different id per toast: only its case is kept, and
+# the id is swapped for the one the list holds.
+$launcherVectors = Get-Content -LiteralPath $vectorsPath -Raw | ConvertFrom-Json
+$acceptedLinks = @($launcherVectors.links.accepted)
+$vectorIdLower = [regex]::Match(($acceptedLinks -cmatch '/[0-9a-f]{8}-')[0], '[0-9a-f-]{36}\z').Value
+$vectorIdUpper = [regex]::Match(($acceptedLinks -cmatch '/[0-9A-F]{8}-')[0], '[0-9A-F-]{36}\z').Value
+Assert-That ($acceptedLinks.Count -ge 4 -and $vectorIdLower.Length -eq 36 -and $vectorIdUpper.Length -eq 36) 'test setup: the shared vectors list accepted links, with a lower-case and an upper-case session id'
 
-# True when the entry point lets the link through its raw checks and the grammar: it then asks for the listener state. The
-# stub answers Other, so nothing is opened and no process starts.
-function Test-EntryAccepts([string] $Link) {
-    $script:entryLookups = 0
-    function Get-ListenerState([int] $Port, [string] $ServerExe) { $script:entryLookups++; return 'Other' }
-    & ([scriptblock]::Create($entryText)) $Link *>&1 | Out-Null
-    return ($script:entryLookups -eq 1)
+# True when the link is in the accepted list of the shared vectors.
+function Test-LinkAccepted([string] $Link) {
+    $form = [regex]::Replace($Link, '(?<=page=session/)[0-9A-Fa-f-]{36}\z', {
+            param($match)
+            if ($match.Value -cmatch '[A-F]') { $vectorIdUpper } else { $vectorIdLower }
+        })
+    return ($acceptedLinks -ccontains $form)
 }
 
-Assert-That (Test-EntryAccepts 'session-insights:open?page=sessions') 'test setup: the entry point accepts a plain link'
-Assert-That (-not (Test-EntryAccepts 'session-insights:open?page=sessions%41')) 'test setup: the entry point refuses a link with a percent sign'
-Assert-That (-not (Test-EntryAccepts 'session-insights:open?page=Sessions')) 'test setup: the entry point refuses a link outside the grammar'
+Assert-That (Test-LinkAccepted 'session-insights:open?page=sessions') 'test setup: the accepted list holds a plain link'
+Assert-That (-not (Test-LinkAccepted 'session-insights:open?page=sessions%41')) 'test setup: the accepted list does not hold a link with a percent sign'
+Assert-That (-not (Test-LinkAccepted 'session-insights:open?page=Sessions')) 'test setup: the accepted list does not hold a link outside the grammar'
 
 foreach ($caseName in $pageForms.Keys) {
     $page = $pageForms[$caseName]
@@ -236,7 +229,7 @@ foreach ($caseName in $pageForms.Keys) {
     Assert-That ($link -ceq "session-insights:open?page=$page") "the launch link has the scheme, the action and the page unchanged: $caseName"
     Assert-That ($link -cnotmatch '[%"''\\\s\p{Cc}]' -and -not $link.StartsWith('-') -and $link.Length -le 100) "the launch link has no percent sign, quote, backslash, whitespace, control character or leading dash, and is short: $caseName"
     Assert-That ($link -cmatch '^[A-Za-z0-9:?=/-]+\z') "the launch link holds only letters, digits and : ? = / -: $caseName"
-    Assert-That (Test-EntryAccepts $link) "the entry point's raw checks and grammar accept the launch link: $caseName"
+    Assert-That (Test-LinkAccepted $link) "the launch link is in the accepted list of the shared vectors: $caseName"
     Assert-That ($parsed.DocumentElement.GetAttribute('activationType') -ceq 'protocol') "the toast activates by protocol: $caseName"
 }
 
@@ -800,7 +793,7 @@ try {
     $testTexts = if ($testParsed) { @($testParsed.SelectNodes('//text') | ForEach-Object { $_.InnerText }) } else { @() }
     Assert-That ($null -ne $testParsed -and $testTexts.Count -eq 3 -and $testTexts[0] -ceq 'Test notification' -and $testTexts[1] -ceq 'Session Insights' -and $testTexts[2] -ceq 'Click to open the notification settings.') 'the test document holds exactly the fixed text'
     Assert-That ($null -ne $testParsed -and $testParsed.DocumentElement.GetAttribute('launch') -ceq 'session-insights:open?page=settings' -and $testParsed.DocumentElement.GetAttribute('activationType') -ceq 'protocol' -and $testParsed.DocumentElement.Attributes.Count -eq 2) 'the test document opens the settings page through the same protocol link the real toasts use'
-    Assert-That ($null -ne $testParsed -and (Test-EntryAccepts $testParsed.DocumentElement.GetAttribute('launch'))) 'the entry point accepts the test toast link'
+    Assert-That ($null -ne $testParsed -and (Test-LinkAccepted $testParsed.DocumentElement.GetAttribute('launch'))) 'the test toast link is in the accepted list of the shared vectors'
     $testElements = if ($testParsed) { @($testParsed.SelectNodes('//*') | ForEach-Object { $_.Name }) } else { @() }
     Assert-That (($testElements -join ',') -ceq 'toast,visual,binding,text,text,text') 'the test document has the same shape as an incident document'
     $testNotification = New-ToastNotification -Xml $testXml -Tag 'test-notification' -Group 'test'

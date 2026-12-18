@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  Tests that the release archive carries the protocol entry point and that the updater refuses an archive without it.
+  Tests that the release archive carries the launcher executable and that the updater refuses an archive without it.
 .DESCRIPTION
   Plain script with a local Assert, like the other PowerShell tests here. It reads the release workflow as text
   (a regular expression, no YAML module) and parses the updater (AST). Nothing is run, downloaded or written.
-  An installed copy whose app folder lacks the entry point is broken for every toast click, and the next self-update
+  An installed copy whose app folder lacks the executable is broken for every toast click, and the next self-update
   deletes any file the archive does not carry, so both the copy line and the completeness check are pinned.
 #>
 $ErrorActionPreference = 'Stop'
@@ -22,14 +22,14 @@ function Assert-That([bool] $Condition, [string] $Message) {
     }
 }
 
-# --- The workflow copies the entry point next to the other launcher scripts -----------------------------------------
+# --- The workflow copies the launcher scripts, and no protocol script -----------------------------------------
 $workflow = Get-Content -LiteralPath $workflowPath -Raw
 $copyLine = { param([string] $name) "(?m)^[ \t]*cp scripts/$([regex]::Escape($name)) release/app/$([regex]::Escape($name))[ \t]*\r?$" }
 
 foreach ($name in 'tray.ps1', 'update-release.ps1', 'uninstall-task.ps1', 'start-session-insights.ps1') {
     Assert-That ($workflow -match (& $copyLine $name)) "The release workflow no longer copies $name into the app folder (the pattern used here is out of date)."
 }
-Assert-That ($workflow -match (& $copyLine 'open-session-insights.ps1')) 'The release workflow does not copy scripts/open-session-insights.ps1 into release/app/.'
+Assert-That ($workflow -notmatch 'open-session-insights') 'The release workflow still names open-session-insights.ps1: the launcher executable replaced it.'
 
 # --- The workflow publishes the launcher executable and copies it into the app folder -------------------------------
 # One self-contained, single-file win-x64 publish of the launcher project into its own folder (so its .pdb stays out of
@@ -46,7 +46,7 @@ Assert-That ($launcherProject -match '<PublishSingleFile>true</PublishSingleFile
 Assert-That ($launcherProject -match '<PublishTrimmed>true</PublishTrimmed>') 'The launcher is not trimmed (about 70 MB untrimmed).'
 Assert-That ($workflow -match '(?m)^[ \t]*cp "\$RUNNER_TEMP/launcher/SessionInsights\.Open\.exe" release/app/SessionInsights\.Open\.exe[ \t]*\r?$') 'The release workflow does not copy SessionInsights.Open.exe into release/app/.'
 
-# --- The updater's completeness check names the entry point ---------------------------------------------------------
+# --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($updaterPath, [ref]$tokens, [ref]$errors)
@@ -59,7 +59,7 @@ $guards = @($ast.FindAll({
 Assert-That ($guards.Count -eq 1) 'The updater must have exactly one completeness check that throws "does not contain a complete application".'
 if ($guards.Count -eq 1) {
     $condition = $guards[0].Clauses[0].Item1.Extent.Text
-    Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'open-session-insights\.ps1'\)\)") 'The updater completeness check does not require open-session-insights.ps1 in the new app folder.'
+    Assert-That ($condition -notmatch 'open-session-insights') 'The updater completeness check still requires open-session-insights.ps1: the launcher executable replaced it.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'SessionInsights\.Open\.exe'\)\)") 'The updater completeness check does not require SessionInsights.Open.exe in the new app folder.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'update-release\.ps1'\)\)") 'The updater completeness check no longer lists update-release.ps1 (the pattern used here is out of date).'
 }

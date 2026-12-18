@@ -1,17 +1,16 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Threading;
 using Shouldly;
 using Xunit;
 
 namespace SessionInsights.Open.Tests;
 
-// Runs the real built executable against a scratch app folder whose entry point is a stub that records what it was given.
-// Windows only: the launcher starts the system Windows PowerShell.
+// Runs the real built executable with arguments it must refuse. Every case ends before the lock, the listener lookup and
+// the browser start, so no page opens. An accepted link is covered through the injected seams in ClickPathTests.
+// Windows only: the command line is read from Windows itself.
 public sealed class BuiltExecutableTests : IDisposable
 {
-    private const string Link = "session-insights:open?page=settings";
     private readonly string appFolder = Path.Combine(Path.GetTempPath(), "si-open-" + Guid.NewGuid().ToString("N"));
 
     public BuiltExecutableTests()
@@ -27,10 +26,6 @@ public sealed class BuiltExecutableTests : IDisposable
         {
             File.Copy(file, Path.Combine(appFolder, Path.GetFileName(file)));
         }
-
-        File.WriteAllText(
-            Path.Combine(appFolder, "open-session-insights.ps1"),
-            "[System.IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'recorded.txt'), [string[]] (@($args.Count) + $args))\n");
     }
 
     public void Dispose()
@@ -41,26 +36,6 @@ public sealed class BuiltExecutableTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Hands_the_validated_link_to_the_entry_point_as_the_only_argument()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell only.");
-
-        var exit = RunExecutable($"\"{Link}\"");
-
-        exit.ShouldBe(0);
-        WaitForRecord().ShouldBe(["1", Link]);
-    }
-
-    [Fact]
-    public void A_space_after_the_last_quote_is_ignored()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell only.");
-
-        RunExecutable($"\"{Link}\" ").ShouldBe(0);
-        WaitForRecord().ShouldBe(["1", Link]);
-    }
-
     [Theory]
     [InlineData("\"-File\"")]
     [InlineData("\"session-insights:open?page=sessions%41\"")]
@@ -69,23 +44,11 @@ public sealed class BuiltExecutableTests : IDisposable
     [InlineData("\"session-insights:open?page=settings\" \"extra\"")]
     [InlineData("\"session-insights:open?page=settings\" -File")]
     [InlineData("")]
-    public void A_rejected_command_line_starts_nothing_and_exits_non_zero(string arguments)
+    public void A_rejected_command_line_exits_with_one_and_opens_nothing(string arguments)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell only.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The command line is read from Windows.");
 
-        RunExecutable(arguments).ShouldNotBe(0);
-
-        Thread.Sleep(1500);
-        File.Exists(Path.Combine(appFolder, "recorded.txt")).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void A_missing_entry_point_exits_non_zero()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell only.");
-        File.Delete(Path.Combine(appFolder, "open-session-insights.ps1"));
-
-        RunExecutable($"\"{Link}\"").ShouldNotBe(0);
+        RunExecutable(arguments).ShouldBe(1);
     }
 
     private int RunExecutable(string arguments)
@@ -100,31 +63,6 @@ public sealed class BuiltExecutableTests : IDisposable
         using var process = Process.Start(info) ?? throw new InvalidOperationException("The executable did not start.");
         process.WaitForExit(30_000).ShouldBeTrue();
         return process.ExitCode;
-    }
-
-    private string[] WaitForRecord()
-    {
-        var path = Path.Combine(appFolder, "recorded.txt");
-        var deadline = DateTime.UtcNow.AddSeconds(60);
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                var lines = File.ReadAllLines(path);
-                if (lines.Length > 0)
-                {
-                    return lines;
-                }
-            }
-            catch (IOException)
-            {
-                // Not written yet, or still being written.
-            }
-
-            Thread.Sleep(200);
-        }
-
-        throw new TimeoutException("The stub entry point recorded nothing.");
     }
 
     private static string BuiltFolder()

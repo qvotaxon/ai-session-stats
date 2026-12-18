@@ -16,7 +16,7 @@ namespace SessionInsights.Application.Tests;
 
 public sealed class PendingNotificationsTests
 {
-    // The page grammar shared with the tray and the protocol entry point: case-sensitive names, a GUID in "D" form for a session.
+    // The page grammar shared with the tray and the launcher executable: case-sensitive names, a GUID in "D" form for a session.
     private static readonly Regex PageGrammar = new(
         "^(sessions|settings|changelog|session/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
         RegexOptions.CultureInvariant);

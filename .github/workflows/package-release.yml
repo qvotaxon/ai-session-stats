@@ -88,7 +88,6 @@ jobs:
           cp scripts/uninstall-task.ps1 release/app/uninstall-task.ps1
           cp scripts/remove-claude-protection.ps1 release/app/remove-claude-protection.ps1
           cp scripts/start-session-insights.ps1 release/app/start-session-insights.ps1
-          cp scripts/open-session-insights.ps1 release/app/open-session-insights.ps1
           cp -R scripts release/scripts
       - name: Fetch the pinned verifier tools
         run: |

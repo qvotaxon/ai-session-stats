@@ -11,7 +11,6 @@ $ErrorActionPreference = 'Stop'
 $scriptsRoot = Split-Path -Parent $PSScriptRoot
 $trayPath = Join-Path $scriptsRoot 'tray.ps1'
 $launcherPath = Join-Path $scriptsRoot 'start-session-insights.ps1'
-$entryPath = Join-Path $scriptsRoot 'open-session-insights.ps1'
 
 $script:failures = New-Object System.Collections.Generic.List[string]
 
@@ -938,241 +937,6 @@ $work.Stop()
     }
 }
 
-# --- Protocol entry point (open-session-insights.ps1) ---
-# The behaviour cases run the entry point's own text in-process. Its listener state, health probe and installed-server
-# check are replaced by stubs (their definitions are cut out of the text), the process start is replaced by a recorder,
-# the lock hold is shortened, and the lock gets a name of its own, so no case touches a real listener, a real browser
-# or the real lock.
-$script:entryOpened = New-Object System.Collections.ArrayList
-$script:entryStateCalls = New-Object System.Collections.ArrayList
-$script:entryHealthCalls = New-Object System.Collections.ArrayList
-$script:entryState = 'None'
-$script:entryHealthy = $true
-$script:entryLockName = 'Local\SessionInsights.ProtocolOpen.Test' + [guid]::NewGuid().ToString('N')
-$script:entryOpenerLine = '[void][System.Diagnostics.Process]::Start($psi)'
-
-function Get-EntryRunText([string] $Path, $Ast) {
-    $text = [System.IO.File]::ReadAllText($Path)
-    $stubbed = @()
-    foreach ($name in 'Get-ListenerState', 'Test-ServerHealthy', 'Test-InstalledServerListening') {
-        $stubbed += @(Find-Functions $Ast $name)
-    }
-    foreach ($definition in ($stubbed | Sort-Object { $_.Extent.StartOffset } -Descending)) {
-        $text = $text.Remove($definition.Extent.StartOffset, $definition.Extent.EndOffset - $definition.Extent.StartOffset)
-    }
-    $text = $text.Replace($script:entryOpenerLine, '[void] $script:entryOpened.Add($psi.FileName)')
-    $text = $text.Replace('$MutexHoldSeconds = 3', '$MutexHoldSeconds = 0')
-    $text = $text.Replace("'Local\SessionInsights.ProtocolOpen'", "'$($script:entryLockName)'")
-    return (Use-AppRoot $text)
-}
-
-function Invoke-EntryCase([string] $Text, [string[]] $Arguments) {
-    $script:entryOpened.Clear()
-    $script:entryStateCalls.Clear()
-    $script:entryHealthCalls.Clear()
-    . ([scriptblock]::Create($script:ownerStubText))
-    function Get-ListenerState([int] $Port, [string] $ServerExe) {
-        [void] $script:entryStateCalls.Add(@($Port, $ServerExe))
-        return $script:entryState
-    }
-    function Test-ServerHealthy([int] $Port) {
-        [void] $script:entryHealthCalls.Add($Port)
-        return $script:entryHealthy
-    }
-    $script:ownerResult = $true
-    & ([scriptblock]::Create($Text)) @Arguments *>&1 | Out-Null
-}
-
-function Invoke-EntryPointCases([string] $Path, $Ast, [string] $DataRoot) {
-    $text = Get-EntryRunText $Path $Ast
-    Assert-That ($text.Contains('$script:entryOpened.Add($psi.FileName)')) 'entry point: the opener line is where the test recorder expects it'
-    $prefix = 'session-insights:open?page='
-    $sessionId = '0a1b2c3d-4e5f-6789-abcd-ef0123456789'
-    $starting = 'file:///C:/app/wwwroot/starting.html'
-    $tokenValue = New-TestToken
-    [System.IO.File]::WriteAllText((Join-Path $DataRoot 'token'), $tokenValue)
-
-    # Every refused argument opens nothing, and gets no further than the argument checks: no listener lookup, no probe.
-    $refused = [ordered]@{
-        'no argument'                      = @()
-        'two arguments'                    = @("${prefix}sessions", "${prefix}settings")
-        'an empty argument'                = @('')
-        'a double quote'                   = @("${prefix}sessions`"")
-        'a space'                          = @("${prefix}sessions ")
-        'a leading space'                  = @(" ${prefix}sessions")
-        'a tab'                            = @("${prefix}sessions`t")
-        'a newline'                        = @("${prefix}sessions`n")
-        'a percent sign'                   = @("${prefix}sessions%00")
-        'an encoded name'                  = @("${prefix}%73essions")
-        'a backslash'                      = @("${prefix}sessions\x")
-        'an overlong argument'             = @($prefix + ('s' * 500))
-        'no prefix'                        = @('sessions')
-        'a wrong scheme case'              = @('Session-Insights:open?page=sessions')
-        'a wrong action'                   = @('session-insights:close?page=sessions')
-        'a prefix without the equals sign' = @('session-insights:open?page')
-        'a leading dash'                   = @('-File')
-        'a leading dash with the prefix'   = @("-${prefix}sessions")
-        'an empty page'                    = @($prefix)
-        'a wrong-case page'                = @("${prefix}Sessions")
-        'an unknown page'                  = @("${prefix}machine")
-        'a page with a second page'        = @("${prefix}sessions/settings")
-        'an id without the session prefix' = @("${prefix}$sessionId")
-        'a port parameter'                 = @("${prefix}sessions&port=1")
-        'a port after a semicolon'         = @("${prefix}sessions;`$Port=1")
-        'a path with a query'              = @("${prefix}sessions?port=1")
-    }
-    foreach ($caseName in $refused.Keys) {
-        Invoke-EntryCase $text $refused[$caseName]
-        Assert-That ($script:entryOpened.Count -eq 0 -and $script:entryStateCalls.Count -eq 0 -and $script:entryHealthCalls.Count -eq 0) "entry point refuses $($caseName): nothing opened, no listener lookup"
-    }
-
-    # Another process on the port: nothing is opened and nothing is probed.
-    $script:entryState = 'Other'
-    $script:entryHealthy = $true
-    Invoke-EntryCase $text @("${prefix}settings")
-    Assert-That ($script:entryOpened.Count -eq 0) 'entry point, another process listens: nothing is opened'
-    Assert-That ($script:entryStateCalls.Count -eq 1 -and $script:entryHealthCalls.Count -eq 0) 'entry point, another process listens: one listener lookup, no health probe'
-
-    # Nothing listens: only the startup page, no token, never the name localhost.
-    $script:entryState = 'None'
-    foreach ($page in 'sessions', 'settings', "session/$sessionId") {
-        Invoke-EntryCase $text @("$prefix$page")
-        Assert-That ($script:entryOpened.Count -eq 1 -and $script:entryOpened[0] -ceq "$starting#port=5180") "entry point, nothing listens, $($page): opens only the startup page for port 5180"
-        Assert-That ($script:entryOpened.Count -eq 1 -and -not $script:entryOpened[0].Contains($tokenValue) -and -not $script:entryOpened[0].Contains('localhost')) "entry point, nothing listens, $($page): the startup page address has no token and no localhost"
-        Assert-That ($script:entryHealthCalls.Count -eq 0) "entry point, nothing listens, $($page): no health probe"
-    }
-    Invoke-EntryCase $text @("${prefix}changelog")
-    Assert-That ($script:entryOpened.Count -eq 1 -and $script:entryOpened[0] -ceq "$starting#port=5180&path=changelog") 'entry point, nothing listens, changelog: the startup page with the changelog path'
-
-    # The installed server answers: the page opens with the token fragment built by Get-LaunchUrl.
-    $script:entryState = 'Installed'
-    $script:entryHealthy = $true
-    $routes = [ordered]@{ 'sessions' = 'sessions'; 'settings' = 'settings'; 'changelog' = 'changelog'; "session/$sessionId" = "sessions/$sessionId" }
-    foreach ($page in $routes.Keys) {
-        Invoke-EntryCase $text @("$prefix$page")
-        Assert-That ($script:entryOpened.Count -eq 1 -and $script:entryOpened[0] -ceq "http://127.0.0.1:5180/$($routes[$page])#token=$tokenValue") "entry point, installed server, $($page): the route with the token fragment"
-        Assert-That ($script:entryHealthCalls.Count -eq 1 -and $script:entryHealthCalls[0] -eq 5180) "entry point, installed server, $($page): one health probe on port 5180"
-    }
-    # The same page again opens it again, and only the lock stops a burst (tested below).
-    Invoke-EntryCase $text @("${prefix}sessions")
-    Assert-That ($script:entryOpened.Count -eq 1) 'entry point, installed server: one link opens one address'
-
-    # The installed server is up but does not answer its health check: the startup page, no token.
-    $script:entryHealthy = $false
-    Invoke-EntryCase $text @("${prefix}settings")
-    Assert-That ($script:entryOpened.Count -eq 1 -and $script:entryOpened[0] -ceq "$starting#port=5180") 'entry point, installed server without a health answer: opens only the startup page'
-
-    # The port is a constant: the argument, valid or not, never changes the port that is looked up, probed or opened.
-    $script:entryState = 'Installed'
-    $script:entryHealthy = $true
-    foreach ($argumentText in @("${prefix}sessions", "${prefix}settings", "${prefix}sessions&port=1", "${prefix}sessions&port=5181", '5181', 'port=5181')) {
-        Invoke-EntryCase $text @($argumentText)
-        $lookedUp = @($script:entryStateCalls | ForEach-Object { $_[0] })
-        $opened = @($script:entryOpened | Where-Object { $_ -notmatch '^http://127\.0\.0\.1:5180/' })
-        Assert-That (($lookedUp | Where-Object { $_ -ne 5180 }).Count -eq 0 -and $opened.Count -eq 0) "entry point port stays 5180 for the argument $argumentText"
-    }
-
-    # Lock: another thread holds it, so the entry point opens nothing and does not look at the listener.
-    $held = New-Object System.Threading.ManualResetEventSlim $false
-    $release = New-Object System.Threading.ManualResetEventSlim $false
-    $holder = [powershell]::Create()
-    try {
-        [void] $holder.AddScript({
-                param($name, $held, $release)
-                $lock = [System.Threading.Mutex]::new($false, $name)
-                [void] $lock.WaitOne(0)
-                $held.Set()
-                [void] $release.Wait(20000)
-                $lock.ReleaseMutex()
-                $lock.Dispose()
-            }).AddArgument($script:entryLockName).AddArgument($held).AddArgument($release)
-        $handle = $holder.BeginInvoke()
-        $script:entryState = 'Installed'
-        Assert-That ($held.Wait(10000)) 'entry point lock test: the other thread holds the lock'
-        Invoke-EntryCase $text @("${prefix}settings")
-        Assert-That ($script:entryOpened.Count -eq 0 -and $script:entryStateCalls.Count -eq 0) 'entry point opens nothing while another instance holds the lock'
-        $release.Set()
-        [void] $holder.EndInvoke($handle)
-    } finally {
-        $release.Set()
-        $holder.Dispose()
-    }
-    Invoke-EntryCase $text @("${prefix}settings")
-    Assert-That ($script:entryOpened.Count -eq 1) 'entry point opens again once the lock is free'
-}
-
-# Five child processes race for the lock helper's mutex at the same moment: exactly one gets it.
-function Test-OpenLockHelper($Ast, [string] $LockName) {
-    $helper = @(Find-Functions $Ast 'Get-OpenLock')
-    Assert-That ($helper.Count -eq 1) 'entry point defines Get-OpenLock exactly once'
-    if ($helper.Count -ne 1) { return }
-    $helperText = $helper[0].Extent.Text.Replace("'Local\SessionInsights.ProtocolOpen'", "'$LockName'")
-    $childPath = Join-Path $tempRoot 'lock-child.ps1'
-    $childText = @"
-`$startAt = [DateTime]::FromBinary([long] `$args[0])
-$helperText
-while ([DateTime]::UtcNow -lt `$startAt) { Start-Sleep -Milliseconds 5 }
-`$lock = Get-OpenLock
-if (`$lock) { Start-Sleep -Seconds 2; `$lock.ReleaseMutex(); `$lock.Dispose(); Write-Output 'held' } else { Write-Output 'busy' }
-"@
-    [System.IO.File]::WriteAllText($childPath, $childText)
-    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $startAt = [DateTime]::UtcNow.AddSeconds(6).ToBinary()
-    $children = @()
-    for ($i = 0; $i -lt 5; $i++) {
-        $info = [System.Diagnostics.ProcessStartInfo]::new($powershell)
-        $info.UseShellExecute = $false
-        $info.CreateNoWindow = $true
-        $info.RedirectStandardOutput = $true
-        $info.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$childPath`" $startAt"
-        $children += [System.Diagnostics.Process]::Start($info)
-    }
-    $outputs = @()
-    foreach ($child in $children) {
-        $outputs += $child.StandardOutput.ReadToEnd().Trim()
-        [void] $child.WaitForExit(30000)
-        $child.Dispose()
-    }
-    $holders = @($outputs | Where-Object { $_ -ceq 'held' })
-    $busy = @($outputs | Where-Object { $_ -ceq 'busy' })
-    Assert-That ($holders.Count -eq 1 -and $busy.Count -eq 4) 'five concurrent processes racing for the entry point lock give exactly one holder'
-}
-
-# Runs Test-ServerHealthy in its own runspace against a one-shot stand-in listener on 127.0.0.1.
-function Invoke-HealthProbeCase([string] $FunctionText, [string] $StatusLine) {
-    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $port = $listener.LocalEndpoint.Port
-    if (-not $StatusLine) { $listener.Stop() }
-    $ps = [powershell]::Create()
-    try {
-        [void] $ps.AddScript({ param($text, $port) . ([scriptblock]::Create($text)); Test-ServerHealthy -Port $port }).AddArgument($FunctionText).AddArgument($port)
-        $handle = $ps.BeginInvoke()
-        $client = $null
-        $requestLine = ''
-        if ($StatusLine) {
-            $accept = $listener.BeginAcceptTcpClient($null, $null)
-            if ($accept.AsyncWaitHandle.WaitOne(10000)) {
-                $client = $listener.EndAcceptTcpClient($accept)
-                $stream = $client.GetStream()
-                $buffer = New-Object byte[] 4096
-                $read = $stream.Read($buffer, 0, $buffer.Length)
-                $requestLine = ([System.Text.Encoding]::ASCII.GetString($buffer, 0, $read) -split "`r`n")[0]
-                $reply = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $StatusLine`r`nContent-Length: 0`r`nConnection: close`r`n`r`n")
-                $stream.Write($reply, 0, $reply.Length)
-                $stream.Flush()
-                $client.Close()
-            }
-        }
-        $finished = $handle.AsyncWaitHandle.WaitOne(15000)
-        $result = if ($finished) { @($ps.EndInvoke($handle)) } else { $null }
-        return [pscustomobject]@{ Finished = $finished; Result = $result; RequestLine = $requestLine }
-    } finally {
-        $ps.Dispose()
-        $listener.Stop()
-    }
-}
-
 $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("launch-url-tests-" + [guid]::NewGuid().ToString('N'))
 $dataRoot = Join-Path $tempRoot 'data'
 $fakeLocalAppData = Join-Path $tempRoot 'localappdata'
@@ -1185,36 +949,28 @@ try {
 
     $trayAst = Read-ScriptAst $trayPath
     $launcherAst = Read-ScriptAst $launcherPath
-    Assert-That (Test-Path -LiteralPath $entryPath) 'open-session-insights.ps1 exists'
-    $entryAst = if (Test-Path -LiteralPath $entryPath) { Read-ScriptAst $entryPath } else { $null }
 
     # --- Identity: exactly one definition of each shared function per file, and the copies are the same text ---
-    $copies = @{ tray = ''; launcher = ''; entry = '' }
-    $counts = @{ tray = 0; launcher = 0; entry = 0 }
-    # The list is compared across the three files that carry the functions: both launchers and the protocol entry point.
+    $copies = @{ tray = ''; launcher = '' }
+    $counts = @{ tray = 0; launcher = 0 }
+    # The list is compared across the two files that carry the functions: the tray and the Start Menu launcher.
     $sharedNames = @('Read-ApiToken', 'Test-InstalledServerListening', 'ConvertTo-DashboardRoute', 'Get-ListenerState', 'Get-LaunchUrl')
     foreach ($name in $sharedNames) {
         $inTray = Find-Functions $trayAst $name
         $inLauncher = Find-Functions $launcherAst $name
-        $inEntry = if ($entryAst) { Find-Functions $entryAst $name } else { @() }
         Assert-That ($inTray.Count -eq 1) "tray.ps1 defines $name exactly once"
         Assert-That ($inLauncher.Count -eq 1) "start-session-insights.ps1 defines $name exactly once"
-        Assert-That ($inEntry.Count -eq 1) "open-session-insights.ps1 defines $name exactly once"
         if ($inTray.Count -eq 1 -and $inLauncher.Count -eq 1) {
             Assert-That ($inTray[0].Extent.Text -ceq $inLauncher[0].Extent.Text) "$name is identical in tray.ps1 and start-session-insights.ps1"
         }
-        if ($inTray.Count -eq 1 -and $inEntry.Count -eq 1) {
-            Assert-That ($inTray[0].Extent.Text -ceq $inEntry[0].Extent.Text) "$name is identical in tray.ps1 and open-session-insights.ps1"
-        }
         if ($inTray.Count -eq 1) { $copies['tray'] += $inTray[0].Extent.Text + "`n"; $counts['tray']++ }
         if ($inLauncher.Count -eq 1) { $copies['launcher'] += $inLauncher[0].Extent.Text + "`n"; $counts['launcher']++ }
-        if ($inEntry.Count -eq 1) { $copies['entry'] += $inEntry[0].Extent.Text + "`n"; $counts['entry']++ }
     }
     $waitFunctions = Find-Functions $launcherAst 'Wait-ServerHealthy'
     Assert-That ($waitFunctions.Count -eq 1) 'start-session-insights.ps1 defines Wait-ServerHealthy exactly once'
 
     # --- URL builder, run against each copy ---
-    foreach ($copy in 'tray', 'launcher', 'entry') {
+    foreach ($copy in 'tray', 'launcher') {
         # The cases run only when every shared function was found once; a longer list must not skip them silently.
         Assert-That ($counts[$copy] -eq $sharedNames.Count) "$copy has all $($sharedNames.Count) shared functions, so the builder and listener cases run"
         if ($counts[$copy] -eq $sharedNames.Count) {
@@ -1278,8 +1034,7 @@ try {
         # No shared function names the automatic $Matches variable: it holds the token after a -cmatch, and the value-flow
         # checks below treat it as a source.
         foreach ($sharedName in $sharedNames) {
-            $sharedAst = if ($copy -ceq 'tray') { $trayAst } elseif ($copy -ceq 'entry') { $entryAst } else { $launcherAst }
-            if (-not $sharedAst) { continue }
+            $sharedAst = if ($copy -ceq 'tray') { $trayAst } else { $launcherAst }
             foreach ($definition in (Find-Functions $sharedAst $sharedName)) {
                 $matchRefs = @(Find-Nodes $definition { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'Matches' })
                 Assert-That ($matchRefs.Count -eq 0) "$copy $sharedName does not reference `$Matches"
@@ -1470,7 +1225,6 @@ try {
     $pollFunctions = @(Find-Functions $trayAst 'Invoke-NotificationPoll')
     $bannedCommands = @('Invoke-Item', 'ii', 'start', 'saps', 'explorer', 'explorer.exe')
     $checkedFiles = @(@('tray.ps1', $trayAst), @('start-session-insights.ps1', $launcherAst))
-    if ($entryAst) { $checkedFiles += , @('open-session-insights.ps1', $entryAst) }
     foreach ($pair in $checkedFiles) {
         $file = $pair[0]
         $ast = $pair[1]
@@ -1541,7 +1295,6 @@ try {
     # --- Invoke-NotificationPoll (tray.ps1 only; H3: one function, one token sink shape) ---
     Assert-That ($pollFunctions.Count -eq 1) 'tray.ps1 defines Invoke-NotificationPoll exactly once'
     Assert-That ((Find-Functions $launcherAst 'Invoke-NotificationPoll').Count -eq 0) 'start-session-insights.ps1 defines no Invoke-NotificationPoll, so it keeps the strict token rule'
-    Assert-That ($null -eq $entryAst -or (Find-Functions $entryAst 'Invoke-NotificationPoll').Count -eq 0) 'open-session-insights.ps1 defines no Invoke-NotificationPoll, so it keeps the strict token rule'
     if ($pollFunctions.Count -eq 1) {
         Assert-That ($pollFunctions[0].Parent.Parent -is [System.Management.Automation.Language.ScriptBlockAst] -and [object]::ReferenceEquals($pollFunctions[0].Parent.Parent, $trayAst)) 'Invoke-NotificationPoll is defined at script level in tray.ps1'
         Test-PollBody $pollFunctions[0]
@@ -1555,87 +1308,6 @@ try {
         }
     }
 
-    # --- Wiring: open-session-insights.ps1 (the protocol entry point) ---
-    if ($entryAst) {
-        Assert-That ($null -eq $entryAst.ParamBlock) 'open-session-insights.ps1 has no param block'
-        $cmdletBinding = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.AttributeAst] -and $n.TypeName.Name -ieq 'CmdletBinding' })
-        Assert-That ($cmdletBinding.Count -eq 0) 'open-session-insights.ps1 has no CmdletBinding'
-        $topLevelParameters = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.ParameterAst] } | Where-Object {
-                $owner = $_.Parent
-                while ($owner -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $owner -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $owner = $owner.Parent }
-                $owner -is [System.Management.Automation.Language.ScriptBlockAst] -and [object]::ReferenceEquals($owner, $entryAst)
-            })
-        Assert-That ($topLevelParameters.Count -eq 0) 'open-session-insights.ps1 declares no script parameter'
-
-        $entryBanned = @(Find-Commands $entryAst @('Start-ScheduledTask', 'Get-ScheduledTask', 'Start-Process', 'Wait-ServerHealthy', 'Invoke-WebRequest', 'Invoke-RestMethod', 'Invoke-Expression', 'iex'))
-        Assert-That ($entryBanned.Count -eq 0) 'open-session-insights.ps1 starts no task or process, waits for no server and runs no text as code'
-        $loops = @(Find-Nodes $entryAst {
-                param($n)
-                $n -is [System.Management.Automation.Language.WhileStatementAst] -or $n -is [System.Management.Automation.Language.DoWhileStatementAst] -or
-                $n -is [System.Management.Automation.Language.DoUntilStatementAst] -or $n -is [System.Management.Automation.Language.ForStatementAst]
-            })
-        Assert-That ($loops.Count -eq 0) 'open-session-insights.ps1 has no wait loop'
-        $sleeps = @(Find-Commands $entryAst @('Start-Sleep'))
-        Assert-That ($sleeps.Count -le 1) 'open-session-insights.ps1 has at most one sleep (the lock hold)'
-        Assert-That ((Find-ProcessStarts $entryAst).Count -eq 1) 'open-session-insights.ps1 has exactly one Process.Start call'
-        Assert-That ((Find-Commands $entryAst @('Get-ListenerState')).Count -eq 1) 'open-session-insights.ps1 asks for the listener state exactly once'
-
-        # Loopback by address: no name that resolves, no IPv6 literal.
-        $hostNames = @(Find-Nodes $entryAst {
-                param($n)
-                ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
-                ($n.Extent.Text -match 'localhost|\[::1\]')
-            })
-        Assert-That ($hostNames.Count -eq 0) 'open-session-insights.ps1 addresses the loopback by 127.0.0.1, never by name'
-        $healthFunction = @(Find-Functions $entryAst 'Test-ServerHealthy')
-        Assert-That ($healthFunction.Count -eq 1) 'open-session-insights.ps1 defines Test-ServerHealthy exactly once'
-        if ($healthFunction.Count -eq 1) {
-            $healthText = $healthFunction[0].Extent.Text
-            Assert-That ($healthText.Contains('"http://127.0.0.1:$Port/health"')) 'the health probe asks the 127.0.0.1 health address'
-            $proxyAssignments = Find-Assignments $healthFunction[0] '$request.Proxy'
-            Assert-That ($proxyAssignments.Count -eq 1 -and $proxyAssignments[0].Right.Extent.Text -ceq '$null') 'the health probe sets no proxy'
-            Assert-That ((Find-Nodes $healthFunction[0] { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'GetResponse' }).Count -eq 1) 'the health probe sends one request'
-            $closedPort = Invoke-HealthProbeCase $healthText ''
-            Assert-That ($closedPort.Finished -and $closedPort.Result.Count -eq 1 -and $closedPort.Result[0] -is [bool] -and $closedPort.Result[0] -eq $false) 'the health probe is false when nothing listens'
-            $ok = Invoke-HealthProbeCase $healthText '200 OK'
-            Assert-That ($ok.Finished -and $ok.Result.Count -eq 1 -and $ok.Result[0] -is [bool] -and $ok.Result[0] -eq $true) 'the health probe is true on status 200'
-            Assert-That ($ok.RequestLine -ceq 'GET /health HTTP/1.1') 'the health probe sends GET /health'
-            $unavailable = Invoke-HealthProbeCase $healthText '503 Service Unavailable'
-            Assert-That ($unavailable.Finished -and $unavailable.Result.Count -eq 1 -and $unavailable.Result[0] -is [bool] -and $unavailable.Result[0] -eq $false) 'the health probe is false on status 503'
-        }
-
-        # The port: one constant, assigned once from the literal the Start Menu launcher defaults to, never from the argument.
-        $portAssignments = Find-Assignments $entryAst '$Port'
-        Assert-That ($portAssignments.Count -eq 1 -and $portAssignments[0].Right.Extent.Text -ceq '5180') 'open-session-insights.ps1 assigns $Port once, from the literal 5180'
-        $launcherPortParameter = @($launcherAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Port' })
-        Assert-That ($launcherPortParameter.Count -eq 1 -and $portAssignments.Count -eq 1 -and $launcherPortParameter[0].DefaultValue.Extent.Text -ceq $portAssignments[0].Right.Extent.Text) 'the entry point port equals the Start Menu launcher default port'
-        $argsReaders = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'args' })
-        Assert-That ($argsReaders.Count -eq 2) 'open-session-insights.ps1 reads its arguments in exactly two places: the count and the value'
-        $portCalls = @(Find-Commands $entryAst @('Get-ListenerState', 'Get-LaunchUrl', 'Test-ServerHealthy') | ForEach-Object { Get-NamedArgument $_ 'Port' })
-        Assert-That ($portCalls.Count -eq 3 -and @($portCalls | Where-Object { $_.Extent.Text -cne '$Port' }).Count -eq 0) 'every lookup, probe and address in open-session-insights.ps1 gets $Port'
-
-        # The raw-string checks run before the grammar: one pattern for the characters that are never allowed, then the length.
-        $rawCheck = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.BinaryExpressionAst] -and $n.Operator -eq 'Cmatch' -and $n.Right.Extent.Text -ceq '''[%"\\\s]''' })
-        $grammarCalls = @(Find-Commands $entryAst @('ConvertTo-DashboardRoute') | Where-Object {
-                $call = $_
-                @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and (Test-Inside $call $n) }).Count -eq 0
-            })
-        Assert-That ($rawCheck.Count -eq 1 -and $grammarCalls.Count -eq 1 -and $rawCheck[0].Extent.EndOffset -le $grammarCalls[0].Extent.StartOffset) 'open-session-insights.ps1 rejects a percent sign, quote, backslash or whitespace before the page grammar runs'
-        $lengthChecks = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.BinaryExpressionAst] -and $n.Operator -eq 'Igt' -and $n.Left.Extent.Text -ceq '$argument.Length' })
-        Assert-That ($lengthChecks.Count -eq 1 -and $grammarCalls.Count -eq 1 -and $lengthChecks[0].Extent.EndOffset -le $grammarCalls[0].Extent.StartOffset) 'open-session-insights.ps1 rejects an overlong argument before the page grammar runs'
-
-        # The lock: taken before the listener is looked at, named in the session-local namespace, released in a finally block.
-        $lockCalls = Find-Commands $entryAst @('Get-OpenLock')
-        $stateCalls = Find-Commands $entryAst @('Get-ListenerState')
-        Assert-That ($lockCalls.Count -eq 1 -and $stateCalls.Count -eq 1 -and $lockCalls[0].Extent.EndOffset -le $stateCalls[0].Extent.StartOffset) 'open-session-insights.ps1 takes the lock before it looks at the listener'
-        $lockNames = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -like '*SessionInsights.ProtocolOpen*' })
-        Assert-That ($lockNames.Count -eq 1 -and $lockNames[0].Value -ceq 'Local\SessionInsights.ProtocolOpen') 'open-session-insights.ps1 names its lock Local\SessionInsights.ProtocolOpen'
-        $finallyBlocks = @(Find-Nodes $entryAst { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $n.Finally -and $n.Finally.Extent.Text -match 'ReleaseMutex' -and (Test-Inside $stateCalls[0] $n.Body) })
-        Assert-That ($finallyBlocks.Count -eq 1) 'open-session-insights.ps1 releases the lock in a finally block around the open'
-        Test-OpenLockHelper $entryAst $script:entryLockName
-
-        Invoke-EntryPointCases $entryPath $entryAst $dataRoot
-    }
 } finally {
     $env:SessionInsights__DataRoot = $savedDataRoot
     $env:LOCALAPPDATA = $savedLocalAppData

@@ -236,7 +236,7 @@ $script:statusLastAttempt = [DateTime]::MinValue
 # The toast document for one validated incident of the poll, or $null when any field is outside what the poll accepts.
 # It is built node by node through the XML DOM, so no field is ever spliced into markup. The visible text is the project
 # label, the source's name and fixed text. The incident id, the kind and the page never appear in it: the page is only the
-# click link, built from the value the shared grammar accepted (the same grammar the protocol entry point applies), so it
+# click link, built from the value the shared grammar accepted (the same grammar the launcher executable applies), so it
 # has no percent sign, quote, backslash, whitespace or leading dash.
 function New-ToastXml($Entry) {
     if ($Entry -isnot [pscustomobject]) { return $null }

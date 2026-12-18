@@ -3,15 +3,15 @@ using System.Text.RegularExpressions;
 
 namespace SessionInsights.Open;
 
-// The only link the launcher passes on: the exact prefix followed by a page the dashboard knows. The rules match
-// scripts/open-session-insights.ps1 (which checks again): a raw string check, nothing decoded.
+// The only link the launcher acts on: the exact prefix followed by a page the dashboard knows. A raw string check,
+// nothing decoded.
 internal static class LinkRule
 {
     public const string Prefix = "session-insights:open?page=";
     public const int MaxLength = 100;
 
-    // The same text as the -cmatch in scripts/open-session-insights.ps1 (a test compares them). Names are
-    // case-sensitive; the id is a GUID in canonical D form, hex in either case.
+    // The same text as the -cmatch in scripts/tray.ps1 and scripts/start-session-insights.ps1 (a test compares them).
+    // Names are case-sensitive; the id is a GUID in canonical D form, hex in either case.
     public const string PagePattern =
         @"^(sessions|settings|changelog|session/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\z";
 
@@ -23,8 +23,6 @@ internal static class LinkRule
         {
             return false;
         }
-
-        // A leading dash would be read by powershell.exe as one of its own switches.
 
         foreach (var character in link)
         {

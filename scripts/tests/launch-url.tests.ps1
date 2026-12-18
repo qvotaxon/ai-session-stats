@@ -629,14 +629,25 @@ function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
     [void] $script:ownerCalls.Add(@($Port, $ServerExe))
     return $script:ownerResult
 }
+# Stands in for Get-ListenerState the same way: the state a case asks for, and the calls it received.
+function Get-ListenerState([int] $Port, [string] $ServerExe) {
+    [void] $script:stateCalls.Add(@($Port, $ServerExe))
+    return $script:stateResult
+}
 '@
+$script:stateCalls = New-Object System.Collections.ArrayList
+$script:stateResult = 'None'
+# The launch outcomes of the builder for every combination of the two stubs and ServerUp (shared with the other launcher tests).
+$script:launcherGuardRows = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).launcherGuard)
 
 # Runs the URL builder copies in the calling function's own scope, so each case sees only its own text.
 function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $DataRoot) {
     . ([scriptblock]::Create((Use-AppRoot $FunctionText)))
     . ([scriptblock]::Create($script:ownerStubText))
     $script:ownerCalls.Clear()
+    $script:stateCalls.Clear()
     $script:ownerResult = $true
+    $script:stateResult = 'None'
     $tokenFile = Join-Path $DataRoot 'token'
     $starting = 'file:///C:/app/wwwroot/starting.html'
     $valid = New-TestToken
@@ -700,26 +711,64 @@ function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $
     Assert-That ($script:ownerCalls.Count -eq 1 -and $script:ownerCalls[0][0] -eq 4321 -and $script:ownerCalls[0][1] -ceq (Join-Path $script:appRoot 'SessionInsights.Web.exe')) "$Label up: the listener check gets the port and the installed server path"
     Assert-That ($checked.Count -eq 1 -and $checked[0] -ceq "http://127.0.0.1:4321/#token=$valid") "$Label up, listener is the installed server: dashboard with the token fragment"
 
+    # Another process holds the port: nothing is opened (the builder throws a fixed id, with no output).
     $script:ownerResult = $false
-    $foreign = @(Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting *>&1)
-    Assert-That ($foreign.Count -eq 1 -and $foreign[0] -ceq "$starting#port=5180") "$Label up, listener is not the installed server: starting page with the port only"
-    Assert-That (-not $foreign[0].Contains($valid)) "$Label up, listener is not the installed server: result does not contain the token"
-    $foreignChangelog = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -ServerUp $true -StartingPageUri $starting *>&1)
-    Assert-That ($foreignChangelog.Count -eq 1 -and $foreignChangelog[0] -ceq "$starting#port=5180&path=changelog") "$Label up, changelog, listener is not the installed server: starting page with port and path"
+    $script:stateResult = 'Other'
+    $foreign = @(try { Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting *>&1 } catch { $_ })
+    Assert-That ($foreign.Count -eq 1 -and $foreign[0] -is [System.Management.Automation.ErrorRecord] -and $foreign[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$Label up, another process listens on the port: opens nothing"
+    $foreignChangelog = @(try { Get-LaunchUrl -Port 5180 -Path 'changelog' -ServerUp $true -StartingPageUri $starting *>&1 } catch { $_ })
+    Assert-That ($foreignChangelog.Count -eq 1 -and $foreignChangelog[0] -is [System.Management.Automation.ErrorRecord] -and $foreignChangelog[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$Label up, changelog, another process listens on the port: opens nothing"
 
-    # The token file is not read at all when the listener is not the installed server.
+    # Nothing listens although the server was reported up: the startup page, without a token.
+    $script:stateResult = 'None'
+    $gone = @(Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($gone.Count -eq 1 -and $gone[0] -ceq "$starting#port=5180") "$Label up, nothing listens: starting page with the port only"
+    Assert-That (-not $gone[0].Contains($valid)) "$Label up, nothing listens: result does not contain the token"
+    $goneChangelog = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($goneChangelog.Count -eq 1 -and $goneChangelog[0] -ceq "$starting#port=5180&path=changelog") "$Label up, changelog, nothing listens: starting page with port and path"
+
+    # The token file is not read at all unless the check for the installed server passed.
     $script:tokenReads = 0
     & {
         function Read-ApiToken { $script:tokenReads++; return $null }
         $script:ownerResult = $false
+        $script:stateResult = 'Other'
+        try { [void] (Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting) } catch { $null = $_ }
+        $readsWhenOther = $script:tokenReads
+        $script:stateResult = 'Installed'
         [void] (Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting)
-        $readsWhenForeign = $script:tokenReads
+        $readsWhenChanged = $script:tokenReads
         $script:ownerResult = $true
         [void] (Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting)
-        Assert-That ($readsWhenForeign -eq 0) "$Label up, listener is not the installed server: the token file is not read"
+        Assert-That ($readsWhenOther -eq 0) "$Label up, another process listens on the port: the token file is not read"
+        Assert-That ($readsWhenChanged -eq 0) "$Label up, the listener changed after the check: the token file is not read"
         Assert-That ($script:tokenReads -eq 1) "$Label up, listener is the installed server: the token file is read once"
     }
+
+    # Every combination of ServerUp, the installed-server check and the listener state, from the shared vectors.
+    Assert-That ($script:launcherGuardRows.Count -eq 12) "$Label the shared vectors hold all 12 launch guard rows"
+    foreach ($row in $script:launcherGuardRows) {
+        $script:ownerResult = [bool] $row.installed
+        $script:stateResult = [string] $row.state
+        $script:ownerCalls.Clear()
+        $script:stateCalls.Clear()
+        $rowName = "$Label server up $($row.serverUp), installed check $($row.installed), state $($row.state)"
+        $result = @(try { Get-LaunchUrl -Port 5180 -Path '' -ServerUp ([bool] $row.serverUp) -StartingPageUri $starting *>&1 } catch { $_ })
+        if ($row.kind -ceq 'nothing') {
+            Assert-That ($result.Count -eq 1 -and $result[0] -is [System.Management.Automation.ErrorRecord] -and $result[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$rowName opens nothing"
+        } elseif ($row.kind -ceq 'startup') {
+            Assert-That ($result.Count -eq 1 -and $result[0] -ceq "$starting#port=5180") "$rowName opens the startup page"
+        } else {
+            Assert-That ($result.Count -eq 1 -and $result[0] -ceq "http://127.0.0.1:5180/#token=$valid") "$rowName opens the dashboard with the token"
+        }
+        $stateExpected = if ($row.kind -ceq 'dashboard') { 0 } else { 1 }
+        Assert-That ($script:stateCalls.Count -eq $stateExpected) "$rowName looks at the listener state $stateExpected time(s)"
+        if ($script:stateCalls.Count -eq 1) {
+            Assert-That ($script:stateCalls[0][0] -eq 5180 -and $script:stateCalls[0][1] -ceq (Join-Path $script:appRoot 'SessionInsights.Web.exe')) "$rowName asks about the port and the installed server path"
+        }
+    }
     $script:ownerResult = $true
+    $script:stateResult = 'None'
 
     # -Page: a page from the shared grammar gives its route, with the token fragment and no query.
     $sessionId = '0a1b2c3d-4e5f-6789-abcd-ef0123456789'
@@ -1101,6 +1150,28 @@ try {
     }
     Assert-That ($changelogCalls -eq 1) 'exactly one tray.ps1 Open-Dashboard call passes -Path changelog'
 
+    # The opener catches the nothing-to-open case by its exact id, shows the fixed balloon text and rethrows anything else.
+    if ($openers.Count -eq 1 -and $trayUrlCalls.Count -eq 1) {
+        $openerTries = @(Find-Nodes $openers[0] { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] })
+        Assert-That ($openerTries.Count -eq 1 -and $openerTries[0].CatchClauses.Count -eq 1 -and $null -eq $openerTries[0].Finally) 'tray.ps1 Open-Dashboard has one try with one catch'
+        if ($openerTries.Count -eq 1 -and $openerTries[0].CatchClauses.Count -eq 1) {
+            $openerTry = $openerTries[0]
+            $openerCatch = $openerTry.CatchClauses[0]
+            Assert-That ((Test-Inside $trayUrlCalls[0] $openerTry.Body) -and @(Find-ProcessStarts $openers[0] | Where-Object { Test-Inside $_ $openerTry.Body }).Count -eq 1) 'tray.ps1 Open-Dashboard runs the address lookup and the one process start inside the try'
+            $idIfs = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -ceq ''SessionInsights.AnotherListener''' })
+            Assert-That ($idIfs.Count -eq 1 -and $idIfs[0].Clauses.Count -eq 1 -and $null -ne $idIfs[0].ElseClause -and $idIfs[0].ElseClause.Statements.Count -eq 1 -and $idIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'tray.ps1 Open-Dashboard catches SessionInsights.AnotherListener by its exact id and rethrows any other error'
+            $balloons = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'ShowBalloonTip' })
+            Assert-That ($balloons.Count -eq 1 -and $balloons[0].Arguments.Count -eq 4 -and $balloons[0].Arguments[1].Extent.Text -ceq '''Session Insights''') 'tray.ps1 Open-Dashboard shows one balloon titled Session Insights when nothing is opened'
+            if ($balloons.Count -eq 1 -and $balloons[0].Arguments.Count -eq 4) {
+                $balloonText = $balloons[0].Arguments[2]
+                $balloonTemplate = 'Dashboard not opened. Another program is using port $Port, or Session Insights cannot check which program it is. Close that program and try again.'
+                Assert-That ($balloonText -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $balloonText.Value -ceq $balloonTemplate -and $balloonText.NestedExpressions.Count -eq 1 -and $balloonText.NestedExpressions[0].Extent.Text -ceq '$Port') 'tray.ps1 Open-Dashboard balloon text is the fixed template and its only variable is $Port'
+            }
+            $catchSources = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and @('psi', 'url', 'token', 'fallback') -contains $n.VariablePath.UserPath.ToLowerInvariant() })
+            Assert-That ($catchSources.Count -eq 0) 'tray.ps1 Open-Dashboard catch refers to no address or token'
+        }
+    }
+
     $scriptLevel = Test-ScriptServerUpAssignment $trayAst {
         param($a)
         $a.Right.Extent.Text -ceq '$false' -and
@@ -1139,6 +1210,20 @@ try {
     $launcherProcessStarts = Find-ProcessStarts $launcherAst
     Assert-That ($detachedStarts.Count -eq 1) 'the one launcher Start-Process starts the -Detached instance'
     Assert-That ($launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) 'the launcher has one Get-LaunchUrl call and one Process.Start call'
+
+    # The launcher body catches the nothing-to-open case by its exact id, silently, and rethrows anything else.
+    if ($launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) {
+        $launcherTries = @(Find-Nodes $launcherAst { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and (Test-Inside $launcherUrlCalls[0] $n.Body) })
+        Assert-That ($launcherTries.Count -eq 1 -and $launcherTries[0].CatchClauses.Count -eq 1 -and $null -eq $launcherTries[0].Finally) 'start-session-insights.ps1 runs the address lookup inside one try with one catch'
+        if ($launcherTries.Count -eq 1 -and $launcherTries[0].CatchClauses.Count -eq 1) {
+            $launcherCatch = $launcherTries[0].CatchClauses[0]
+            Assert-That (Test-Inside $launcherProcessStarts[0] $launcherTries[0].Body) 'start-session-insights.ps1 starts the process inside the same try'
+            $launcherIdIfs = @(Find-Nodes $launcherCatch.Body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -ceq ''SessionInsights.AnotherListener''' })
+            Assert-That ($launcherIdIfs.Count -eq 1 -and $null -ne $launcherIdIfs[0].ElseClause -and $launcherIdIfs[0].ElseClause.Statements.Count -eq 1 -and $launcherIdIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'start-session-insights.ps1 catches SessionInsights.AnotherListener by its exact id and rethrows any other error'
+            $launcherCatchOutput = @(Find-Nodes $launcherCatch.Body { param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] })
+            Assert-That ($launcherCatchOutput.Count -eq 0) 'start-session-insights.ps1 shows and runs nothing when it catches SessionInsights.AnotherListener'
+        }
+    }
 
     if ($detachedStarts.Count -eq 1) {
         $restartText = $detachedStarts[0].Extent.Text
@@ -1288,6 +1373,31 @@ try {
                     $n.Clauses[0].Item1.Extent.Text -match '^\s*-not\s+\$ServerUp\s+-or\s+-not\s+\(\s*Test-InstalledServerListening\b'
                 }
                 Assert-That ($guards.Count -eq 1) "$file Get-LaunchUrl treats a listener that is not the installed server as the server being down"
+            }
+
+            # While another process listens on the port the builder opens nothing: one listener-state lookup inside the
+            # guard, whose own if holds only the throw, before the guard's return and before the token read.
+            $listenerCalls = @(Find-Commands $builder[0] @('Get-ListenerState'))
+            $throwStatements = @(Find-Nodes $builder[0] { param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] })
+            Assert-That ($listenerCalls.Count -eq 1 -and $throwStatements.Count -eq 1) "$file Get-LaunchUrl looks at the listener state once and throws once"
+            $guardIfs = @(Find-Nodes $builder[0] { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match '^\s*-not\s+\$ServerUp\s+-or\s+-not\s+\(\s*Test-InstalledServerListening\b' })
+            Assert-That ($guardIfs.Count -eq 1) "$file Get-LaunchUrl has one guard on the server state and the installed-server check"
+            if ($listenerCalls.Count -eq 1 -and $throwStatements.Count -eq 1 -and $guardIfs.Count -eq 1 -and $readCalls.Count -eq 1) {
+                $guardBody = $guardIfs[0].Clauses[0].Item2
+                Assert-That (Test-Inside $listenerCalls[0] $guardBody) "$file Get-LaunchUrl looks at the listener state inside the guard"
+                $statePort = Get-NamedArgument $listenerCalls[0] 'Port'
+                $stateExe = Get-NamedArgument $listenerCalls[0] 'ServerExe'
+                Assert-That ($statePort -and $statePort.Extent.Text -ceq '$Port' -and $stateExe -and $stateExe.Extent.Text -ceq '(Join-Path $PSScriptRoot ''SessionInsights.Web.exe'')') "$file Get-LaunchUrl asks about its own port and the installed server path"
+                $throwIfs = @(Find-Nodes $guardBody { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Test-Inside $listenerCalls[0] $n.Clauses[0].Item1) })
+                Assert-That ($throwIfs.Count -eq 1 -and $throwIfs[0].Clauses.Count -eq 1 -and $null -eq $throwIfs[0].ElseClause) "$file Get-LaunchUrl has one if on the listener state, without an else"
+                if ($throwIfs.Count -eq 1 -and $throwIfs[0].Clauses.Count -eq 1) {
+                    Assert-That ($throwIfs[0].Clauses[0].Item1.Extent.Text -ceq '(Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot ''SessionInsights.Web.exe'')) -ceq ''Other''') "$file Get-LaunchUrl throws only when the listener state is Other"
+                    $throwBody = @($throwIfs[0].Clauses[0].Item2.Statements)
+                    Assert-That ($throwBody.Count -eq 1 -and $throwBody[0].Extent.Text -ceq 'throw ''SessionInsights.AnotherListener''') "$file Get-LaunchUrl does only the throw of SessionInsights.AnotherListener when another process listens"
+                    $guardReturns = @(Find-Nodes $guardBody { param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] })
+                    Assert-That ($guardReturns.Count -eq 1 -and $throwIfs[0].Extent.EndOffset -le $guardReturns[0].Extent.StartOffset -and $throwIfs[0].Extent.EndOffset -le $readCalls[0].Extent.StartOffset) "$file Get-LaunchUrl checks the listener state before the guard's return and before the token read"
+                }
+                Assert-That (@(Find-Commands $guardBody @('Read-ApiToken')).Count -eq 0) "$file Get-LaunchUrl does not read the token inside the guard"
             }
         }
     }

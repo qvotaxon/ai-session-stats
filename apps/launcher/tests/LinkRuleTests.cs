@@ -90,12 +90,11 @@ public sealed class LinkRuleTests
     }
 
     [Fact]
-    public void Uses_the_same_page_grammar_and_length_cap_as_the_protocol_entry_point()
+    public void Uses_the_same_length_cap_and_character_set_as_the_protocol_entry_point()
     {
+        // The page grammar and the prefix are compared with the tray and Start Menu scripts in LaunchVectorsTests.
         var entryPoint = File.ReadAllText(Path.Combine(RepositoryRoot(), "scripts", "open-session-insights.ps1"));
 
-        entryPoint.ShouldContain($"$Page -cmatch '{LinkRule.PagePattern}'");
-        entryPoint.ShouldContain($"$ArgumentPrefix = '{LinkRule.Prefix}'");
         entryPoint.ShouldContain($"$ArgumentMaxLength = {LinkRule.MaxLength}");
         entryPoint.ShouldContain(@"-cmatch '[%""\\\s]'");
     }

@@ -169,12 +169,13 @@ Negative:
 
 Results on the build of this decision (recorded by the #427 pull request):
 
-- A1, click to page with the executable: > TODO: confirm (owner, stopwatch; target under one second).
-- E1, compared with the tray's "Open dashboard": > TODO: confirm.
-- A4, Edge, Chrome and Firefox: the prompt name, "Always allow", and whether a raw `"`, space or `%` reaches the handler: > TODO: confirm.
-- Five rapid invocations give one tab: > TODO: confirm.
-- With another program listening on the port and the server stopped, the toast link, the tray and the Start Menu open nothing, and the tray shows its message: > TODO: confirm.
-- No proxied request from the executable's `/health` probe with a system proxy and with a PAC file: > TODO: confirm.
+- A1, click to page with the executable: real toast clicks were practically instant, too fast to time by hand (owner, 2026-12-18). The protocol link through the shell to the start of the browser process took 472, 474 and 491 ms, median 474 ms, page load excluded (measured during the work). One cold run with a stand-in server, the first start of a freshly copied executable, took about 1.38 s from start to the page request (measured during the work).
+- E1, compared with the tray's "Open dashboard": the tray item and the toast click were both very fast. With the server stopped, the tray opens the startup page, which shows "Still waiting for the server..." after 30 s, and no balloon appears (owner, 2026-12-18).
+- A4, Edge, Chrome and Firefox: the prompt name, "Always allow", and whether a raw `"`, space or `%` reaches the handler: in all three browsers the prompt name is unchanged from the earlier check ("Session Insights"), "Always allow" is off, and `window.opener` is null. Every refused or malformed link opens nothing and starts nothing, 13 cases among them quotes, a space, `%22`, `../x`, a backslash, an absolute URL, a nested link, a duplicate page, an invalid GUID, the wrong case, a fragment and a 300-character link (owner, 2026-12-18).
+- Five rapid invocations give one tab: five calls through an anchor click, `window.open` and iframes each opened one page (owner, 2026-12-18).
+- With another program listening on the port and the server stopped, the toast link, the tray and the Start Menu open nothing, and the tray shows its message: protocol links (the refused ones included), the Start Menu launcher and the tray's "Open dashboard", "Open changelog" and icon click opened nothing; the tray showed the balloon text; no launcher request carried the token header; after the port was freed every launcher worked again (owner and measured during the work, 2026-12-18).
+- No proxied request from the executable's `/health` probe with a system proxy and with a PAC file: not testable on this machine. With a PAC file that proxies everything, Windows and .NET still sent 127.0.0.1 directly, while other traffic was proxied and the positive controls never were (measured during the work; owner agreed, 2026-12-18). The executable also disables the proxy in its HTTP client (code, reviewed).
+- The real self-update from the released 1.10.0 (acceptance check 12) is not yet done: it needs the release. Owner: #413. Trigger: the release of 1.10.0 is published.
 
 Follow-ups, each with an owner or a trigger:
 

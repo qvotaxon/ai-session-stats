@@ -158,7 +158,7 @@ public sealed class CopilotSessionReaderTests
             Json("session.start", Ts(0), "{}"),
             Json("user.message", Ts(1), """{"content":"hello"}"""),
             Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
-            // Forward guard for #420: the permission events are not read yet, so these two rows change nothing today.
+            // These permission rows have no toolCallId, so they cannot be joined to a tool call and change no count (#434).
             Json("permission.requested", Ts(2, 1), """{"requestId":"pr-1"}"""),
             Json("permission.completed", Ts(2, 2), """{"requestId":"pr-1","result":{"kind":"denied-interactively-by-user"}}"""),
             Json("tool.execution_complete", Ts(2, 3), """{"toolCallId":"tc-1","success":false,"error":{"code":"rejected"}}"""));

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Cell, Pie, PieChart } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -20,6 +21,54 @@ const config = {
 } satisfies ChartConfig;
 
 type Kind = keyof typeof config;
+
+const PermissionDenialsByDecider = ({ guards }: { guards: SessionDetail["guards"] }) => {
+  const headingId = useId();
+  const split = guards.permissionDenialsByDecider;
+  const rows = split
+    ? [
+        { label: "By a person", value: split.person },
+        { label: "Automatic", value: split.automatic },
+        { label: "Not recorded", value: split.notRecorded },
+      ]
+    : [];
+
+  return (
+    <section aria-labelledby={headingId} className="mt-4 space-y-2">
+      <h4 id={headingId} className="text-sm font-medium">
+        Permission denials by who decided
+      </h4>
+      {split ? (
+        <>
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Decided by</TableHead>
+                  <TableHead className="text-right">Denials</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.label}>
+                    <TableCell>{row.label}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatInteger(row.value)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            From Copilot&apos;s permission events. Not recorded: Copilot&apos;s log does not say who decided for that
+            call.
+          </p>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">Who decided is not available for this CLI.</p>
+      )}
+    </section>
+  );
+};
 
 export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => {
   const totals: Array<{ kind: Kind; value: number }> = [
@@ -73,6 +122,7 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
           </Table>
         </div>
       </div>
+      {guards.permissionDenials > 0 && <PermissionDenialsByDecider guards={guards} />}
     </ChartCard>
   );
 };

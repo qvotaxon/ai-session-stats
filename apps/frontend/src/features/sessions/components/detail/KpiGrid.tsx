@@ -13,6 +13,14 @@ const Kpi = ({ label, value, hint }: { label: string; value: ReactNode; hint?: R
   </Card>
 );
 
+/** The context line of the "Permission denials" tile: the three parts, or why there are none to show. */
+const deniedByHint = (guards: SessionDetail["guards"]) => {
+  const split = guards.permissionDenialsByDecider;
+  if (guards.permissionDenials === 0) return "No permission denials";
+  if (!split) return "Who decided: not available for this CLI";
+  return `${formatInteger(split.person)} by a person · ${formatInteger(split.automatic)} automatic · ${formatInteger(split.notRecorded)} not recorded`;
+};
+
 export const KpiGrid = ({ session }: { session: SessionDetail }) => {
   const { tokens, toolCalls, hooks, guards, subagents, api, cost, codeChanges, turns } = session;
   const subagentTurnsHint =
@@ -49,6 +57,7 @@ export const KpiGrid = ({ session }: { session: SessionDetail }) => {
       />
       <Kpi label="Subagents" value={formatInteger(subagents.total)} />
       <Kpi label="Assistant turns" value={formatInteger(turns.assistant)} hint={`main agent · ${subagentTurnsHint}`} />
+      <Kpi label="Permission denials" value={formatInteger(guards.permissionDenials)} hint={deniedByHint(guards)} />
       <Kpi
         label="API time"
         value={

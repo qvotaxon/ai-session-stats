@@ -67,4 +67,13 @@ describe("GuardsPanel permission denials by who decided", () => {
 
     expect(screen.queryByText(NOT_AVAILABLE)).not.toBeNull();
   });
+
+  it("shows no heading and no rows without denials, also when another guard makes the card show its content", () => {
+    const guards = { ...guardsWith(0, { person: 0, automatic: 0, notRecorded: 0 }), total: 1, blockedHooks: 1 };
+    render(<GuardsPanel guards={{ ...guards, items: [{ kind: "blockedHook", name: "no-secrets", count: 1 }] }} />);
+
+    expect(screen.queryByText("no-secrets")).not.toBeNull();
+    expect(heading()).toBeNull();
+    expect(countOf("By a person")).toBeNull();
+  });
 });

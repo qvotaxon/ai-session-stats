@@ -81,6 +81,7 @@ const detail = (s) => {
                 { kind: "permissionDenial", name: "bash", count: 2 },
                 { kind: "hookFailure", name: "preToolUse", count: 1 },
             ],
+            permissionDenialsByDecider: s.source === "claude" ? null : { person: 1, automatic: 1, notRecorded: 0 },
         },
         subagents: {
             total: 3,

@@ -25,7 +25,7 @@ public sealed class CopilotReportDigestBuilderTests
 
     private CopilotReportDigestBuilder Create() => new(logger);
 
-    private static Session SessionWith(IReadOnlyList<SkillPrompt>? prompts = null, string title = "Fix the build", string? project = "billing", string? recap = "The build was fixed.") =>
+    private static Session SessionWith(IReadOnlyList<SkillPrompt>? prompts = null, string title = "Fix the build", string? project = "billing", string? recap = "The build was fixed.", IReadOnlyList<GuardItem>? guards = null, PermissionDenialSplit? split = null) =>
         new()
         {
             Id = Guid.NewGuid().ToString("D"),
@@ -47,6 +47,8 @@ public sealed class CopilotReportDigestBuilderTests
             Cost = new CostInfo(1.5, 0),
             CodeChanges = new CodeChangeInfo(10, 4, 2),
             SkillPrompts = prompts ?? [],
+            Guards = guards ?? [],
+            PermissionDenialsByDecider = split,
         };
 
     private static List<SkillPrompt> Prompts(int count, int length = 10) =>
@@ -63,6 +65,20 @@ public sealed class CopilotReportDigestBuilderTests
 
     private static string[] PromptsOf(JsonElement digest) =>
         [.. digest.GetProperty("userPrompts").EnumerateArray().Select(element => element.GetString() ?? string.Empty)];
+
+    [Fact]
+    public void Build_keeps_the_permission_denial_split_out_of_the_digest()
+    {
+        var session = SessionWith(
+            Prompts(1),
+            guards: [new GuardItem(GuardKind.PermissionDenial, "powershell", 1)],
+            split: new PermissionDenialSplit(1, 2, 3));
+
+        var digest = DigestOf(Create().Build(session));
+
+        digest.EnumerateObject().Select(property => property.Name).ShouldBe(
+            ["title", "project", "startedAt", "endedAt", "durationSeconds", "models", "tokens", "tools", "hooks", "subagents", "skills", "codeChanges", "cost", "recap", "userPrompts"]);
+    }
 
     [Fact]
     public void The_text_starts_with_the_constant_instruction_and_a_blank_line()

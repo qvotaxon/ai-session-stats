@@ -56,6 +56,8 @@ public sealed record HookStat(string Type, int Count, int Failed, long TotalDura
 
 public sealed record GuardItem(GuardKind Kind, string Name, int Count);
 
+public sealed record PermissionDenialSplit(int Person, int Automatic, int NotRecorded);
+
 public sealed record NamedCount(string Name, int Count);
 
 public sealed record TimelineBucket(DateTimeOffset BucketStart, int ToolCalls, int Hooks, int Guards, long Tokens);

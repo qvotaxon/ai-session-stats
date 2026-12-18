@@ -55,6 +55,7 @@ export const makeDetail = (overrides: Partial<SessionDetail> = {}): SessionDetai
     permissionDenials: 0,
     hookFailures: 0,
     items: [{ kind: "blockedHook", name: "x", count: 1 }],
+    permissionDenialsByDecider: { person: 0, automatic: 0, notRecorded: 0 },
   },
   subagents: { total: 2, byType: [{ name: "explore", count: 2 }] },
   skills: [],

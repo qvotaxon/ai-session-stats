@@ -19,7 +19,7 @@ public sealed class LinkRuleTests
         LinkRule.IsValid(link).ShouldBeTrue();
 
     [Theory]
-    // Rejected before anything else: a leading dash would be read by powershell.exe as one of its own switches.
+    // A leading dash is never part of a link.
     [InlineData("-File")]
     [InlineData("-Command")]
     [InlineData("--")]
@@ -48,6 +48,10 @@ public sealed class LinkRuleTests
     [InlineData("session-insights:open?page=session/{" + Guid + "}")]
     [InlineData("session-insights:open?page=session/" + Guid + "/x")]
     [InlineData("session-insights:open?page=session/0f8fad5bd9cb469fa16570867728950e")]
+    [InlineData("session-insights:open?page=" + Guid)]
+    [InlineData("session-insights:open?page=sessions/settings")]
+    [InlineData("session-insights:open?page=sessions;$Port=1")]
+    [InlineData("session-insights:open?page")]
     // What the browsers hand over for characters that are not allowed (S1): none of it is decoded, all of it refused.
     [InlineData("session-insights:open?page=sessions%22")]
     [InlineData("session-insights:open?page=sessions%20x")]
@@ -87,16 +91,6 @@ public sealed class LinkRuleTests
 
         LinkRule.IsValid(atCap + new string('a', LinkRule.MaxLength)).ShouldBeFalse();
         LinkRule.IsValid(LinkRule.Prefix + new string('a', LinkRule.MaxLength)).ShouldBeFalse();
-    }
-
-    [Fact]
-    public void Uses_the_same_length_cap_and_character_set_as_the_protocol_entry_point()
-    {
-        // The page grammar and the prefix are compared with the tray and Start Menu scripts in LaunchVectorsTests.
-        var entryPoint = File.ReadAllText(Path.Combine(RepositoryRoot(), "scripts", "open-session-insights.ps1"));
-
-        entryPoint.ShouldContain($"$ArgumentMaxLength = {LinkRule.MaxLength}");
-        entryPoint.ShouldContain(@"-cmatch '[%""\\\s]'");
     }
 
     internal static string RepositoryRoot()

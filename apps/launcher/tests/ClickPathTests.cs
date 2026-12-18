@@ -396,6 +396,27 @@ public sealed class ClickPathTests
         yield return [new[] { overlong }, Raw(overlong)];
         yield return [new[] { Link }, $"\"C:\\Other\\SessionInsights.Open.exe\" \"{Link}\""];
         yield return [new[] { Link }, Link];
+        yield return [new[] { "-File" }, Raw("-File")];
+        yield return [new[] { "-Command" }, Raw("-Command")];
+        yield return [new[] { "session-insights:open?page=Sessions" }, Raw("session-insights:open?page=Sessions")];
+        yield return [new[] { "session-insights:open?page=sessions&port=1" }, Raw("session-insights:open?page=sessions&port=1")];
+        yield return [new[] { "session-insights:other?page=sessions" }, Raw("session-insights:other?page=sessions")];
+        yield return [new[] { "" }, Raw("")];
+        yield return [new[] { Link + ".." }, Raw(Link + "..")];
+        yield return [new[] { Link, "-File" }, $"{Raw(Link)} -File"];
+        yield return [new[] { Link }, $"\"{Own}\" {Link}"];
+        yield return [new[] { Link }, $"{Raw(Link)} -Command calc"];
+    }
+
+    [Fact]
+    public void A_missing_own_path_takes_no_lock_looks_at_no_listener_and_opens_nothing()
+    {
+        var fixture = new Fixture();
+
+        fixture.Create().Run([Link], Raw(Link), string.Empty).ShouldBe(1);
+
+        fixture.Events.ShouldBeEmpty();
+        fixture.Started.ShouldBeEmpty();
     }
 
     [Theory]

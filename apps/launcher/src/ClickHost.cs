@@ -40,11 +40,13 @@ internal static class ClickHost
     public static string ReadRawCommandLine() => Marshal.PtrToStringUni(GetCommandLineW()) ?? string.Empty;
 
     // One synchronous request on the thread that holds the lock; only a 200 counts.
-    private static bool IsHealthy()
+    private static bool IsHealthy() => Probe(HealthAddress);
+
+    internal static bool Probe(Uri address)
     {
         using var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(2) };
-        using var request = new HttpRequestMessage(HttpMethod.Get, HealthAddress);
+        using var request = new HttpRequestMessage(HttpMethod.Get, address);
         using var response = client.Send(request, HttpCompletionOption.ResponseHeadersRead);
         return response.StatusCode == HttpStatusCode.OK;
     }

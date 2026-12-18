@@ -461,7 +461,7 @@ public sealed class ClickPathTests
             TestContext.Current.CancellationToken,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default)).ToArray();
-        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(60));
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
         starts.ShouldBe(1);
         exits.Count(exit => exit == 0).ShouldBe(1);

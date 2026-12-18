@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { vi } from "vitest";
+import { appUpdateApi } from "@/features/app-update/api";
 import { UpdateRestartProvider } from "@/common/updateRestart/UpdateRestartProvider";
 import { ThemeProvider } from "@/common/theme/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -18,6 +20,9 @@ export const renderWithQuery = (ui: ReactElement) =>
   );
 
 export const renderApp = (initialPath: string) => {
+  // The shell asks /version once for the what's-new dialog. A preview version never opens it; a test that needs a real
+  // version mocks appUpdateApi.version itself before rendering.
+  if (!vi.isMockFunction(appUpdateApi.version)) vi.spyOn(appUpdateApi, "version").mockResolvedValue("0.0.0-test");
   const router = createTestRouter(initialPath);
   const view = render(
     <ThemeProvider>

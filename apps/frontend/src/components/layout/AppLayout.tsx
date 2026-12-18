@@ -9,6 +9,7 @@ import {
   useSingleKeyShortcutsSwitch,
 } from "@/common/preferences/preferences";
 import { useTheme } from "@/common/theme/useTheme";
+import { WhatsNewDialog } from "@/features/whats-new/WhatsNewDialog";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CommandPalette, type PaletteAction } from "./CommandPalette";
 import { ALL_NAV_ITEMS, resolveLocation } from "./navItems";
@@ -127,6 +128,7 @@ export const AppLayout = () => {
           onSingleKeyChange={changeSingleKey}
           narrow={narrow}
         />
+        <WhatsNewDialog pathname={pathname} blocked={paletteOpen || helpOpen} />
       </div>
     </>
   );

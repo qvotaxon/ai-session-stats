@@ -71,13 +71,15 @@ function Get-ListenerState([int] $Port, [string] $ServerExe) {
     return 'Other'
 }
 
-# The address to open. With the server down, or answered by a process that is not the installed server, it is the
-# startup page, without a token.
+# The address to open: the dashboard with the token when the installed server is up and listening; the token-free startup
+# page when nothing listens or the server is not up. While another process listens on the port it opens nothing: it
+# throws SessionInsights.AnotherListener.
 function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page) {
     $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
     # A -Page decides the route alone: a page outside the shared grammar gives the dashboard root.
     if ($Page) { $suffix = [string] (ConvertTo-DashboardRoute -Page $Page) }
     if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
+        if ((Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) -ceq 'Other') { throw 'SessionInsights.AnotherListener' }
         $fallback = "$StartingPageUri#port=$Port"
         if ($suffix -ceq 'changelog') { $fallback += '&path=changelog' }
         return $fallback
@@ -91,10 +93,18 @@ function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $
 # Opens the dashboard (or its changelog). The address goes from Get-LaunchUrl's return value straight into the process
 # API, never through a command parameter.
 function Open-Dashboard([string] $Path) {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri
-    $psi.UseShellExecute = $true
-    [void][System.Diagnostics.Process]::Start($psi)
+    try {
+        $psi = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri
+        $psi.UseShellExecute = $true
+        [void][System.Diagnostics.Process]::Start($psi)
+    } catch {
+        if ($_.FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') {
+            $notify.ShowBalloonTip(5000, 'Session Insights', "Dashboard not opened. Another program is using port $Port, or Session Insights cannot check which program it is. Close that program and try again.", [System.Windows.Forms.ToolTipIcon]::Warning)
+        } else {
+            throw
+        }
+    }
 }
 
 # One poll of the server for pending notification incidents (ADR-0022). It asks only the installed server, and only then

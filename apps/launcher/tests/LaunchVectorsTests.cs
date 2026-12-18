@@ -7,7 +7,7 @@ using Xunit;
 
 namespace SessionInsights.Open.Tests;
 
-// The rows of the shared vectors file, run through the C# rules, and the parity checks against the PowerShell launchers.
+// The rows of the shared vectors file, run through the C# rules, and the parity checks against the PowerShell launcher scripts.
 public sealed class LaunchVectorsTests
 {
     public static IEnumerable<object[]> AcceptedLinks => LauncherVectors.Accepted.Select(link => new object[] { link });

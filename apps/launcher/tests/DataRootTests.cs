@@ -36,7 +36,7 @@ public sealed class DataRootTests
     [InlineData("0123456789abcdefghijklmnopqrstuvwxyzABCDEFG", "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG")]
     [InlineData("0123456789abcdefghijklmnopqrstuvwxyzABCDEFG\r\n", "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG")]
     [InlineData("  0123456789abcdefghijklmnopqrstuvwxyzABCDEFG  ", "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG")]
-    [InlineData("-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-", "-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-")]
+    [InlineData("-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-", "-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-")]
     public void A_token_of_43_url_safe_characters_is_valid_after_trimming(string text, string expected)
     {
         DataRoot.ValidToken(text).ShouldBe(expected);

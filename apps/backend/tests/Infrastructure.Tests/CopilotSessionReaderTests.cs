@@ -512,6 +512,109 @@ public sealed class CopilotSessionReaderTests
         (session.AssistantTurns + session.SubagentAssistantTurns).ShouldBe(8, "every turn start outside the report turn is either main or subagent");
     }
 
+    [Theory]
+    [InlineData("denied-interactively-by-user", "human_response", "rejected")]
+    [InlineData("denied-no-approval-rule-and-could-not-request-from-user", "unattended_fallback", "denied")]
+    [InlineData("denied-interactively-by-user", "unattended_fallback", "denied")] // the 1.0.103 shape
+    public void Parse_keeps_the_denial_count_when_a_permission_event_records_the_refusal(string kind, string source, string errorCode)
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("permission.completed", Ts(2, 1), $$$"""{"requestId":"pr-1","toolCallId":"tc-1","result":{"kind":"{{{kind}}}"},"decisionSource":"{{{source}}}"}"""),
+            Json("tool.execution_complete", Ts(2, 2), $$$"""{"toolCallId":"tc-1","success":false,"error":{"code":"{{{errorCode}}}"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "powershell", 1)]);
+        session.ToolCallsFailed.ShouldBe(1);
+        session.Interruptions.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_a_permission_denial_whose_tool_call_never_finishes()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("permission.completed", Ts(2, 1), """{"requestId":"pr-1","toolCallId":"tc-1","result":{"kind":"denied-interactively-by-user"},"decisionSource":"human_response"}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.GuardTotal.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Parse_does_not_count_a_permission_cancelled_by_an_abort()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-2","toolName":"create"}"""),
+            Json("abort", Ts(2, 1), """{"reason":"user_initiated"}"""),
+            Json("permission.completed", Ts(2, 2), """{"requestId":"pr-2","toolCallId":"tc-2","result":{"kind":"cancelled","reason":"Session aborted"}}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.GuardTotal.ShouldBe(0);
+        session.Interruptions.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_never_reads_permission_requested()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("permission.requested", Ts(9), """{"requestId":"pr-1","permissionRequest":{"fullCommandText":"made-up command"}}"""));
+
+        Reader().Parse(group, Now)!.LastActivityAt.ShouldBe(DateTimeOffset.Parse(Ts(1)));
+    }
+
+    [Fact]
+    public void Parse_does_not_let_a_permission_event_move_the_session_times()
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("tool.execution_complete", Ts(2, 1), """{"toolCallId":"tc-1","success":false,"error":{"code":"denied"}}"""),
+            Json("permission.completed", Ts(9), """{"requestId":"pr-1","toolCallId":"tc-1","result":{"kind":"approved"},"decisionSource":"human_response"}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.LastActivityAt.ShouldBe(DateTimeOffset.Parse(Ts(2, 1)));
+        session.GuardTotal.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("approved")]
+    [InlineData("approved-for-location")] // synthetic (SDK-documented kind)
+    [InlineData("approved-read-only-for-session")] // synthetic (SDK-documented kind)
+    public void Parse_keeps_an_approved_permission_out_of_the_denial_count(string kind)
+    {
+        var group = Write(
+            NewId(),
+            Json("session.start", Ts(0), "{}"),
+            Json("user.message", Ts(1), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(2), """{"toolCallId":"tc-1","toolName":"powershell"}"""),
+            Json("permission.completed", Ts(2, 1), $$$"""{"requestId":"pr-1","toolCallId":"tc-1","result":{"kind":"{{{kind}}}"},"decisionSource":"human_response"}"""),
+            Json("tool.execution_complete", Ts(2, 2), """{"toolCallId":"tc-1","success":true}"""));
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.GuardTotal.ShouldBe(0);
+        session.ToolCallsFailed.ShouldBe(0);
+    }
+
     [Fact]
     public void Discover_ignores_non_guid_folders()
     {

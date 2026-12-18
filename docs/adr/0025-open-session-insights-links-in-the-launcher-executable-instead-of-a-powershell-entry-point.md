@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-18). Supersedes the click path and the launcher rules of [ADR-0022](0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md), as listed in its Solution, once the owner accepts this text in the #427 pull request; the rest of ADR-0022 stands.
+Accepted (2026-12-18). Supersedes the click path and the launcher rules of [ADR-0022](0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md), as listed in its Solution; the rest of ADR-0022 stands.
 
 ## Prologue (Summary)
 

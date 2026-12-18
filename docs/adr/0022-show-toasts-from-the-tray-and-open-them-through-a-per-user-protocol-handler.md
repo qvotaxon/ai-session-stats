@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-12). Supersedes [ADR-0016](0016-launchers-hand-the-api-token-to-the-dashboard.md).
+Superseded by ADR-0025 (2026-12-18). Only the parts listed in [ADR-0025](0025-open-session-insights-links-in-the-launcher-executable-instead-of-a-powershell-entry-point.md) are superseded; the rest stands, including that this ADR supersedes [ADR-0016](0016-launchers-hand-the-api-token-to-the-dashboard.md).
 
 ## Prologue (Summary)
 

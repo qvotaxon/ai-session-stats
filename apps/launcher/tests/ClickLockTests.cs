@@ -83,8 +83,18 @@ public sealed class ClickLockTests
         var holder = new ClickLock(name);
         OnNewThread(() => holder.TryAcquire()).ShouldBe(LockResult.Acquired);
 
+        // Thread.Join returns when the managed thread has ended, which can be a moment before Windows has torn the thread
+        // down and abandoned its mutex; until then the mutex still reads as held (Busy, which acquires nothing). Retry on
+        // Busy only, for a bounded time: the result must still be Abandoned.
         var next = new ClickLock(name);
-        next.TryAcquire().ShouldBe(LockResult.Abandoned);
+        var result = next.TryAcquire();
+        for (var attempt = 0; result == LockResult.Busy && attempt < 500; attempt++)
+        {
+            Thread.Sleep(10);
+            result = next.TryAcquire();
+        }
+
+        result.ShouldBe(LockResult.Abandoned);
         next.Release();
 
         var after = new ClickLock(name);

@@ -54,7 +54,11 @@ describe("app shell", () => {
     window.localStorage.clear();
     document.documentElement.classList.remove("dark");
     document.documentElement.removeAttribute("data-density");
-    vi.mocked(settingsApi.get).mockResolvedValue({ terminal: "cmd", terminals: [] });
+    vi.mocked(settingsApi.get).mockResolvedValue({
+      terminal: "cmd",
+      terminals: [],
+      notifications: { enabled: false, windowsState: "unknown" },
+    });
     list.mockReset();
     list.mockImplementation((query) =>
       Promise.resolve({

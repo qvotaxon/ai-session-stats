@@ -14,7 +14,11 @@ beforeAll(() => import("./ChangelogPage"), 30_000);
 
 describe("Changelog", () => {
   beforeEach(() => {
-    vi.mocked(settingsApi.get).mockResolvedValue({ terminal: "cmd", terminals: [] });
+    vi.mocked(settingsApi.get).mockResolvedValue({
+      terminal: "cmd",
+      terminals: [],
+      notifications: { enabled: false, windowsState: "unknown" },
+    });
   });
 
   it("renders bundled Markdown on a direct visit and links back to settings", async () => {
@@ -38,7 +42,7 @@ describe("Changelog", () => {
     vi.mocked(settingsApi.get).mockRejectedValue(new Error("Settings unavailable"));
     const user = userEvent.setup();
     const { router } = renderApp("/settings");
-    await screen.findByText("Settings unavailable");
+    await screen.findByText("Could not load the notification settings");
 
     await user.click(screen.getByRole("link", { name: "Changelog" }));
 

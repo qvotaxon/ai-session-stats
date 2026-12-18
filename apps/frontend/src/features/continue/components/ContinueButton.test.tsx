@@ -29,6 +29,7 @@ describe("ContinueButton", () => {
     settings.get.mockResolvedValue({
       terminal: "wt-pwsh",
       terminals: [{ id: "wt-pwsh", label: "Windows Terminal + PowerShell 7", available: true }],
+      notifications: { enabled: false, windowsState: "unknown" },
     });
   });
 
@@ -77,6 +78,7 @@ describe("ContinueButton", () => {
         { id: "wt-pwsh", label: "Windows Terminal + PowerShell 7", available: true },
         { id: "cmd", label: "Command Prompt", available: true },
       ],
+      notifications: { enabled: false, windowsState: "unknown" },
     });
     settings.setTerminal.mockImplementation(() => new Promise(() => {}));
     renderButton();

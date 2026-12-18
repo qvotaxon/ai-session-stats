@@ -31,6 +31,7 @@
     "src/theme-color-scheme.test.ts",
     "src/focus-ring-contrast.test.ts",
     "src/designSystemSource.test.ts",
+    "src/noSchemeLink.test.ts",
     "src/common/theme/themeInit.test.tsx"
   ]
 }

@@ -39,6 +39,7 @@ describe("SessionsPage", () => {
     vi.mocked(settingsApi.get).mockResolvedValue({
       terminal: "wt",
       terminals: [{ id: "wt", label: "Windows Terminal", available: true }],
+      notifications: { enabled: false, windowsState: "unknown" },
     });
     get.mockReset();
     get.mockImplementation((id) => Promise.resolve(makeDetail({ id, title: `${id} detail title` })));

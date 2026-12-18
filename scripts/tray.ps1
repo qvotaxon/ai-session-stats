@@ -5,7 +5,8 @@
 [CmdletBinding()]
 param(
     [int] $Port = 5180,
-    [string] $TaskName = 'SessionInsights'
+    [string] $TaskName = 'SessionInsights',
+    [switch] $ClearNotifications
 )
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -43,13 +44,44 @@ function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
     }
 }
 
-# The address to open. With the server down, or answered by a process that is not the installed server, it is the
-# startup page, without a token.
-function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri) {
+# The dashboard route for a page name, or $null. The whole raw value must match the grammar: a closed list of names, or
+# session/<id> with <id> a GUID in canonical D form (hex in either case, as the server's session id rule accepts it).
+# Names are case-sensitive, nothing is decoded, and the route comes from fixed text, never from the value itself.
+function ConvertTo-DashboardRoute([string] $Page) {
+    if ($Page -cmatch '^(sessions|settings|changelog|session/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\z') {
+        if ($Page -ceq 'sessions') { return 'sessions' }
+        if ($Page -ceq 'settings') { return 'settings' }
+        if ($Page -ceq 'changelog') { return 'changelog' }
+        return 'sessions/' + $Page.Substring(8)
+    }
+    return $null
+}
+
+# None when nothing listens on 127.0.0.1:<Port>, Installed when only the installed server does, Other otherwise.
+# Every failed lookup is Other, never Installed.
+function Get-ListenerState([int] $Port, [string] $ServerExe) {
+    try {
+        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+    } catch {
+        if ($_.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) { return 'None' }
+        return 'Other'
+    }
+    if ($listeners.Count -eq 0) { return 'None' }
+    if (Test-InstalledServerListening -Port $Port -ServerExe $ServerExe) { return 'Installed' }
+    return 'Other'
+}
+
+# The address to open: the dashboard with the token when the installed server is up and listening; the token-free startup
+# page when nothing listens or the server is not up. While another process listens on the port it opens nothing: it
+# throws SessionInsights.AnotherListener.
+function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page) {
     $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
+    # A -Page decides the route alone: a page outside the shared grammar gives the dashboard root.
+    if ($Page) { $suffix = [string] (ConvertTo-DashboardRoute -Page $Page) }
     if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
+        if ((Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) -ceq 'Other') { throw 'SessionInsights.AnotherListener' }
         $fallback = "$StartingPageUri#port=$Port"
-        if ($suffix) { $fallback += '&path=changelog' }
+        if ($suffix -ceq 'changelog') { $fallback += '&path=changelog' }
         return $fallback
     }
     $url = "http://127.0.0.1:$Port/$suffix"
@@ -61,10 +93,469 @@ function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $
 # Opens the dashboard (or its changelog). The address goes from Get-LaunchUrl's return value straight into the process
 # API, never through a command parameter.
 function Open-Dashboard([string] $Path) {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri
-    $psi.UseShellExecute = $true
-    [void][System.Diagnostics.Process]::Start($psi)
+    try {
+        $psi = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri
+        $psi.UseShellExecute = $true
+        [void][System.Diagnostics.Process]::Start($psi)
+    } catch {
+        if ($_.FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') {
+            $notify.ShowBalloonTip(5000, 'Session Insights', "Dashboard not opened. Another program is using port $Port, or Session Insights cannot check which program it is. Close that program and try again.", [System.Windows.Forms.ToolTipIcon]::Warning)
+        } else {
+            throw
+        }
+    }
+}
+
+# One poll of the server for pending notification incidents (ADR-0022). It asks only the installed server, and only then
+# reads the token. The result is $null when it is unknown (another or no listener, no token, a status other than 200, a
+# malformed answer, any failure): the caller then removes and clears nothing. Otherwise it is the switch and the validated
+# incidents, and an incident with any invalid field is dropped. The token goes into the one request header and nowhere
+# else; no request, response or parsed value is logged, passed to a command, or returned except the validated incidents.
+function Invoke-NotificationPoll([int] $Port, [string] $ServerExe) {
+    if ((Get-ListenerState -Port $Port -ServerExe $ServerExe) -cne 'Installed') { return $null }
+    $token = Read-ApiToken
+    if (-not $token) { return $null }
+    $address = "http://127.0.0.1:$Port/api/v1/notifications/pending"
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        $handler = [System.Net.Http.HttpClientHandler]::new()
+        $handler.UseProxy = $false
+        $handler.AllowAutoRedirect = $false
+        $client = [System.Net.Http.HttpClient]::new($handler)
+        $client.Timeout = [TimeSpan]::FromSeconds(3)
+        $request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $address)
+        $response = $null
+        try {
+            $request.Headers.Add('X-Session-Insights-Token', $token)
+            $response = $client.SendAsync($request).Result
+            if ([int]$response.StatusCode -ne 200) { return $null }
+            $body = $response.Content.ReadAsStringAsync().Result
+        } finally {
+            $request.Dispose()
+            if ($null -ne $response) { $response.Dispose() }
+            $client.Dispose()
+        }
+        $parsed = ConvertFrom-Json -InputObject $body -ErrorAction Stop
+        if ($parsed -isnot [pscustomobject] -or $parsed.enabled -isnot [bool] -or $parsed.incidents -isnot [array]) { return $null }
+        $incidents = @()
+        foreach ($incident in $parsed.incidents) {
+            if ($incident -isnot [pscustomobject]) { continue }
+            if ($incident.id -isnot [string] -or $incident.id -cnotmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z') { continue }
+            if ($incident.kind -isnot [string] -or @('disk-watcher', 'session-waiting') -cnotcontains $incident.kind) { continue }
+            if ($incident.label -isnot [string] -or $incident.label.Length -gt 64 -or $incident.label -cmatch '\p{Cc}') { continue }
+            if ($incident.source -isnot [string] -or @('copilot', 'claude') -cnotcontains $incident.source) { continue }
+            $route = ConvertTo-DashboardRoute ([string]$incident.page)
+            if ($null -eq $route) { continue }
+            $incidents += [pscustomobject]@{ Id = $incident.id; Kind = $incident.kind; Label = $incident.label; Source = $incident.source; Page = [string]$incident.page }
+        }
+    } catch {
+        return $null
+    }
+    return [pscustomobject]@{ Enabled = [bool]$parsed.enabled; Incidents = $incidents }
+}
+
+# What the tick keeps of the poll: the session state its runspaces start from (built once), the poll in flight, and the
+# answer of the last poll that finished. The answer is $null when it is unknown; it is never an empty list.
+$script:pollSessionState = $null
+$script:notificationPoll = $null
+$script:notificationPollHandle = $null
+$script:pollOutcome = $null
+
+# The one place the poll's background PowerShell is created. Its runspace starts from a session state that holds exactly
+# the functions Invoke-NotificationPoll reaches, each copied from its single definition above, so no second copy of any of
+# them exists and the poll reads the token itself: nothing about the request is passed in, only the port and the server
+# path. The session state is built on the first call and reused for every later poll.
+function New-PollPowerShell([int] $Port, [string] $ServerExe) {
+    if ($null -eq $script:pollSessionState) {
+        $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+        $definitions = [ordered]@{
+            'Invoke-NotificationPoll' = ${function:Invoke-NotificationPoll}
+            'Get-ListenerState' = ${function:Get-ListenerState}
+            'Test-InstalledServerListening' = ${function:Test-InstalledServerListening}
+            'Read-ApiToken' = ${function:Read-ApiToken}
+            'ConvertTo-DashboardRoute' = ${function:ConvertTo-DashboardRoute}
+        }
+        foreach ($definition in $definitions.GetEnumerator()) {
+            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($definition.Key, $definition.Value.ToString()))
+        }
+        # The runspace stops on an error, so a missing function ends the poll as unknown before anything is sent.
+        $state.Variables.Add([System.Management.Automation.Runspaces.SessionStateVariableEntry]::new('ErrorActionPreference', 'Stop', $null))
+        $script:pollSessionState = $state
+    }
+    return [powershell]::Create($script:pollSessionState).AddCommand('Invoke-NotificationPoll').AddParameter('Port', $Port).AddParameter('ServerExe', $ServerExe)
+}
+
+# Starts a poll in the background unless one is still running, so polls never overlap and the UI thread never waits.
+# True when a poll was started.
+function Start-NotificationPoll([int] $Port, [string] $ServerExe) {
+    if ($script:notificationPoll) { return $false }
+    try {
+        $script:notificationPoll = New-PollPowerShell -Port $Port -ServerExe $ServerExe
+        $script:notificationPollHandle = $script:notificationPoll.BeginInvoke()
+    } catch {
+        if ($script:notificationPoll) { $script:notificationPoll.Dispose() }
+        $script:notificationPoll = $null
+        $script:notificationPollHandle = $null
+        return $false
+    }
+    return $true
+}
+
+# Takes the poll once it has finished: frees it and stores its answer. Anything but one well-formed result, from a runspace
+# that reported no error, is unknown and stores $null, so nothing that follows may remove or clear a thing on it.
+function Complete-NotificationPoll {
+    if (-not $script:notificationPoll -or -not $script:notificationPollHandle.IsCompleted) { return }
+    $pollOutput = $null
+    $hadErrors = $true
+    try {
+        $pollOutput = $script:notificationPoll.EndInvoke($script:notificationPollHandle)
+        $hadErrors = $script:notificationPoll.HadErrors
+    } catch {
+        $hadErrors = $true
+    }
+    $script:notificationPoll.Dispose()
+    $script:notificationPoll = $null
+    $script:notificationPollHandle = $null
+    $script:pollOutcome = $null
+    $items = @($pollOutput)
+    if ($hadErrors -or $items.Count -ne 1) { return }
+    $answer = $items[0]
+    if ($answer -is [pscustomobject] -and $answer.Enabled -is [bool] -and $answer.Incidents -is [array]) { $script:pollOutcome = $answer }
+}
+
+# --- Toast pieces (ADR-0022). The Windows Runtime calls that show, remove and clear a toast sit in small named functions
+# below (Invoke-ToastShow, Invoke-ToastRemove, Invoke-ToastClear); the decisions around them are plain functions. Nothing
+# below touches the token. ---
+
+# The application id Windows knows this app's Start menu shortcut by; Setup gives the shortcut the same id.
+$script:toastAumid = 'SessionInsights.Desktop'
+
+# What the tick keeps of the toasts: the Tag and Group of every toast this tray run showed for an incident that is still
+# listed, and the switch as the last successful poll reported it ($null until one did). Nothing is stored on disk: after a
+# restart a still-open incident is shown again, and the new toast replaces the old one by its Tag.
+$script:toastShown = @{}
+$script:toastLastEnabled = $null
+
+# What the tick keeps of the status file: the state last attempted and when. A state is written when it changes and again
+# before the server stops trusting the file; a failed attempt waits for the same interval, so a locked file is not hit on
+# every tick.
+$script:statusLastState = $null
+$script:statusLastAttempt = [DateTime]::MinValue
+
+# The toast document for one validated incident of the poll, or $null when any field is outside what the poll accepts.
+# It is built node by node through the XML DOM, so no field is ever spliced into markup. The visible text is the project
+# label, the source's name and fixed text. The incident id, the kind and the page never appear in it: the page is only the
+# click link, built from the value the shared grammar accepted (the same grammar the launcher executable applies), so it
+# has no percent sign, quote, backslash, whitespace or leading dash.
+function New-ToastXml($Entry) {
+    if ($Entry -isnot [pscustomobject]) { return $null }
+    if ($Entry.Id -isnot [string] -or $Entry.Id -cnotmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z') { return $null }
+    if ($Entry.Kind -isnot [string] -or @('disk-watcher', 'session-waiting') -cnotcontains $Entry.Kind) { return $null }
+    if ($Entry.Label -isnot [string] -or $Entry.Label.Length -gt 64 -or $Entry.Label -cmatch '\p{Cc}') { return $null }
+    if ($Entry.Source -isnot [string]) { return $null }
+    $sourceName = $null
+    if ($Entry.Source -ceq 'copilot') { $sourceName = 'Copilot' }
+    if ($Entry.Source -ceq 'claude') { $sourceName = 'Claude' }
+    if ($null -eq $sourceName) { return $null }
+    if ($Entry.Page -isnot [string] -or $null -eq (ConvertTo-DashboardRoute -Page $Entry.Page)) { return $null }
+    $launch = 'session-insights:open?page=' + $Entry.Page
+    try {
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $document = [Windows.Data.Xml.Dom.XmlDocument]::new()
+        $toast = $document.CreateElement('toast')
+        $toast.SetAttribute('launch', $launch)
+        $toast.SetAttribute('activationType', 'protocol')
+        [void] $document.AppendChild($toast)
+        $visual = $document.CreateElement('visual')
+        [void] $toast.AppendChild($visual)
+        $binding = $document.CreateElement('binding')
+        $binding.SetAttribute('template', 'ToastGeneric')
+        [void] $visual.AppendChild($binding)
+        foreach ($line in @($Entry.Label, $sourceName, 'Open Session Insights to see why.')) {
+            $textElement = $document.CreateElement('text')
+            [void] $textElement.AppendChild($document.CreateTextNode($line))
+            [void] $binding.AppendChild($textElement)
+        }
+    } catch {
+        return $null
+    }
+    return $document
+}
+
+# The Tag and Group of the toast for one validated incident, or $null. The Tag is the first 16 hex characters of the
+# SHA-256 of the incident id, so a repeat replaces the earlier toast and the id itself is never shown; the Group is the
+# incident kind, a closed-list value.
+function Get-ToastIdentity($Entry) {
+    if ($Entry -isnot [pscustomobject]) { return $null }
+    if ($Entry.Id -isnot [string] -or $Entry.Id -cnotmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z') { return $null }
+    if ($Entry.Kind -isnot [string] -or @('disk-watcher', 'session-waiting') -cnotcontains $Entry.Kind) { return $null }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Entry.Id))
+    } finally {
+        $sha.Dispose()
+    }
+    $hex = ($digest | ForEach-Object { $_.ToString('x2') }) -join ''
+    return [pscustomobject]@{ Tag = $hex.Substring(0, 16); Group = $Entry.Kind }
+}
+
+# The per-user data folder, resolved the way the token file's folder is (the same variable, the same default).
+function Get-NotificationDataRoot {
+    $root = $env:SessionInsights__DataRoot
+    if (-not $root) { $root = Join-Path $env:LOCALAPPDATA 'SessionInsights' }
+    return $root
+}
+
+# The command of the per-user session-insights: scheme, or $null when the key or the value is missing. Read-only: the key
+# is opened with one argument, so not for writing.
+function Get-ProtocolCommandValue([string] $ClassesKey = 'Software\Classes') {
+    try {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($ClassesKey + '\session-insights\shell\open\command')
+        if ($null -eq $key) { return $null }
+        try { $commandValue = $key.GetValue('') } finally { $key.Close() }
+        if ($commandValue -is [string]) { return $commandValue }
+        return $null
+    } catch {
+        return $null
+    }
+}
+
+# True only when the scheme's command is exactly the launcher of this folder and the link: "<folder>\SessionInsights.Open.exe" "%1".
+# A missing key, another folder, another executable or any other shape is false. Read-only.
+function Test-NotificationRegistration([string] $AppFolder, [string] $ClassesKey = 'Software\Classes') {
+    if (-not $AppFolder) { return $false }
+    $registered = Get-ProtocolCommandValue -ClassesKey $ClassesKey
+    if ($registered -isnot [string]) { return $false }
+    $expected = '"' + (Join-Path $AppFolder 'SessionInsights.Open.exe') + '" "%1"'
+    return ($registered -ieq $expected)
+}
+
+# The wire name of a Windows notification setting (ToastNotifier.Setting), or Unknown for anything else.
+function ConvertTo-WindowsStateName($Setting) {
+    $settingName = if ($null -ne $Setting) { [string] $Setting } else { '' }
+    foreach ($known in 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest') {
+        if ($settingName -ceq $known) { return $known }
+    }
+    return 'Unknown'
+}
+
+# What Windows lets this app do with toasts: NotRegistered when the scheme registration of this folder is absent, else the
+# notifier's setting, else Unknown. The Windows Runtime types are the ones Windows PowerShell 5.1 loads by itself; any
+# failure, such as an AUMID Windows does not know yet, is Unknown. Read-only.
+function Get-WindowsNotificationState([string] $AppFolder, [string] $Aumid, [string] $ClassesKey = 'Software\Classes') {
+    try {
+        if (-not (Test-NotificationRegistration -AppFolder $AppFolder -ClassesKey $ClassesKey)) { return 'NotRegistered' }
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($Aumid)
+        return (ConvertTo-WindowsStateName $notifier.get_Setting())
+    } catch {
+        return 'Unknown'
+    }
+}
+
+# Writes notifications-state.json in the data folder: exactly {"windowsState":"<State>"} for a State from the closed list the
+# server's reader maps, nothing else. The content goes to a temp file in the same folder, then replaces the target in one
+# step, so a reader sees the old file or the new one, never a part. Replace is the call that works on Windows PowerShell 5.1
+# (Move has no overwrite flag on .NET Framework, so it only creates). True when the file was written; every failure is
+# false and silent: nothing is thrown, printed or logged, and the folder is never created.
+function Write-NotificationStateFile([string] $State, [string] $DataRoot) {
+    if (@('Unknown', 'Enabled', 'DisabledForApplication', 'DisabledForUser', 'DisabledByGroupPolicy', 'DisabledByManifest', 'NotRegistered') -cnotcontains $State) { return $false }
+    if (-not $DataRoot -or -not [System.IO.Directory]::Exists($DataRoot)) { return $false }
+    $target = Join-Path $DataRoot 'notifications-state.json'
+    $temp = Join-Path $DataRoot ('notifications-state.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [System.IO.File]::WriteAllText($temp, '{"windowsState":"' + $State + '"}', [System.Text.UTF8Encoding]::new($false))
+        if ([System.IO.File]::Exists($target)) {
+            [System.IO.File]::Replace($temp, $target, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($temp, $target)
+        }
+        return $true
+    } catch {
+        return $false
+    } finally {
+        try { if ([System.IO.File]::Exists($temp)) { [System.IO.File]::Delete($temp) } } catch { }
+    }
+}
+
+# True when the status file should be written now: the state changed, or the last attempt is 30 s old (the server trusts the
+# file for 60 s), or the clock went backwards.
+function Test-StatusWriteDue([string] $State, $LastState, [DateTime] $LastAttempt, [DateTime] $Now) {
+    if ($null -eq $LastState -or $State -cne $LastState) { return $true }
+    $age = ($Now - $LastAttempt).TotalSeconds
+    return ($age -ge 30 -or $age -lt 0)
+}
+
+# Writes the status file when it is due and remembers the attempt, so the tick can call it every time. Never throws.
+function Update-NotificationStatus([string] $State, [DateTime] $Now = [DateTime]::UtcNow) {
+    try {
+        if (-not (Test-StatusWriteDue -State $State -LastState $script:statusLastState -LastAttempt $script:statusLastAttempt -Now $Now)) { return }
+        $script:statusLastState = $State
+        $script:statusLastAttempt = $Now
+        [void] (Write-NotificationStateFile -State $State -DataRoot (Get-NotificationDataRoot))
+    } catch { }
+}
+
+# The Windows notification for a toast document, with the Tag and Group that make a repeat replace the earlier toast, and
+# expiring on reboot. $null when Windows will not take the document or the values. It shows nothing.
+function New-ToastNotification($Xml, [string] $Tag, [string] $Group) {
+    try {
+        $notification = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]::new($Xml)
+        $notification.Tag = $Tag
+        $notification.Group = $Group
+        $notification.ExpiresOnReboot = $true
+        return $notification
+    } catch {
+        return $null
+    }
+}
+
+# Shows one toast. True when Windows took it, false on any failure; it never throws and never logs.
+function Invoke-ToastShow($Xml, [string] $Tag, [string] $Group, [string] $Aumid) {
+    try {
+        $notification = New-ToastNotification -Xml $Xml -Tag $Tag -Group $Group
+        if ($null -eq $notification) { return $false }
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($Aumid).Show($notification)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Removes one toast of this application from the notification history by its Tag and Group. True when Windows accepted the
+# call, false on any failure; it never throws.
+function Invoke-ToastRemove([string] $Tag, [string] $Group, [string] $Aumid) {
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [Windows.UI.Notifications.ToastNotificationManager]::History.Remove($Tag, $Group, $Aumid)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Clears every toast of this application from the notification history. True when Windows accepted the call, false on any
+# failure; it never throws.
+function Invoke-ToastClear([string] $Aumid) {
+    try {
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($Aumid)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# What to do with the toasts for one poll answer, from the answer, the toasts this run showed (Tag to Group) and the switch
+# as the last successful poll reported it. Pure: it reads its arguments only. An unknown answer ($null or anything that is
+# not a switch with a list) plans nothing, so nothing is removed or cleared on it. With the switch on, an incident not yet
+# shown is shown, and a shown incident the answer no longer lists is removed. With the switch off nothing is shown, and the
+# toasts are cleared once, when the switch was last reported on.
+function Get-ToastPlan($Outcome, $Shown, $LastEnabled) {
+    $plan = [pscustomobject]@{ Show = @(); Remove = @(); Clear = $false }
+    if ($Outcome -isnot [pscustomobject] -or $Outcome.Enabled -isnot [bool] -or $Outcome.Incidents -isnot [array]) { return $plan }
+    if (-not $Outcome.Enabled) {
+        $plan.Clear = ($LastEnabled -is [bool] -and $LastEnabled)
+        return $plan
+    }
+    $listed = @{}
+    foreach ($entry in $Outcome.Incidents) {
+        $identity = Get-ToastIdentity $entry
+        if ($null -eq $identity -or $listed.ContainsKey($identity.Tag)) { continue }
+        $listed[$identity.Tag] = $identity.Group
+        if (-not $Shown.ContainsKey($identity.Tag)) {
+            $plan.Show += [pscustomobject]@{ Entry = $entry; Tag = $identity.Tag; Group = $identity.Group }
+        }
+    }
+    foreach ($shownTag in @($Shown.Keys)) {
+        if (-not $listed.ContainsKey($shownTag)) {
+            $plan.Remove += [pscustomobject]@{ Tag = $shownTag; Group = $Shown[$shownTag] }
+        }
+    }
+    return $plan
+}
+
+# Applies one poll answer to the toasts. Unknown ($null) or no registration changes nothing. Each Windows call is guarded on
+# its own, so a failure never reaches the tick and never stops the next call; a show or remove that failed is not counted as
+# done and is tried again with the next answer, and a failed clear is tried again while the switch stays off.
+function Update-Toasts($Outcome, [bool] $Registered) {
+    try {
+        if ($null -eq $Outcome -or -not $Registered) { return }
+        $plan = Get-ToastPlan -Outcome $Outcome -Shown $script:toastShown -LastEnabled $script:toastLastEnabled
+        $cleared = $true
+        if ($plan.Clear) {
+            $cleared = $false
+            try {
+                if ((Invoke-ToastClear -Aumid $script:toastAumid) -eq $true) {
+                    $cleared = $true
+                    $script:toastShown = @{}
+                }
+            } catch { }
+        }
+        foreach ($gone in @($plan.Remove)) {
+            try {
+                if ((Invoke-ToastRemove -Tag $gone.Tag -Group $gone.Group -Aumid $script:toastAumid) -eq $true) { $script:toastShown.Remove($gone.Tag) }
+            } catch { }
+        }
+        foreach ($next in @($plan.Show)) {
+            try {
+                $xml = New-ToastXml $next.Entry
+                if ($null -eq $xml) { continue }
+                if ((Invoke-ToastShow -Xml $xml -Tag $next.Tag -Group $next.Group -Aumid $script:toastAumid) -eq $true) { $script:toastShown[$next.Tag] = $next.Group }
+            } catch { }
+        }
+        if ($cleared -and $Outcome -is [pscustomobject] -and $Outcome.Enabled -is [bool]) { $script:toastLastEnabled = [bool]$Outcome.Enabled }
+    } catch { }
+}
+
+# The document of the test toast: fixed text and the settings page link, nothing from the server or from any incident.
+# Built node by node, like the incident document, so it has the same shape.
+function New-TestToastXml {
+    try {
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $document = [Windows.Data.Xml.Dom.XmlDocument]::new()
+        $toast = $document.CreateElement('toast')
+        $toast.SetAttribute('launch', 'session-insights:open?page=settings')
+        $toast.SetAttribute('activationType', 'protocol')
+        [void] $document.AppendChild($toast)
+        $visual = $document.CreateElement('visual')
+        [void] $toast.AppendChild($visual)
+        $binding = $document.CreateElement('binding')
+        $binding.SetAttribute('template', 'ToastGeneric')
+        [void] $visual.AppendChild($binding)
+        foreach ($line in @('Test notification', 'Session Insights', 'Click to open the notification settings.')) {
+            $textElement = $document.CreateElement('text')
+            [void] $textElement.AppendChild($document.CreateTextNode($line))
+            [void] $binding.AppendChild($textElement)
+        }
+    } catch {
+        return $null
+    }
+    return $document
+}
+
+# Shows the test toast. It never looks at the poll result or the switch, so it works with the switch off. Shown when Windows
+# took it, NotRegistered when the registration is absent (nothing is shown), Failed otherwise.
+function Invoke-TestNotification([bool] $Registered) {
+    try {
+        if (-not $Registered) { return 'NotRegistered' }
+        $xml = New-TestToastXml
+        if ($null -eq $xml) { return 'Failed' }
+        if ((Invoke-ToastShow -Xml $xml -Tag 'test-notification' -Group 'test' -Aumid $script:toastAumid) -eq $true) { return 'Shown' }
+        return 'Failed'
+    } catch {
+        return 'Failed'
+    }
+}
+
+# For the uninstaller: clears this application's toasts and ends, with no tray icon, no timer and no poll. It exits with 0
+# whatever Windows answered, so an uninstall never fails on it. The switch name is a permanent contract: an uninstaller of an
+# earlier version runs this script from the installed folder.
+if ($ClearNotifications) {
+    [void] (Invoke-ToastClear -Aumid $script:toastAumid)
+    exit 0
 }
 
 # The last release tag the tray told the user about. A public release tag, kept per user in the registry so a restart does
@@ -128,6 +619,7 @@ $menu.ShowItemToolTips = $true
 $open = $menu.Items.Add('Open dashboard')
 $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
 $changelog = $menu.Items.Add('Open changelog')
+$testNotification = $menu.Items.Add('Show a test notification')
 $restart = $menu.Items.Add('Restart server')
 $versionItem = $menu.Items.Add('Installed version: checking...')
 $versionItem.Enabled = $false
@@ -141,6 +633,14 @@ $notify.ContextMenuStrip = $menu
 $open.add_Click({ Open-Dashboard })
 $changelog.add_Click({ Open-Dashboard -Path 'changelog' })
 $notify.add_Click({ if ($_.Button -eq 'Left') { Open-Dashboard } })
+$testNotification.add_Click({
+    $outcome = Invoke-TestNotification -Registered (Test-NotificationRegistration -AppFolder $PSScriptRoot)
+    if ($outcome -ceq 'NotRegistered') {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Notifications are not set up for this installation. Run Setup again to turn them on.', [System.Windows.Forms.ToolTipIcon]::Warning)
+    } elseif ($outcome -cne 'Shown') {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Windows could not show the test notification.', [System.Windows.Forms.ToolTipIcon]::Error)
+    }
+})
 $restart.add_Click({
     $script:serverUp = $false
     $notify.Icon = $downIcon
@@ -311,6 +811,16 @@ $pollTimer.add_Tick({
             $notify.Icon = if ($up) { $upIcon } else { $downIcon }
             $notify.Text = if ($up) { 'Session Insights: running' } else { 'Session Insights: not running' }
         }
+        # A healthy probe starts the notification poll (it skips itself while one is running).
+        if ($up) { [void] (Start-NotificationPoll -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) }
+        # The status file for the dashboard: written when the state changed and again before the server stops trusting it.
+        Update-NotificationStatus -State (Get-WindowsNotificationState -AppFolder $PSScriptRoot -Aumid $script:toastAumid)
+    }
+    $pollWasRunning = [bool] $script:notificationPoll
+    Complete-NotificationPoll
+    # A poll that just finished: show, remove or clear toasts from its answer ($null, unknown, changes nothing).
+    if ($pollWasRunning -and -not $script:notificationPoll) {
+        Update-Toasts -Outcome $script:pollOutcome -Registered (Test-NotificationRegistration -AppFolder $PSScriptRoot)
     }
 
     if ($script:updateCheck -and $script:updateCheckHandle.IsCompleted) {
@@ -386,5 +896,6 @@ $timer.Dispose()
 $pollTimer.Dispose()
 $updateCheckTimer.Dispose()
 if ($script:probe) { $script:probe.Dispose() }
+if ($script:notificationPoll) { $script:notificationPoll.Dispose() }
 if ($script:updateCheck) { $script:updateCheck.Dispose() }
 $notify.Dispose()

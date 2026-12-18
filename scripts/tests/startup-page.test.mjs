@@ -50,14 +50,19 @@ function start(hash = "") {
   };
 }
 
+test("addresses the server by 127.0.0.1 and never by the name localhost", () => {
+  assert.doesNotMatch(html, /localhost/i);
+  assert.match(script, /http:\/\/127\.0\.0\.1:\$\{Number\(port\)\}/);
+});
+
 test("retries until the server responds, then opens the dashboard", () => {
   const page = start("#port=5180");
-  assert.match(page.images[0].src, /^http:\/\/localhost:5180\/startup-probe\.svg\?/);
+  assert.match(page.images[0].src, /^http:\/\/127\.0\.0\.1:5180\/startup-probe\.svg\?/);
   page.images[0].onerror();
   page.tick(1000);
   assert.equal(page.images.length, 2);
   page.images[1].onload();
-  assert.equal(page.redirected, "http://localhost:5180/");
+  assert.equal(page.redirected, "http://127.0.0.1:5180/");
 });
 
 test("retries a stalled probe and ignores its late response", () => {
@@ -67,7 +72,7 @@ test("retries a stalled probe and ignores its late response", () => {
   assert.equal(page.redirected, undefined);
   page.tick(1000);
   page.images[1].onload();
-  assert.equal(page.redirected, "http://localhost:1234/changelog");
+  assert.equal(page.redirected, "http://127.0.0.1:1234/changelog");
 });
 
 test("explains a long wait and rejects invalid ports", () => {

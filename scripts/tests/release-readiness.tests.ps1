@@ -242,6 +242,15 @@ $pollCall = $trayAst.Find({
 }, $true)
 if (-not $pollCall) { throw 'Tray result handler not found.' }
 $poll = $pollCall.Arguments[0].ScriptBlock.GetScriptBlock()
+# The handler also takes a finished notification poll. With none in flight the tray's own function does nothing, so this
+# test, which is about the update check, runs it as it is.
+$completeFunction = $trayAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Complete-NotificationPoll'
+}, $true)
+if (-not $completeFunction) { throw 'Tray notification poll function not found.' }
+. ([scriptblock]::Create($completeFunction.Extent.Text))
+$script:notificationPoll = $null
 $script:probe = $null
 $script:versionItem = [pscustomobject]@{ Text = 'Installed version: checking...' }
 $script:updateAvailable = [pscustomobject]@{ Text = 'Update to v1.0.4'; Visible = $true }

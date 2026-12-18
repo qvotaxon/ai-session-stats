@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { AppVersionRow } from "@/features/app-update/AppVersionRow";
 import { KeyboardCard } from "@/features/settings/components/KeyboardCard";
+import { NotificationsCard } from "@/features/settings/components/NotificationsCard";
 import { ProtectionCard } from "@/features/settings/components/ProtectionCard";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
 import { TerminalCard } from "@/features/settings/components/TerminalCard";
@@ -13,6 +14,7 @@ const SettingsPage = () => (
     <PageHeader title="Settings" description="How the app is set up on this machine. A change saves at once." />
     <div className="grid max-w-3xl gap-3">
       <TerminalCard />
+      <NotificationsCard />
       <KeyboardCard />
       <ProtectionCard />
       <SettingsCard title="About and diagnostics">

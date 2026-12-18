@@ -14,7 +14,10 @@ $launcherPath = Join-Path $scriptsRoot 'start-session-insights.ps1'
 
 $script:failures = New-Object System.Collections.Generic.List[string]
 
+$script:assertionCount = 0
+
 function Assert-That([bool] $Condition, [string] $Message) {
+    $script:assertionCount++
     if (-not $Condition) {
         $script:failures.Add($Message)
         Write-Host "FAIL: $Message"
@@ -90,7 +93,12 @@ function Find-Assignments($Ast, [string] $LeftText) {
 
 # Checks the one way a launcher opens the dashboard: the URL goes from Get-LaunchUrl's return value straight into
 # ProcessStartInfo.FileName and the process API starts it. No command ever receives the URL as a parameter value.
-function Test-Opener([string] $File, $Ast) {
+#
+# $Exempt is the one function whose body leaves the file-wide sink checks (R-b): only tray.ps1 passes it, and only
+# Invoke-NotificationPoll. Copies are still followed through the whole file, so the names the poll's token chain uses stay
+# token copies everywhere else; the body itself is checked by Test-PollBody.
+function Test-Opener([string] $File, $Ast, $Exempt = $null) {
+    $inExempt = { param($node) $null -ne $Exempt -and (Test-Inside $node $Exempt) }
     $creations = Find-Assignments $Ast '$psi'
     $fileNames = Find-Assignments $Ast '$psi.FileName'
     $shell = Find-Assignments $Ast '$psi.UseShellExecute'
@@ -149,7 +157,13 @@ function Test-Opener([string] $File, $Ast) {
             }
         }
     } while ($forbidden.Count -gt $before)
-    $commands = Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.CommandAst] }
+    if ($null -ne $Exempt) {
+        # With the poll in the file, the set of token copies is exactly the five source names and the eight chain names.
+        # A ninth name that touches the chain would become a token copy file-wide, and must be seen here.
+        $expectedCopies = @('url', 'fallback', 'token', 'psi', 'matches', 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route')
+        Assert-That ((@($forbidden | Sort-Object) -join ',') -ceq (@($expectedCopies | Sort-Object) -join ',')) "$File has exactly the thirteen reserved token-copy names"
+    }
+    $commands = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.CommandAst] } | Where-Object { -not (& $inExempt $_) })
     $passed = @($commands | Where-Object {
             $command = $_
             $names = $forbidden
@@ -160,7 +174,7 @@ function Test-Opener([string] $File, $Ast) {
     Assert-That ($passed.Count -eq 0) "$File passes no URL, token or ProcessStartInfo to any command as a parameter value"
 
     # A value piped into a command binds a parameter just as an argument does: nothing before a command in a pipeline may be a source.
-    $piped = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.PipelineElements.Count -gt 1 } | Where-Object {
+    $piped = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.PipelineElements.Count -gt 1 } | Where-Object { -not (& $inExempt $_) } | Where-Object {
             $elements = @($_.PipelineElements)
             $names = $forbidden
             $hit = $false
@@ -178,7 +192,7 @@ function Test-Opener([string] $File, $Ast) {
     # thought of (redirection, a bare statement, a method call, interpolation in another statement) fails too. Every
     # source (the URL values, FileName, the token, and every copy found above) must sit in one of the allowed positions.
     $sources = @(Find-Nodes $Ast { param($m) & $isSource $m $forbidden })
-    $misplaced = @($sources | Where-Object { -not (Test-AllowedSourcePosition $_) })
+    $misplaced = @($sources | Where-Object { -not (& $inExempt $_) -and -not (Test-AllowedSourcePosition $_) })
     Assert-That ($misplaced.Count -eq 0) "$File uses the URL, token and ProcessStartInfo only in the opener's FileName assignment and Process.Start call, in Get-LaunchUrl and in Read-ApiToken"
 }
 
@@ -233,6 +247,351 @@ function Test-AllowedSourcePosition($Source) {
     return $false
 }
 
+# --- Invoke-NotificationPoll: the checks that replace the file-wide value-flow checks for its body (S-c, S-e, S-g) ---
+# The poll sends the token as a request header, so the file-wide checks cannot hold inside it: the request, the client that
+# sends it and everything read from the response become token copies. These rules name the only places the token, the
+# request and any value downstream of them may appear in the body. The statements they compare against are the whole
+# contract; a change to the poll that needs another position changes this list in the same commit.
+$script:pollListenerCheck = 'if ((Get-ListenerState -Port $Port -ServerExe $ServerExe) -cne ''Installed'') { return $null }'
+$script:pollTokenRead = '$token = Read-ApiToken'
+$script:pollTokenGuard = 'if (-not $token) { return $null }'
+$script:pollHeaderAdd = '$request.Headers.Add(''X-Session-Insights-Token'', $token)'
+$script:pollSendCall = '$client.SendAsync($request)'
+$script:pollRouteStatement = '$route = ConvertTo-DashboardRoute ([string]$incident.page)'
+$script:pollParseStatement = '$parsed = ConvertFrom-Json -InputObject $body -ErrorAction Stop'
+$script:pollUnknownReturn = 'return $null'
+$script:pollResultReturn = 'return [pscustomobject]@{ Enabled = [bool]$parsed.enabled; Incidents = $incidents }'
+$script:pollCommandNames = @('Get-ListenerState', 'Read-ApiToken', 'Add-Type', 'ConvertFrom-Json', 'ConvertTo-DashboardRoute')
+$script:pollTypeNames = @('System.Net.Http.HttpClientHandler', 'System.Net.Http.HttpClient', 'System.Net.Http.HttpRequestMessage', 'System.Net.Http.HttpMethod', 'TimeSpan', 'int', 'string', 'bool', 'array', 'pscustomobject')
+
+# The node's text on one line, so a statement can be compared with its expected text whatever its layout.
+function Get-FlatText($Node) {
+    return ([regex]::Replace($Node.Extent.Text, '\s+', ' ')).Trim()
+}
+
+# A variable's name without its scope prefix, lower case, as the value-flow checks compare them.
+function Get-VariableKey($Node) {
+    return ($Node.VariablePath.UserPath -replace '^[A-Za-z]+:', '').ToLowerInvariant()
+}
+
+# True when the node is a statement of its own: one command or expression, alone in a statement list, without redirection.
+function Test-StatementLevel($Node) {
+    $language = 'System.Management.Automation.Language'
+    $expression = $Node.Parent
+    if ($expression -isnot [type] "$language.CommandExpressionAst" -or $expression.Redirections.Count -gt 0) { return $false }
+    $pipeline = $expression.Parent
+    if ($pipeline -isnot [type] "$language.PipelineAst" -or $pipeline.PipelineElements.Count -ne 1) { return $false }
+    return ($pipeline.Parent -is [type] "$language.StatementBlockAst") -or ($pipeline.Parent -is [type] "$language.NamedBlockAst")
+}
+
+# The variables that can hold the token or something derived from it: the seeds, and every variable assigned from, looped
+# over, or filled by a method call from one of them (the same copy rules as the file-wide check).
+function Get-TaintedNames($Root, [string[]] $Seeds) {
+    $language = 'System.Management.Automation.Language'
+    $names = @($Seeds)
+    $pairs = New-Object System.Collections.Generic.List[object]
+    foreach ($assignment in (Find-Nodes $Root { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] })) {
+        $pairs.Add(@($assignment.Right, $assignment.Left))
+    }
+    foreach ($loop in (Find-Nodes $Root { param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] })) {
+        $pairs.Add(@($loop.Condition, $loop.Variable))
+    }
+    foreach ($call in (Find-Nodes $Root { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Arguments.Count -gt 0 })) {
+        $pairs.Add(@($call.Arguments, $call.Expression))
+    }
+    do {
+        $before = $names.Count
+        foreach ($pair in $pairs) {
+            $known = $names
+            $copies = @(foreach ($from in @($pair[0])) { Find-Nodes $from { param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] -and $known -contains (Get-VariableKey $m) } })
+            if ($copies.Count -eq 0) { continue }
+            foreach ($target in @(Find-Nodes $pair[1] { param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] })) {
+                $key = Get-VariableKey $target
+                if ($names -notcontains $key) { $names += $key }
+            }
+        }
+    } while ($names.Count -gt $before)
+    return $names
+}
+
+function Test-PollBody($Function) {
+    $language = 'System.Management.Automation.Language'
+    $name = 'Invoke-NotificationPoll'
+    $body = $Function.Body
+    $statements = @($body.EndBlock.Statements)
+
+    # S-c: the listener check comes first and the function returns unknown unless the result is Installed; only then the token is read, once.
+    Assert-That ($statements.Count -ge 3) "$name has its opening statements"
+    if ($statements.Count -ge 3) {
+        Assert-That (($statements[0] -is [type] "$language.IfStatementAst") -and (Get-FlatText $statements[0]) -ceq $script:pollListenerCheck) "$name asks Get-ListenerState first and returns unknown unless the result is Installed"
+        Assert-That ((Get-FlatText $statements[1]) -ceq $script:pollTokenRead) "$name reads the token second, right after the listener check"
+        Assert-That (($statements[2] -is [type] "$language.IfStatementAst") -and (Get-FlatText $statements[2]) -ceq $script:pollTokenGuard) "$name returns unknown when there is no token"
+    }
+    $listenerCalls = Find-Commands $body @('Get-ListenerState')
+    $readCalls = Find-Commands $body @('Read-ApiToken')
+    Assert-That ($listenerCalls.Count -eq 1 -and $readCalls.Count -eq 1 -and $listenerCalls[0].Extent.EndOffset -le $readCalls[0].Extent.StartOffset) "$name calls Get-ListenerState once and Read-ApiToken once, the listener check first"
+    $installedLiterals = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq 'Installed' })
+    Assert-That ($installedLiterals.Count -eq 1) "$name compares the listener result with Installed once"
+
+    # S-g, the token: three places, and no other.
+    $tokenNodes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (Get-VariableKey $n) -ceq 'token' })
+    $headerAdds = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (Get-FlatText $n) -ceq $script:pollHeaderAdd })
+    $tokenReads = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n) -ceq $script:pollTokenRead })
+    $tokenGuards = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n) -ceq $script:pollTokenGuard })
+    $tokenPlaces = @($tokenReads + $tokenGuards + $headerAdds)
+    $tokenPerPlace = @($tokenPlaces | ForEach-Object { $place = $_; @($tokenNodes | Where-Object { Test-Inside $_ $place }).Count })
+    Assert-That ($tokenReads.Count -eq 1 -and $tokenGuards.Count -eq 1 -and $headerAdds.Count -eq 1 -and $tokenNodes.Count -eq 3 -and @($tokenPerPlace | Where-Object { $_ -ne 1 }).Count -eq 0) "$name uses the token only in its read, in the no-token check and in the one request header add"
+    Assert-That ($headerAdds.Count -eq 1 -and (Test-StatementLevel $headerAdds[0])) "$name adds the token header in a statement of its own"
+
+    # S-g, the request: its creation, that header add, the send and its disposal.
+    $requestNodes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (Get-VariableKey $n) -ceq 'request' })
+    $creations = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n.Left) -ceq '$request' -and (Get-FlatText $n.Right).StartsWith('[System.Net.Http.HttpRequestMessage]::new(') })
+    $sends = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (Get-FlatText $n) -ceq $script:pollSendCall })
+    $disposals = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and (Get-FlatText $n) -ceq '$request.Dispose()' })
+    $requestPlaces = @($creations + $headerAdds + $sends + $disposals)
+    $requestPerPlace = @($requestPlaces | ForEach-Object { $place = $_; @($requestNodes | Where-Object { Test-Inside $_ $place }).Count })
+    Assert-That ($creations.Count -eq 1 -and $sends.Count -eq 1 -and $disposals.Count -eq 1 -and $requestNodes.Count -eq 4 -and @($requestPerPlace | Where-Object { $_ -ne 1 }).Count -eq 0) "$name uses the request only in its creation, the header add, the send and its disposal"
+    Assert-That ($disposals.Count -eq 1 -and (Test-StatementLevel $disposals[0])) "$name disposes the request in a statement of its own"
+
+    # S-g, everything downstream: the chain is exactly the named one, and a value of it never reaches a command, a pipeline,
+    # a redirection, a string, a log or a return, except through the two named exceptions.
+    $tainted = @(Get-TaintedNames $body @('token'))
+    Assert-That ((@($tainted | Sort-Object) -join ',') -ceq 'body,client,incident,incidents,parsed,request,response,route,token') "$name keeps the token chain to the eight named variables and the token"
+    $isTainted = { param($m) $m -is [System.Management.Automation.Language.VariableExpressionAst] -and $tainted -contains (Get-VariableKey $m) }
+
+    $commands = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.CommandAst] })
+    $unexpected = @($commands | Where-Object { $script:pollCommandNames -cnotcontains $_.GetCommandName() })
+    Assert-That ($unexpected.Count -eq 0) "$name calls only Get-ListenerState, Read-ApiToken, Add-Type, ConvertFrom-Json and ConvertTo-DashboardRoute"
+    $leaking = @($commands | Where-Object {
+            $command = $_
+            $hits = @($command.CommandElements | Select-Object -Skip 1 | ForEach-Object { Find-Nodes $_ { param($m) & $isTainted $m } })
+            $statement = if ($command.Parent -is [type] "$language.PipelineAst" -and $command.Parent.PipelineElements.Count -eq 1) { $command.Parent.Parent } else { $null }
+            $named = $statement -is [type] "$language.AssignmentStatementAst" -and @($script:pollParseStatement, $script:pollRouteStatement) -ccontains (Get-FlatText $statement)
+            $hits.Count -gt 0 -and -not $named
+        })
+    Assert-That ($leaking.Count -eq 0) "$name passes no token, request or response value to a command, except ConvertFrom-Json on the body and ConvertTo-DashboardRoute on the page"
+    $parses = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n) -ceq $script:pollParseStatement })
+    $routes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (Get-FlatText $n) -ceq $script:pollRouteStatement })
+    Assert-That ($parses.Count -eq 1 -and $routes.Count -eq 1) "$name has the two named exceptions once each"
+
+    $pipes = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.PipelineElements.Count -gt 1 })
+    Assert-That ($pipes.Count -eq 0) "$name has no pipeline"
+    $redirections = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.FileRedirectionAst] -or $n -is [System.Management.Automation.Language.MergingRedirectionAst] })
+    Assert-That ($redirections.Count -eq 0) "$name has no redirection"
+    $strings = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] } | Where-Object {
+            @(Find-Nodes $_ { param($m) & $isTainted $m }).Count -gt 0
+        })
+    Assert-That ($strings.Count -eq 0) "$name expands no token, request or response value into a string"
+    $escapes = @(Find-Nodes $body {
+            param($n)
+            $n -is [System.Management.Automation.Language.ThrowStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] -or
+            $n -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -or $n -is [System.Management.Automation.Language.TrapStatementAst]
+        })
+    Assert-That ($escapes.Count -eq 0) "$name has no throw, exit, trap or script block"
+    $catches = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.CatchClauseAst] })
+    $badCatches = @($catches | Where-Object { (Get-FlatText $_.Body) -cne "{ $($script:pollUnknownReturn) }" })
+    Assert-That ($catches.Count -eq 1 -and $badCatches.Count -eq 0) "$name turns any failure into the unknown result and nothing else"
+
+    $returns = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] })
+    $badReturns = @($returns | Where-Object { @($script:pollUnknownReturn, $script:pollResultReturn) -cnotcontains (Get-FlatText $_) })
+    Assert-That ($returns.Count -gt 0 -and $badReturns.Count -eq 0) "$name returns only the unknown result or the parsed switch with the validated incidents"
+    Assert-That ($statements.Count -gt 0 -and (Get-FlatText $statements[$statements.Count - 1]) -ceq $script:pollResultReturn -and @($returns | Where-Object { (Get-FlatText $_) -ceq $script:pollResultReturn }).Count -eq 1) "$name returns the switch and the incidents once, as its last statement"
+
+    # The list inside an @(...) is a value, not a statement of the body: the statement that holds the @(...) is checked itself.
+    $bare = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and ($n.Parent -is [System.Management.Automation.Language.StatementBlockAst] -or $n.Parent -is [System.Management.Automation.Language.NamedBlockAst]) -and $n.Parent.Parent -isnot [System.Management.Automation.Language.ArrayExpressionAst] } | Where-Object {
+            @('Add-Type -AssemblyName System.Net.Http', $script:pollHeaderAdd, '$request.Dispose()', '$response.Dispose()', '$client.Dispose()') -cnotcontains (Get-FlatText $_)
+        })
+    Assert-That ($bare.Count -eq 0) "$name has no statement that writes a value to the output"
+
+    $badAssignments = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] } | Where-Object {
+            $carries = @(Find-Nodes $_.Right { param($m) & $isTainted $m }).Count -gt 0
+            $plain = $_.Left -is [type] "$language.VariableExpressionAst" -and -not $_.Left.Splatted -and $_.Left.VariablePath.IsUnqualified -and @('Equals', 'PlusEquals') -contains [string] $_.Operator
+            $carries -and -not $plain
+        })
+    Assert-That ($badAssignments.Count -eq 0) "$name stores a token, request or response value only in a plain local variable"
+    $allowedCalls = @($script:pollHeaderAdd, $script:pollSendCall, '$request.Dispose()', '$response.Dispose()', '$client.Dispose()', '$response.Content.ReadAsStringAsync()')
+    $badCalls = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] } | Where-Object {
+            $call = $_
+            $onTainted = @(Find-Nodes $call.Expression { param($m) & $isTainted $m }).Count -gt 0
+            # Arguments is $null, not empty, for a call without arguments.
+            $withTainted = $false
+            if ($call.Arguments) { $withTainted = @($call.Arguments | ForEach-Object { Find-Nodes $_ { param($m) & $isTainted $m } }).Count -gt 0 }
+            ($onTainted -or $withTainted) -and $allowedCalls -cnotcontains (Get-FlatText $call)
+        })
+    Assert-That ($badCalls.Count -eq 0) "$name calls a method on, or with, a token, request or response value only for the header add, the send, the content read and the disposals"
+
+    $reservedElsewhere = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and @('url', 'fallback', 'psi', 'matches') -contains (Get-VariableKey $n) })
+    Assert-That ($reservedElsewhere.Count -eq 0) "$name uses none of the names url, fallback, psi and matches (the address variable is not called url)"
+
+    # Validation of the answer: a field that is not a string of the right shape drops the incident (V24). Pinned here by
+    # shape; what the guards accept and refuse at run time is tested with the runspace in the next step.
+    $loops = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] })
+    Assert-That ($loops.Count -eq 1 -and $loops[0].Variable.VariablePath.UserPath -ceq 'incident' -and (Get-FlatText $loops[0].Condition) -ceq '$parsed.incidents') "$name loops once over the parsed incidents"
+    if ($loops.Count -eq 1) {
+        $loopStatements = @($loops[0].Body.Statements)
+        $guardFor = { param($field) @($loopStatements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses.Count -eq 1 -and $null -eq $_.ElseClause -and (Get-FlatText $_.Clauses[0].Item2) -ceq '{ continue }' -and (Get-FlatText $_.Clauses[0].Item1).StartsWith("`$incident.$field -isnot [string] -or ") }) }
+        $idGuard = @(& $guardFor 'id')
+        $kindGuard = @(& $guardFor 'kind')
+        $labelGuard = @(& $guardFor 'label')
+        $sourceGuard = @(& $guardFor 'source')
+        Assert-That ($idGuard.Count -eq 1 -and (Get-FlatText $idGuard[0].Clauses[0].Item1).Contains('-cnotmatch ''^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z''')) "$name drops an incident whose id is not a GUID in D form"
+        Assert-That ($kindGuard.Count -eq 1 -and (Get-FlatText $kindGuard[0].Clauses[0].Item1).Contains('@(''disk-watcher'', ''session-waiting'') -cnotcontains $incident.kind')) "$name drops an incident whose kind is not in the closed list"
+        Assert-That ($labelGuard.Count -eq 1 -and (Get-FlatText $labelGuard[0].Clauses[0].Item1).Contains('$incident.label.Length -gt 64') -and (Get-FlatText $labelGuard[0].Clauses[0].Item1).Contains('-cmatch ''\p{Cc}''')) "$name drops an incident whose label is over 64 characters or holds a control character"
+        Assert-That ($sourceGuard.Count -eq 1 -and (Get-FlatText $sourceGuard[0].Clauses[0].Item1).Contains('@(''copilot'', ''claude'') -cnotcontains $incident.source')) "$name drops an incident whose source is not in the closed list"
+        $routeIndex = -1
+        for ($i = 0; $i -lt $loopStatements.Count; $i++) { if ((Get-FlatText $loopStatements[$i]) -ceq $script:pollRouteStatement) { $routeIndex = $i } }
+        $lastGuard = ($idGuard + $kindGuard + $labelGuard + $sourceGuard | ForEach-Object { $loopStatements.IndexOf($_) } | Measure-Object -Maximum).Maximum
+        Assert-That ($routeIndex -gt $lastGuard -and $routeIndex + 3 -eq $loopStatements.Count -and (Get-FlatText $loopStatements[$routeIndex + 2]) -ceq '$incidents += [pscustomobject]@{ Id = $incident.id; Kind = $incident.kind; Label = $incident.label; Source = $incident.source; Page = [string]$incident.page }') "$name checks the page against the shared grammar after the field checks and adds the incident last, as the only add"
+        Assert-That ($routeIndex -ge 0 -and $routeIndex + 1 -lt $loopStatements.Count -and (Get-FlatText $loopStatements[$routeIndex + 1]) -ceq 'if ($null -eq $route) { continue }') "$name drops an incident whose page is not in the shared grammar"
+        Assert-That ((Get-FlatText $loopStatements[0]) -ceq 'if ($incident -isnot [pscustomobject]) { continue }') "$name drops an element that is not an object"
+    }
+    Assert-That ((@(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n).StartsWith('if ($parsed -isnot [pscustomobject] -or $parsed.enabled -isnot [bool] -or $parsed.incidents -isnot [array]) { return $null }') })).Count -eq 1) "$name treats an answer without a boolean switch and an incident array as unknown"
+
+    # S-e: the request goes through a handler that sets UseProxy to false, and no cmdlet or other client is used.
+    $proxyAssignments = @(Find-Assignments $body '$handler.UseProxy')
+    $handlerCreations = @(Find-Assignments $body '$handler' | Where-Object { (Get-FlatText $_.Right) -ceq '[System.Net.Http.HttpClientHandler]::new()' })
+    $clientNews = @(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.Expression.TypeName.FullName -ceq 'System.Net.Http.HttpClient' })
+    Assert-That ($proxyAssignments.Count -eq 1 -and (Get-FlatText $proxyAssignments[0].Right) -ceq '$false') "$name sets UseProxy to false on its handler"
+    Assert-That ($handlerCreations.Count -eq 1 -and $clientNews.Count -eq 1 -and (Get-FlatText $clientNews[0]) -ceq '[System.Net.Http.HttpClient]::new($handler)') "$name builds its one HttpClient from that handler"
+    if ($proxyAssignments.Count -eq 1 -and $handlerCreations.Count -eq 1 -and $clientNews.Count -eq 1) {
+        Assert-That ($handlerCreations[0].Extent.EndOffset -le $proxyAssignments[0].Extent.StartOffset -and $proxyAssignments[0].Extent.EndOffset -le $clientNews[0].Extent.StartOffset) "$name sets UseProxy after it creates the handler and before it creates the client"
+    }
+    $redirectAssignments = @(Find-Assignments $body '$handler.AllowAutoRedirect')
+    Assert-That ($redirectAssignments.Count -eq 1 -and (Get-FlatText $redirectAssignments[0].Right) -ceq '$false') "$name sets AllowAutoRedirect to false on its handler, so a redirect is never followed"
+    if ($redirectAssignments.Count -eq 1 -and $proxyAssignments.Count -eq 1 -and $clientNews.Count -eq 1) {
+        Assert-That ($proxyAssignments[0].Extent.EndOffset -le $redirectAssignments[0].Extent.StartOffset -and $redirectAssignments[0].Extent.EndOffset -le $clientNews[0].Extent.StartOffset) "$name sets AllowAutoRedirect after UseProxy and before it creates the client"
+    }
+    $web = @(Find-Commands $body @('Invoke-WebRequest', 'iwr', 'Invoke-RestMethod', 'irm', 'curl', 'wget', 'New-Object'))
+    Assert-That ($web.Count -eq 0) "$name uses no Invoke-WebRequest, Invoke-RestMethod or New-Object"
+    $typeNames = @(@(Find-Nodes $body { param($n) $n -is [System.Management.Automation.Language.TypeExpressionAst] -or $n -is [System.Management.Automation.Language.TypeConstraintAst] } | ForEach-Object { $_.TypeName.FullName }) | Sort-Object -Unique)
+    $otherTypes = @($typeNames | Where-Object { $script:pollTypeNames -cnotcontains $_ })
+    Assert-That ($otherTypes.Count -eq 0) "$name uses only the HttpClient types and the plain value types it needs"
+    $loadCalls = @(Find-Commands $body @('Add-Type'))
+    $assemblyArgument = if ($loadCalls.Count -eq 1) { Get-NamedArgument $loadCalls[0] 'AssemblyName' } else { $null }
+    Assert-That ($loadCalls.Count -eq 1 -and $assemblyArgument -and $assemblyArgument.Extent.Text -ceq 'System.Net.Http') "$name loads System.Net.Http with Add-Type -AssemblyName"
+    $timeouts = @(Find-Assignments $body '$client.Timeout')
+    Assert-That ($timeouts.Count -eq 1 -and (Get-FlatText $timeouts[0].Right) -ceq '[TimeSpan]::FromSeconds(3)') "$name gives its client a three second timeout"
+    $addresses = @(Find-Assignments $body '$address')
+    Assert-That ($addresses.Count -eq 1 -and (Get-FlatText $addresses[0].Right) -ceq '"http://127.0.0.1:$Port/api/v1/notifications/pending"') "$name builds its address from the loopback address and the port"
+    $localhostNames = @(Find-Nodes $body { param($n) ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and $n.Extent.Text -match 'localhost|\[::1\]' })
+    Assert-That ($localhostNames.Count -eq 0) "$name never addresses the loopback by name"
+}
+
+# --- New-PollPowerShell and the tick wiring (S-d) ---
+# The poll runs in a background runspace that starts from an InitialSessionState holding exactly the functions the poll
+# reaches, each copied from its single definition. Nothing about the request (token, address, response) is handed to the
+# runspace: the poll reads its own data. tray-poll.tests.ps1 runs the real thing; these checks pin the shape.
+$script:pollRunspaceFunctions = @('Invoke-NotificationPoll', 'Get-ListenerState', 'Test-InstalledServerListening', 'Read-ApiToken', 'ConvertTo-DashboardRoute')
+$script:pollReservedNames = @('url', 'fallback', 'token', 'psi', 'matches', 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route')
+
+# The functions defined in the file that the named function reaches by command name, itself included (transitive closure).
+function Get-FunctionClosure($Ast, [string] $Root) {
+    $defined = @{}
+    foreach ($definition in (Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] })) { $defined[$definition.Name] = $definition }
+    $seen = New-Object System.Collections.Generic.List[string]
+    $queue = New-Object System.Collections.Generic.Queue[string]
+    $queue.Enqueue($Root)
+    while ($queue.Count -gt 0) {
+        $current = $queue.Dequeue()
+        if ($seen -contains $current -or -not $defined.ContainsKey($current)) { continue }
+        $seen.Add($current)
+        foreach ($command in (Find-Nodes $defined[$current] { param($n) $n -is [System.Management.Automation.Language.CommandAst] })) {
+            $commandName = [string] $command.GetCommandName()
+            if ($commandName -and $defined.ContainsKey($commandName)) { $queue.Enqueue($commandName) }
+        }
+    }
+    return @($seen)
+}
+
+function Test-PollRunspace($Ast, $PollFunction) {
+    $language = 'System.Management.Automation.Language'
+    $creators = @(Find-Functions $Ast 'New-PollPowerShell')
+    Assert-That ($creators.Count -eq 1) 'tray.ps1 defines New-PollPowerShell exactly once'
+    if ($creators.Count -ne 1) { return }
+    $creator = $creators[0]
+    Assert-That ([object]::ReferenceEquals($creator.Parent.Parent, $Ast)) 'New-PollPowerShell is defined at script level in tray.ps1'
+
+    # The five names are the closure of the poll: a new helper the poll calls must be added to the runspace and to this list together.
+    $closure = @(Get-FunctionClosure $Ast 'Invoke-NotificationPoll')
+    Assert-That ((@($closure | Sort-Object) -join ',') -ceq (@($script:pollRunspaceFunctions | Sort-Object) -join ',')) 'the functions tray.ps1 defines that Invoke-NotificationPoll reaches are exactly the five the runspace holds'
+
+    # Exactly five definitions, each read from the single definition through ${function:<name>}, and only here.
+    $sources = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -clike 'function:*' })
+    $sourceNames = @($sources | ForEach-Object { $_.VariablePath.UserPath.Substring('function:'.Length) })
+    Assert-That ($sources.Count -eq 5 -and (@($sourceNames | Sort-Object) -join ',') -ceq (@($script:pollRunspaceFunctions | Sort-Object) -join ',')) 'New-PollPowerShell copies exactly the five functions, each through ${function:<name>}'
+    $copiedElsewhere = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -clike 'function:*' } | Where-Object { -not (Test-Inside $_ $creator) })
+    Assert-That ($copiedElsewhere.Count -eq 0) 'tray.ps1 reads a function definition through the function: drive only inside New-PollPowerShell'
+    $tables = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.HashtableAst] })
+    $tableOk = $tables.Count -eq 1 -and $tables[0].KeyValuePairs.Count -eq 5
+    if ($tableOk) {
+        foreach ($pair in $tables[0].KeyValuePairs) {
+            $valueText = Get-FlatText $pair.Item2
+            $keyText = $pair.Item1.Value
+            if ($valueText -cne ('${function:' + $keyText + '}')) { $tableOk = $false }
+        }
+    }
+    Assert-That $tableOk 'New-PollPowerShell pairs each of the five names with its own ${function:<name>}'
+
+    # One session state: built by CreateDefault, with one function entry type, kept in a script variable and built once.
+    $stateTypes = @(Find-Nodes $Ast { param($n) ($n -is [System.Management.Automation.Language.TypeExpressionAst] -or $n -is [System.Management.Automation.Language.TypeConstraintAst]) -and $n.TypeName.FullName -match 'InitialSessionState' })
+    $stateOutside = @($stateTypes | Where-Object { -not (Test-Inside $_ $creator) })
+    Assert-That ($stateTypes.Count -ge 1 -and $stateOutside.Count -eq 0) 'tray.ps1 names InitialSessionState only inside New-PollPowerShell'
+    $defaultCalls = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'CreateDefault' -and $n.Expression.TypeName.FullName -match 'InitialSessionState$' })
+    $entryNews = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'new' -and $n.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.Expression.TypeName.FullName -match 'SessionStateFunctionEntry$' })
+    Assert-That ($defaultCalls.Count -eq 1 -and $entryNews.Count -eq 1) 'New-PollPowerShell starts from CreateDefault and creates function entries in one place'
+    $stateAssignments = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:pollSessionState' })
+    $guarded = @($stateAssignments | Where-Object { $assignment = $_; @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n.Clauses[0].Item1) -ceq '$null -eq $script:pollSessionState' -and (Test-Inside $assignment $n.Clauses[0].Item2) }).Count -eq 1 })
+    Assert-That ($stateAssignments.Count -eq 2 -and $guarded.Count -eq 1) 'the session state is a script variable, set to $null once and built once inside New-PollPowerShell, then reused'
+
+    # The runspace stops on an error, so a missing function ends the poll as unknown before anything is sent: the session
+    # state carries one variable entry, ErrorActionPreference = Stop, added to its Variables.
+    $variableNews = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'new' -and $n.Expression -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.Expression.TypeName.FullName -match 'SessionStateVariableEntry$' })
+    $variableAdds = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$state.Variables' })
+    $stopEntry = $variableNews.Count -eq 1 -and $variableNews[0].Arguments.Count -ge 2 -and $variableNews[0].Arguments[0].Extent.Text -ceq "'ErrorActionPreference'" -and $variableNews[0].Arguments[1].Extent.Text -ceq "'Stop'"
+    Assert-That ($stopEntry -and $variableAdds.Count -eq 1 -and $variableAdds[0].Arguments.Count -eq 1 -and (Test-Inside $variableNews[0] $variableAdds[0])) 'the session state in New-PollPowerShell carries one variable entry, ErrorActionPreference = Stop, so the runspace stops on an error'
+
+    # What the runspace is given: the command, and two parameters that are not data of the request.
+    $created = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Value -ceq 'Create' -and $n.Expression.TypeName.FullName -match 'powershell$' })
+    Assert-That ($created.Count -eq 1 -and $created[0].Arguments.Count -eq 1 -and $created[0].Arguments[0].Extent.Text -ceq '$script:pollSessionState') 'New-PollPowerShell creates its one PowerShell from the shared session state'
+    $members = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] })
+    $argumentCalls = @($members | Where-Object { @('AddArgument', 'AddParameters', 'AddScript', 'AddStatement') -ccontains $_.Member.Value })
+    Assert-That ($argumentCalls.Count -eq 0) 'New-PollPowerShell passes the poll no argument list, script text or statement'
+    $commandCalls = @($members | Where-Object { $_.Member.Value -ceq 'AddCommand' })
+    Assert-That ($commandCalls.Count -eq 1 -and $commandCalls[0].Arguments.Count -eq 1 -and $commandCalls[0].Arguments[0].Extent.Text -ceq "'Invoke-NotificationPoll'") 'New-PollPowerShell adds exactly one command, Invoke-NotificationPoll'
+    $parameterCalls = @($members | Where-Object { $_.Member.Value -ceq 'AddParameter' })
+    $parameterTexts = @($parameterCalls | ForEach-Object { (Get-FlatText $_.Arguments[0]) + '=' + (Get-FlatText $_.Arguments[1]) })
+    Assert-That ($parameterCalls.Count -eq 2 -and @($parameterCalls | Where-Object { $_.Arguments.Count -ne 2 }).Count -eq 0 -and (@($parameterTexts | Sort-Object) -join ',') -ceq "'Port'=`$Port,'ServerExe'=`$ServerExe") 'New-PollPowerShell passes the poll only -Port and -ServerExe, taken from its own parameters'
+    $reservedInCreator = @(Find-Nodes $creator { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $script:pollReservedNames -contains (Get-VariableKey $n) })
+    Assert-That ($reservedInCreator.Count -eq 0) 'New-PollPowerShell uses none of the reserved token, request and response names'
+    $pollNames = @(Find-Nodes $Ast { param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Value -ceq 'Invoke-NotificationPoll' } | Where-Object { -not (Test-Inside $_ $creator) })
+    Assert-That ($pollNames.Count -eq 0 -and (Find-Commands $Ast @('Invoke-NotificationPoll')).Count -eq 0) 'only New-PollPowerShell names Invoke-NotificationPoll: the UI thread never runs the poll itself'
+
+    # The tick: one start, one place that takes the answer, and the poll starts only after a healthy probe.
+    $starters = @(Find-Functions $Ast 'Start-NotificationPoll')
+    $finishers = @(Find-Functions $Ast 'Complete-NotificationPoll')
+    Assert-That ($starters.Count -eq 1 -and $finishers.Count -eq 1) 'tray.ps1 defines Start-NotificationPoll and Complete-NotificationPoll once each'
+    $creatorCalls = @(Find-Commands $Ast @('New-PollPowerShell'))
+    Assert-That ($creatorCalls.Count -eq 1 -and $starters.Count -eq 1 -and (Test-Inside $creatorCalls[0] $starters[0])) 'New-PollPowerShell is called from Start-NotificationPoll only'
+    if ($starters.Count -eq 1) {
+        $first = @($starters[0].Body.EndBlock.Statements)[0]
+        Assert-That ($first -is [type] "$language.IfStatementAst" -and (Get-FlatText $first) -ceq 'if ($script:notificationPoll) { return $false }') 'Start-NotificationPoll skips the poll when one is still running'
+    }
+    $tick = Get-HandlerBlock $Ast '$pollTimer' 'add_Tick'
+    Assert-That ($null -ne $tick) 'the pollTimer has one Tick handler'
+    if ($null -ne $tick) {
+        $startCalls = @(Find-Commands $tick @('Start-NotificationPoll'))
+        $completeCalls = @(Find-Commands $tick @('Complete-NotificationPoll'))
+        Assert-That ($startCalls.Count -eq 1 -and $completeCalls.Count -eq 1) 'the Tick handler starts a poll once and takes a finished one once'
+        if ($startCalls.Count -eq 1) {
+            $startGuards = @(Find-Nodes $tick { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Get-FlatText $n.Clauses[0].Item1) -ceq '$up' -and (Test-Inside $startCalls[0] $n.Clauses[0].Item2) })
+            Assert-That ($startGuards.Count -ge 1) 'the Tick handler starts a poll only after a healthy probe'
+            $portArgument = Get-NamedArgument $startCalls[0] 'Port'
+            $exeArgument = Get-NamedArgument $startCalls[0] 'ServerExe'
+            Assert-That ($portArgument -and $portArgument.Extent.Text -ceq '$Port' -and $exeArgument -and $exeArgument.Extent.Text -ceq "(Join-Path `$PSScriptRoot 'SessionInsights.Web.exe')") 'the Tick handler polls its own port and checks the installed server path'
+        }
+    }
+}
+
 function Test-ScriptServerUpAssignment($Ast, [scriptblock] $Predicate) {
     $assignments = Find-Nodes $Ast {
         param($n)
@@ -270,14 +629,25 @@ function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
     [void] $script:ownerCalls.Add(@($Port, $ServerExe))
     return $script:ownerResult
 }
+# Stands in for Get-ListenerState the same way: the state a case asks for, and the calls it received.
+function Get-ListenerState([int] $Port, [string] $ServerExe) {
+    [void] $script:stateCalls.Add(@($Port, $ServerExe))
+    return $script:stateResult
+}
 '@
+$script:stateCalls = New-Object System.Collections.ArrayList
+$script:stateResult = 'None'
+# The launch outcomes of the builder for every combination of the two stubs and ServerUp (shared with the other launcher tests).
+$script:launcherGuardRows = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).launcherGuard)
 
 # Runs the URL builder copies in the calling function's own scope, so each case sees only its own text.
 function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $DataRoot) {
     . ([scriptblock]::Create((Use-AppRoot $FunctionText)))
     . ([scriptblock]::Create($script:ownerStubText))
     $script:ownerCalls.Clear()
+    $script:stateCalls.Clear()
     $script:ownerResult = $true
+    $script:stateResult = 'None'
     $tokenFile = Join-Path $DataRoot 'token'
     $starting = 'file:///C:/app/wwwroot/starting.html'
     $valid = New-TestToken
@@ -341,29 +711,217 @@ function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $
     Assert-That ($script:ownerCalls.Count -eq 1 -and $script:ownerCalls[0][0] -eq 4321 -and $script:ownerCalls[0][1] -ceq (Join-Path $script:appRoot 'SessionInsights.Web.exe')) "$Label up: the listener check gets the port and the installed server path"
     Assert-That ($checked.Count -eq 1 -and $checked[0] -ceq "http://127.0.0.1:4321/#token=$valid") "$Label up, listener is the installed server: dashboard with the token fragment"
 
+    # Another process holds the port: nothing is opened (the builder throws a fixed id, with no output).
     $script:ownerResult = $false
-    $foreign = @(Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting *>&1)
-    Assert-That ($foreign.Count -eq 1 -and $foreign[0] -ceq "$starting#port=5180") "$Label up, listener is not the installed server: starting page with the port only"
-    Assert-That (-not $foreign[0].Contains($valid)) "$Label up, listener is not the installed server: result does not contain the token"
-    $foreignChangelog = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -ServerUp $true -StartingPageUri $starting *>&1)
-    Assert-That ($foreignChangelog.Count -eq 1 -and $foreignChangelog[0] -ceq "$starting#port=5180&path=changelog") "$Label up, changelog, listener is not the installed server: starting page with port and path"
+    $script:stateResult = 'Other'
+    $foreign = @(try { Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting *>&1 } catch { $_ })
+    Assert-That ($foreign.Count -eq 1 -and $foreign[0] -is [System.Management.Automation.ErrorRecord] -and $foreign[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$Label up, another process listens on the port: opens nothing"
+    $foreignChangelog = @(try { Get-LaunchUrl -Port 5180 -Path 'changelog' -ServerUp $true -StartingPageUri $starting *>&1 } catch { $_ })
+    Assert-That ($foreignChangelog.Count -eq 1 -and $foreignChangelog[0] -is [System.Management.Automation.ErrorRecord] -and $foreignChangelog[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$Label up, changelog, another process listens on the port: opens nothing"
 
-    # The token file is not read at all when the listener is not the installed server.
+    # Nothing listens although the server was reported up: the startup page, without a token.
+    $script:stateResult = 'None'
+    $gone = @(Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($gone.Count -eq 1 -and $gone[0] -ceq "$starting#port=5180") "$Label up, nothing listens: starting page with the port only"
+    Assert-That (-not $gone[0].Contains($valid)) "$Label up, nothing listens: result does not contain the token"
+    $goneChangelog = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($goneChangelog.Count -eq 1 -and $goneChangelog[0] -ceq "$starting#port=5180&path=changelog") "$Label up, changelog, nothing listens: starting page with port and path"
+
+    # The token file is not read at all unless the check for the installed server passed.
     $script:tokenReads = 0
     & {
         function Read-ApiToken { $script:tokenReads++; return $null }
         $script:ownerResult = $false
+        $script:stateResult = 'Other'
+        try { [void] (Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting) } catch { $null = $_ }
+        $readsWhenOther = $script:tokenReads
+        $script:stateResult = 'Installed'
         [void] (Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting)
-        $readsWhenForeign = $script:tokenReads
+        $readsWhenChanged = $script:tokenReads
         $script:ownerResult = $true
         [void] (Get-LaunchUrl -Port 5180 -Path '' -ServerUp $true -StartingPageUri $starting)
-        Assert-That ($readsWhenForeign -eq 0) "$Label up, listener is not the installed server: the token file is not read"
+        Assert-That ($readsWhenOther -eq 0) "$Label up, another process listens on the port: the token file is not read"
+        Assert-That ($readsWhenChanged -eq 0) "$Label up, the listener changed after the check: the token file is not read"
         Assert-That ($script:tokenReads -eq 1) "$Label up, listener is the installed server: the token file is read once"
     }
-    $script:ownerResult = $true
 
-    foreach ($candidate in @($up[0], $changelog[0], $port[0], $down[0], $downChangelog[0])) {
+    # Every combination of ServerUp, the installed-server check and the listener state, from the shared vectors.
+    Assert-That ($script:launcherGuardRows.Count -eq 12) "$Label the shared vectors hold all 12 launch guard rows"
+    foreach ($row in $script:launcherGuardRows) {
+        $script:ownerResult = [bool] $row.installed
+        $script:stateResult = [string] $row.state
+        $script:ownerCalls.Clear()
+        $script:stateCalls.Clear()
+        $rowName = "$Label server up $($row.serverUp), installed check $($row.installed), state $($row.state)"
+        $result = @(try { Get-LaunchUrl -Port 5180 -Path '' -ServerUp ([bool] $row.serverUp) -StartingPageUri $starting *>&1 } catch { $_ })
+        if ($row.kind -ceq 'nothing') {
+            Assert-That ($result.Count -eq 1 -and $result[0] -is [System.Management.Automation.ErrorRecord] -and $result[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$rowName opens nothing"
+        } elseif ($row.kind -ceq 'startup') {
+            Assert-That ($result.Count -eq 1 -and $result[0] -ceq "$starting#port=5180") "$rowName opens the startup page"
+        } else {
+            Assert-That ($result.Count -eq 1 -and $result[0] -ceq "http://127.0.0.1:5180/#token=$valid") "$rowName opens the dashboard with the token"
+        }
+        $stateExpected = if ($row.kind -ceq 'dashboard') { 0 } else { 1 }
+        Assert-That ($script:stateCalls.Count -eq $stateExpected) "$rowName looks at the listener state $stateExpected time(s)"
+        if ($script:stateCalls.Count -eq 1) {
+            Assert-That ($script:stateCalls[0][0] -eq 5180 -and $script:stateCalls[0][1] -ceq (Join-Path $script:appRoot 'SessionInsights.Web.exe')) "$rowName asks about the port and the installed server path"
+        }
+    }
+    $script:ownerResult = $true
+    $script:stateResult = 'None'
+
+    # -Page: a page from the shared grammar gives its route, with the token fragment and no query.
+    $sessionId = '0a1b2c3d-4e5f-6789-abcd-ef0123456789'
+    $pageRoutes = [ordered]@{
+        'sessions'              = 'sessions'
+        'settings'              = 'settings'
+        'changelog'             = 'changelog'
+        "session/$sessionId"    = "sessions/$sessionId"
+    }
+    $pageUrls = @()
+    foreach ($pageName in $pageRoutes.Keys) {
+        $paged = @(Get-LaunchUrl -Port 5180 -Path '' -Page $pageName -ServerUp $true -StartingPageUri $starting *>&1)
+        $pageUrls += $paged[0]
+        Assert-That ($paged.Count -eq 1 -and $paged[0] -ceq "http://127.0.0.1:5180/$($pageRoutes[$pageName])#token=$valid") "$Label up, -Page ${pageName}: its route with the token fragment"
+    }
+    # An invalid -Page gives what -Path '' gives, even when -Path asks for something else.
+    $rootUrl = "http://127.0.0.1:5180/#token=$valid"
+    foreach ($badPage in @('Sessions', 'sessions/', 'x', 'sessions?a=b', "session/$sessionId/x", '%73essions', 'machine')) {
+        $badPaged = @(Get-LaunchUrl -Port 5180 -Path '' -Page $badPage -ServerUp $true -StartingPageUri $starting *>&1)
+        Assert-That ($badPaged.Count -eq 1 -and $badPaged[0] -ceq $rootUrl) "$Label up, invalid -Page ${badPage}: same as -Path ''"
+    }
+    $badPagedChangelog = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -Page 'Settings' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($badPagedChangelog.Count -eq 1 -and $badPagedChangelog[0] -ceq $rootUrl) "$Label up, invalid -Page with -Path changelog: same as -Path ''"
+    # An empty -Page leaves -Path as it was.
+    $emptyPaged = @(Get-LaunchUrl -Port 5180 -Path 'changelog' -Page '' -ServerUp $true -StartingPageUri $starting *>&1)
+    Assert-That ($emptyPaged.Count -eq 1 -and $emptyPaged[0] -ceq "http://127.0.0.1:5180/changelog#token=$valid") "$Label up, empty -Page: -Path decides"
+    # With the server down, a page never carries the token; only the changelog adds its path to the startup page.
+    $downSettings = @(Get-LaunchUrl -Port 5180 -Path '' -Page 'settings' -ServerUp $false -StartingPageUri $starting *>&1)
+    Assert-That ($downSettings.Count -eq 1 -and $downSettings[0] -ceq "$starting#port=5180") "$Label down, -Page settings: starting page with the port only"
+    $downPageChangelog = @(Get-LaunchUrl -Port 5180 -Path '' -Page 'changelog' -ServerUp $false -StartingPageUri $starting *>&1)
+    Assert-That ($downPageChangelog.Count -eq 1 -and $downPageChangelog[0] -ceq "$starting#port=5180&path=changelog") "$Label down, -Page changelog: starting page with port and path"
+
+    foreach ($candidate in (@($up[0], $changelog[0], $port[0], $down[0], $downChangelog[0], $downSettings[0]) + $pageUrls)) {
         Assert-That (-not $candidate.Contains('?')) "$Label no URL contains a query string"
+    }
+}
+
+# The page grammar: a closed list of names plus session/<GUID D>, matched against the whole raw value, case-sensitively.
+function Invoke-GrammarCases([string] $Label, [string] $FunctionText) {
+    . ([scriptblock]::Create((Use-AppRoot $FunctionText)))
+    $lower = '0a1b2c3d-4e5f-6789-abcd-ef0123456789'
+    $upper = $lower.ToUpperInvariant()
+    $mixed = '0A1b2C3d-4E5f-6789-aBcD-eF0123456789'
+    # Pairs, not a hashtable: hashtable keys ignore case, and the upper-case id must stay a separate case.
+    $allowed = @(
+        , @('sessions', 'sessions')
+        , @('settings', 'settings')
+        , @('changelog', 'changelog')
+        , @("session/$lower", "sessions/$lower")
+        , @("session/$upper", "sessions/$upper")
+        , @("session/$mixed", "sessions/$mixed")
+    )
+    foreach ($pair in $allowed) {
+        $route = @(ConvertTo-DashboardRoute -Page $pair[0] *>&1)
+        Assert-That ($route.Count -eq 1 -and $route[0] -is [string] -and $route[0] -ceq $pair[1]) "$Label grammar accepts $($pair[0]): one string, its route"
+    }
+
+    $arabicDigit = [string][char] 0x0661
+    $rejected = [ordered]@{
+        'a capitalised name'            = 'Sessions'
+        'an upper-case name'            = 'SESSIONS'
+        'a capitalised settings'        = 'Settings'
+        'a mixed-case changelog'        = 'ChangeLog'
+        'a capitalised session prefix'  = "Session/$lower"
+        'an upper-case session prefix'  = "SESSION/$lower"
+        'a percent-encoded name'        = '%73essions'
+        'a percent sign'                = 'sessions%00'
+        'a double quote'                = 'sessions"'
+        'a backslash'                   = 'sessions\x'
+        'a space'                       = 'sessions '
+        'a leading space'               = ' sessions'
+        'a tab'                         = "sessions`t"
+        'a newline'                     = "sessions`n"
+        'a carriage return'             = "sessions`r"
+        'a newline inside'              = "sess`nions"
+        'a trailing newline on a session' = "session/$lower`n"
+        'overlong'                      = ('a' * 5000)
+        'an overlong name'              = ('sessions' + ('s' * 300))
+        'dot dot'                       = '..'
+        'a parent path'                 = 'session/../settings'
+        'a question mark'               = 'sessions?x=1'
+        'a hash'                        = 'sessions#x'
+        'empty'                         = ''
+        'machine'                       = 'machine'
+        'braces'                        = '{sessions}'
+        'a braced id'                   = "session/{$lower}"
+        'a second slash'                = "session/$lower/x"
+        'a trailing slash'              = 'sessions/'
+        'a leading slash'               = '/sessions'
+        'a bare prefix'                 = 'session/'
+        'the prefix without a slash'    = "session$lower"
+        'an id without hyphens'         = 'session/0a1b2c3d4e5f6789abcdef0123456789'
+        'an id one character short'     = 'session/' + $lower.Substring(1)
+        'an id one character long'      = "session/${lower}0"
+        'a non-hex id'                  = 'session/0a1b2c3d-4e5f-6789-abcd-ef012345678g'
+        'an id with a Unicode digit'    = ('session/' + $arabicDigit + $lower.Substring(1))
+        'sessions with an id'           = "sessions/$lower"
+        'a name and a second page'      = 'sessions/settings'
+    }
+    foreach ($name in $rejected.Keys) {
+        $result = @(ConvertTo-DashboardRoute -Page $rejected[$name] *>&1)
+        Assert-That ($result.Count -eq 1 -and $null -eq $result[0]) "$Label grammar rejects $($name): one null output"
+    }
+    $nullResult = @(ConvertTo-DashboardRoute -Page $null *>&1)
+    Assert-That ($nullResult.Count -eq 1 -and $null -eq $nullResult[0]) "$Label grammar rejects a null page: one null output"
+}
+
+# Runs Get-ListenerState against stubbed Get-NetTCPConnection and Get-Process, in the calling function's own scope.
+function Invoke-ListenerStateCase([string] $FunctionText, [hashtable] $Case) {
+    . ([scriptblock]::Create($FunctionText))
+    $script:ownerCase = $Case
+    function Get-NetTCPConnection {
+        [CmdletBinding()]
+        param($LocalAddress, $LocalPort, $State)
+        if ($script:ownerCase.NetNotFound) {
+            $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.Exception]::new('no match'), 'CmdletizationQuery_NotFound_LocalPort', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null))
+        }
+        if ($script:ownerCase.NetThrows) { throw 'no connection' }
+        foreach ($listenerPid in $script:ownerCase.Pids) { [pscustomobject]@{ OwningProcess = $listenerPid } }
+    }
+    function Get-Process {
+        [CmdletBinding()]
+        param($Id)
+        if ($script:ownerCase.ProcessThrows -or -not $script:ownerCase.Paths.ContainsKey($Id)) { throw 'no process' }
+        [pscustomobject]@{ Path = $script:ownerCase.Paths[$Id] }
+    }
+    $result = @(Get-ListenerState -Port 4455 -ServerExe 'C:\app\SessionInsights.Web.exe' *>&1)
+    # The comma keeps a one-element result an array, so the caller can count what the function wrote.
+    return , $result
+}
+
+# The three-way result: None (nothing listens), Installed (only the installed server listens), Other (anything else,
+# including every failed lookup, so a failure never reads as Installed).
+function Invoke-ListenerStateCases([string] $Label, [string] $FunctionText) {
+    $ours = 'C:\app\SessionInsights.Web.exe'
+    $cases = [ordered]@{
+        'the installed server'                     = @{ Pids = @(100); Paths = @{ 100 = $ours }; Expected = 'Installed' }
+        'the installed server, other casing'       = @{ Pids = @(100); Paths = @{ 100 = 'c:\APP\sessioninsights.web.EXE' }; Expected = 'Installed' }
+        'another path'                             = @{ Pids = @(100); Paths = @{ 100 = 'C:\other\SessionInsights.Web.exe' }; Expected = 'Other' }
+        'a null path'                              = @{ Pids = @(100); Paths = @{ 100 = $null }; Expected = 'Other' }
+        'an empty path'                            = @{ Pids = @(100); Paths = @{ 100 = '' }; Expected = 'Other' }
+        'no listener (empty result)'               = @{ Pids = @(); Paths = @{}; Expected = 'None' }
+        'no listener (not found error)'            = @{ Pids = @(); Paths = @{}; NetNotFound = $true; Expected = 'None' }
+        'a failing connection lookup'              = @{ Pids = @(100); Paths = @{ 100 = $ours }; NetThrows = $true; Expected = 'Other' }
+        'a failing process lookup'                 = @{ Pids = @(100); Paths = @{ 100 = $ours }; ProcessThrows = $true; Expected = 'Other' }
+        'two listeners, the second is another'     = @{ Pids = @(100, 200); Paths = @{ 100 = $ours; 200 = 'C:\other\x.exe' }; Expected = 'Other' }
+        'two listeners, the first is another'      = @{ Pids = @(200, 100); Paths = @{ 100 = $ours; 200 = 'C:\other\x.exe' }; Expected = 'Other' }
+        'two listeners, both the installed server' = @{ Pids = @(100, 101); Paths = @{ 100 = $ours; 101 = $ours }; Expected = 'Installed' }
+    }
+    foreach ($caseName in $cases.Keys) {
+        $case = $cases[$caseName]
+        $outcome = Invoke-ListenerStateCase $FunctionText $case
+        Assert-That ($outcome.Count -eq 1 -and $outcome[0] -is [string] -and $outcome[0] -ceq $case.Expected) "$Label listener state, $($caseName): one string, $($case.Expected)"
     }
 }
 
@@ -444,7 +1002,9 @@ try {
     # --- Identity: exactly one definition of each shared function per file, and the copies are the same text ---
     $copies = @{ tray = ''; launcher = '' }
     $counts = @{ tray = 0; launcher = 0 }
-    foreach ($name in 'Read-ApiToken', 'Test-InstalledServerListening', 'Get-LaunchUrl') {
+    # The list is compared across the two files that carry the functions: the tray and the Start Menu launcher.
+    $sharedNames = @('Read-ApiToken', 'Test-InstalledServerListening', 'ConvertTo-DashboardRoute', 'Get-ListenerState', 'Get-LaunchUrl')
+    foreach ($name in $sharedNames) {
         $inTray = Find-Functions $trayAst $name
         $inLauncher = Find-Functions $launcherAst $name
         Assert-That ($inTray.Count -eq 1) "tray.ps1 defines $name exactly once"
@@ -460,9 +1020,14 @@ try {
 
     # --- URL builder, run against each copy ---
     foreach ($copy in 'tray', 'launcher') {
-        if ($counts[$copy] -eq 3) {
+        # The cases run only when every shared function was found once; a longer list must not skip them silently.
+        Assert-That ($counts[$copy] -eq $sharedNames.Count) "$copy has all $($sharedNames.Count) shared functions, so the builder and listener cases run"
+        if ($counts[$copy] -eq $sharedNames.Count) {
             $text = $copies[$copy]
+            $assertionsBefore = $script:assertionCount
             Invoke-BuilderCases $copy $text $dataRoot
+            Invoke-GrammarCases $copy $text
+            Invoke-ListenerStateCases $copy $text
 
             # The listener check, against stubbed lookups: only a listener that is the installed server passes.
             $ours = 'C:\app\SessionInsights.Web.exe'
@@ -508,6 +1073,20 @@ try {
             } finally {
                 $env:SessionInsights__DataRoot = $dataRoot
                 $env:LOCALAPPDATA = $savedLocalAppData
+            }
+
+            $ranCases = $script:assertionCount - $assertionsBefore
+            Write-Host "$copy cases ran: $ranCases assertions"
+            Assert-That ($ranCases -gt 0) "$copy builder, grammar and listener cases ran"
+        }
+
+        # No shared function names the automatic $Matches variable: it holds the token after a -cmatch, and the value-flow
+        # checks below treat it as a source.
+        foreach ($sharedName in $sharedNames) {
+            $sharedAst = if ($copy -ceq 'tray') { $trayAst } else { $launcherAst }
+            foreach ($definition in (Find-Functions $sharedAst $sharedName)) {
+                $matchRefs = @(Find-Nodes $definition { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'Matches' })
+                Assert-That ($matchRefs.Count -eq 0) "$copy $sharedName does not reference `$Matches"
             }
         }
     }
@@ -571,6 +1150,28 @@ try {
     }
     Assert-That ($changelogCalls -eq 1) 'exactly one tray.ps1 Open-Dashboard call passes -Path changelog'
 
+    # The opener catches the nothing-to-open case by its exact id, shows the fixed balloon text and rethrows anything else.
+    if ($openers.Count -eq 1 -and $trayUrlCalls.Count -eq 1) {
+        $openerTries = @(Find-Nodes $openers[0] { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] })
+        Assert-That ($openerTries.Count -eq 1 -and $openerTries[0].CatchClauses.Count -eq 1 -and $null -eq $openerTries[0].Finally) 'tray.ps1 Open-Dashboard has one try with one catch'
+        if ($openerTries.Count -eq 1 -and $openerTries[0].CatchClauses.Count -eq 1) {
+            $openerTry = $openerTries[0]
+            $openerCatch = $openerTry.CatchClauses[0]
+            Assert-That ((Test-Inside $trayUrlCalls[0] $openerTry.Body) -and @(Find-ProcessStarts $openers[0] | Where-Object { Test-Inside $_ $openerTry.Body }).Count -eq 1) 'tray.ps1 Open-Dashboard runs the address lookup and the one process start inside the try'
+            $idIfs = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -ceq ''SessionInsights.AnotherListener''' })
+            Assert-That ($idIfs.Count -eq 1 -and $idIfs[0].Clauses.Count -eq 1 -and $null -ne $idIfs[0].ElseClause -and $idIfs[0].ElseClause.Statements.Count -eq 1 -and $idIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'tray.ps1 Open-Dashboard catches SessionInsights.AnotherListener by its exact id and rethrows any other error'
+            $balloons = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'ShowBalloonTip' })
+            Assert-That ($balloons.Count -eq 1 -and $balloons[0].Arguments.Count -eq 4 -and $balloons[0].Arguments[1].Extent.Text -ceq '''Session Insights''') 'tray.ps1 Open-Dashboard shows one balloon titled Session Insights when nothing is opened'
+            if ($balloons.Count -eq 1 -and $balloons[0].Arguments.Count -eq 4) {
+                $balloonText = $balloons[0].Arguments[2]
+                $balloonTemplate = 'Dashboard not opened. Another program is using port $Port, or Session Insights cannot check which program it is. Close that program and try again.'
+                Assert-That ($balloonText -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $balloonText.Value -ceq $balloonTemplate -and $balloonText.NestedExpressions.Count -eq 1 -and $balloonText.NestedExpressions[0].Extent.Text -ceq '$Port') 'tray.ps1 Open-Dashboard balloon text is the fixed template and its only variable is $Port'
+            }
+            $catchSources = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and @('psi', 'url', 'token', 'fallback') -contains $n.VariablePath.UserPath.ToLowerInvariant() })
+            Assert-That ($catchSources.Count -eq 0) 'tray.ps1 Open-Dashboard catch refers to no address or token'
+        }
+    }
+
     $scriptLevel = Test-ScriptServerUpAssignment $trayAst {
         param($a)
         $a.Right.Extent.Text -ceq '$false' -and
@@ -609,6 +1210,20 @@ try {
     $launcherProcessStarts = Find-ProcessStarts $launcherAst
     Assert-That ($detachedStarts.Count -eq 1) 'the one launcher Start-Process starts the -Detached instance'
     Assert-That ($launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) 'the launcher has one Get-LaunchUrl call and one Process.Start call'
+
+    # The launcher body catches the nothing-to-open case by its exact id, silently, and rethrows anything else.
+    if ($launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) {
+        $launcherTries = @(Find-Nodes $launcherAst { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and (Test-Inside $launcherUrlCalls[0] $n.Body) })
+        Assert-That ($launcherTries.Count -eq 1 -and $launcherTries[0].CatchClauses.Count -eq 1 -and $null -eq $launcherTries[0].Finally) 'start-session-insights.ps1 runs the address lookup inside one try with one catch'
+        if ($launcherTries.Count -eq 1 -and $launcherTries[0].CatchClauses.Count -eq 1) {
+            $launcherCatch = $launcherTries[0].CatchClauses[0]
+            Assert-That (Test-Inside $launcherProcessStarts[0] $launcherTries[0].Body) 'start-session-insights.ps1 starts the process inside the same try'
+            $launcherIdIfs = @(Find-Nodes $launcherCatch.Body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -ceq ''SessionInsights.AnotherListener''' })
+            Assert-That ($launcherIdIfs.Count -eq 1 -and $null -ne $launcherIdIfs[0].ElseClause -and $launcherIdIfs[0].ElseClause.Statements.Count -eq 1 -and $launcherIdIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'start-session-insights.ps1 catches SessionInsights.AnotherListener by its exact id and rethrows any other error'
+            $launcherCatchOutput = @(Find-Nodes $launcherCatch.Body { param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] })
+            Assert-That ($launcherCatchOutput.Count -eq 0) 'start-session-insights.ps1 shows and runs nothing when it catches SessionInsights.AnotherListener'
+        }
+    }
 
     if ($detachedStarts.Count -eq 1) {
         $restartText = $detachedStarts[0].Extent.Text
@@ -692,8 +1307,10 @@ try {
     Assert-That ($waitParam.Count -eq 1 -and $waitParam[0].DefaultValue -and $waitParam[0].DefaultValue.Extent.Text -eq '180') 'start-session-insights.ps1 has -WaitSeconds with default 180'
 
     # --- Both scripts: where fragments are built, and no other way to open a URL ---
+    $pollFunctions = @(Find-Functions $trayAst 'Invoke-NotificationPoll')
     $bannedCommands = @('Invoke-Item', 'ii', 'start', 'saps', 'explorer', 'explorer.exe')
-    foreach ($pair in @(@('tray.ps1', $trayAst), @('start-session-insights.ps1', $launcherAst))) {
+    $checkedFiles = @(@('tray.ps1', $trayAst), @('start-session-insights.ps1', $launcherAst))
+    foreach ($pair in $checkedFiles) {
         $file = $pair[0]
         $ast = $pair[1]
         $builder = Find-Functions $ast 'Get-LaunchUrl'
@@ -707,7 +1324,14 @@ try {
 
         # The token file is read in exactly one place, and that place is inside Get-LaunchUrl (after the listener check, see below).
         $allReads = Find-Commands $ast @('Read-ApiToken')
-        Assert-That ($allReads.Count -eq 1 -and $builder.Count -eq 1 -and (Test-Inside $allReads[0] $builder[0])) "$file calls Read-ApiToken exactly once, inside Get-LaunchUrl"
+        if ($file -ceq 'tray.ps1') {
+            # R-a: the tray reads the token once to open a page and once per poll, and nowhere else.
+            $readsInBuilder = @($allReads | Where-Object { $builder.Count -eq 1 -and (Test-Inside $_ $builder[0]) })
+            $readsInPoll = @($allReads | Where-Object { $pollFunctions.Count -eq 1 -and (Test-Inside $_ $pollFunctions[0]) })
+            Assert-That ($allReads.Count -eq 2 -and $readsInBuilder.Count -eq 1 -and $readsInPoll.Count -eq 1) "$file calls Read-ApiToken exactly twice: once inside Get-LaunchUrl and once inside Invoke-NotificationPoll"
+        } else {
+            Assert-That ($allReads.Count -eq 1 -and $builder.Count -eq 1 -and (Test-Inside $allReads[0] $builder[0])) "$file calls Read-ApiToken exactly once, inside Get-LaunchUrl"
+        }
 
         $variables = Find-Nodes $ast { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'startupUrl' }
         Assert-That ($variables.Count -eq 0) "$file has no startupUrl variable"
@@ -727,7 +1351,9 @@ try {
             })
         Assert-That ($tracing.Count -eq 0) "$file has no Set-PSDebug, Trace-Command or Start-Transcript"
 
-        Test-Opener $file $ast
+        # R-b: only tray.ps1, and only the body of Invoke-NotificationPoll, is exempt from the file-wide checks.
+        $exempt = if ($file -ceq 'tray.ps1' -and $pollFunctions.Count -eq 1) { $pollFunctions[0] } else { $null }
+        Test-Opener $file $ast $exempt
 
         # Get-LaunchUrl checks the listener before it reads the token file, for the installed server's own path.
         if ($builder.Count -eq 1) {
@@ -748,12 +1374,68 @@ try {
                 }
                 Assert-That ($guards.Count -eq 1) "$file Get-LaunchUrl treats a listener that is not the installed server as the server being down"
             }
+
+            # While another process listens on the port the builder opens nothing: one listener-state lookup inside the
+            # guard, whose own if holds only the throw, before the guard's return and before the token read.
+            $listenerCalls = @(Find-Commands $builder[0] @('Get-ListenerState'))
+            $throwStatements = @(Find-Nodes $builder[0] { param($n) $n -is [System.Management.Automation.Language.ThrowStatementAst] })
+            Assert-That ($listenerCalls.Count -eq 1 -and $throwStatements.Count -eq 1) "$file Get-LaunchUrl looks at the listener state once and throws once"
+            $guardIfs = @(Find-Nodes $builder[0] { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -match '^\s*-not\s+\$ServerUp\s+-or\s+-not\s+\(\s*Test-InstalledServerListening\b' })
+            Assert-That ($guardIfs.Count -eq 1) "$file Get-LaunchUrl has one guard on the server state and the installed-server check"
+            if ($listenerCalls.Count -eq 1 -and $throwStatements.Count -eq 1 -and $guardIfs.Count -eq 1 -and $readCalls.Count -eq 1) {
+                $guardBody = $guardIfs[0].Clauses[0].Item2
+                Assert-That (Test-Inside $listenerCalls[0] $guardBody) "$file Get-LaunchUrl looks at the listener state inside the guard"
+                $statePort = Get-NamedArgument $listenerCalls[0] 'Port'
+                $stateExe = Get-NamedArgument $listenerCalls[0] 'ServerExe'
+                Assert-That ($statePort -and $statePort.Extent.Text -ceq '$Port' -and $stateExe -and $stateExe.Extent.Text -ceq '(Join-Path $PSScriptRoot ''SessionInsights.Web.exe'')') "$file Get-LaunchUrl asks about its own port and the installed server path"
+                $throwIfs = @(Find-Nodes $guardBody { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and (Test-Inside $listenerCalls[0] $n.Clauses[0].Item1) })
+                Assert-That ($throwIfs.Count -eq 1 -and $throwIfs[0].Clauses.Count -eq 1 -and $null -eq $throwIfs[0].ElseClause) "$file Get-LaunchUrl has one if on the listener state, without an else"
+                if ($throwIfs.Count -eq 1 -and $throwIfs[0].Clauses.Count -eq 1) {
+                    Assert-That ($throwIfs[0].Clauses[0].Item1.Extent.Text -ceq '(Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot ''SessionInsights.Web.exe'')) -ceq ''Other''') "$file Get-LaunchUrl throws only when the listener state is Other"
+                    $throwBody = @($throwIfs[0].Clauses[0].Item2.Statements)
+                    Assert-That ($throwBody.Count -eq 1 -and $throwBody[0].Extent.Text -ceq 'throw ''SessionInsights.AnotherListener''') "$file Get-LaunchUrl does only the throw of SessionInsights.AnotherListener when another process listens"
+                    $guardReturns = @(Find-Nodes $guardBody { param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] })
+                    Assert-That ($guardReturns.Count -eq 1 -and $throwIfs[0].Extent.EndOffset -le $guardReturns[0].Extent.StartOffset -and $throwIfs[0].Extent.EndOffset -le $readCalls[0].Extent.StartOffset) "$file Get-LaunchUrl checks the listener state before the guard's return and before the token read"
+                }
+                Assert-That (@(Find-Commands $guardBody @('Read-ApiToken')).Count -eq 0) "$file Get-LaunchUrl does not read the token inside the guard"
+            }
         }
     }
+
+    # --- Invoke-NotificationPoll (tray.ps1 only; H3: one function, one token sink shape) ---
+    Assert-That ($pollFunctions.Count -eq 1) 'tray.ps1 defines Invoke-NotificationPoll exactly once'
+    Assert-That ((Find-Functions $launcherAst 'Invoke-NotificationPoll').Count -eq 0) 'start-session-insights.ps1 defines no Invoke-NotificationPoll, so it keeps the strict token rule'
+    if ($pollFunctions.Count -eq 1) {
+        Assert-That ($pollFunctions[0].Parent.Parent -is [System.Management.Automation.Language.ScriptBlockAst] -and [object]::ReferenceEquals($pollFunctions[0].Parent.Parent, $trayAst)) 'Invoke-NotificationPoll is defined at script level in tray.ps1'
+        Test-PollBody $pollFunctions[0]
+        Test-PollRunspace $trayAst $pollFunctions[0]
+
+        # The eight names of the token chain belong to the poll body alone. Anywhere else in tray.ps1 they would be token
+        # copies for the file-wide checks, and the tick handler and toast code would trip them (or hide a real leak).
+        foreach ($chainName in 'request', 'client', 'response', 'body', 'parsed', 'incidents', 'incident', 'route') {
+            $usedElsewhere = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (Get-VariableKey $n) -ceq $chainName } | Where-Object { -not (Test-Inside $_ $pollFunctions[0]) })
+            Assert-That ($usedElsewhere.Count -eq 0) "tray.ps1 uses the name $chainName only inside Invoke-NotificationPoll"
+        }
+    }
+
 } finally {
     $env:SessionInsights__DataRoot = $savedDataRoot
     $env:LOCALAPPDATA = $savedLocalAppData
     if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# --- The startup page address: the shared vectors (startupUris) against the expression both launchers use ---
+# Neither launcher has a function for this address: each builds it inline from its own folder. So the test checks that
+# both files hold exactly that expression, and runs the same expression on every folder of the vectors under this runtime.
+$startupVectors = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).startupUris)
+$startupAssignment = '$startingPageUri = ([System.Uri](Join-Path $PSScriptRoot ''wwwroot\starting.html'')).AbsoluteUri'
+Assert-That ($startupVectors.Count -ge 5) 'test setup: the shared vectors list startup page folders'
+foreach ($startupFile in @($trayPath, $launcherPath)) {
+    Assert-That ((Get-Content -LiteralPath $startupFile -Raw).Contains($startupAssignment)) "$(Split-Path -Leaf $startupFile) builds the startup page address from its own folder with the shared expression"
+}
+for ($row = 0; $row -lt $startupVectors.Count; $row++) {
+    $startupAddress = ([System.Uri](Join-Path ([string] $startupVectors[$row].folder) 'wwwroot\starting.html')).AbsoluteUri
+    Assert-That ($startupAddress -ceq [string] $startupVectors[$row].uri) "startup page vector $row gives the shared address"
 }
 
 if ($script:failures.Count -gt 0) {
@@ -761,4 +1443,5 @@ if ($script:failures.Count -gt 0) {
     exit 1
 }
 
+Write-Host "Assertions run: $($script:assertionCount)"
 Write-Host 'Launch URL tests passed.'

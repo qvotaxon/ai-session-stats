@@ -22,11 +22,27 @@ namespace SessionInsights.Web.Tests;
 
 public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    private static readonly string[] SettingNames =
+    [
+        "SessionInsights__DataRoot",
+        "SessionInsights__CopilotRoot",
+        "SessionInsights__ClaudeRoot",
+        "SessionInsights__ClaudeConfigDir",
+        "SessionInsights__StaticFilesPath",
+    ];
+
     private readonly string root = Path.Combine(Path.GetTempPath(), "si-web-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly Dictionary<string, string?> previous = [];
 
     public SecurityFixture()
     {
         // The composition root reads configuration eagerly, so point every root at an empty temp folder via the environment.
+        // Environment variables are process-wide, so the previous values are put back when the fixture is disposed.
+        foreach (var name in SettingNames)
+        {
+            previous[name] = Environment.GetEnvironmentVariable(name);
+        }
+
         Directory.CreateDirectory(root);
         Environment.SetEnvironmentVariable("SessionInsights__DataRoot", Path.Combine(root, "data"));
         Environment.SetEnvironmentVariable("SessionInsights__CopilotRoot", Path.Combine(root, "copilot"));
@@ -54,6 +70,11 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         base.Dispose(disposing);
         if (disposing)
         {
+            foreach (var (name, value) in previous)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+
             try
             {
                 Directory.Delete(root, true);
@@ -281,6 +302,19 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
 
     [Fact]
     public async Task Foreign_host_is_forbidden() => (await Status(Get("/health", host: "evil.example"))).ShouldBe(HttpStatusCode.Forbidden);
+
+    [Theory]
+    [InlineData("127.0.0.1:5180")]
+    [InlineData("127.0.0.1")]
+    [InlineData("localhost:5180")]
+    [InlineData("[::1]:5180")]
+    public async Task Loopback_hosts_are_allowed(string host) => (await Status(Get("/health", host: host))).ShouldBe(HttpStatusCode.OK);
+
+    [Theory]
+    [InlineData("127.0.0.2:5180")]
+    [InlineData("127.0.0.1.evil.example:5180")]
+    [InlineData("0.0.0.0:5180")]
+    public async Task Other_hosts_are_forbidden(string host) => (await Status(Get("/health", host: host))).ShouldBe(HttpStatusCode.Forbidden);
 
     [Fact]
     public async Task Foreign_origin_is_forbidden() =>

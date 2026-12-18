@@ -5,7 +5,13 @@ import { settingsApi } from "../api/settingsApi";
 
 export const settingsKey = ["settings"] as const;
 
-export const useSettings = () => useQuery({ queryKey: settingsKey, queryFn: ({ signal }) => settingsApi.get(signal) });
+/** `refetchIntervalMs` keeps a page that shows the Windows state current while the tray reports it. */
+export const useSettings = (refetchIntervalMs?: number) =>
+  useQuery({
+    queryKey: settingsKey,
+    queryFn: ({ signal }) => settingsApi.get(signal),
+    refetchInterval: refetchIntervalMs,
+  });
 
 export const useSetTerminal = () => {
   const queryClient = useQueryClient();
@@ -17,5 +23,17 @@ export const useSetTerminal = () => {
       showToast("success", `Terminal set to ${label}.`);
     },
     onError: (error) => toastApiError(error, "Could not save the terminal choice"),
+  });
+};
+
+/** A failure is shown in the card by the caller (`error`), not as a toast: the user has to act on it. */
+export const useSetNotificationsEnabled = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => settingsApi.setNotificationsEnabled(enabled),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(settingsKey, settings);
+      showToast("success", `Windows notifications turned ${settings.notifications.enabled ? "on" : "off"}.`);
+    },
   });
 };

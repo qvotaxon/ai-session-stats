@@ -50,7 +50,11 @@ const wait = (ms = 30) =>
 beforeEach(() => {
   window.localStorage.clear();
   window.localStorage.setItem(KEY, "1.8.4");
-  vi.mocked(settingsApi.get).mockResolvedValue({ terminal: "cmd", terminals: [] });
+  vi.mocked(settingsApi.get).mockResolvedValue({
+    terminal: "cmd",
+    terminals: [],
+    notifications: { enabled: false, windowsState: "unknown" },
+  });
   vi.mocked(sessionsApi.list).mockResolvedValue({ items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 1 });
   vi.spyOn(appUpdateApi, "version").mockResolvedValue("1.9.0");
   vi.mocked(loadChangelog).mockReset();

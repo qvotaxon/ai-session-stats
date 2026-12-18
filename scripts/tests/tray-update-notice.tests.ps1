@@ -62,6 +62,8 @@ function Set-ItemProperty {
     $script:registry[$Name] = $Value
 }
 function Test-InstalledServerListening { param([int] $Port, [string] $ServerExe) return $script:listenerIsInstalledServer }
+# The tick also takes a finished notification poll (ADR-0022); no poll runs here, so it has nothing to take.
+function Complete-NotificationPoll { }
 
 $Port = 5180
 $script:balloons = [System.Collections.Generic.List[string]]::new()

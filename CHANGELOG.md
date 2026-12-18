@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.10.0...v1.11.0) (2026-12-18)
+
+
+### Features
+
+* show Windows toast notifications from the tray ([#427](https://github.com/qvotaxon/ai-session-stats/pull/427)) ([3b5c638](https://github.com/qvotaxon/ai-session-stats/commit/3b5c6387e3433684637d10b4e768e675aec22fbf))
+* split Copilot permission denials by who decided ([#498](https://github.com/qvotaxon/ai-session-stats/pull/498)) ([18f76d2](https://github.com/qvotaxon/ai-session-stats/commit/18f76d2e497719189d9145fe641c865011eefc44))
+
 ## [1.10.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.9.0...v1.10.0) (2026-12-17)
 
 

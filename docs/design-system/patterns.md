@@ -75,7 +75,7 @@ How Sessions builds it (#365):
 Numbers in this app judge the user's own work, so they must be fair and never look more certain than they are.
 
 - **Unit and basis.** Every value has a unit ("tokens", "min", "GB", "per 10 prompts") and every comparison names its basis ("vs your median", "last 30 days").
-- **Sample size.** A comparison shows how many sessions, prompts or ratings it rests on. Below the minimum sample that `docs/metrics.md` defines for that metric, show "too little data" with what is missing, and no colour. `docs/metrics.md` comes with #68 and #251; until a metric is defined there, show its value with unit and sample size only: no comparison, colour or label.
+- **Sample size.** A comparison shows how many sessions, prompts or ratings it rests on. Below the minimum sample that `docs/metrics.md` defines for that metric, show "too little data" with what is missing, and no colour. Until a metric is defined in `docs/metrics.md`, show its value with unit and sample size only: no comparison, colour or label.
 - **Own baseline.** Compare with the user's own median or history, never with other people (ADR-0017), and never across providers unless the metric definition says the values are comparable.
 - **Stable labels.** A label such as a repository's friction level changes only after the change has held for the period the metric definition sets, so it does not flicker week to week.
 - **Say why.** A label states its main cause in words ("searches long before the first edit"), with the underlying signals one click away.

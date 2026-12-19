@@ -23,6 +23,8 @@ const versionSchema = z.object({
   sessions: z.number(),
   directInvocations: z.number(),
   activations: z.number(),
+  contractActivations: z.number(),
+  hookPathActivations: z.number(),
   toolCalls: z.number(),
   toolFailures: z.number(),
   hooks: z.number(),

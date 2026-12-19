@@ -133,6 +133,38 @@ public sealed class OverviewTests
     }
 
     [Fact]
+    public async Task Overview_splits_a_versions_activations_by_evidence_and_leaves_activations_the_total()
+    {
+        var index = Substitute.For<ISessionIndex>();
+        var reports = Substitute.For<IReportCoordinator>();
+        var now = DateTimeOffset.UtcNow;
+        var session = new Session
+        {
+            Id = "s",
+            Source = SessionSource.Claude,
+            LastActivityAt = now,
+            Harness = new HarnessInfo(
+            [
+                new HarnessObservation(now, "activation", "0.26.1", "contract", "1.0.0"),
+                new HarnessObservation(now.AddMinutes(1), "activation", "0.26.1", "contract", "1.0.0"),
+                new HarnessObservation(now.AddMinutes(2), "activation", "0.26.1", "hookPath", "1.0.0"),
+                new HarnessObservation(now.AddMinutes(3), "activation", null, "conflicting", "1.0.0"),
+                new HarnessObservation(now.AddMinutes(4), "invocation", "0.26.1", "invocation", "1.0.0"),
+            ], []),
+        };
+        index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>([session]));
+
+        var result = await new GetOverviewQueryHandler(index, reports, TimeProvider.System)
+            .Handle(new GetOverviewQuery(), TestContext.Current.CancellationToken);
+
+        var version = result.HarnessVersions.Single();
+        version.Activations.ShouldBe(3);
+        version.ContractActivations.ShouldBe(2);
+        version.HookPathActivations.ShouldBe(1);
+        version.DirectInvocations.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Overview_counts_sessions_whose_last_activity_fell_in_each_seven_day_window()
     {
         var index = Substitute.For<ISessionIndex>();

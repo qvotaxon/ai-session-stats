@@ -35,6 +35,8 @@ const overview = (): Overview => ({
       sessions: 1,
       directInvocations: 0,
       activations: 2,
+      contractActivations: 1,
+      hookPathActivations: 1,
       toolCalls: 10,
       toolFailures: 1,
       hooks: 0,

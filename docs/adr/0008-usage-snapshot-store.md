@@ -298,7 +298,7 @@ The owner's rule was: if the heaviest month is 10 MB or less, the grain stays on
 
 ### Revisions, `day` and the month index (adds to "Overlap-aware reconciliation")
 
-The revision rule applies per field of a row:
+The revision rule across reads:
 
 - Within one read, the streamed revisions of one `message.id` resolve to one revision, the one `ClaudeSessionReader` keeps today (the whole row with the largest token total). A per-field maximum is a possible change > TODO: confirm.
 - A **complete read of a transcript that is present** replaces the stored values of its slices, lower values included. This is needed because a counting rule can change (ADR-0026 changes how Claude activations are counted when a session is re-indexed).
@@ -310,17 +310,17 @@ The revision rule applies per field of a row:
 
 ### Clear, withdraw and consent loss (adds to "Retention policy")
 
-The Clear action of the Retention policy above deletes the rows and keeps one thing: the time of the Clear, so that cleared history does not come back from a transcript that is still on disk. It is a watermark, written as two copies, and the later of the two always wins, so losing one copy does not bring history back.
+This section changes two passages above. The Retention policy says Clear "deletes the `snapshots/` directory", and "Settings delete" (the amendment of #248) says the clear action "deletes the whole `snapshots/` directory". A Clear instead deletes the month rows and the name files, and keeps the salt (`snapshots/salt.json`) and the Clear watermark (the owner's decision of 2026-12-19). Only a withdrawal deletes the salt. The Clear keeps the time of the Clear, so that cleared history does not come back from a transcript that is still on disk. It is a watermark, written as two copies, and the later of the two always wins, so losing one copy does not bring history back.
 
-- **Two watermarks.** The time of the Clear is written to `consents.json` (in the data root) and to `snapshots/cleared.json`, each with temp-and-replace, together with the identifier of the salt that was cleared. Whether a Clear deletes the salt file, given that a Clear alone creates no new salt (see "The project hash salt"), is > TODO: confirm. A start-up that finds a row or a salt of that identifier finishes the delete. File times are never compared.
-- **Withdraw deletes everything**, including `snapshots/cleared.json` (it is inside the deleted folder) and the Clear time in `consents.json`. A grant after a withdrawal therefore starts with both copies of the watermark deleted, so a surviving `snapshots/cleared.json` cannot bring an old watermark back.
+- **Two watermarks.** The time of the Clear is written to `consents.json` (in the data root) and to `snapshots/cleared.json`, each with temp-and-replace, and it holds the time only, not a salt identifier. A Clear that is interrupted is finished at the next start, keyed on the Clear time. File times are never compared. > TODO: confirm in the implementing step how a row written before the Clear time is recognised.
+- **Withdraw deletes everything**, including the salt, `snapshots/cleared.json` (it is inside the deleted folder) and the Clear time in `consents.json`. A grant after a withdrawal therefore starts with both copies of the watermark deleted, so a surviving `snapshots/cleared.json` cannot bring an old watermark back.
 - **A grant after a withdrawal** resets the Clear watermark (both copies were deleted by the withdrawal), and the back-fill reads everything still on disk. **A grant after a lost or unreadable `consents.json`, with no withdrawal in between, does not reset it**: the copy in `snapshots/cleared.json` stays in force, so what the user cleared stays cleared. A lost file is not a choice to bring history back. This is the owner's decision of 2026-12-19, not a legal conclusion.
 - **What may be written after a Clear, per kind:**
   - Rows built from a source event (only if the grain is ever per event) are written only for events at or after the watermark.
   - Slices (Claude and Copilot): rebuilt only from the events at or after the watermark. If the events of a slice cannot be separated by time, no slice is written for a day that straddles the watermark.
   - `session-total:<kind>` rows: only for sessions that started at or after the watermark. A Copilot session that straddles a Clear never brings its earlier cumulative total back.
   - **Name rows** (below) follow the metric rows: a name row is written only where its metric row may be written under these rules. Granting the names consent after a Clear never brings back names, session ids or days from before the Clear.
-- **Consent loss and a declined re-ask (a #69 design rule, not a new owner decision).** It is consistent with decisions 1 and 2 of #543, which the owner made. A missing or unreadable `consents.json` stops writing, deletes nothing and asks again. A decline in that re-ask, for the history or for the names, **pauses and keeps**: writing stays paused and the stored data stays. The same holds for a declined new consent text. **Only an explicit withdraw deletes** (and the user's own Clear). A decline never deletes. Keeping data while no consent record can be shown is an open point for the AI-assisted privacy review that #543 requires, not decided here. > TODO: confirm
+- **Consent loss and a declined re-ask (a #69 design rule, not a new owner decision).** It is consistent with decisions 1 and 2 of #543, which the owner made. A missing or unreadable `consents.json` stops writing, deletes nothing and asks again. A decline in that re-ask, for each consent kind, **pauses and keeps**: writing stays paused and the stored data stays. The same holds for a declined new consent text. **Only an explicit withdraw deletes** (and the user's own Clear). A decline never deletes. Keeping data while no consent record can be shown is an open point for the AI-assisted privacy review that #543 requires, not decided here. > TODO: confirm
 - **Where the consent state lives** is decided in the ADR-0021 amendment of #543, not here. The Clear watermark above is the one item of this ADR that is written to both places.
 
 ### Names are carved out of "tool arguments" (changes "Never stored")
@@ -334,7 +334,7 @@ The "Never stored" list above names tool arguments. For Claude a skill, agent or
 
 ### The project hash salt (decides the open question of "Project hash salt")
 
-The salt behind `projectHash` is **not recoverable** (the owner's decision). It is a random value with a random `saltId`, kept in `snapshots/salt.json`, outside the month files, and it is deleted together with the data. A lost or replaced salt therefore starts a new project identity, and every row carries the `saltId` that produced its `projectHash`, so the break shows in a project's history as a labelled break and not as silent mis-counting. A withdrawal deletes the data and the salt, so a new salt and `saltId` are created only at a grant after a withdrawal. None is created after a lost or unreadable `consents.json`, nor after a Clear alone, because the data is kept and every project's history would otherwise split (the owner's decision of 2026-12-19, not a legal conclusion). The example path `snapshots/salt` in the text above is `snapshots/salt.json`.
+The salt behind `projectHash` is **not recoverable** (the owner's decision). It is a random value with a random `saltId`, kept in `snapshots/salt.json`, outside the month files. A withdrawal deletes it; a Clear keeps it (see "Clear, withdraw and consent loss"). A lost or replaced salt therefore starts a new project identity, and every row carries the `saltId` that produced its `projectHash`, so the break shows in a project's history as a labelled break and not as silent mis-counting. A withdrawal deletes the data and the salt, so a new salt and `saltId` are created only at a grant after a withdrawal. None is created after a lost or unreadable `consents.json`, nor after a Clear alone (the owner's decision of 2026-12-19, not a legal conclusion). After a lost file the data is kept, and a new salt would split every project's history. The salt stays in `snapshots/salt.json` and a Clear excludes it from its delete; whether the salt should live elsewhere is > TODO: confirm. The example path `snapshots/salt` in the text above is `snapshots/salt.json`.
 
 ### Fields added to the record schema
 
@@ -348,7 +348,7 @@ Delivered work (story points, sprints, team data, Azure DevOps, git or pull requ
 
 ### A stale statement
 
-The text above says `invocation` is the only harness-evidence kind Copilot produces. That is stale: ADR-0026 records that Copilot already yields an `activation`, from a `sessionStart` `hook.end` whose output carries the version line, and `invocation` from a `skill.invoked` or `skill.invoked_ref` event for the harness plugin. The `harnessEvidence` field is unchanged.
+The text above says `invocation` is the only harness-evidence kind Copilot produces. That is stale: ADR-0026 records that Copilot already yields an `activation`, from a `sessionStart` `hook.end` whose output carries the version line, and `invocation` from a `skill.invoked` event for the harness plugin. The `harnessEvidence` field is unchanged.
 
 ### Consequences of this amendment
 

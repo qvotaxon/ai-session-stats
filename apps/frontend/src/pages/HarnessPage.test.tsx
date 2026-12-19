@@ -93,8 +93,8 @@ describe("Harness page", () => {
 
   it("no longer carries the attribution footnotes, and keeps the thresholds and effectiveness paragraphs", async () => {
     await page();
-    expect(screen.queryByText(/msdc-harness-version:/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/sessionStart hook/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Claude attribution/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/version window/i)).not.toBeInTheDocument();
     expect(screen.getByText(/A failure rate is marked from/)).toBeInTheDocument();
     expect(screen.getByText(/not measured plugin-component effectiveness/)).toBeInTheDocument();
   });

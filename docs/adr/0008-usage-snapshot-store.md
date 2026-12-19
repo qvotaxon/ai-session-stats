@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-11-25)
+Accepted (2026-12-19)
 
 ## Prologue (Summary)
 
@@ -248,3 +248,107 @@ Two changes to the files decided above, both proposed in ADR-0021 and in effect 
 - Settings delete. Besides the clear action above, which deletes the whole `snapshots/` directory, Settings can delete the rows of one record kind. That rewrites the month files without those rows, using the same temp-and-replace write.
 
 The original text, status and decision above are otherwise untouched.
+
+## Amendment 2026-12-19: the identity grain, the Clear and consent-loss rules, the names carve-out and the salt are decided, and the ADR is accepted (#544)
+
+This amendment is part of #69 (usage snapshot store) and is the first step of it. It appends to the record above and rewrites none of it. The owner decided that it sets this ADR to Accepted, so the Status line above changes from `Proposed (2026-11-25)` to `Accepted (2026-12-19)`, and nothing else in the text above changes. Where this amendment says something different from the text above, this amendment applies, and it names the passage it changes.
+
+The decisions marked as the owner's were made in the session on 2026-12-19 (or on the date given). They are the owner's choices on scope, not legal conclusions, and no human privacy review has taken place. The lawful basis, the consent texts and where the consent record lives are not restated here: they are in the ADR-0021 amendment of #543 (`0021-store-developer-insights-in-sqlite-next-to-the-metric-jsonl-files.md`), which this amendment links to and does not repeat.
+
+### The spike behind the grain
+
+The text above says to measure a representative year before implementation, and that a source adapter must establish identities that survive rereads and partial pruning. A local spike (a throwaway script run once against the running developer's own Claude Code and Copilot CLI session folders; the script and its raw output are not kept in the repository) measured identity and size. It reports aggregates only: no prompt text, tool arguments, paths, names or ids went into its output. **It was measured on one developer's machine**: 2,040 Claude transcript files (1,882 of them subagent transcripts; 491,630 rows covering 36 days, which is what Claude Code had not yet deleted) and 110 Copilot `events.jsonl` files (194,599 events over 44 days). The figures show what is possible on one machine, not what a typical user has.
+
+Claude Code identity:
+
+- Distinct identifiers: 56,300 `message.id`, 73,055 `tool_use.id`, 14,610 hook-row `uuid` and 7,305 user-turn `uuid`. Distinct per day (first day seen): `message.id` median 1,480 and at most 5,346; `tool_use.id` median 1,932 and at most 6,959; hook `uuid` at most 1,150; user-turn `uuid` at most 497.
+- Stability across two reads: a second read of the same folders found every identifier of the first read, none under another first day and none under another number of session ids. It also found a few new ones (6 `message.id`, 8 `tool_use.id`, 4 hook `uuid`, 1 user-turn `uuid`), all expected to come from sessions that were still being written during the spike.
+- Streaming revisions: 42,755 of the 56,300 `message.id` values (76%) occur in more than one row, with a median of 2 rows and at most 36. 4,529 of them (8%) carry different token values in different rows, so the largest value is the value of the message, as `ClaudeSessionReader` already does. Their row `uuid` differs per row (42,639 `message.id` values have more than one `uuid`), so the row `uuid` is not an identity for a message; `message.id` is.
+- 144 `tool_use.id` values occur in more than one row, and 144 in more than one file; this is consistent with the copies of a resumed session (below).
+- One `message.id` crossed midnight (local time). That is the case "`day` is fixed at first write" below is for.
+- Resume or fork (assumption A7): **241 `message.id` values (0.43% of all) occur under two session ids**, 253 in two or more files; the same holds for 131 `tool_use.id`, 178 hook `uuid` and 86 user-turn `uuid` values. A resumed session copies earlier rows into a new file together with their identifiers. For 240 of the 241 the token values agree; the other has more than one value, which was not investigated further.
+- Partial pruning: Claude Code deletes whole files. The spike deleted nothing, so how an identifier behaves when a file is pruned between two reads was not measured. > TODO: confirm with a real pruned folder.
+
+Copilot CLI identity:
+
+- Every one of the 194,599 events has a top-level `id`. All are distinct, none occurs in two files, and none maps to a second event type or timestamp. A second read gave the identical set. Every one of the 21,484 `tool.execution_start` events has a `toolCallId`, and each is unique. So Copilot events carry an id that was stable across rereads on this machine.
+- Not measured: an `id` across a Copilot session resume (no event id occurred in two files, so no resumed session with copied events showed up in this data; > TODO: confirm), and Copilot CLI versions other than the ones on this machine.
+
+Size, one month, under a modelled row. The row was modelled with every field present (the five token fields, the count fields, `projectHash`, `saltId`, provenance) at 473 to 608 bytes depending on the kind, and 755 bytes for a slice row. Nothing was written to a store, so these are estimates.
+
+| Month | Claude, one row per source event | Copilot, one row per source event | Claude, one row per (session, file, day, model) |
+|---|---|---|---|
+| 2026-11 | 46,129 rows, about 25.9 MB | 6,315 rows, about 3.5 MB | 806 rows, about 0.6 MB |
+| 2026-12 (19 days when measured) | 105,141 rows, about 59.1 MB | 1,398 rows, about 0.8 MB | 1,368 rows, about 1.0 MB |
+
+The heaviest month is about 59.1 MB for Claude events alone and about 59.9 MB with Copilot events (2026-12, and that month was not yet complete), against the owner's limit of 10 MB. December would stay above that limit even at 95 bytes a row, which is less than a row's identifiers take. Copilot's heaviest month for per-event rows is about 20.0 MB (2026-10). The Copilot slices (from `session.usage_record` events) were 59 rows or fewer in any month.
+
+### The grain (changes "The unit of storage is a metric contribution from a source event")
+
+The owner's rule was: if the heaviest month is 10 MB or less, the grain stays one row per source event as decided above; otherwise it is one row per session, day and model. The heaviest month is above 10 MB, so **the grain changes, deliberately**. A row is one **slice**: one (source, session, transcript file, day, model). A session's main transcript and each subagent transcript are separate files, so they are separate slices. One row per session alone, without a day, is not used because it cannot assign a day.
+
+- A slice is identified by `source`, `sessionId`, an opaque identifier of the transcript file within the session (never a path or a file name), `day` and `model`. The `contributionId` of a row is an opaque identifier built from those parts. > TODO: confirm the exact derivation in the implementing step; it must verify uniqueness and stability, as the Record schema above says.
+- The identity of a slice does not need the source's event identifiers, and its measure fields are rebuilt from a read of the transcript file. The spike's findings above are what make a rebuild exact: within one read the largest token value per `message.id` is taken, and across reads a `message.id` keeps its value, its day and its session.
+- **Copilot** uses the same slices. Copilot events carry stable ids on this machine, so the coverage label and the "no exact deduplication" statement that the text above requires when a source has no stable id are not needed on the evidence of the spike. They stay available for a source or a version that proves not to have one. > TODO: confirm for other Copilot CLI versions and for a resumed Copilot session.
+- **Resumed or forked sessions.** A resumed session is a second session id with its own transcript file and copies of earlier rows. Keyed by session id, a slice of the copy counts those rows again, as the session totals of the application do today. This is 0.43% of `message.id` values on the measured machine. > TODO: confirm with the owner that this overcount is accepted; keying such rows by identifier alone is not possible at this grain.
+- **Session totals.** Cumulative values that the source reports once per session (Copilot premium requests and nano-AIU in `session.shutdown`, and its per-model totals) are one `session-total:<kind>` contribution per session. It is reconciled as a revision of the same unit, as the text above requires for cumulative source values. It is never added to the values of the slices of the same session (the per-event `session.usage_record` cost), so a value is never counted twice.
+
+### Revisions, `day` and the month index (adds to "Overlap-aware reconciliation")
+
+The revision rule applies per field of a row:
+
+- Within one read, streamed revisions of one `message.id` take the largest value.
+- A **complete read of a transcript that is present** replaces the stored values of its slices, lower values included. This is needed because a counting rule can change (ADR-0026 changes how Claude activations are counted when a session is re-indexed).
+- An **incomplete read** (a transcript being written, or a partial parse) never lowers a stored value.
+- A slice or a session total that is not seen in a read is not touched.
+- The row's revision provenance records which kind of read wrote it.
+
+`day` is fixed at first write. The store keeps an index from a row's contribution identifier to its month, so that a later read that computes another day for the same unit (a time zone or daylight-saving change, or a message that crosses midnight) updates the stored row in place and does not write a second copy. There are no moves across months. This settles, for this store, the open item above about a recovery protocol for cross-month moves. > TODO: confirm in the implementing step how an event that changes day is assigned when its slice is keyed by `day`.
+
+### Clear, withdraw and consent loss (adds to "Retention policy")
+
+The Clear action of the Retention policy above deletes the rows and keeps one thing: the time of the Clear, so that cleared history does not come back from a transcript that is still on disk. It is a watermark, written as two copies, and the later of the two always wins, so losing one copy does not bring history back.
+
+- **Two watermarks.** The time of the Clear is written to `consents.json` (in the data root) and to `snapshots/cleared.json`, each with temp-and-replace, together with the identifier of the salt that was cleared. A start-up that finds a row or a salt of that identifier finishes the delete. File times are never compared.
+- **Withdraw deletes everything**, including `snapshots/cleared.json` (it is inside the deleted folder) and the Clear time in `consents.json`.
+- **What may be written after a Clear, per kind:**
+  - Rows built from a source event (only if the grain is ever per event) are written only for events at or after the watermark.
+  - Slices (Claude and Copilot): rebuilt only from the events at or after the watermark. If the events of a slice cannot be separated by time, no slice is written for a day that straddles the watermark.
+  - `session-total:<kind>` rows: only for sessions that started at or after the watermark. A Copilot session that straddles a Clear never brings its earlier cumulative total back.
+  - **Name rows** (below) follow the metric rows: a name row is written only where its metric row may be written under these rules. Granting the names consent after a Clear never brings back names, session ids or days from before the Clear.
+- **Consent loss and a declined re-ask (a #69 design rule, not a new owner decision).** It is consistent with decisions 1 and 2 of #543, which the owner made. A missing or unreadable `consents.json` stops writing, deletes nothing and asks again. A decline in that re-ask, for the history or for the names, **pauses and keeps**: writing stays paused and the stored data stays. The same holds for a declined new consent text. **Only an explicit withdraw deletes** (and the user's own Clear). A decline never deletes. Keeping data while no consent record can be shown is an open point for the AI-assisted privacy review that #543 requires, not decided here. > TODO: confirm
+- **Where the consent state lives** is decided in the ADR-0021 amendment of #543, not here. The Clear watermark above is the one item of this ADR that is written to both places.
+
+### Names are carved out of "tool arguments" (changes "Never stored")
+
+The "Never stored" list above names tool arguments. For Claude a skill, agent or subagent name arrives inside tool-use input, so a carve-out is needed to store a name at all.
+
+- **Carve-out.** Four fields: `skillName`, `agentName`, `subagentName` and `pluginName`. They are read from tool-use input or event fields. `agentName` is filled only where a source gives an agent name. There is no allowlist. Nothing else from tool arguments, tool output or a prompt is stored, and a name is never taken from a prompt.
+- **A separate consent.** A name is stored only under the separate names consent defined in the ADR-0021 amendment of #543, and never without it. Without it only the counts are stored. Withdrawing that consent deletes the names.
+- **Apart from the metric rows.** Names are in side files `snapshots/names/YYYY-MM.jsonl`, keyed by source, session id and contribution identifier, so that withdrawing the names deletes one folder and does not rewrite every month file. A name never goes on a metric row. Names are back-filled from transcripts that still exist.
+- Everything else on the "Never stored" list stays as it is, together with the changes ADR-0021 made to it.
+
+### The project hash salt (decides the open question of "Project hash salt")
+
+The salt behind `projectHash` is **not recoverable** (the owner's decision). It is a random value with a random `saltId`, kept in `snapshots/salt.json`, outside the month files, and it is deleted together with the data. A lost or replaced salt therefore starts a new project identity, and every row carries the `saltId` that produced its `projectHash`, so the break shows in a project's history as a labelled break and not as silent mis-counting. A new salt and `saltId` are created after a Clear, a withdrawal and a new grant. The example path `snapshots/salt` in the text above is `snapshots/salt.json`.
+
+### Fields added to the record schema
+
+From the Schema check of `docs/metrics.md`: `permissionDenials`, `userTurns`, `assistantTurns`, `subagentAssistantTurns` and `saltId`. A value that a source cannot give (for example subagent turns from a backend that did not count them) is stored as not available, never as 0. The name fields above are separate, on the name rows.
+
+`agentInvocations` is **not written** (the owner's decision). `subagentInvocations` and `skillInvocations` stay. The application counts subagents and skills only and has no separate figure for an agent. Where a source gives an agent name, it goes on a name row as `agentName`.
+
+### Delivered work is retired (supersedes the "Delivered work" section)
+
+Delivered work (story points, sprints, team data, Azure DevOps, git or pull request counts) is out of scope (owner decision of 2026-12-18; #75 and #81 were closed as not planned). No delivered-work store is built and no cost is joined to delivered work. The "Delivered work" section above no longer describes a plan. Tokens are the primary efficiency measure, and money is at most a labelled estimate (#76).
+
+### A stale statement
+
+The text above says `invocation` is the only harness-evidence kind Copilot produces. That is stale: ADR-0026 decides that Copilot also produces `activation`, from a `sessionStart` `hook.end` whose output carries the version line, and `invocation` from a `skill.invoked` or `skill.invoked_ref` event for the harness plugin. The `harnessEvidence` field is unchanged.
+
+### Consequences of this amendment
+
+- The store is about 60 times smaller than per-event rows on the measured data (about 1.0 MB against about 59 MB in the heaviest month), at the price of slices that are replaced by a complete read, not added to. A transcript that is read incompletely, or pruned, keeps the last values stored. Owner: whoever implements the store (#69). Trigger: the store step.
+- The grain is a measurement on one machine. Revisit it if a month on another machine is much heavier per slice than here, or if a later metric needs a per-event row (the `schemaVersion` of the row is the way to change it, with a Clear and a back-fill). Owner: the repository owner.
+- Names add a second consent and a second set of files to delete and to export. Owner: #69 and the ADR-0021 amendment of #543.
+- The open points marked `> TODO: confirm` above are for the owner, or for the implementing step named in each.

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { EVERY_JOB_FILES, GROUPS, decide, readChangedFiles } from '../ci-changes.mjs';
 
@@ -420,14 +422,135 @@ test('ci.yml: the startup page test runs in frontend', () => {
   assert.deepEqual(files, ['scripts/tests/startup-page.test.mjs']);
 });
 
+// These two Node tests run in their own workflows, not in `ci.yml`; the mapping test runs in `changes`.
+const OWN_WORKFLOW = {
+  'check-adr-headings.test.mjs': 'adr-headings.yml',
+  'check-pr-privacy.test.mjs': 'pr-privacy.yml',
+};
+
 test('ci.yml: every Node test file of scripts/tests runs in exactly one job step', () => {
-  // These two run in their own workflows (adr-headings.yml, pr-privacy.yml); the mapping test runs in `changes`.
-  const elsewhere = new Set(['check-adr-headings.test.mjs', 'check-pr-privacy.test.mjs']);
+  const elsewhere = new Set(Object.keys(OWN_WORKFLOW));
   const onDisk = readdirSync(new URL('./', import.meta.url)).filter((name) => name.endsWith('.test.mjs') && !elsewhere.has(name));
   const run = [...workflow.jobs.values()].flatMap((job) => nodeSteps(job).flatMap(testFilesOf)).map((file) => file.split('/').pop());
   assert.deepEqual([...run].sort(), [...onDisk].sort());
   assert.equal(new Set(run).size, run.length, 'no test file runs twice');
   assert.equal(workflow.jobs.get('changes').steps.some((step) => step.run === 'node --test scripts/tests/ci-changes.test.mjs'), true);
+});
+
+// ---- issue 526: nothing is left that no job covers ----
+
+const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const trackedUnderScripts = () =>
+  execFileSync('git', ['ls-files', '-z', '--', 'scripts'], { cwd: REPOSITORY_ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+
+// Tracked files under scripts/ that deliberately start no job, each with the reason no test reads it. Empty today:
+// every tracked file under scripts/ starts a group. A new file that starts no job fails the test below until someone
+// decides to cover it (a rule in RULES) or to list it here with a reason.
+const NO_JOB_FILES = {};
+
+const startsNoJob = (file) => !Object.values(decide([file]).needed).some(Boolean);
+const uncovered = (files) => files.filter((file) => startsNoJob(file) && !Object.hasOwn(NO_JOB_FILES, file));
+
+// The matcher compares extensions case-sensitively, but a PowerShell test lists `scripts/*.ps1` with
+// `Get-ChildItem -Filter`, which ignores case, so `scripts/Foo.PS1` would be read by the test and start no job. The
+// choice (issue 526) is to keep the matcher as it is and to forbid such a file here, the smaller change.
+const wrongCaseExtension = (files) => files.filter((file) => /\.(ps1|mjs)$/i.test(file) && !/\.(ps1|mjs)$/.test(file));
+
+// [label, files, expected files that start no job]
+const uncoveredRows = [
+  ['a PowerShell script is covered', ['scripts/update.ps1'], []],
+  ['a Node script is covered', ['scripts/tests/new.test.mjs'], []],
+  ['an installer file is covered', ['scripts/installer/new.iss'], []],
+  ['a tools file is covered', ['scripts/tools/new.json'], []],
+  ['a text file under scripts/ starts no job', ['scripts/notes.txt'], ['scripts/notes.txt']],
+  ['a JSON file that no rule names starts no job', ['scripts/tests/data.json'], ['scripts/tests/data.json']],
+  ['an upper-case .PS1 starts no job', ['scripts/Foo.PS1'], ['scripts/Foo.PS1']],
+  ['an upper-case .MJS starts no job', ['scripts/tests/x.MJS'], ['scripts/tests/x.MJS']],
+];
+
+for (const [label, files, expected] of uncoveredRows) {
+  test(`uncovered scripts files: ${label}`, () => {
+    assert.deepEqual(uncovered(files), expected);
+  });
+}
+
+test('scripts/: every tracked file starts at least one group, except the named ones', () => {
+  const tracked = trackedUnderScripts();
+  assert.ok(tracked.length > 20, 'the tracked files under scripts/ were read');
+  assert.deepEqual(uncovered(tracked), [], 'these files start no job; add a rule to RULES or name them in NO_JOB_FILES');
+  for (const file of Object.keys(NO_JOB_FILES)) {
+    assert.ok(tracked.includes(file), `${file} is named in NO_JOB_FILES but is not tracked`);
+    assert.ok(startsNoJob(file), `${file} is named in NO_JOB_FILES but starts a job`);
+  }
+});
+
+// [label, files, expected files with an upper-case extension]
+const wrongCaseRows = [
+  ['lower-case extensions are fine', ['scripts/a.ps1', 'scripts/a.mjs'], []],
+  ['.PS1', ['scripts/Foo.PS1'], ['scripts/Foo.PS1']],
+  ['.Ps1', ['scripts/tests/Foo.Ps1'], ['scripts/tests/Foo.Ps1']],
+  ['.MJS', ['scripts/tests/x.MJS'], ['scripts/tests/x.MJS']],
+  ['another extension is not this rule', ['scripts/a.TXT', 'scripts/a.PS1.txt'], []],
+];
+
+for (const [label, files, expected] of wrongCaseRows) {
+  test(`scripts/ extension case: ${label}`, () => {
+    assert.deepEqual(wrongCaseExtension(files), expected);
+  });
+}
+
+test('scripts/: no tracked file has an upper-case .ps1 or .mjs extension', () => {
+  assert.deepEqual(wrongCaseExtension(trackedUnderScripts()), []);
+});
+
+test('ci.yml: every PowerShell test file of scripts/tests runs in exactly one job step', () => {
+  const onDisk = readdirSync(new URL('./', import.meta.url)).filter((name) => name.endsWith('.tests.ps1'));
+  assert.ok(onDisk.length >= 15, 'the PowerShell test files were read');
+  const run = [...workflow.jobs.values()]
+    .flatMap((job) => job.steps.map((step) => /^\.\/scripts\/tests\/([\w-]+\.tests\.ps1)$/.exec(step.run ?? '')?.[1]))
+    .filter(Boolean);
+  assert.deepEqual([...run].sort(), [...onDisk].sort());
+  assert.equal(new Set(run).size, run.length, 'no test file runs twice');
+});
+
+test('the Node tests that run in their own workflows still run there, in a step that cannot be skipped', () => {
+  for (const [file, workflowFile] of Object.entries(OWN_WORKFLOW)) {
+    assert.ok(readdirSync(new URL('./', import.meta.url)).includes(file), `${file} exists`);
+    const own = parseWorkflow(readFileSync(new URL(`../../.github/workflows/${workflowFile}`, import.meta.url), 'utf8'));
+    const steps = [...own.jobs.values()].flatMap((job) => job.steps).filter((step) => step.run === `node --test scripts/tests/${file}`);
+    assert.equal(steps.length, 1, `${workflowFile} runs ${file} in exactly one step`);
+    assert.equal(steps[0].condition, false, `the step of ${file} has an if`);
+    assert.equal(steps[0].continueOnError, false, `the step of ${file} has continue-on-error`);
+  }
+});
+
+// The number of job-level lines `<key>:` of a job (four spaces of indent), for a key that must not be there or only once.
+const jobLevelKeyCount = (job, key) => job.lines.filter((line) => new RegExp(`^ {4}${key}:`).test(line)).length;
+
+test('ci.yml: a gated job has no continue-on-error and exactly one if on the job level', () => {
+  for (const id of GATED) {
+    const job = workflow.jobs.get(id);
+    assert.equal(jobLevelKeyCount(job, 'continue-on-error'), 0, `${id} has continue-on-error`);
+    assert.equal(jobLevelKeyCount(job, 'if'), 1, `${id} has not exactly one if`);
+  }
+});
+
+test('ci.yml: the job-level counts see what the assertion above relies on', () => {
+  const sample = [
+    'jobs:',
+    '  backend:',
+    '    needs: changes',
+    '    if: needs.changes.outputs.backend == \'true\'',
+    '    if: always()',
+    '    continue-on-error: true',
+    '    steps:',
+    '      - run: echo x',
+    '        if: true',
+    '        continue-on-error: true',
+  ].join('\n');
+  const job = parseWorkflow(sample).jobs.get('backend');
+  assert.equal(jobLevelKeyCount(job, 'if'), 2);
+  assert.equal(jobLevelKeyCount(job, 'continue-on-error'), 1);
 });
 
 test('ci.yml: no paths or paths-ignore filter on a trigger', () => {

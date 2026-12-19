@@ -177,8 +177,9 @@ const HarnessPage = () => {
           <div className="space-y-2 text-xs text-muted-foreground">
             <p>
               Claude attribution is inferred from version-bearing SessionStart hook paths until the next recorded
-              start/resume. A missing or ambiguous version resets attribution to unknown. Subagent activity is not
-              assigned to a main-session activation.
+              start/resume. A start without harness evidence is not counted and changes nothing. Only conflicting
+              version evidence resets attribution to unknown. Subagent activity is not assigned to a main-session
+              activation.
             </p>
             <p>
               Copilot versions identify individual skill invocations, not a loaded-version window. General tool and hook

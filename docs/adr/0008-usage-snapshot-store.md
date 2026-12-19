@@ -359,3 +359,70 @@ The text above says `invocation` is the only harness-evidence kind Copilot produ
 - Names add the `agent-names` consent and a second set of files to delete and to export. Owner: #69 and the ADR-0021 amendment of #543.
 - When this amendment merges, `docs/metrics.md` is stale in these places, among others: the `agentInvocations` mentions (the subagent, agent and skill usage metric and the Schema check table); the statement that ADR-0008 is still `Proposed`; the Schema check table that marks `permissionDenials`, `userTurns`, `assistantTurns`, `subagentAssistantTurns` and `saltId` as "missing; add before the store ships"; the name-fields note ("do not exist yet", "must therefore carve names out", the delete mechanism "left to the ADR-0008 amendment of #69"); the statement in the scope rules that the ADR-0008 amendment of #69 is still to be done; the salt "deleted with the data" in the per-project caveat and in the salt note of the Schema check (a Clear now keeps it); the salt "kept next to `snapshots/`" (its working location here is `snapshots/salt.json`, to be confirmed); and the salt described as not yet in ADR-0008. Update it in a follow-up; this change does not edit it. Owner: the repository owner. Trigger: the merge of this amendment.
 - The open points marked `> TODO: confirm` above are for the owner, or for the implementing step named in each.
+
+## Amendment 2026-12-20: harness fields at slice grain, the modelless slice, name rows, identity, day changes, Clear and salt mechanics (#562)
+
+This amendment is part of #69. It appends to the record above and rewrites none of it. It settles items that the amendment of #544 left to the implementing step, and records the owner's decisions of 2026-12-19 on the harness fields, the modelless slice and the name rows, and of 2026-12-20 on the strict reading of the harness rule, the retention of the name files, a changed day, resumed or forked sessions, a new text after a Clear, the withdrawal, a lost salt and "Delete all". Where it changes a passage of an earlier part of this record, it names the passage. The decisions marked as the owner's are choices on scope, not legal conclusions; no human privacy review has taken place.
+
+### Harness fields at slice grain (decides "Harness fields at slice grain"; the owner's decision of 2026-12-19)
+
+- For the first release, `harnessVersion` is stored when every event counted on the slice has the same attributed version, and is null otherwise. Null means "unknown". The attributed version of an event is the version window of the application's harness attribution (ADR-0026) that holds it; an event outside every window is unattributed, and a slice with an unattributed event has a null `harnessVersion`. This strict reading is the owner's decision of 2026-12-20.
+- `harnessEvidence` is the strongest evidence seen in the slice: `activation`, then `invocation`, then `none`.
+- The slice identity does not change.
+- A view per harness version counts a slice with a null `harnessVersion` as unknown. `docs/metrics.md` says so.
+- Later, the harness version becomes part of the slice identity, with a replacement rule for a version that changes for stored events. That change, its rule and its timing are tracked in #563 and need their own amendment.
+
+### The modelless slice (adds to "The grain"; the owner's decision of 2026-12-19)
+
+A counter is stored on the slice of the model of the event it is counted from. An event that names no model (a user turn, a hook run, a permission denial; for Copilot every event except `session.usage_record`) adds its count to the modelless slice of the same source, session, transcript file and day, whose `model` is null. No count is attributed to a model that its event does not name. A Claude subagent transcript with no matching `Agent` or `Task` call, which the application counts as an `unknown` subagent, is counted on the modelless slice of the session's main transcript, on the local day of that subagent transcript's first timestamped row, or on the main transcript's first day when it has none.
+
+### Name rows (changes the "Carve-out" bullet and "Apart from the metric rows" in "Names are carved out", and the last sentence of "Fields added to the record schema"; the owner's decision of 2026-12-19)
+
+- The four name fields of the "Carve-out" bullet become one `kind` and one `name`: a name row is one row per (`contributionId` of the slice, kind, name) with a `count`, where the kind is `skill`, `agent`, `subagent` or `plugin`. A name row holds no other field: no argument, path, session id, project, day or model.
+- "Where a source gives an agent name, it goes on a name row as `agentName`" now reads: it goes on a name row of kind `agent`.
+- Per slice, the counts of kind `skill` add up to the slice's `skillInvocations`, and those of kind `subagent` to its `subagentInvocations`. An invocation without a name is counted under the name `unknown`.
+- Sources: Claude `Agent` and `Task` tool input `subagent_type` (kind `subagent`) and `Skill` tool input `skill` (kind `skill`; kind `plugin` only where a plugin name is shown to be part of that input); Copilot `subagent.started` `agentName` (kind `subagent`, because the application counts that event as a subagent), `skill.invoked` and `skill.invoked_ref` `name` (kind `skill`) and `pluginName` (kind `plugin`). Kind `agent` is written only when a source gives the name of an agent that is not a subagent; no source does today.
+- A Clear and a withdrawal delete name rows through the shared slice id, together with the name files. The name files are kept as long as their metric rows: until a Clear, or a withdrawal of `agent-names` or `usage-history`, with no time-based removal (the owner's decision of 2026-12-20).
+
+### Identity of a row (settles the `contributionId` derivation of "The grain")
+
+- `contributionId` is the lowercase hexadecimal SHA-256 of the UTF-8 text `v1|<source>|<sessionId>|<fileKey>|<day>|<model, or empty for the modelless slice>`, and for a session total `v1|<source>|<sessionId>|session-total:<kind>`.
+- The session-total kinds are `premium-requests`, `nano-aiu`, and `model:<model>` for a per-model total (one row per model, holding its request count and token fields), so per-model totals of one session never share an identifier.
+- `fileKey` is `main` for the session's main transcript, and for any other transcript file the lowercase hexadecimal SHA-256 of its file name relative to the session's folder. It is never stored on its own, and no path or file name is stored.
+
+### `day`, a changed day and the month index (settles the TODO of "Revisions, `day` and the month index" for slices)
+
+- `day` is the local date of the event's instant under the machine's time-zone rules. For a Claude `message.id` with several rows, it is the time of its first row in the read. A `session-total` row takes the day of the session start, fixed at its first write through the month index.
+- The month index maps each `contributionId` to its month and to a file group key (the SHA-256 of `<source>|<sessionId>|<fileKey>`).
+- **This changes four passages (the owner's decision of 2026-12-20):** "cross-month moves need an atomic recovery protocol before they are supported" (Record schema), "Leave unseen contributions untouched" (Overlap-aware reconciliation) and, in the amendment of #544, "A slice or a session total that is not seen in a read is not touched" and "There are no moves across months". When a complete read of a transcript file that is present produces a different set of slices than the store holds for that file (for example after a change of the machine's time-zone setting), the stored slices of that file that the read did not produce are replaced. Within one month file, one atomic rewrite does it. Across month files, this is the recovery protocol: a marker `snapshots/replace-pending.json` lists the stale `contributionId`s with the phase `writing`; the new slices are written; the phase becomes `deleting`; the stale slices are deleted; the marker is deleted. At start, a marker in phase `deleting` is finished, and a marker in phase `writing` is dropped with the stale slices kept. A crash during this protocol causes at worst a double count until the next complete read, never a loss. An incomplete read never deletes or lowers anything, and a slice of a file that is not present is never touched. A present file that is read completely may lower stored values, as the amendment of #544 already allows, and a complete read removes the slices of rows that a present file no longer holds; if a present file can lose rows (partial pruning), that removes counted history, which is the risk of the pruning question. Partial pruning was not measured and stays > TODO: confirm.
+- The kind of read is stored on each row as `readKind`: `complete`, or `incomplete` when a malformed line was skipped or the file was written within the application's active-session window. The per-field maximum is not adopted; the whole row with the largest token total is kept.
+
+### Resumed or forked sessions (decides the TODO of "Resumed or forked sessions"; the owner's decision of 2026-12-20)
+
+The overcount is accepted: a resumed or forked session counts the rows it copies again under its new session id, because de-duplication across session ids is not possible at slice grain. `docs/metrics.md` says so.
+
+### Session totals and the history consent (adds to "Session totals")
+
+A `session-total:<kind>` row is a metric contribution covered by the `usage-history` consent of the ADR-0021 amendment of #543, and not one of the per-session records of item 4 of ADR-0021.
+
+### The Clear (settles the two gaps of "Two watermarks")
+
+Inside the store lock, in this order: (1) a marker `snapshots.clear-pending` is written beside the `snapshots/` folder, holding the Clear time; (2) the Clear time is written to the `clearedAt` field of the `usage-history` entry of `consents.json`; (3) the Clear time is written to `snapshots/cleared.json`; both with temp, flush to disk and replace; (4) the month rows, the month index, the name files and any `replace-pending.json` are deleted; (5) the marker is deleted. At start, before anything is written, a marker that is still present repeats (2) to (5) with its Clear time; a copy that already holds a later time keeps it. No slice from before the Clear survives, and both watermark copies are durable before the first delete. After a Clear every event before the watermark is dropped when slices are built; an event without a time on the watermark's day is dropped. A give of a new `usage-history` text never moves or resets the watermark, so nothing from before a Clear comes back (the owner's decision of 2026-12-20).
+
+### The withdrawal of `usage-history` (adds to "Clear, withdraw and consent loss")
+
+In this order: (1) the withdrawal is recorded in `consents.json` (for `agent-names` too when it was given) and the Clear time is removed, in one durable write; (2) the `snapshots/` folder with everything in it, the marker `snapshots.clear-pending`, the lock file `snapshots.lock` and every copy of an unreadable consent record that was renamed aside (`consents.unreadable-<time>.json`) are deleted. At start, a recorded withdrawal whose data still exists repeats (2). In #69 the application never deletes `consents.json`; it is kept until uninstall. A renamed-aside copy is kept until such a withdrawal, or until the user deletes it by hand; it is listed and exported, and has no delete action of its own (the owner's decision of 2026-12-20).
+
+### The salt (adds to "The project hash salt")
+
+The salt stays in `snapshots/salt.json`. A **first grant** of `usage-history` is a grant when the consent record has no `give` or `withdraw` answer for it (a `decline` does not count) and there is no salt file, no month file, no month index, no `cleared.json` and no renamed-aside consent file. A grant with no `give` or `withdraw` answer on record where any of those exist is a grant after a lost record: no new salt, and the Clear watermark of `cleared.json` stays. The store creates a salt only at a first grant and at a grant after a withdrawal of `usage-history`. When `salt.json` is missing or unreadable while `usage-history` is given, at any time other than the grant that creates it, writing of `usage-history` pauses and nothing is deleted. The user can then start a new project key: a new salt with a new `saltId`, after which a per-project series shows a labelled break; Clear and withdrawal stay available (the owner's decision of 2026-12-20).
+
+### A later "Delete all"
+
+#69 builds no separate "Delete all"; there, withdrawing `usage-history` deletes all of its data. A later issue builds "Delete all" (item 6 of ADR-0021) when more consent kinds exist, and its own design decides how it treats the Clear watermark and `consents.json` (the owner's decision of 2026-12-20). It removes the salt, as item 6 of ADR-0021 and the amendment of #544 already say.
+
+### Consequences of this amendment
+
+- A harness version view shows slices that span two versions, or hold unattributed events, as unknown until #563 changes the identity. Owner: the repository owner. Trigger: #563.
+- A complete read may replace slices across months through the marker protocol; a crash causes at most a temporary double count. Owner: whoever implements #546. Trigger: the store step.
+- `docs/metrics.md` is updated to this amendment in the first-release pull request of #69 (#555). Owner: whoever implements #555. Trigger: that pull request.

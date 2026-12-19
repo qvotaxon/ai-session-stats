@@ -1,10 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Plug } from "lucide-react";
+import { Activity, Plug } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InfoDialog } from "@/components/ui/info-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
+import { usageInfo, versionEvidenceInfo } from "@/features/overview/harnessInfo";
 import { useOverview } from "@/features/overview/api";
 import { usageText } from "@/features/overview/harnessUsage";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
@@ -57,7 +59,10 @@ const HarnessPage = () => {
       <HarnessInstallations />
       <Card>
         <CardHeader>
-          <CardTitle>Version evidence and session health</CardTitle>
+          <CardTitle className="flex items-center gap-1">
+            Version evidence and session health
+            <InfoDialog label="version evidence and session health" info={versionEvidenceInfo} icon={Plug} />
+          </CardTitle>
           <CardDescription>
             All indexed history. Rows are separated by provider, harness version, and recorded CLI version.
           </CardDescription>
@@ -112,7 +117,11 @@ const HarnessPage = () => {
                         <TableHead>Provider / CLI</TableHead>
                         <TableHead>Harness</TableHead>
                         <TableHead className="text-right">Sessions</TableHead>
-                        <TableHead>Usage</TableHead>
+                        <TableHead>
+                          <span className="inline-flex items-center gap-1">
+                            Usage <InfoDialog label="usage" info={usageInfo} icon={Activity} />
+                          </span>
+                        </TableHead>
                         <TableHead className="text-right">Tool failures</TableHead>
                         <TableHead className="text-right">Hook failures</TableHead>
                         <TableHead>Supporting sessions</TableHead>
@@ -172,18 +181,6 @@ const HarnessPage = () => {
             </>
           )}
           <div className="space-y-2 text-xs text-muted-foreground">
-            <p>
-              Claude attribution starts from the msdc-harness-version: line in the SessionStart output, or from a
-              version-bearing hook path when there is no line, and lasts until the next recorded start, resume or
-              compact. A start without harness evidence is not counted and changes nothing. Only a line and a path that
-              disagree, or several versions in the paths, reset attribution to unknown. Subagent activity is not
-              assigned to a main-session activation.
-            </p>
-            <p>
-              A Copilot sessionStart hook that prints the version line starts a version window, and main-session tool
-              calls and hooks are attributed to it. Copilot skill invocations carry their own version but start no
-              window, and subagent activity is not attributed.
-            </p>
             <p>
               A failure rate is marked from {TOOL_FAILURE_WARNING_FROM_PERCENT}% of tool calls or{" "}
               {HOOK_FAILURE_WARNING_FROM_PERCENT}% of hook runs, and only with at least {MIN_SAMPLE} calls or runs; a

@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
 import { useOverview } from "@/features/overview/api";
-import { evidenceRecordsText } from "@/features/overview/evidenceRecords";
+import { usageText } from "@/features/overview/harnessUsage";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
 import {
   failureRateText,
@@ -112,7 +112,7 @@ const HarnessPage = () => {
                         <TableHead>Provider / CLI</TableHead>
                         <TableHead>Harness</TableHead>
                         <TableHead className="text-right">Sessions</TableHead>
-                        <TableHead>Evidence records</TableHead>
+                        <TableHead>Usage</TableHead>
                         <TableHead className="text-right">Tool failures</TableHead>
                         <TableHead className="text-right">Hook failures</TableHead>
                         <TableHead>Supporting sessions</TableHead>
@@ -131,7 +131,7 @@ const HarnessPage = () => {
                           </TableCell>
                           <TableCell className="font-mono text-[11.5px] font-medium">{version.version}</TableCell>
                           <TableCell className="text-right">{formatInteger(version.sessions)}</TableCell>
-                          <TableCell className="text-muted-foreground">{evidenceRecordsText(version)}</TableCell>
+                          <TableCell className="text-muted-foreground">{usageText(version)}</TableCell>
                           <TableCell className="text-right">
                             <RateCell
                               failures={version.toolFailures}

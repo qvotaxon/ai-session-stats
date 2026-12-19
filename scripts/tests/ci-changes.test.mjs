@@ -54,7 +54,9 @@ const decideRows = [
   ['readme-facts reads a checker source file', ['apps/backend/src/Infrastructure/Claude/ClaudeStatusLineChecker.cs'], ['backend', 'scripts']],
   ['readme-facts reads the skill analyzer', ['apps/backend/src/Infrastructure/Sessions/SkillAnalyzer.cs'], ['backend', 'scripts']],
   ['readme-facts reads the digest builder', ['apps/backend/src/Infrastructure/Reports/CopilotReportDigestBuilder.cs'], ['backend', 'scripts']],
-  ['readme-facts reads Program.cs', ['apps/backend/src/Web/Program.cs'], ['backend', 'scripts']],
+  ['tray-toast reads the notification state file reader', ['apps/backend/src/Infrastructure/Notifications/WindowsNotificationStateFileReader.cs'], ['backend', 'scripts']],
+  ['release-packaging reads the launcher project file', ['apps/launcher/src/SessionInsights.Open.csproj'], ['backend', 'scripts']],
+  ['readme-facts reads Program.cs',['apps/backend/src/Web/Program.cs'], ['backend', 'scripts']],
   ['a release-please pull request', ['CHANGELOG.md', '.release-please-manifest.json', 'README.md'], ['frontend', 'scripts']],
   ['a backslash path is normalised', ['apps\\frontend\\src\\App.tsx'], ['frontend']],
   ['a ./ prefix is normalised', ['./apps/frontend/src/App.tsx'], ['frontend']],
@@ -306,6 +308,8 @@ function parseWorkflow(text) {
       const text = step.text.join('\n');
       step.id = /^ {6}(?:- |  )id:\s*(\S+)\s*$/m.exec(text)?.[1] ?? null;
       step.run = /^ {6}(?:- |  )run:\s*(.+)$/m.exec(text)?.[1].trim() ?? null;
+      step.condition = /^ {6}(?:- |  )if:/m.test(text);
+      step.continueOnError = /^ {6}(?:- |  )continue-on-error:/m.test(text);
     }
   }
   return { onLines, jobs };
@@ -325,6 +329,16 @@ test('ci.yml: nothing on changes can skip it, and no job has a name that would c
   }
   for (const job of workflow.jobs.values()) {
     assert.equal(job.keys.has('name'), false, `${job.id} has a name`);
+  }
+});
+
+test('ci.yml: no step of changes can be skipped or can fail without failing the job', () => {
+  const changes = workflow.jobs.get('changes');
+  assert.ok(changes.steps.length >= 4, 'the steps of changes were read');
+  for (const step of changes.steps) {
+    const label = step.run ?? step.text[0].trim();
+    assert.equal(step.condition, false, `the step ${label} has an if`);
+    assert.equal(step.continueOnError, false, `the step ${label} has continue-on-error`);
   }
 });
 
@@ -389,14 +403,21 @@ test('ci.yml: the parser reads a sample the way the assertions above rely on', (
     '    steps:',
     '      - uses: a/b@1',
     '      - id: d',
+    "        if: github.event_name == 'push'",
+    '        continue-on-error: true',
     '        run: node scripts/ci-changes.mjs',
+    '      - if: always()',
+    '        run: echo x',
+    '      - run: echo y',
   ].join('\n');
   const parsed = parseWorkflow(sample);
   const job = parsed.jobs.get('changes');
   assert.equal(job.keys.get('name'), 'x');
   assert.equal(job.outputs.get('backend'), '${{ steps.d.outputs.backend }}');
-  assert.equal(job.steps.length, 2);
+  assert.equal(job.steps.length, 4);
   assert.equal(job.steps[1].id, 'd');
   assert.equal(job.steps[1].run, 'node scripts/ci-changes.mjs');
+  assert.deepEqual(job.steps.map((step) => step.condition), [false, true, true, false]);
+  assert.deepEqual(job.steps.map((step) => step.continueOnError), [false, true, false, false]);
   assert.equal(parsed.onLines.some((line) => /^\s*paths(-ignore)?:/.test(line)), true);
 });

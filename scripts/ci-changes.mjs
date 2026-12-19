@@ -65,6 +65,8 @@ const RULES = {
     'apps/backend/src/Infrastructure/Sessions/SkillAnalyzer.cs',
     'apps/backend/src/Infrastructure/Reports/CopilotReportDigestBuilder.cs',
     'apps/frontend/public/starting.html',
+    'apps/backend/src/Infrastructure/Notifications/WindowsNotificationStateFileReader.cs',
+    'apps/launcher/src/SessionInsights.Open.csproj',
   ],
 };
 

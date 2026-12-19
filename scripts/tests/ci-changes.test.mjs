@@ -402,7 +402,7 @@ test('ci.yml: the scripts job keeps only PowerShell tests, no Node step', () => 
   const scripts = workflow.jobs.get('scripts');
   const runs = scripts.steps.map((step) => step.run).filter(Boolean);
   assert.ok(runs.length >= 15, 'the steps of scripts were read');
-  assert.deepEqual(runs.filter((run) => !/^\.\/scripts\/tests\/[\w-]+\.tests\.ps1$/.test(run)), []);
+  assert.deepEqual(runs.filter((run) => !/^\.\/scripts\/tests\/[\w-]+\.tests\.ps1$/i.test(run)), []);
   assert.ok(runs.includes('./scripts/tests/write-test-summary.tests.ps1'), 'the test summary test stays in scripts');
 });
 
@@ -503,29 +503,53 @@ test('scripts/: no tracked file has an upper-case .ps1 or .mjs extension', () =>
   assert.deepEqual(wrongCaseExtension(trackedUnderScripts()), []);
 });
 
+// Case-insensitive on purpose, like the `Get-ChildItem -Filter` of the PowerShell tests and unlike the matcher: a
+// `Foo.Tests.ps1` is a PowerShell test file, so it needs its step as well.
+const isPowerShellTestFile = (name) => /\.tests\.ps1$/i.test(name);
+const powerShellTestOfStep = (run) => /^\.\/scripts\/tests\/([\w-]+\.tests\.ps1)$/i.exec(run ?? '')?.[1];
+
+// [label, name, is a test file, file of the step when the name is run as ./scripts/tests/<name>]
+const powerShellNameRows = [
+  ['a lower-case test file', 'a-b.tests.ps1', true, 'a-b.tests.ps1'],
+  ['a test file with a capital T', 'Foo.Tests.ps1', true, 'Foo.Tests.ps1'],
+  ['an all-capital extension', 'Foo.TESTS.PS1', true, 'Foo.TESTS.PS1'],
+  ['a helper that is not a test file', 'helper.ps1', false, undefined],
+  ['a name that only contains the ending', 'a.tests.ps1.txt', false, undefined],
+];
+
+for (const [label, name, isTest, stepFile] of powerShellNameRows) {
+  test(`PowerShell test names: ${label}`, () => {
+    assert.equal(isPowerShellTestFile(name), isTest);
+    assert.equal(powerShellTestOfStep(`./scripts/tests/${name}`), stepFile);
+  });
+}
+
 test('ci.yml: every PowerShell test file of scripts/tests runs in exactly one job step', () => {
-  const onDisk = readdirSync(new URL('./', import.meta.url)).filter((name) => name.endsWith('.tests.ps1'));
+  const onDisk = readdirSync(new URL('./', import.meta.url)).filter(isPowerShellTestFile);
   assert.ok(onDisk.length >= 15, 'the PowerShell test files were read');
-  const run = [...workflow.jobs.values()]
-    .flatMap((job) => job.steps.map((step) => /^\.\/scripts\/tests\/([\w-]+\.tests\.ps1)$/.exec(step.run ?? '')?.[1]))
-    .filter(Boolean);
+  const run = [...workflow.jobs.values()].flatMap((job) => job.steps.map((step) => powerShellTestOfStep(step.run))).filter(Boolean);
   assert.deepEqual([...run].sort(), [...onDisk].sort());
   assert.equal(new Set(run).size, run.length, 'no test file runs twice');
 });
 
-test('the Node tests that run in their own workflows still run there, in a step that cannot be skipped', () => {
+// The number of job-level lines `<key>:` of a job (four spaces of indent), for a key that must not be there or only once.
+const jobLevelKeyCount = (job, key) => job.lines.filter((line) => new RegExp(`^ {4}${key}:`).test(line)).length;
+
+test('the Node tests that run in their own workflows still run there, in a step and a job that cannot be skipped', () => {
   for (const [file, workflowFile] of Object.entries(OWN_WORKFLOW)) {
     assert.ok(readdirSync(new URL('./', import.meta.url)).includes(file), `${file} exists`);
     const own = parseWorkflow(readFileSync(new URL(`../../.github/workflows/${workflowFile}`, import.meta.url), 'utf8'));
-    const steps = [...own.jobs.values()].flatMap((job) => job.steps).filter((step) => step.run === `node --test scripts/tests/${file}`);
+    const holders = [...own.jobs.values()].filter((job) => job.steps.some((step) => step.run === `node --test scripts/tests/${file}`));
+    assert.equal(holders.length, 1, `${workflowFile} runs ${file} in exactly one job`);
+    const [job] = holders;
+    const steps = job.steps.filter((step) => step.run === `node --test scripts/tests/${file}`);
     assert.equal(steps.length, 1, `${workflowFile} runs ${file} in exactly one step`);
     assert.equal(steps[0].condition, false, `the step of ${file} has an if`);
     assert.equal(steps[0].continueOnError, false, `the step of ${file} has continue-on-error`);
+    assert.equal(jobLevelKeyCount(job, 'if'), 0, `the job ${job.id} of ${workflowFile}, which runs ${file}, has an if on the job level`);
+    assert.equal(jobLevelKeyCount(job, 'continue-on-error'), 0, `the job ${job.id} of ${workflowFile}, which runs ${file}, has continue-on-error on the job level`);
   }
 });
-
-// The number of job-level lines `<key>:` of a job (four spaces of indent), for a key that must not be there or only once.
-const jobLevelKeyCount = (job, key) => job.lines.filter((line) => new RegExp(`^ {4}${key}:`).test(line)).length;
 
 test('ci.yml: a gated job has no continue-on-error and exactly one if on the job level', () => {
   for (const id of GATED) {

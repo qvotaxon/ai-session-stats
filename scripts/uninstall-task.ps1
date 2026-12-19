@@ -104,6 +104,9 @@ if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
     }
 }
 
+# A source install's marker goes with the install (update.ps1 reinstalls and writes it again).
+Remove-Item -LiteralPath (Join-Path $InstallPath 'source-install.marker') -Force -ErrorAction SilentlyContinue
+
 $exe = Join-Path $InstallPath 'SessionInsights.Web.exe'
 Get-Process -Name 'SessionInsights.Web' -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -eq $exe } |

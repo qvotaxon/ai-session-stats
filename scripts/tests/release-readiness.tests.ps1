@@ -251,12 +251,14 @@ $completeFunction = $trayAst.Find({
 if (-not $completeFunction) { throw 'Tray notification poll function not found.' }
 . ([scriptblock]::Create($completeFunction.Extent.Text))
 # The handler also sets the test item's visibility from the version, so its rule and the item it sets are the stubs here.
-$visibilityFunction = $trayAst.Find({
-    param($node)
-    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-TestItemVisibility'
-}, $true)
-if (-not $visibilityFunction) { throw 'Test item visibility function not found.' }
-. ([scriptblock]::Create($visibilityFunction.Extent.Text))
+foreach ($visibilityName in 'Get-TestItemVisibility', 'Test-SourceInstallMarker') {
+    $visibilityFunction = $trayAst.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $visibilityName
+    }, $true)
+    if (-not $visibilityFunction) { throw "$visibilityName not found." }
+    . ([scriptblock]::Create($visibilityFunction.Extent.Text))
+}
 $script:testNotification = [pscustomobject]@{ Visible = $false }
 $script:notificationPoll = $null
 $script:probe = $null
@@ -420,6 +422,39 @@ Assert ($workflow -match '(?s)SessionInsights-win-x64\.zip\.sigstore\.json\s+\\\
 Assert ($stableCheck.Success -and $stableCheck.Groups[1].Value -match 'index\("SessionInsights-win-x64\.zip\.sigstore\.json"\) != null') 'The stable-only presence check does not require the provenance bundle before publishing.'
 $installTaskText = Get-Content (Join-Path $root 'scripts/install-task.ps1') -Raw
 Assert ($installTaskText -match 'if \(\$PublishedApp -and -not \$SkipUpdaterCopy\) \{\s*try \{\s*Install-VerifierToolsIfMissing \$repo') 'The install script does not deliver the verifier tools to an install that predates them, or does so outside the published-app, non-rollback path.'
+
+# The source-install marker (#541): install-task.ps1 writes it only when it publishes from source, and a release install must
+# never keep it. Setup and the updater both end in install-task.ps1 -PublishedApp, which removes it; the updater also replaces
+# the whole app folder; uninstall removes it. The functions run for real in a throwaway folder.
+$installTaskAst = Get-ParsedScript (Join-Path $root 'scripts/install-task.ps1')
+foreach ($markerFunction in 'Set-SourceInstallMarker', 'Remove-SourceInstallMarker') {
+    $found = $installTaskAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $markerFunction }, $true)
+    Assert ($null -ne $found) "install-task.ps1 does not define $markerFunction."
+    Invoke-Expression $found.Extent.Text
+}
+$markerFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('si-marker-' + [guid]::NewGuid().ToString('N'))
+try {
+    Remove-SourceInstallMarker $markerFolder
+    Assert (-not (Test-Path -LiteralPath $markerFolder)) 'Removing the marker from a missing folder created it or failed.'
+    New-Item -ItemType Directory -Path $markerFolder | Out-Null
+    Set-SourceInstallMarker $markerFolder
+    $markerFile = Join-Path $markerFolder 'source-install.marker'
+    Assert (Test-Path -LiteralPath $markerFile -PathType Leaf) 'A source install did not get the marker file.'
+    Assert ((Get-Content -LiteralPath $markerFile -Raw) -notmatch '[A-Za-z]:[\\/]|Users') 'The marker holds a path or a user name.'
+    Set-SourceInstallMarker $markerFolder
+    Remove-SourceInstallMarker $markerFolder
+    Assert (-not (Test-Path -LiteralPath $markerFile)) 'A release install over a source install kept the marker.'
+    Remove-SourceInstallMarker $markerFolder
+} finally {
+    Remove-Item -LiteralPath $markerFolder -Recurse -Force -ErrorAction SilentlyContinue
+}
+Assert ($installTaskText -match '(?s)if \(\$PublishedApp\) \{\s*Remove-SourceInstallMarker \$InstallPath') 'The published-app path (Setup, updater) does not remove the source-install marker.'
+Assert ($installTaskText -match '(?s)\}\s*else \{\s*Write-Host "Publishing to.*dotnet publish.*Set-SourceInstallMarker \$InstallPath') 'The source publish does not write the marker after dotnet publish.'
+$uninstallText = Get-Content (Join-Path $root 'scripts/uninstall-task.ps1') -Raw
+Assert ($uninstallText -match 'source-install\.marker') 'The uninstall script does not remove the source-install marker.'
+$iss = Get-Content (Join-Path $root 'scripts/installer/SessionInsights.iss') -Raw
+Assert ($iss -match '(?s)\[InstallDelete\][^\[]*Type: files; Name: "\{app\}\\source-install\.marker"') 'Setup does not delete a source-install marker left in the app folder.'
+Assert ((Get-Content (Join-Path $root 'scripts/update-release.ps1') -Raw) -notmatch 'source-install') 'The updater must not depend on the marker: it replaces the whole app folder and install-task.ps1 -PublishedApp clears it.'
 
 # Immutable releases (#155, #158): a published release's tag and assets cannot change, so every preview gets its own
 # tag and is created fresh, nothing moves a tag or re-drafts a release, and a stable release is verified after it

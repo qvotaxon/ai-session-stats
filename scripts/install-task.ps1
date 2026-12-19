@@ -29,6 +29,16 @@ function Install-VerifierToolsIfMissing([string] $archiveRoot, [string] $toolsRo
     Move-Item -LiteralPath $staged -Destination $toolsRoot
 }
 
+# Marks an install that was published from a source checkout, so the tray can offer its testing aids (#541). It lives in the
+# app folder: the updater replaces that whole folder, and a published-app install (Setup, updater) removes it here. It holds
+# no data.
+function Set-SourceInstallMarker([string] $installPath) {
+    Set-Content -LiteralPath (Join-Path $installPath 'source-install.marker') -Value 'Published from a source checkout by install-task.ps1.'
+}
+function Remove-SourceInstallMarker([string] $installPath) {
+    Remove-Item -LiteralPath (Join-Path $installPath 'source-install.marker') -Force -ErrorAction SilentlyContinue
+}
+
 $taskName = 'SessionInsights'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'apps\backend\src\Web\SessionInsights.Web.csproj'
@@ -45,6 +55,7 @@ if ($legacy) {
 }
 
 if ($PublishedApp) {
+    Remove-SourceInstallMarker $InstallPath
     if (-not (Test-Path (Join-Path $InstallPath 'SessionInsights.Web.exe'))) {
         throw "Published application not found at $InstallPath."
     }
@@ -58,6 +69,7 @@ else {
     Write-Host "Publishing to $InstallPath ..."
     dotnet publish $project --configuration Release --output $InstallPath --no-self-contained
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+    Set-SourceInstallMarker $InstallPath
 
     if (-not $SkipFrontend) {
         if (-not (Test-Path (Join-Path $dist 'index.html'))) {

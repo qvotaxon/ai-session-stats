@@ -52,7 +52,8 @@ $script:functionNames = @(
     'ConvertTo-DashboardRoute', 'New-ToastXml', 'Get-ToastIdentity', 'Get-NotificationDataRoot', 'Get-ProtocolCommandValue',
     'Test-NotificationRegistration', 'ConvertTo-WindowsStateName', 'Get-WindowsNotificationState', 'Write-NotificationStateFile',
     'Test-StatusWriteDue', 'Update-NotificationStatus', 'New-ToastNotification', 'Invoke-ToastShow', 'Invoke-ToastRemove',
-    'Invoke-ToastClear', 'Get-ToastPlan', 'Update-Toasts', 'New-TestToastXml', 'Invoke-TestNotification', 'Get-TestItemVisibility')
+    'Invoke-ToastClear', 'Get-ToastPlan', 'Update-Toasts', 'New-TestToastXml', 'Invoke-TestNotification', 'Get-TestItemVisibility',
+    'Test-SourceInstallMarker')
 $script:functionAsts = @{}
 foreach ($functionName in $script:functionNames) {
     $found = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $functionName })
@@ -850,8 +851,26 @@ try {
         Assert-That ($handlerText -cmatch 'Run Setup again' -and $handlerText -cmatch 'NotRegistered') 'when the registration is missing the handler shows a balloon that tells the user to run Setup again'
         Assert-That (@(Find-Nodes $testHandlers[0] { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'ShowBalloonTip' }).Count -eq 2) 'the handler shows a balloon for NotRegistered and one for a failed show, and stays silent only after a shown toast'
     }
+    # The source-install signal is a marker file that install-task.ps1 writes next to the tray; no marker means a release install.
+    $markerFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('si-marker-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $markerFolder | Out-Null
+    try {
+        Assert-That (-not (Test-SourceInstallMarker -AppFolder $markerFolder)) 'a folder without the marker is not a source install'
+        Assert-That (-not (Test-SourceInstallMarker -AppFolder (Join-Path $markerFolder 'missing'))) 'a missing folder is not a source install'
+        New-Item -ItemType Directory -Path (Join-Path $markerFolder 'source-install.marker') | Out-Null
+        Assert-That (-not (Test-SourceInstallMarker -AppFolder $markerFolder)) 'a folder named like the marker is not the marker'
+        Remove-Item -LiteralPath (Join-Path $markerFolder 'source-install.marker') -Recurse
+        Set-Content -LiteralPath (Join-Path $markerFolder 'source-install.marker') -Value 'x'
+        Assert-That ((Test-SourceInstallMarker -AppFolder $markerFolder) -eq $true) 'a folder with the marker file is a source install'
+        Assert-That ((Get-TestItemVisibility -Version '1.0.0' -SourceInstall (Test-SourceInstallMarker -AppFolder $markerFolder)) -eq $true) 'a marked install shows the test item with a plain version'
+        Remove-Item -LiteralPath (Join-Path $markerFolder 'source-install.marker')
+        Assert-That (-not (Get-TestItemVisibility -Version '1.0.0' -SourceInstall (Test-SourceInstallMarker -AppFolder $markerFolder))) 'an unmarked plain release does not show the test item'
+        Assert-That ((Get-TestItemVisibility -Version '1.0.0-preview' -SourceInstall (Test-SourceInstallMarker -AppFolder $markerFolder)) -eq $true) 'an unmarked preview build shows the test item'
+    } finally {
+        Remove-Item -LiteralPath $markerFolder -Recurse -Force -ErrorAction SilentlyContinue
+    }
     $visibilityAssigns = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:testNotification.Visible' })
-    $visibilityFromRule = @($visibilityAssigns | Where-Object { $_.Right.Extent.Text -cmatch 'Get-TestItemVisibility -Version \$result\.CurrentVersion -SourceInstall \$result\.SourceInstall' })
+    $visibilityFromRule = @($visibilityAssigns | Where-Object { $_.Right.Extent.Text -cmatch 'Get-TestItemVisibility -Version \$result\.CurrentVersion -SourceInstall \(Test-SourceInstallMarker -AppFolder \$PSScriptRoot\)' })
     Assert-That ($visibilityAssigns.Count -eq 1 -and $visibilityFromRule.Count -eq 1) 'the test item visibility is set once, from the rule, when the version and install state are read'
     Assert-That (@(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Open-Dashboard' }).Count -eq 3) 'Open-Dashboard is still called exactly three times'
 

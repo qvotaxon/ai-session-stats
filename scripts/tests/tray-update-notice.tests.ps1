@@ -21,7 +21,7 @@ function Assert([bool] $condition, [string] $message) {
     if (-not $condition) { throw $message }
 }
 
-foreach ($name in @('Get-StoredNoticeTag', 'Set-StoredNoticeTag', 'Save-NoticeTag', 'Test-NoticeIsNew', 'Get-TestItemVisibility')) {
+foreach ($name in @('Get-StoredNoticeTag', 'Set-StoredNoticeTag', 'Save-NoticeTag', 'Test-NoticeIsNew', 'Get-TestItemVisibility', 'Test-SourceInstallMarker')) {
     $definition = $trayAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name

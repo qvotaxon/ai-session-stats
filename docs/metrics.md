@@ -13,6 +13,7 @@ This page defines every figure that Home and the MSDC harness page show, and the
 - **One display format.** Every percentage, on Home and on the Harness page, has one decimal where it needs one and no trailing ".0": "5%", "5.4%", "24.9%", "0%". The text and the threshold decision come from the same function, so they cannot drift apart.
 - **Only one comparison exists:** Sessions active against the 7 days before. No other figure is compared with a past period. A failure percentage is a share of a total, not a comparison with a past period.
 - **No red for the failure rates.** The failure rates have a warning level only. Red (destructive) is used only for the allowance.
+- **Every info dialog ends with the privacy sentence for the figure's data source.** For figures from your own transcripts it reads: Session Insights calculates these figures on this machine, from your own transcripts only. They are never sent anywhere.
 
 ## Summary
 
@@ -29,7 +30,7 @@ This page defines every figure that Home and the MSDC harness page show, and the
 | Hook failures (total line) | Harness | warning from 2%, at least 100 hook runs |
 | Tool failures (per version) | Harness | warning from 5%, at least 100 tool calls |
 | Hook failures (per version) | Harness | warning from 2%, at least 100 hook runs |
-| Sessions, Evidence records (per version) | Harness | none |
+| Sessions, Usage (per version) | Harness | none |
 | User turns | Session detail (API only) | none |
 | Assistant turns | Session detail (Overview KPI, Usage card) | none |
 | Subagent assistant turns | Session detail (Overview KPI, Usage card) | none |
@@ -109,11 +110,82 @@ The update banner (the count of available plugin updates) and the installed plug
 Rows are separated by provider, harness version and recorded CLI version.
 
 - **Sessions:** the distinct sessions that have an observation of that version. A session that spans an update counts in more than one row, so the rows can overlap. Threshold: none.
-- **Evidence records:** the number of activations of the row, split by evidence: those read from the `msdc-harness-version:` line (`contract`) and those read from the install path only (`hookPath`, the only indirect kind). The two add up to the activations count. A row without activations shows its direct invocation records instead. Threshold: none.
+- **Usage:** how often the harness version of the row was started, as "N starts" (`activations`). A start is one session start, not one session: a Claude session that starts, resumes and is compacted has three. Starts are split by evidence: those read from the `msdc-harness-version:` line (`contractActivations`) and those read from the install path only (`hookPathActivations`). Only the second kind is "inferred", and it shows as "(N inferred)". The two kinds add up to the starts. Copilot skill calls that name the version show next to the starts, as "N skill calls" (`directInvocations`); a row with only skill calls shows only those. A skill call is not a start. Threshold: none.
 - **Tool failures:** failures / calls of the activity attributed to that version, as "failures / calls (rate)". Threshold: the same as Home's tool failures, warning from 5% with at least 100 tool calls in that row, no red. A row that is warned shows the text inside a warning badge with an icon. "Not attributed" shows when the row has no calls, for example a row that only holds Copilot skill invocations. A Copilot `sessionStart` hook that prints the version line starts a version window, and main-session tool calls and hooks are attributed to it; skill invocations carry their own version but start no window, and subagent activity is not attributed.
 - **Hook failures:** the same, for hook runs: warning from 2% with at least 100 hook runs in that row, no red.
 
 These are session-health comparisons, not a measure of how well a plugin component works. Projects, models and task difficulty differ, so no causal verdict follows from a coloured cell.
+
+### Version evidence and session health, info dialog
+
+**Title:** Version evidence and session health
+
+**Lead:** How often tool calls and hooks failed under each harness version you ran.
+
+**Use it to**
+- Check whether tool or hook failures went up or down after a harness update.
+- Decide whether a harness version is worth a closer look.
+- Judge how much of your activity a comparison rests on before you trust it.
+
+**Callout:** Failure rates show how smoothly sessions ran, not whether a harness version makes you more effective.
+
+**What the terms mean**
+- **Harness version:** the version of the MSDC harness plugin that was loaded when the activity happened.
+- **Start:** a moment the harness was loaded and reported its version. For Claude, that is a new, resumed or compacted session; for Copilot, a session start.
+- **Tied to a version:** a tool call or hook that began after a start counts for that start's version, until the next start.
+- **Failure rate:** failed tool calls, or failed hook runs, out of all of them tied to that version.
+- **Session evidence:** sessions that name a harness version, out of all your sessions.
+- **Health-event attribution:** tool calls and hook runs tied to a version, out of all of them.
+
+**About the data**
+- Tool calls and hooks of subagents are never tied to a version.
+- Copilot skill calls name a version but start nothing, so no activity is tied to them.
+- Activity before the first start of a session, or at the same moment as a start, is not tied to a version.
+- A start that printed nothing from the harness is not counted and changes nothing.
+- When the version line and the install folder disagree, or the folder names more than one version, that start's version is unknown, and so is everything until the next start.
+- If any start in a session has no time recorded, nothing in that session is tied to a version.
+
+**Reading the figures**
+- A session that spans a harness update appears in more than one row, so rows can overlap.
+- Below 100 tool calls or hook runs, a row gets no warning, and a difference between rows says little.
+- Rows can differ because of the projects, models and tasks you worked on, not only the version.
+- Figures are rebuilt each time the app starts, so they can change after an app update.
+
+**How it is calculated**
+- Claude: when a session starts, resumes or is compacted, the harness's start-up output names its version. Harness 0.34.1 and later print a version line. For older versions, the version is read from the folder the harness is installed in.
+- Copilot: a start counts when Copilot's session-start hook prints the harness's version line.
+- A tool call or hook is tied to the last start before it, if it began after that start.
+- Formula: `failure rate = failures ÷ tool calls (or hook runs) tied to this version`
+
+### Usage, info dialog
+
+**Title:** Usage
+
+**Lead:** How often you started each harness version, and how sure that version is.
+
+**Use it to**
+- See which harness versions you actually ran, and how often.
+- Judge how many starts a row's failure rates rest on.
+- Find old installs that still run a harness version before 0.34.1.
+
+**What the terms mean**
+- **Start:** a moment the harness was loaded and reported its version. For Claude, that is a new, resumed or compacted session; for Copilot, a session start. One session can have several starts.
+- **Inferred:** the version was read from the folder the harness is installed in, because the harness did not print its version line.
+- **Skill call:** a Copilot skill from the harness that named this version. It is not a start.
+
+**About the data**
+- One start counts once, however many start-up messages it wrote.
+- A start whose version is unknown is on no row.
+- Each skill call that names the harness and this version counts once. A skill call without a version is on no row.
+
+**Reading the figures**
+- Usage can be higher than Sessions, because one session can have several starts.
+- An inferred version is very likely right, but the harness did not confirm it.
+
+**How it is calculated**
+- Starts with a version line and inferred starts are counted separately and added up.
+- Formula: `starts = starts with a version line + inferred starts`
+- Skill calls are counted from Copilot's skill events that name the harness and a version.
 
 ## Session counts
 

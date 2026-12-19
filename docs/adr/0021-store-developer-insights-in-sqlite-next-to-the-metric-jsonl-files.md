@@ -137,3 +137,50 @@ Follow-ups:
 - Still open: (1) confirm the draft legitimate-interest assessment, and who the controller is. Owner: the repository owner. Trigger: before #252 stores any core-metric record. (2) Third-party or customer data typed into free text. Owner: the repository owner. Trigger: before #252 builds the free-text entry. (3) Whether the app offers a backup and how it treats encrypted fields. Owner: the repository owner. Trigger: before #252 builds export or backup. (4) ADR-0008's open items, salt recoverability and moves across months. Owner: the repository owner. Trigger: before #69 or #252 starts. (5) A test in #252 that a deleted name cannot be found in `insights.db` or its `-wal` after `secure_delete`, a checkpoint and `VACUUM`, and that the `VACUUM` cost is acceptable. Owner: whoever implements #252. Trigger: the delete feature.
 - Measure the `win-x64` publish size with both packages and the data size after a representative year. Owner: whoever implements #252. Trigger: first draft of #252.
 - Revisit this ADR if a shared or multi-user deployment is ever wanted; ADR-0017 rules it out until a new ADR says otherwise.
+
+## Amendment 2026-12-19: consent is the lawful basis of the usage-history metrics (#543)
+
+These are the owner's decisions of 2026-12-19, made in the session (#543). They are not legal conclusions. No human privacy review has taken place, and nothing here claims that the basis is sufficient. The original text, status and decisions above stay as they are. This amendment replaces item 8's legitimate-interest basis for the metric contributions only, and says where it changes follow-ups (1) and (4).
+
+**Why.** Item 8 chose legitimate interest (Art. 6(1)(f) GDPR) for the core metrics and left the assessment unconfirmed (follow-up 1). The owner decided to use consent (Art. 6(1)(a)) for the usage-history metrics instead, so that the writer of #69 does not rest on an unconfirmed assessment. #69 must not start its writer before this amendment is merged.
+
+### Decisions
+
+1. **Consent "keep usage history".** One in-app consent, opt-in, default off, asked at first start. It covers the metric contributions defined in `docs/metrics.md`, section "Usage metrics over time". It replaces item 8's legitimate-interest basis for those, with no fallback to another basis after withdrawal. Nothing is stored without it. Withdrawing stops writing and deletes what the consent covered. Back-fill reads old transcripts only after consent is given. The app is fully usable when the consent is declined.
+2. **Per-prompt, per-session and derived records are not stored.** The consent in (1) does not cover them. They are not stored until a later amendment gives them a lawful basis. The owner may instead state, in the pull request of this amendment, that the consent in (1) also covers them; until the owner says so, the default holds: not stored.
+3. **Consent "keep names of agents, skills and plugins".** A separate in-app consent, opt-in, default off, with no allowlist. It is carved out of the never-stored list's "tool arguments" in item 7. Withdrawing it deletes the names. Names are back-filled from transcripts that still exist after the consent is given. Without it only counts are stored.
+4. **Consent texts.** Each text says: the data stays on the user's computer, in their own user folder; nothing is sent or shared, and there is no online storage; the figures are about their own sessions only, never prompts, answers, file contents or paths; it can be switched off and deleted in one action. Declining has equal prominence, there is no nagging, and nothing is on by default. Every claim must be true and testable, for example through a check that the store and its writer make no network call. A text does not claim that the metric files are encrypted: they are plain, readable JSON-lines, and only free text the user writes is encrypted (this ADR, privacy options). Encryption of the metric files is not decided and is not part of #69.
+5. **Where the consent record lives (an accepted deviation from item 4).** The record table of item 4 puts the consent kind in `insights.db`. For the first release the owner explicitly accepts a separate `consents.json` in the data root instead. `settings.json` is not used, because its store rewrites the whole file. #252 may move the record into its database later. The rules of the record:
+   - Per consent kind it keeps `givenAt`, `withdrawnAt` and `textVersion`. This is the date given and the date withdrawn that item 4 already asks for.
+   - Every `textVersion` has an immutable text.
+   - A missing or unreadable `consents.json` means no consent: writing stops, nothing is deleted, and the app asks again, naming the folder, the months and the size of what is stored. If the user declines in that re-ask, writing stays paused and the stored data is kept; nothing is deleted automatically. Deleting stays the user's own choice, through Clear or withdraw in Settings. Keeping data while no consent record can be shown is an item for the AI-assisted privacy review below (Art. 7(1) GDPR).
+   - Withdrawing the history consent also withdraws the names consent. After a re-grant, the names consent shows as "not asked", never "declined".
+6. **A change to a consent text.** The app shows the new text, asks again, and stores the new consent with the new `textVersion`. While the question is unanswered, writing pauses. Data already stored stays. If the user declines the new text, writing stays paused and nothing is deleted automatically. Deleting stays the user's own separate choice, through Clear or withdraw in Settings.
+7. **Re-grant after a clear or a withdrawal.** Re-granting consent resets the clear timestamp and back-fills everything still on disk. There is no separate rebuild action.
+8. **Export, for item 6 of the decision.** Item 6 requires export per record kind, and with consent as the basis the right to data portability applies. The owner decided on a minimal export: it writes the user's own records as one plain, readable JSON file, saved by the user in a folder of their choice. The app has no import action, nothing is sent anywhere, and the screen says that a saved file is a copy the app cannot protect. A file protected with DPAPI was considered and not chosen: it needs the `System.Security.Cryptography.ProtectedData` package, which the owner approved only for free text in this ADR; it is not readable in a plain editor; and it weakens portability.
+9. **Data root.** When the data root is configured elsewhere than the default user folder, the consent texts say "in the folder you configured", and the app warns when the folder looks synchronised. The record folder and `consents.json` get a user-only access list, as the token file has (GDPR Art. 32).
+10. **Order of work.** This amendment must be merged before the writer step of #69 starts. The steps before it (measurement, the ADR-0008 amendment, the month-file store and extraction) write nothing and may go earlier. Copilot data is part of the first release.
+
+### Follow-ups of the original decision
+
+- **Follow-up (1)**, the legitimate-interest assessment, is superseded for the metric contributions, because consent is now their basis. Who the controller is stays open (see below).
+- **Follow-up (4)**, salt recoverability, is decided by the owner and recorded in the ADR-0008 amendment of #69, not here: the salt is not recoverable, and a `saltId` per record shows a break in history.
+
+### Open points
+
+- Who the controller is. > TODO: confirm
+- Whether consent is sufficient as the basis for these metrics. > TODO: confirm
+- Consent record keeping: `givenAt`, `withdrawnAt` and `textVersion` are decided above (decision 5). Whether they are enough to show consent, including for data kept while no record can be shown (Art. 7(1) GDPR). > TODO: confirm
+
+### Compliance gate: an AI-assisted privacy review
+
+Before the pull request of the first release of #69 (the one that lets users give consent) is merged, the open points "who is the controller" and "is consent sufficient" must be examined by an AI specialist that the owner sets up. The owner arranges the specialist. That examination is an **AI-assisted review and is NOT a review by a privacy officer or a lawyer.** This amendment and that pull request must say so visibly, and must not claim that the basis is sufficient. Until the outcome is recorded, both points stay marked `> TODO: confirm`.
+
+### Consequences of the amendment
+
+- The metric contributions are stored only for a user who gave the history consent. Without it the app stores nothing and works fully.
+- Per-prompt, per-session and derived records have no basis and are not stored until a later amendment gives them one. This narrows what #69 may write in the first release.
+- The consent texts become requirements with checks, among them no network call by the store and its writer, and no claim that the metric files are encrypted. Owner: whoever implements #69. Trigger: the consent screens.
+- `consents.json` is a second place for state beside `insights.db`. Owner: whoever implements #252. Trigger: #252 may move the record into the database.
+- An exported file is a copy that the app cannot protect, and there is no import. Owner: whoever implements the export. Trigger: the export screen.
+- The two open points stay open until the AI-assisted review is recorded, and that review is not a legal opinion. Owner: the repository owner. Trigger: before the first-release pull request of #69 is merged.

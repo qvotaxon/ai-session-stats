@@ -65,7 +65,10 @@ public sealed class GetOverviewQueryHandler(ISessionIndex index, IReportCoordina
                     activity.Sum(a => a.ToolCalls), activity.Sum(a => a.ToolFailures),
                     activity.Sum(a => a.Hooks), activity.Sum(a => a.HookFailures),
                     [.. matching.OrderByDescending(s => s.LastActivityAt).ThenBy(s => s.Id, StringComparer.Ordinal).Select(s => s.Id)]);
-            }).OrderBy(v => v.Source, StringComparer.Ordinal).ThenBy(v => v.Version, StringComparer.Ordinal)
+            }).OrderBy(v => v.Source, StringComparer.Ordinal)
+            .ThenByDescending(v => v.Version, SemanticVersionOrder.Instance)
+            .ThenByDescending(v => v.CliVersion, SemanticVersionOrder.Instance)
+            .ThenBy(v => v.Version, StringComparer.Ordinal)
             .ThenBy(v => v.CliVersion, StringComparer.Ordinal).ToArray();
 
         return new OverviewDto(

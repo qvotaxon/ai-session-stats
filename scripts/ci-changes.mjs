@@ -1,5 +1,5 @@
-// Decides which CI job groups a change needs (issue 501). The `changes` job in .github/workflows/ci.yml runs this
-// file and passes its answer to `backend`, `frontend` and `scripts` as job outputs.
+// Decides which CI job groups a change needs (issues 501 and 502). The `changes` job in .github/workflows/ci.yml runs
+// this file and passes its answer to `backend`, `frontend`, `scripts` and `automation` as job outputs.
 //
 // One file on purpose: every file the `changes` job executes belongs in EVERY_JOB_FILES, and
 // scripts/tests/ci-changes.test.mjs checks that. Any doubt (an unreadable file list, an event it does not know) runs
@@ -10,14 +10,19 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-export const GROUPS = ['backend', 'frontend', 'scripts'];
+export const GROUPS = ['backend', 'frontend', 'scripts', 'automation'];
 
 // A change to one of these runs every job. The mapping script is one of them, so a broken mapping cannot switch off
 // the jobs that would catch it.
 export const EVERY_JOB_FILES = ['.github/workflows/ci.yml', '.editorconfig', '.gitattributes', 'scripts/ci-changes.mjs'];
 
-// A rule that ends in `/` is a folder prefix; any other rule is one file. Besides the paths a job builds, each group
-// lists every file its tests read from outside those paths (the read inventory in the pull request of issue 501).
+// A rule that ends in `/` is a folder prefix; a rule of the form `<folder>/**/*.<ext>` is every file with that ending
+// under the folder, at any depth (the only glob there is, so a new script is never missed); any other rule is one file.
+// Besides the paths a job builds, each group lists every file its tests read from outside those paths (the read
+// inventory in the pull requests of issues 501 and 502).
+//
+// `scripts` runs the PowerShell tests on Windows, `automation` the Node tests on Linux. A file under scripts/ that no
+// rule names (not a *.ps1, *.mjs, installer or tools file) runs neither on purpose: no test reads it.
 const RULES = {
   backend: [
     'apps/backend/',
@@ -43,36 +48,54 @@ const RULES = {
     'CHANGELOG.md',
     'docs/metrics.md',
     '.release-please-manifest.json',
+    // The startup page test runs in this job; the page it reads is under apps/frontend/.
+    'scripts/tests/startup-page.test.mjs',
   ],
   scripts: [
-    'scripts/',
+    'scripts/**/*.ps1',
+    'scripts/installer/',
+    'scripts/tools/',
+    // Read by the PowerShell tests this job runs (ci.yml itself runs every job).
+    '.github/workflows/release.yml',
+    '.github/workflows/package-release.yml',
+    'scripts/tests/update-version-vectors.json',
+    'scripts/tests/fixtures/launcher-vectors.json',
+    'THIRD-PARTY-NOTICES.md',
+    'global.json',
+    'apps/backend/src/Web/claude-statusline.ps1',
+    'apps/backend/src/Infrastructure/Notifications/WindowsNotificationStateFileReader.cs',
+    'apps/launcher/src/SessionInsights.Open.csproj',
+  ],
+  automation: [
+    'scripts/**/*.mjs',
     '.github/',
     'README.md',
     'package.json',
     'pnpm-lock.yaml',
+    // The release-please install (`pnpm install --filter`) reads the workspace file.
     'pnpm-workspace.yaml',
     '.node-version',
     'release-please-config.json',
     '.release-please-manifest.json',
-    // Read by the tests this job runs.
+    // Read by the Node tests this job runs.
     'AGENTS.md',
     'CONTRIBUTING.md',
     'CHANGELOG.md',
-    'THIRD-PARTY-NOTICES.md',
-    'global.json',
-    'apps/backend/src/Web/claude-statusline.ps1',
+    'scripts/installer/SessionInsights.iss',
     'apps/backend/src/Web/Program.cs',
     'apps/backend/src/Infrastructure/Claude/ClaudeStatusLineChecker.cs',
     'apps/backend/src/Infrastructure/Sessions/SkillAnalyzer.cs',
     'apps/backend/src/Infrastructure/Reports/CopilotReportDigestBuilder.cs',
-    'apps/frontend/public/starting.html',
-    'apps/backend/src/Infrastructure/Notifications/WindowsNotificationStateFileReader.cs',
-    'apps/launcher/src/SessionInsights.Open.csproj',
   ],
 };
 
 const normalise = (file) => String(file).replace(/\\/g, '/').replace(/^\.\//, '');
-const matches = (rule, file) => (rule.endsWith('/') ? file.startsWith(rule) : file === rule);
+const EXTENSION_RULE = /^(.+\/)\*\*\/\*(\.[A-Za-z0-9]+)$/;
+function matches(rule, file) {
+  const extension = EXTENSION_RULE.exec(rule);
+  if (extension) return file.startsWith(extension[1]) && file.endsWith(extension[2]) && file.length > extension[1].length + extension[2].length;
+  return rule.endsWith('/') ? file.startsWith(rule) : file === rule;
+}
 
 // Pure. `files` is the list of changed paths; `unreadable` (or a null list) runs every job. An empty readable list
 // needs no job: the empty first commit of a draft pull request only runs `changes`.

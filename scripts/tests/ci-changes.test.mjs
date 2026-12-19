@@ -39,6 +39,7 @@ const decideRows = [
   ['pnpm-workspace.yaml is read by both installs', ['pnpm-workspace.yaml'], ['frontend', 'scripts']],
   ['the Node version', ['.node-version'], ['frontend', 'scripts']],
   ['the changelog is read by the frontend and by a scripts test', ['CHANGELOG.md'], ['frontend', 'scripts']],
+  ['the metric definitions are read by the frontend tests', ['docs/metrics.md'], ['frontend']],
   ['the release manifest is read by the frontend and by a scripts test', ['.release-please-manifest.json'], ['frontend', 'scripts']],
   ['a script', ['scripts/update.ps1'], ['scripts']],
   ['a script test', ['scripts/tests/issue-triage.test.mjs'], ['scripts']],

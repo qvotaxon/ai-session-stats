@@ -41,6 +41,7 @@ const RULES = {
     '.node-version',
     // Read by the frontend tests and its build.
     'CHANGELOG.md',
+    'docs/metrics.md',
     '.release-please-manifest.json',
   ],
   scripts: [

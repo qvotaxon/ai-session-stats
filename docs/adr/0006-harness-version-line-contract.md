@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-04). The owner's acceptance is recorded on #62; the msdc-harness owner agreed the format and released it in msdc-harness 0.34.1.
+Superseded by ADR-0026 (2026-12-19). See [ADR-0026](0026-count-one-harness-activation-per-session-start-and-only-from-output-with-harness-evidence.md).
 
 ## Prologue (Summary)
 

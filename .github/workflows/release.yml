@@ -3,9 +3,6 @@ name: Release
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
-    types: [opened, reopened, synchronize, labeled]
 
 permissions:
   contents: read
@@ -96,11 +93,8 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.release-authorization.result == 'success' &&
           needs.release-validation.result == 'success' &&
-          ((github.event_name == 'push' && needs.release-please.result == 'success' && needs.release-please.outputs.pr != '') ||
-           (github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            github.event.pull_request.head.ref == 'release-please--branches--main' &&
-            contains(github.event.pull_request.labels.*.name, 'autorelease: pending'))) }}
+          github.event_name == 'push' && needs.release-please.result == 'success' &&
+          needs.release-please.outputs.pr != '' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -112,7 +106,7 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      PR_NUMBER: ${{ github.event.pull_request.number || fromJSON(needs.release-please.outputs.pr || '{}').number }}
+      PR_NUMBER: ${{ fromJSON(needs.release-please.outputs.pr || '{}').number }}
     steps:
       - name: Resolve release PR version and commit
         id: preview

@@ -91,6 +91,7 @@ internal sealed class ClaudeSessionReader(
         var humanTurns = 0;
         var reportTurns = new ReportTurns();
         var reportSubagentFiles = 0;
+        var sessionStart = new HarnessEvidence.SessionStartRun(options.Value.HarnessPluginName);
 
         for (var i = 0; i < group.Files.Count; i++)
         {
@@ -110,6 +111,14 @@ internal sealed class ClaudeSessionReader(
                     var rowAt = at ?? fileLastAt;
                     fileLastAt = rowAt;
                     var inReportTurn = reportTurns.Contains(isMainFile, rowAt);
+
+                    // Any row other than a SessionStart attachment ends the run of rows that make up one session start.
+                    var startsSession = isMainFile && !inReportTurn && root.Str("type") == "attachment"
+                        && root.Get("attachment").Str("hookEvent") == "SessionStart";
+                    if (isMainFile && !startsSession && sessionStart.End() is { } previousStart)
+                    {
+                        acc.HarnessObservations.Add(previousStart);
+                    }
 
                     switch (root.Str("type"))
                     {
@@ -137,7 +146,7 @@ internal sealed class ClaudeSessionReader(
 
                         case "attachment":
                             var attachment = root.Get("attachment");
-                            if (isMainFile && HarnessEvidence.Claude(attachment, at, root.Str("version"), options.Value.HarnessPluginName) is { } observation)
+                            if (startsSession && sessionStart.Add(attachment, at, root.Str("version")) is { } observation)
                             {
                                 acc.HarnessObservations.Add(observation);
                             }
@@ -188,6 +197,11 @@ internal sealed class ClaudeSessionReader(
                         reportTurns.Seen(at);
                     }
                 }
+            }
+
+            if (isMainFile && sessionStart.End() is { } last)
+            {
+                acc.HarnessObservations.Add(last);
             }
 
             if (!isMainFile && reportTurns.Contains(false, firstAt))

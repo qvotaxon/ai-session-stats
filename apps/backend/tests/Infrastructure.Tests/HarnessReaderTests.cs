@@ -87,7 +87,7 @@ public sealed class HarnessReaderTests
         var session = reader.Parse(reader.Discover().Single(), Now)!;
 
         session.Harness.Observations.Select(o => (o.Version, o.Evidence))
-            .ShouldBe([("1.2.3", "hookPath"), (null, "unknown"), (null, "unknown")]);
+            .ShouldBe([("1.2.3", "hookPath")]);
         HarnessEvidence.IsPlugin("acme.harness@acme-plugins", "acme.harness", "acme-plugins").ShouldBeTrue();
         HarnessEvidence.IsPlugin("msdc-harness", "acme.harness", "acme-plugins").ShouldBeFalse();
         HarnessEvidence.IsPlugin("acmeXharness", "acme.harness", "acme-plugins").ShouldBeFalse();
@@ -103,10 +103,10 @@ public sealed class HarnessReaderTests
             ToolStart(8, "b"), ToolEnd(9, "b"),
             Activation(10, null, "resume"), ToolStart(11, "unknown"), ToolEnd(12, "unknown"));
 
-        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.26.0", "0.26.1", null]);
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.26.0", "0.26.1"]);
         session.Harness.Activity.Single(a => a.Version == "0.26.0").ToolFailures.ShouldBe(1);
-        session.Harness.Activity.Single(a => a.Version == "0.26.1").ToolCalls.ShouldBe(1);
-        session.Harness.Activity.Single(a => a.Version is null).ToolCalls.ShouldBe(3);
+        session.Harness.Activity.Single(a => a.Version == "0.26.1").ToolCalls.ShouldBe(2);
+        session.Harness.Activity.Single(a => a.Version is null).ToolCalls.ShouldBe(2);
         session.ToolCallTotal.ShouldBe(5);
         session.Harness.Observations.ShouldAllBe(o => o.CliVersion == "2.1.302");
     }
@@ -292,8 +292,8 @@ public sealed class HarnessReaderTests
     [Fact]
     public void Claude_ignores_a_line_for_another_plugin_name()
     {
-        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nx"))))
-            .ShouldBe((null, "unknown"));
+        ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nx")))
+            .Harness.Observations.ShouldBeEmpty();
         Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nmsdc-harness-version: msdc-harness@0.34.1\n"))))
             .ShouldBe(("0.34.1", "contract"));
     }
@@ -313,7 +313,7 @@ public sealed class HarnessReaderTests
         var session = ClaudeFresh(ToolStart(0, "a"), quoted, toolResult, ToolEnd(4, "a"));
 
         session.Harness.Observations.ShouldBeEmpty();
-        Only(ClaudeFresh(otherAttachment)).ShouldBe((null, "unknown"));
+        ClaudeFresh(otherAttachment).Harness.Observations.ShouldBeEmpty();
     }
 
     [Fact]
@@ -329,8 +329,8 @@ public sealed class HarnessReaderTests
     [Fact]
     public void Claude_ignores_unknown_harness_keys_and_a_name_that_only_starts_like_the_plugin()
     {
-        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-channel: stable\nmsdc-harness-version: msdc-harness-x@0.34.1\n"))))
-            .ShouldBe((null, "unknown"));
+        ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-channel: stable\nmsdc-harness-version: msdc-harness-x@0.34.1\n")))
+            .Harness.Observations.ShouldBeEmpty();
     }
 
     // ADR-0026: the rows of one session start are one uninterrupted run of SessionStart attachment rows.
@@ -356,7 +356,7 @@ public sealed class HarnessReaderTests
         var observation = session.Harness.Observations.Single();
         (observation.Kind, observation.Version, observation.Evidence).ShouldBe(("activation", "0.34.1", "contract"));
         observation.At.ShouldBe(DateTimeOffset.Parse(Ts(1)));
-        session.Harness.Activity.ShouldAllBe(a => a.Version == "0.34.1");
+        session.Harness.Activity.Where(a => a.ToolCalls > 0).ShouldAllBe(a => a.Version == "0.34.1");
         session.Harness.Activity.Sum(a => a.ToolFailures).ShouldBe(1);
     }
 
@@ -368,7 +368,7 @@ public sealed class HarnessReaderTests
             ToolStart(3, "a"), ToolEnd(4, "a"));
 
         Only(session).ShouldBe(("0.34.1", "contract"));
-        session.Harness.Activity.ShouldAllBe(a => a.Version == "0.34.1");
+        session.Harness.Activity.Where(a => a.ToolCalls > 0).ShouldAllBe(a => a.Version == "0.34.1");
     }
 
     [Fact]
@@ -377,7 +377,7 @@ public sealed class HarnessReaderTests
         var session = Claude(Activation(0, "0.26.0"), CombinedRow(1, "Another plugin doctrine"), ToolStart(2, "a"), ToolEnd(3, "a"));
 
         Only(session).ShouldBe(("0.26.0", "hookPath"));
-        session.Harness.Activity.ShouldAllBe(a => a.Version == "0.26.0");
+        session.Harness.Activity.Where(a => a.ToolCalls > 0).ShouldAllBe(a => a.Version == "0.26.0");
     }
 
     [Fact]

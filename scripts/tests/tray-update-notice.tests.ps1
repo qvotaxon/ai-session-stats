@@ -21,7 +21,7 @@ function Assert([bool] $condition, [string] $message) {
     if (-not $condition) { throw $message }
 }
 
-foreach ($name in @('Get-StoredNoticeTag', 'Set-StoredNoticeTag', 'Save-NoticeTag', 'Test-NoticeIsNew')) {
+foreach ($name in @('Get-StoredNoticeTag', 'Set-StoredNoticeTag', 'Save-NoticeTag', 'Test-NoticeIsNew', 'Get-TestItemVisibility', 'Test-SourceInstallMarker')) {
     $definition = $trayAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -75,6 +75,7 @@ $script:probe = $null
 $script:versionItem = [pscustomobject]@{ Text = 'Installed version: 1.0.3' }
 $script:updateAvailable = [pscustomobject]@{ Text = ''; Visible = $false }
 $script:checkForUpdates = [pscustomobject]@{ Enabled = $true; ToolTipText = '' }
+$script:testNotification = [pscustomobject]@{ Visible = $false }
 
 function New-Result([hashtable] $overrides = @{}) {
     $result = [ordered]@{ CurrentVersion = '1.0.3'; LatestVersion = '1.0.4'; LatestTag = 'v1.0.4'; Available = $true; CheckError = $null; Fresh = $true }

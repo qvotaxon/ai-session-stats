@@ -39,6 +39,10 @@ Source: "{#SourceDir}\scripts\install-task.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\scripts\install-tray.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\scripts\tray.ps1"; Flags: dontcopy
 
+[InstallDelete]
+; A copy of Setup over an install from a source checkout must not keep the marker that makes the tray show its testing aids.
+Type: files; Name: "{app}\source-install.marker"
+
 [Registry]
 ; The per-user handler for session-insights: links (toast clicks). Root: HKA is HKCU here, because Setup never asks for
 ; administrator rights. uninsdeletekey removes each key at uninstall. Nothing else is written to the registry.

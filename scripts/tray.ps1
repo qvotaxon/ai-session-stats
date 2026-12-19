@@ -550,6 +550,13 @@ function Invoke-TestNotification([bool] $Registered) {
     }
 }
 
+# The test item is a testing aid for the notification feature. It is shown in preview builds and in source installs, never in
+# a plain x.y.z release. $SourceInstall is the update status's `source-install` answer: a release never gets it, and a
+# missing answer counts as no.
+function Get-TestItemVisibility([string] $Version, $SourceInstall) {
+    return [bool] (($SourceInstall -eq $true) -or ($Version -cmatch '-preview\z'))
+}
+
 # For the uninstaller: clears this application's toasts and ends, with no tray icon, no timer and no poll. It exits with 0
 # whatever Windows answered, so an uninstall never fails on it. The switch name is a permanent contract: an uninstaller of an
 # earlier version runs this script from the installed folder.
@@ -620,6 +627,8 @@ $open = $menu.Items.Add('Open dashboard')
 $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
 $changelog = $menu.Items.Add('Open changelog')
 $testNotification = $menu.Items.Add('Show a test notification')
+# Hidden until the version and install state are read; the update check sets it once (see Get-TestItemVisibility).
+$testNotification.Visible = $false
 $restart = $menu.Items.Add('Restart server')
 $versionItem = $menu.Items.Add('Installed version: checking...')
 $versionItem.Enabled = $false
@@ -700,6 +709,7 @@ $script:updateCheckScript = {
         Available = $false
         CheckError = $null
         Fresh = $true
+        SourceInstall = $false
     }
     if ($manual) {
         $status = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/update-status/check" `
@@ -738,6 +748,7 @@ $script:updateCheckScript = {
     $result.LatestTag = $tagText
     $result.Available = $status.available
     $result.CheckError = $errorTexts[$status.error]
+    $result.SourceInstall = $status.error -ceq 'source-install'
     if ($manual) { $result.Fresh = $status.fresh }
     return $result
 }
@@ -836,6 +847,7 @@ $pollTimer.add_Tick({
                 $result.CheckError = 'The update status did not come from the installed server.'
             }
             $script:installedVersion = $result.CurrentVersion
+            $script:testNotification.Visible = Get-TestItemVisibility -Version $result.CurrentVersion -SourceInstall $result.SourceInstall
             $script:versionItem.Text = "Installed version: $($result.CurrentVersion)"
             $script:latestTag = $result.LatestTag
             $script:updateAvailable.Text = "Update to $($result.LatestTag)"

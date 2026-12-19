@@ -250,6 +250,14 @@ $completeFunction = $trayAst.Find({
 }, $true)
 if (-not $completeFunction) { throw 'Tray notification poll function not found.' }
 . ([scriptblock]::Create($completeFunction.Extent.Text))
+# The handler also sets the test item's visibility from the version, so its rule and the item it sets are the stubs here.
+$visibilityFunction = $trayAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-TestItemVisibility'
+}, $true)
+if (-not $visibilityFunction) { throw 'Test item visibility function not found.' }
+. ([scriptblock]::Create($visibilityFunction.Extent.Text))
+$script:testNotification = [pscustomobject]@{ Visible = $false }
 $script:notificationPoll = $null
 $script:probe = $null
 $script:versionItem = [pscustomobject]@{ Text = 'Installed version: checking...' }

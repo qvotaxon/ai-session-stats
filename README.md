@@ -228,7 +228,7 @@ Clicking a notification opens the matching page of the dashboard (`sessions`, `s
 
 Open **Settings** and use the **Windows notifications** switch in the **Notifications** card. It is off by default. Below the switch the card shows what Windows says about notifications from Session Insights, and it refreshes by itself every 30 seconds while it is open. Your choice is kept in `notifications.json` in the data folder; the file holds that one switch and nothing else.
 
-To check that it works, right-click the tray icon and choose **Show a test notification**. It shows a fixed text, a click opens the settings page, and it works with the switch off too. If Session Insights is not registered for notifications (see below), the tray says so in a balloon instead of showing it.
+To check that it works, right-click the tray icon and choose **Show a test notification**. It is a testing aid: the item appears only in preview builds (a version ending in `-preview`) and in installs from a source checkout, never in a stable release. It shows a fixed text, a click opens the settings page, and it works with the switch off too. If Session Insights is not registered for notifications (see below), the tray says so in a balloon instead of showing it.
 
 ### Setup registers the notifications; updates do not
 

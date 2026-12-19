@@ -8,7 +8,8 @@
 param(
     [string] $InstallPath = (Join-Path $env:LOCALAPPDATA 'SessionInsights\app'),
     [switch] $SkipFrontend,
-    [switch] $PublishedApp
+    [switch] $PublishedApp,
+    [switch] $SkipUpdaterCopy
 )
 
 $ErrorActionPreference = 'Stop'

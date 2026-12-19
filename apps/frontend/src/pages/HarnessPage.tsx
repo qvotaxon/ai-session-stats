@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
 import { useOverview } from "@/features/overview/api";
+import { evidenceRecordsText } from "@/features/overview/evidenceRecords";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
 import {
   failureRateText,
@@ -130,11 +131,7 @@ const HarnessPage = () => {
                           </TableCell>
                           <TableCell className="font-mono text-[11.5px] font-medium">{version.version}</TableCell>
                           <TableCell className="text-right">{formatInteger(version.sessions)}</TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {version.activations > 0
-                              ? `${version.activations} indirect activation records`
-                              : `${version.directInvocations} direct invocation records`}
-                          </TableCell>
+                          <TableCell className="text-muted-foreground">{evidenceRecordsText(version)}</TableCell>
                           <TableCell className="text-right">
                             <RateCell
                               failures={version.toolFailures}
@@ -176,14 +173,16 @@ const HarnessPage = () => {
           )}
           <div className="space-y-2 text-xs text-muted-foreground">
             <p>
-              Claude attribution is inferred from version-bearing SessionStart hook paths until the next recorded
-              start/resume. A start without harness evidence is not counted and changes nothing. Only conflicting
-              version evidence resets attribution to unknown. Subagent activity is not assigned to a main-session
-              activation.
+              Claude attribution starts from the msdc-harness-version: line in the SessionStart output, or from a
+              version-bearing hook path when there is no line, and lasts until the next recorded start, resume or
+              compact. A start without harness evidence is not counted and changes nothing. Only a line and a path that
+              disagree, or several versions in the paths, reset attribution to unknown. Subagent activity is not
+              assigned to a main-session activation.
             </p>
             <p>
-              Copilot versions identify individual skill invocations, not a loaded-version window. General tool and hook
-              health stays unattributed for Copilot.
+              A Copilot sessionStart hook that prints the version line starts a version window, and main-session tool
+              calls and hooks are attributed to it. Copilot skill invocations carry their own version but start no
+              window, and subagent activity is not attributed.
             </p>
             <p>
               A failure rate is marked from {TOOL_FAILURE_WARNING_FROM_PERCENT}% of tool calls or{" "}

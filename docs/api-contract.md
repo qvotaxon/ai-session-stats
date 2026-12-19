@@ -286,6 +286,7 @@ Returns all-history aggregates from **all listable indexed sessions**, not one l
   "harnessVersions":[
     { "source":"claude|copilot", "version":"string", "cliVersion":"string|null",
       "sessions":0, "directInvocations":0, "activations":0,
+      "contractActivations":0, "hookPathActivations":0,
       "toolCalls":0, "toolFailures":0, "hooks":0, "hookFailures":0,
       "sessionIds":["string"] }
   ]
@@ -299,6 +300,9 @@ figure is a lower bound (see [metrics.md](metrics.md)).
 All other totals cover indexed history, not seven-day usage.
 Version rows are grouped by provider, harness version, and recorded CLI version. `sessions` can
 overlap between version rows when a session spans updates. `sessionIds` links each row to its evidence.
+`activations` is the total of the row's activation observations; `contractActivations` counts those with evidence `contract`
+(the `msdc-harness-version:` line) and `hookPathActivations` those with evidence `hookPath` (the install path only, indirect
+evidence). A `conflicting` activation has no version and is on no row, so the two counts add up to `activations`.
 Health metrics are general session tool/hook outcomes, **not plugin-component failures or causal
 regression verdicts**. Guard counts are not added to failure totals; existing reader classifications
 are preserved, including Claude hook error/blocking-error records classified as failed executions.

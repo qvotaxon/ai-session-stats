@@ -17,6 +17,8 @@ public sealed record HarnessVersionDto(
     int Sessions,
     int DirectInvocations,
     int Activations,
+    int ContractActivations,
+    int HookPathActivations,
     int ToolCalls,
     int ToolFailures,
     int Hooks,
@@ -58,6 +60,8 @@ public sealed class GetOverviewQueryHandler(ISessionIndex index, IReportCoordina
                     g.Key.Source.ToWire(), g.Key.Version!, g.Key.CliVersion, matching.Length,
                     g.Count(x => x.Observation.Kind == "invocation"),
                     g.Count(x => x.Observation.Kind == "activation"),
+                    g.Count(x => x.Observation.Kind == "activation" && x.Observation.Evidence == "contract"),
+                    g.Count(x => x.Observation.Kind == "activation" && x.Observation.Evidence == "hookPath"),
                     activity.Sum(a => a.ToolCalls), activity.Sum(a => a.ToolFailures),
                     activity.Sum(a => a.Hooks), activity.Sum(a => a.HookFailures),
                     [.. matching.OrderByDescending(s => s.LastActivityAt).ThenBy(s => s.Id, StringComparer.Ordinal).Select(s => s.Id)]);

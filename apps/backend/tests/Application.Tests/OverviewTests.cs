@@ -88,6 +88,51 @@ public sealed class OverviewTests
     }
 
     [Fact]
+    public async Task Overview_orders_harness_versions_per_source_newest_semantic_version_first()
+    {
+        var index = Substitute.For<ISessionIndex>();
+        var reports = Substitute.For<IReportCoordinator>();
+        var now = DateTimeOffset.UtcNow;
+        (SessionSource Source, string Version, string? Cli)[] input =
+        [
+            (SessionSource.Copilot, "0.9.0", "1.0.0"),
+            (SessionSource.Copilot, "0.37.0", null),
+            (SessionSource.Copilot, "0.36.0", "1.0.8"),
+            (SessionSource.Claude, "0.9.0", null),
+            (SessionSource.Copilot, "0.36.0", null),
+            (SessionSource.Copilot, "0.36.0-rc.1", "1.0.0"),
+            (SessionSource.Copilot, "0.36.0", "1.0.9"),
+            (SessionSource.Claude, "0.10.0", null),
+            (SessionSource.Copilot, "0.36.0", "1.0.10"),
+            (SessionSource.Copilot, "0.36.0", "1.0.9"),
+        ];
+        var sessions = input.Select((x, i) => new Session
+        {
+            Id = i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Source = x.Source,
+            LastActivityAt = now,
+            Harness = new HarnessInfo([new HarnessObservation(now, "invocation", x.Version, "invocation", x.Cli)], []),
+        }).ToArray();
+        index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>(sessions));
+
+        var result = await new GetOverviewQueryHandler(index, reports, TimeProvider.System)
+            .Handle(new GetOverviewQuery(), TestContext.Current.CancellationToken);
+
+        result.HarnessVersions.Select(v => (v.Source, v.Version, v.CliVersion)).ToArray().ShouldBe(
+        [
+            ("claude", "0.10.0", null),
+            ("claude", "0.9.0", null),
+            ("copilot", "0.37.0", null),
+            ("copilot", "0.36.0", "1.0.10"),
+            ("copilot", "0.36.0", "1.0.9"),
+            ("copilot", "0.36.0", "1.0.8"),
+            ("copilot", "0.36.0", null),
+            ("copilot", "0.36.0-rc.1", "1.0.0"),
+            ("copilot", "0.9.0", "1.0.0"),
+        ]);
+    }
+
+    [Fact]
     public async Task Overview_counts_sessions_whose_last_activity_fell_in_each_seven_day_window()
     {
         var index = Substitute.For<ISessionIndex>();

@@ -29,7 +29,7 @@ internal static class HarnessEvidence
         @"msdc-harness-version:[ \t]*(?<name>[A-Za-z0-9._-]+)@(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    // ADR-0006: the first line whose name is the configured plugin wins; lines for other names and unknown keys are ignored.
+    // ADR-0006 (kept by ADR-0026): the first line whose name is the configured plugin wins; lines for other names and unknown keys are ignored.
     private static string? Contract(string? text, string pluginName) =>
         text is null ? null : ContractLine.Matches(text)
             .Where(m => m.Groups["name"].Value == pluginName)
@@ -45,31 +45,77 @@ internal static class HarnessEvidence
             }
             : null;
 
-    public static HarnessObservation? Claude(JsonElement? attachment, DateTimeOffset? at, string? cliVersion, string pluginName)
+    // ADR-0026: the SessionStart attachment rows of one session start are one run; the run is one activation, and only
+    // rows that carry harness evidence (a contract line for the plugin, or a plugin path in stdout) take part in it.
+    public sealed class SessionStartRun(string pluginName)
     {
-        if (attachment.Str("hookEvent") != "SessionStart")
+        private bool hasRows;
+        private bool lastWasAdditionalContext;
+        private string? lastToolUseId;
+        private string? contract;
+        private readonly List<string> pathVersions = [];
+        private (DateTimeOffset? At, string? CliVersion)? evidence;
+
+        // Adds a SessionStart attachment row. Returns the observation of the previous run when this row begins a new one.
+        public HarnessObservation? Add(JsonElement? attachment, DateTimeOffset? at, string? cliVersion)
         {
-            return null;
+            var type = attachment.Str("type");
+            var toolUseId = type == "hook_success" ? attachment.Str("toolUseID") : null;
+            var completed = hasRows && (lastWasAdditionalContext || (toolUseId is not null && lastToolUseId is not null && toolUseId != lastToolUseId))
+                ? End()
+                : null;
+
+            var stdout = attachment.Str("stdout");
+            var rowContract = type switch
+            {
+                "hook_success" => Contract(stdout, pluginName),
+                "hook_additional_context" => Contract(AdditionalContextText(attachment), pluginName),
+                _ => null,
+            };
+            var rowPaths = stdout is null
+                ? []
+                : ClaudePath(pluginName).Matches(stdout).Select(m => Version(m.Groups["version"].Value)).OfType<string>().Distinct().ToArray();
+            if (rowContract is not null || rowPaths.Length > 0)
+            {
+                contract ??= rowContract;
+                pathVersions.AddRange(rowPaths.Except(pathVersions));
+                if (evidence is null || (at is not null && (evidence.Value.At is null || at < evidence.Value.At)))
+                {
+                    evidence = (at, Version(cliVersion));
+                }
+            }
+
+            hasRows = true;
+            lastWasAdditionalContext = type == "hook_additional_context";
+            lastToolUseId = toolUseId ?? lastToolUseId;
+            return completed;
         }
 
-        var stdout = attachment.Str("stdout");
-        var versions = stdout is null
-            ? []
-            : ClaudePath(pluginName).Matches(stdout).Select(m => Version(m.Groups["version"].Value)).OfType<string>().Distinct().ToArray();
-        var type = attachment.Str("type");
-        var contract = type switch
+        // Ends the current run (any other row, or the end of the file) and returns its activation, if it had evidence.
+        public HarnessObservation? End()
         {
-            "hook_success" => Contract(stdout, pluginName),
-            "hook_additional_context" => Contract(AdditionalContextText(attachment), pluginName),
-            _ => null,
-        };
-        var (version, evidence) = contract switch
+            var observation = evidence is { } found
+                ? Observe(found.At, found.CliVersion)
+                : null;
+            hasRows = false;
+            lastWasAdditionalContext = false;
+            lastToolUseId = null;
+            contract = null;
+            pathVersions.Clear();
+            evidence = null;
+            return observation;
+        }
+
+        private HarnessObservation Observe(DateTimeOffset? at, string? cliVersion)
         {
-            null => (versions.Length == 1 ? versions[0] : null, versions.Length switch { 0 => "unknown", 1 => "hookPath", _ => "conflicting" }),
-            _ when versions.Length == 0 || (versions.Length == 1 && versions[0] == contract) => (contract, "contract"),
-            _ => ((string?)null, "conflicting"),
-        };
-        return new HarnessObservation(at, "activation", version, evidence, Version(cliVersion));
+            var (version, kind) = contract switch
+            {
+                null => (pathVersions.Count == 1 ? pathVersions[0] : null, pathVersions.Count == 1 ? "hookPath" : "conflicting"),
+                _ when pathVersions.Count == 0 || (pathVersions.Count == 1 && pathVersions[0] == contract) => (contract, "contract"),
+                _ => ((string?)null, "conflicting"),
+            };
+            return new HarnessObservation(at, "activation", version, kind, cliVersion);
+        }
     }
 
     public static HarnessObservation? CopilotSessionStart(

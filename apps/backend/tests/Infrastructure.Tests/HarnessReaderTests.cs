@@ -87,7 +87,7 @@ public sealed class HarnessReaderTests
         var session = reader.Parse(reader.Discover().Single(), Now)!;
 
         session.Harness.Observations.Select(o => (o.Version, o.Evidence))
-            .ShouldBe([("1.2.3", "hookPath"), (null, "unknown"), (null, "unknown")]);
+            .ShouldBe([("1.2.3", "hookPath")]);
         HarnessEvidence.IsPlugin("acme.harness@acme-plugins", "acme.harness", "acme-plugins").ShouldBeTrue();
         HarnessEvidence.IsPlugin("msdc-harness", "acme.harness", "acme-plugins").ShouldBeFalse();
         HarnessEvidence.IsPlugin("acmeXharness", "acme.harness", "acme-plugins").ShouldBeFalse();
@@ -103,10 +103,10 @@ public sealed class HarnessReaderTests
             ToolStart(8, "b"), ToolEnd(9, "b"),
             Activation(10, null, "resume"), ToolStart(11, "unknown"), ToolEnd(12, "unknown"));
 
-        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.26.0", "0.26.1", null]);
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.26.0", "0.26.1"]);
         session.Harness.Activity.Single(a => a.Version == "0.26.0").ToolFailures.ShouldBe(1);
-        session.Harness.Activity.Single(a => a.Version == "0.26.1").ToolCalls.ShouldBe(1);
-        session.Harness.Activity.Single(a => a.Version is null).ToolCalls.ShouldBe(3);
+        session.Harness.Activity.Single(a => a.Version == "0.26.1").ToolCalls.ShouldBe(2);
+        session.Harness.Activity.Single(a => a.Version is null).ToolCalls.ShouldBe(2);
         session.ToolCallTotal.ShouldBe(5);
         session.Harness.Observations.ShouldAllBe(o => o.CliVersion == "2.1.302");
     }
@@ -292,8 +292,8 @@ public sealed class HarnessReaderTests
     [Fact]
     public void Claude_ignores_a_line_for_another_plugin_name()
     {
-        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nx"))))
-            .ShouldBe((null, "unknown"));
+        ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nx")))
+            .Harness.Observations.ShouldBeEmpty();
         Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-version: other-plugin@9.9.9\nmsdc-harness-version: msdc-harness@0.34.1\n"))))
             .ShouldBe(("0.34.1", "contract"));
     }
@@ -313,7 +313,7 @@ public sealed class HarnessReaderTests
         var session = ClaudeFresh(ToolStart(0, "a"), quoted, toolResult, ToolEnd(4, "a"));
 
         session.Harness.Observations.ShouldBeEmpty();
-        Only(ClaudeFresh(otherAttachment)).ShouldBe((null, "unknown"));
+        ClaudeFresh(otherAttachment).Harness.Observations.ShouldBeEmpty();
     }
 
     [Fact]
@@ -329,8 +329,108 @@ public sealed class HarnessReaderTests
     [Fact]
     public void Claude_ignores_unknown_harness_keys_and_a_name_that_only_starts_like_the_plugin()
     {
-        Only(ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-channel: stable\nmsdc-harness-version: msdc-harness-x@0.34.1\n"))))
-            .ShouldBe((null, "unknown"));
+        ClaudeFresh(Activation(0, null, stdout: JsonStdout(@"msdc-harness-channel: stable\nmsdc-harness-version: msdc-harness-x@0.34.1\n")))
+            .Harness.Observations.ShouldBeEmpty();
+    }
+
+    // ADR-0026: the rows of one session start are one uninterrupted run of SessionStart attachment rows.
+    private static string StartRow(int minute, string stdout, string toolUseId = "start-1", string reason = "startup") =>
+        Attachment(Ts(minute), new { type = "hook_success", hookEvent = "SessionStart", hookName = $"SessionStart:{reason}", toolUseID = toolUseId, stdout });
+
+    private static string CombinedRow(int minute, params string[] content) =>
+        Attachment(Ts(minute), new { type = "hook_additional_context", hookEvent = "SessionStart", hookName = "SessionStart", toolUseID = "SessionStart", content });
+
+    private static string OtherPlugin(int minute, string toolUseId = "start-1") =>
+        StartRow(minute, JsonStdout("Another plugin doctrine"), toolUseId);
+
+    private static string Harness(int minute, string line = Line, string toolUseId = "start-1") =>
+        StartRow(minute, JsonStdout($@"{line}\nDoctrine text"), toolUseId);
+
+    [Fact]
+    public void Claude_a_start_recorded_as_four_rows_is_one_contract_activation()
+    {
+        var session = Claude(
+            OtherPlugin(0), OtherPlugin(0), Harness(1), CombinedRow(2, "Another plugin doctrine", $"{Line}\nDoctrine text"),
+            ToolStart(3, "a"), ToolEnd(4, "a", true));
+
+        var observation = session.Harness.Observations.Single();
+        (observation.Kind, observation.Version, observation.Evidence).ShouldBe(("activation", "0.34.1", "contract"));
+        observation.At.ShouldBe(DateTimeOffset.Parse(Ts(1)));
+        session.Harness.Activity.Where(a => a.ToolCalls > 0).ShouldAllBe(a => a.Version == "0.34.1");
+        session.Harness.Activity.Sum(a => a.ToolFailures).ShouldBe(1);
+    }
+
+    [Fact]
+    public void Claude_another_plugins_output_after_the_harness_does_not_reset_attribution()
+    {
+        var session = Claude(
+            Harness(0), OtherPlugin(1), CombinedRow(2, "Another plugin doctrine", $"{Line}\nDoctrine text"),
+            ToolStart(3, "a"), ToolEnd(4, "a"));
+
+        Only(session).ShouldBe(("0.34.1", "contract"));
+        session.Harness.Activity.Where(a => a.ToolCalls > 0).ShouldAllBe(a => a.Version == "0.34.1");
+    }
+
+    [Fact]
+    public void Claude_an_older_plugin_with_a_path_and_a_combined_row_without_the_line_is_one_hookPath_activation()
+    {
+        var session = Claude(Activation(0, "0.26.0"), CombinedRow(1, "Another plugin doctrine"), ToolStart(2, "a"), ToolEnd(3, "a"));
+
+        Only(session).ShouldBe(("0.26.0", "hookPath"));
+        session.Harness.Activity.Where(a => a.ToolCalls > 0).ShouldAllBe(a => a.Version == "0.26.0");
+    }
+
+    [Fact]
+    public void Claude_session_start_output_without_harness_evidence_is_not_an_activation()
+    {
+        var session = Claude(OtherPlugin(0), CombinedRow(1, "Another plugin doctrine"), ToolStart(2, "a"), ToolEnd(3, "a"));
+
+        session.Harness.Observations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Claude_a_contract_and_a_different_path_within_one_start_stay_conflicting()
+    {
+        var session = Claude(
+            StartRow(0, @"C:\plugins\msdc-harness\0.33.0\scripts"), CombinedRow(1, $"{Line}\nDoctrine text"),
+            ToolStart(2, "a"), ToolEnd(3, "a"));
+
+        Only(session).ShouldBe((null, "conflicting"));
+        session.Harness.Activity.ShouldAllBe(a => a.Version == null);
+    }
+
+    [Fact]
+    public void Claude_two_starts_separated_by_other_rows_are_two_activations()
+    {
+        var session = Claude(
+            Harness(0), CombinedRow(1, $"{Line}\nDoctrine text"), ToolStart(2, "a"), ToolEnd(3, "a"),
+            Harness(4, "msdc-harness-version: msdc-harness@0.35.0", "start-2"),
+            CombinedRow(5, "msdc-harness-version: msdc-harness@0.35.0"));
+
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
+    }
+
+    [Theory]
+    [InlineData("start-1")]
+    [InlineData(null)]
+    public void Claude_a_row_directly_after_a_combined_row_begins_a_new_start(string? toolUseId)
+    {
+        var next = toolUseId is null
+            ? Attachment(Ts(2), new { type = "hook_success", hookEvent = "SessionStart", hookName = "SessionStart:resume", stdout = JsonStdout(@"msdc-harness-version: msdc-harness@0.35.0\nx") })
+            : Harness(2, "msdc-harness-version: msdc-harness@0.35.0", toolUseId);
+
+        var session = Claude(Harness(0), CombinedRow(1, $"{Line}\nDoctrine text"), next);
+
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
+    }
+
+    [Fact]
+    public void Claude_back_to_back_starts_with_different_tool_use_ids_are_split()
+    {
+        var session = Claude(
+            Harness(0, toolUseId: "start-1"), Harness(1, "msdc-harness-version: msdc-harness@0.35.0", "start-2"));
+
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
     }
 
     private Session Copilot(params string[] lines)

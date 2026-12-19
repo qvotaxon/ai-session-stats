@@ -238,19 +238,29 @@ SessionDetail also includes `harness`:
 ```
 
 Only the MSDC harness (`msdc-harness`, or qualified identity `msdc-harness@msdc-plugins`) is recognized.
-Claude observations come from `SessionStart` hook attachments, one observation per attachment, except an attachment
-inside a report turn, which yields none. The version
+Claude observations come from `SessionStart` hook attachments, one observation per session start
+([ADR-0026](adr/0026-count-one-harness-activation-per-session-start-and-only-from-output-with-harness-evidence.md)):
+the consecutive `SessionStart` attachment rows of the main transcript (a run ends at any other row, after a
+`hook_additional_context` row, or at a `hook_success` row with a different `toolUseID`) are one start. A row counts
+only when it carries harness evidence (a contract line for the configured plugin or a plugin path in `stdout`);
+a start without any yields no observation, so another plugin's output is never an activation. The observation
+takes the earliest timestamp among the rows with evidence. An attachment inside a report turn yields none. The version
 is read, in order, from the line `msdc-harness-version: <name>@<semver>` that plugin 0.34.1 and later print
 first in the SessionStart context (evidence `contract`), then from a `msdc-harness/<version>/` path in
-`stdout` (evidence `hookPath`), else `unknown` ([ADR-0006](adr/0006-harness-version-line-contract.md)).
+`stdout` (evidence `hookPath`), over all rows of the start ([ADR-0006](adr/0006-harness-version-line-contract.md),
+read per start by ADR-0026). A Claude activation therefore never has evidence `unknown`; `unknown` remains for a
+Copilot `invocation` without a valid `pluginVersion`.
 The line is read only from a `hook_success` `stdout` and a `hook_additional_context` `content`, anywhere in the
 text (stdout is a JSON string, so line breaks are escaped), and the first line whose `<name>` equals the
 configured plugin name wins; other names and other `msdc-harness-<key>:` lines are ignored. When both a line and
 paths are found and agree the result is `contract`; when they differ, or several path versions are found, it
 is `conflicting` (version null). Both plain-text paths and JSON-escaped
 path separators inside JSON-valued stdout are supported. No hook stdout or paths are returned or persisted
-by this feature. `hookPath` is **indirect evidence**, not a verified plugin activation record. Missing or
-conflicting versions reset attribution to unknown. Tool executions must start and finish strictly
+by this feature. `hookPath` is **indirect evidence**, not a verified plugin activation record. A `conflicting`
+Claude activation (null version) resets attribution to unknown; a start without harness evidence yields no
+activation and does not reset it. Copilot never resets a window this way: its activations always carry the version
+from the line, and an `invocation` observation without a valid `pluginVersion` is `unknown` but starts no window.
+Tool executions must start and finish strictly
 within a recorded activation window; same-boundary events, untimed events, and subagent activity
 are unattributed. An untimed activation makes all health attribution for that session unknown.
 

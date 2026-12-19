@@ -136,7 +136,7 @@ Bottom right (`<Toaster position="bottom-right">` in `App.tsx`; so it never cove
 
 ## Alert banner — `alert.tsx`
 
-Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `info` (`--brand-soft`), `success` (`--success-soft`), `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. `alert.tsx` has the `destructive` look since #368 and the other three since #367, when the owner asked for multiple Alert variants; it sets `data-variant`, a 20 px icon (`[&>svg]:size-5`) and a semibold title for all of them. Use `info` for a neutral notice such as an available plugin update (Home banner), `success` for a state that has cleared, `warning` for a state that needs a look, and `destructive` for a failure. Use only for a state that affects the user now (personal licence, low disk space, an update). It disappears when the state clears. An `Alert` that carries an action is laid out as a row (`flex items-center gap-3`) with the text in a `flex-1` block and the action last.
+Full-width at the top of a page, below the page header. Icon (20 px), one bold sentence that states the situation with the number, one plain sentence of context, and at most one action on the right. Variants: `info` (`--brand-soft`), `success` (`--success-soft`), `warning` (`--warning-soft`) and `destructive` (`--destructive-soft`); the icon uses the matching `-on-soft` token and the text `--foreground`. `alert.tsx` has the `destructive` look since #368 and the other three since #367, when the owner asked for multiple Alert variants; it sets `data-variant`, a 20 px icon (`[&>svg]:size-5`) and a semibold title for all of them. Use `info` for a neutral notice such as an available plugin update (Home banner), `success` for a state that has cleared, `warning` for a state that needs a look, and `destructive` for a failure. Use only for a state that affects the user now (personal licence, low disk space, an update). It disappears when the state clears. An `Alert` that carries an action is laid out as a row (`flex items-center gap-3`) with the text in a `flex-1` block and the action last. `Alert variant="info"` with the `Info` icon is also the callout inside an info dialog; there it takes `role="note"`, because it is static text and not an announcement.
 
 ## Status chip in the top bar — new
 
@@ -154,9 +154,37 @@ Centered near the top (12 vh), `--card`, `--radius-xl`, `--shadow-overlay`, on t
 - Nothing opened it, so focus does not return to a trigger: it moves to the main content when the dialog closes. It closes with Esc, a backdrop click, **Close** or **Open the changelog**, and holds no input.
 - It adds no animation beyond what `Dialog` already has.
 
-## Info dialog — new
+## Info dialog — `info-dialog.tsx`
 
-Opened from the info button next to a metric or card title. Four fixed sections: **What it shows**, **How it is calculated** (with the formula in monospace where there is one), **Use it to** (a short list) and **Keep in mind** (caveats, privacy). The text comes from `docs/metrics.md` so the docs and the UI say the same. That file comes with #68 and #251; until a metric is defined there, it gets no info dialog and no comparison.
+Opened from the info button next to a metric or card title. The text comes from `docs/metrics.md`, so the docs and the UI say the same; until a metric is defined there, it gets no info dialog and no comparison. The text lives in a content module of the feature (`MetricInfo`, from `components/ui/metric-info.ts`) and a test keeps it equal to its section in `docs/metrics.md`. The dialog starts from what the figure is for, not from what it is.
+
+**Anatomy, in this order** (the owner's redesign, agreed in [#524](https://github.com/qvotaxon/ai-session-stats/issues/524#issuecomment-7871552514); it replaces the earlier four fixed sections):
+
+1. **Title and lead.** An icon tile, the title, and one sentence that says what the figure is.
+2. **Use it to.** The questions the figure answers and the decisions it supports. No instructions for operating the interface.
+3. **Callout** (optional, at most one). `Alert variant="info"` with the `Info` icon, placed high in the dialog, with `role="note"`.
+4. **What the terms mean.** Short definitions, as a `dl`.
+5. **About the data.** What is and is not counted, the most common items first.
+6. **Reading the figures.** How to interpret them.
+7. **How it is calculated.** The mechanism, and the formula in monospace. Collapsed by default, with a [Collapsible](#collapsible--collapsibletsx).
+8. **Privacy bar.** One line with a small lock icon, muted text on `--muted`, just above the footer and outside the scrolling body, so it always shows.
+9. **Footer.** One primary button, **Close**. The header X ("Close (Esc)" tooltip) stays.
+
+The section headings are `h3` under the dialog's `h2` title, `text-xs font-semibold text-subtle-foreground`. The info button is a ghost `icon-xs` button (24 px) with the `Info` icon, an `aria-label` and tooltip "About …", and the global focus ring. The panel is `max-w-xl`, and the body scrolls from 60 vh. Focus starts on the footer **Close** and returns to the info button when the dialog closes.
+
+**The privacy line belongs to the data source.** `PRIVACY_TEXT` is keyed by `DataSource` and lives with the component, in `components/ui/metric-info.ts`, a plain `.ts` file next to `info-dialog.tsx`: a `.tsx` file may export only components (`react-refresh/only-export-components`), and count-list is split the same way. `MetricInfo.source` is required. There is one source now, `transcripts`: "Session Insights calculates these figures on this machine, from your own transcripts only. They are never sent anywhere." Whoever builds a dialog for a figure from another source, such as the Claude allowance from Claude Code's status line, adds that source and a true sentence for it to the component, in the same pull request and with the owner's agreement. A dialog never shows a sentence that is not true for its figure (ADR-0017); the type keeps a new source from building without its sentence.
+
+**Deviations from the owner's design reference**, each deliberate:
+
+- A 24 px info button instead of 18 px (WCAG 2.2 SC 2.5.8, the `icon-xs` size).
+- The panel is `max-w-xl` (576 px) instead of 600 px, and the footer button reads "Close" instead of "Got it" (writing rules).
+- Monospace is used for the formula only.
+
+The first users are the Harness card ("Version evidence and session health") and its **Usage** column.
+
+## Collapsible — `collapsible.tsx`
+
+A thin wrapper on Radix `Collapsible` (from the `radix-ui` package). The trigger is a native `button` in a full-width row, so it takes the global focus ring and Enter and Space toggle it; Radix sets `aria-expanded` and `aria-controls`. A `ChevronRight` (hidden from assistive technology) turns 90° in 120 ms and stays still under reduced motion. The content does not animate its height. Use it for secondary detail that most readers skip, such as "How it is calculated" in an info dialog. Closed content is not in the page.
 
 ## Command palette — new, Radix `Dialog`
 

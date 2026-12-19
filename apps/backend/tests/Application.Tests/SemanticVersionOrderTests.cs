@@ -1,3 +1,4 @@
+using System;
 using SessionInsights.Application.Sessions;
 using Shouldly;
 using Xunit;
@@ -21,15 +22,20 @@ public sealed class SemanticVersionOrderTests
     [InlineData("01.0.0", "1.0.0", 0)]
     [InlineData("1.0.0-a..b", "1.0.0-a.b", -1)]
     [InlineData("1.0.0", "not a version", 1)]
+    [InlineData("not a version", "not a version too", -1)]
     public void Compare_orders_by_semver_precedence(string? x, string? y, int expected)
     {
-        SemanticVersionOrder.Compare(x, y).ShouldBe(expected);
-        SemanticVersionOrder.Compare(y, x).ShouldBe(-expected);
+        SemanticVersionOrder.Instance.Compare(x, y).ShouldBe(expected);
+        SemanticVersionOrder.Instance.Compare(y, x).ShouldBe(-expected);
     }
 
     [Fact]
-    public void Comparer_delegates_to_compare()
+    public void Instance_sorts_a_list_by_semver_precedence()
     {
-        SemanticVersionOrder.Comparer.Compare("0.9.0", "0.36.0").ShouldBe(-1);
+        string?[] versions = ["0.36.0", null, "0.9.0", "0.10.0"];
+
+        Array.Sort(versions, SemanticVersionOrder.Instance);
+
+        versions.ShouldBe([null, "0.9.0", "0.10.0", "0.36.0"]);
     }
 }

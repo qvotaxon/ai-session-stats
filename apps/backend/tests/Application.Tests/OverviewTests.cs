@@ -96,6 +96,8 @@ public sealed class OverviewTests
         (SessionSource Source, string Version, string? Cli)[] input =
         [
             (SessionSource.Copilot, "0.9.0", "1.0.0"),
+            (SessionSource.Copilot, "0.37.0", null),
+            (SessionSource.Copilot, "0.36.0", "1.0.8"),
             (SessionSource.Claude, "0.9.0", null),
             (SessionSource.Copilot, "0.36.0", null),
             (SessionSource.Copilot, "0.36.0-rc.1", "1.0.0"),
@@ -120,8 +122,10 @@ public sealed class OverviewTests
         [
             ("claude", "0.10.0", null),
             ("claude", "0.9.0", null),
+            ("copilot", "0.37.0", null),
             ("copilot", "0.36.0", "1.0.10"),
             ("copilot", "0.36.0", "1.0.9"),
+            ("copilot", "0.36.0", "1.0.8"),
             ("copilot", "0.36.0", null),
             ("copilot", "0.36.0-rc.1", "1.0.0"),
             ("copilot", "0.9.0", "1.0.0"),

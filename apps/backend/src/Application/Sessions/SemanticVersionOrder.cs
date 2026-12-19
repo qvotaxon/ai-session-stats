@@ -7,11 +7,15 @@ namespace SessionInsights.Application.Sessions;
 /// Orders version strings by SemVer 2.0 precedence. Never throws: numbers are compared as digit strings, and a string
 /// that does not fit the shape ranks below every well-formed version. A null value is the lowest of all.
 /// </summary>
-public static class SemanticVersionOrder
+public sealed class SemanticVersionOrder : IComparer<string?>
 {
-    public static IComparer<string?> Comparer { get; } = System.Collections.Generic.Comparer<string?>.Create(Compare);
+    public static SemanticVersionOrder Instance { get; } = new();
 
-    public static int Compare(string? x, string? y)
+    private SemanticVersionOrder()
+    {
+    }
+
+    public int Compare(string? x, string? y)
     {
         if (x is null || y is null)
         {
@@ -22,7 +26,7 @@ public static class SemanticVersionOrder
         var right = Parse(y);
         if (left is null || right is null)
         {
-            return left is null && right is null ? Sign(string.CompareOrdinal(x, y)) : left is null ? -1 : 1;
+            return left is null && right is null ? Math.Sign(string.CompareOrdinal(x, y)) : left is null ? -1 : 1;
         }
 
         for (var i = 0; i < 3; i++)
@@ -55,7 +59,7 @@ public static class SemanticVersionOrder
             }
         }
 
-        return Sign(left.Length.CompareTo(right.Length));
+        return Math.Sign(left.Length.CompareTo(right.Length));
     }
 
     private static int CompareIdentifiers(string x, string y)
@@ -67,7 +71,7 @@ public static class SemanticVersionOrder
             return CompareNumbers(x, y);
         }
 
-        return xNumeric != yNumeric ? (xNumeric ? -1 : 1) : Sign(string.CompareOrdinal(x, y));
+        return xNumeric != yNumeric ? (xNumeric ? -1 : 1) : Math.Sign(string.CompareOrdinal(x, y));
     }
 
     private static int CompareNumbers(string x, string y)
@@ -75,8 +79,8 @@ public static class SemanticVersionOrder
         var left = x.TrimStart('0');
         var right = y.TrimStart('0');
         return left.Length != right.Length
-            ? Sign(left.Length.CompareTo(right.Length))
-            : Sign(string.CompareOrdinal(left, right));
+            ? Math.Sign(left.Length.CompareTo(right.Length))
+            : Math.Sign(string.CompareOrdinal(left, right));
     }
 
     private static bool IsNumeric(string value)
@@ -109,8 +113,6 @@ public static class SemanticVersionOrder
 
         return new Parsed(core, parts.Length == 2 ? parts[1] : null);
     }
-
-    private static int Sign(int value) => Math.Sign(value);
 
     private sealed record Parsed(string[] Core, string? Prerelease);
 }

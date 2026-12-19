@@ -470,6 +470,14 @@ foreach ($workflowFile in @('.github/workflows/ci.yml', '.github/workflows/relea
 Assert ($release -match '(?ms)^on:\r?\n  push:\r?\n    branches: \[main\]') 'Releases are no longer built on a push to main, so the updater source ref pin would refuse every update.'
 $releasePleaseJob = [regex]::Match($release, '(?ms)^  release-please:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
 Assert ($releasePleaseJob.Success -and $releasePleaseJob.Value -match "(?m)^    if: github\.event_name == 'push'\s*$") 'The release-please job does not run only for a push.'
+# Previews are built from the push path only (#165): a pull_request run never produced a preview, it only repeated the
+# release tests on every pull request.
+$releaseOn = [regex]::Match($release, '(?ms)^on:\r?\n.*?(?=^\S|\z)').Value
+Assert (-not ($releaseOn -match 'pull_request')) 'release.yml has a pull_request trigger; previews are built from the push path only.'
+$previewMetadataJob = [regex]::Match($release, '(?ms)^  preview-metadata:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
+Assert ($previewMetadataJob.Success) 'The preview-metadata job was not found.'
+Assert (-not ($previewMetadataJob.Value -match 'pull_request')) 'preview-metadata still has a pull_request branch or reads the pull_request event.'
+Assert ($previewMetadataJob.Value -match "github\.event_name == 'push'") 'preview-metadata does not run for a push.'
 $stableReleaseJob = [regex]::Match($release, '(?ms)^  release:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
 Assert ($stableReleaseJob.Success -and $stableReleaseJob.Value -match '(?m)^    needs: \[[^\]]*\brelease-please\b[^\]]*\]') 'A stable release does not need the release-please job, so it could be built outside a push to main.'
 # The application version the updater compares with the requested release is stamped from the release tag.

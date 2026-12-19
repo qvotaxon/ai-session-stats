@@ -1,6 +1,6 @@
 # Metrics
 
-This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, assistant turns, interruptions, permission denials and input tokens), and the usage metrics over time that the snapshot store feeds (see "Usage metrics over time"): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
+This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, assistant turns, interruptions, permission denials and input tokens), and the usage metrics over time that the snapshot store feeds (see "Usage metrics over time"), and the developer-insights metrics (see "Developer insights"): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
 
 ## Rules for every metric
 
@@ -11,7 +11,12 @@ This page defines every figure that Home and the MSDC harness page show, and the
 - **Owner decision (session): thresholds decide on the value as shown, so 4.95 to 4.99% warns, 1.95 to 1.99% warns, and 25.04% remaining counts as 25.0%.** A percentage is shown with one decimal, and the threshold is compared with that shown value, so a figure and its status always agree.
 - **One rounding rule, half up, in whole numbers.** A failure rate is held in tenths of a percent, `round(1000 x failures / total)`, rounded half up in integer arithmetic, so every midpoint behaves the same: 4.95% is 5% and warns, 4.945% is 4.9% and does not, 1.95% is 2% and warns, 1.945% is 1.9% and does not. An allowance is a reported used percentage: it is read to hundredths, subtracted from 100% in whole hundredths, clamped to 0 to 100% and rounded half up to tenths, so 24.95% remaining is 25% (warning), 25.05% is 25.1% (no status), 9.95% is 10% (destructive) and 10.05% is 10.1% (warning).
 - **One display format.** Every percentage, on Home and on the Harness page, has one decimal where it needs one and no trailing ".0": "5%", "5.4%", "24.9%", "0%". The text and the threshold decision come from the same function, so they cannot drift apart.
-- **Only one comparison exists:** Sessions active against the 7 days before. No other figure is compared with a past period. A failure percentage is a share of a total, not a comparison with a past period.
+- **Only these comparisons exist, each against your own data:**
+  - Sessions active against the 7 days before.
+  - In "Developer insights": a figure for the current period against your own median of the earlier periods (Working style).
+  - In "Developer insights": a repository against your own median across your repositories (the repository friction label).
+
+  A figure is never compared with another person (ADR-0017), and never across Claude and Copilot. Every comparison names its basis ("vs your median", "last 30 days") and the sample it rests on. Below the metric's minimum it says "too little data" with what is missing, and shows no colour, as "Honest metrics" in design-system/patterns.md says. A period comparison compares this ISO week's value with the median of at least 4 earlier weeks with data in the selected range. A week with data is a week that meets the metric's minimum. No other figure is compared with a past period. A failure percentage is a share of a total, not a comparison with a past period.
 - **No red for the failure rates.** The failure rates have a warning level only. Red (destructive) is used only for the allowance.
 - **Every info dialog ends with the privacy sentence for the figure's data source.** For figures from your own transcripts it reads: Session Insights calculates these figures on this machine, from your own transcripts only. They are never sent anywhere.
 
@@ -245,7 +250,7 @@ These counts are produced by the Claude and Copilot session readers from the run
 - **Not a denial (Copilot):** an approval of any kind (a `permission.completed` result kind that starts with `approved`), and a request cancelled by a user abort: the open request is completed as `cancelled` and the tool call never finishes, so it has no error code.
 - **Who decided (Copilot):** each counted denial is attributed through the `permission.completed` event with the same tool call id, when that event has a denial result kind (`denied-by-rules`, `denied-interactively-by-user`, `denied-no-approval-rule-and-could-not-request-from-user`, `denied-by-content-exclusion-policy`, `denied-by-permission-request-hook`). When a tool call has more than one such event, the last one decides, including a last one without a decision source (which makes it not recorded). **By a person:** Copilot recorded the decision as a person's (`decisionSource` `human_response`). **Automatic:** Copilot recorded any other source (a host policy, the unattended fallback, an assisted-approval judge or a hook). **Not recorded:** Copilot's log does not say who decided for that call: there is no such event, the event's kind is not a denial (approved, cancelled, or a kind not in the list above), or the event has no kind or no decision source. The three parts add up to the denial count. The split never adds a denial: a permission event whose tool call did not finish with `denied` or `rejected` is not counted.
 - **Who decided (Claude):** not available. The Claude transcripts record a decision source on tool results, but a person's refusal was seen only twice, in one session, and a refusal recorded through a tool denial kind has no source. The split is `null` and the interface says "not available for this CLI".
-- **Limit:** `permission.completed` is read only to attribute a counted denial, and only three of its fields: the tool call id, the result kind and the decision source (an enum such as `human_response` or `host_policy`). No other field is used, kept or logged (no feedback text, path, message or rule): the line is parsed whole in memory and discarded, as for every event the reader reads. Only the three counts are kept, in memory. A permission event does not count as session activity: it never moves the start, last activity, end or duration. `permission.requested` is never parsed. Permission events exist only in some Copilot sessions (in 24 of 106 sessions in the owner's own history, spread across the versions seen), so denials in the other sessions are "not recorded". `decisionSource` is experimental in the Copilot SDK: if it changes, the split shifts to "not recorded"; the count does not change. The denial count itself still comes from the error code, so a refusal that a Copilot version records only in a permission event is not counted, without any signal.
+- **Limit:** `permission.completed` is read to attribute a counted denial, using only three of its fields: the tool call id, the result kind and the decision source (an enum such as `human_response` or `host_policy`), and, for blocked time, its `requestId` and timestamp, for every result kind. Of `permission.requested`, only the `requestId` and the timestamp are used, for blocked time (see Developer insights, Blocked time per prompt). No other field of either event is used, kept or logged (no feedback text, path, message, rule or `data.permissionRequest`): the line is parsed whole in memory and discarded, as for every event the reader reads. Only the three counts are kept, in memory. A permission event does not count as session activity: it never moves the start, last activity, end or duration. Permission events exist only in some Copilot sessions (in 24 of 106 sessions in the owner's own history, spread across the versions seen), so denials in the other sessions are "not recorded". `decisionSource` is experimental in the Copilot SDK: if it changes, the split shifts to "not recorded"; the count does not change. The denial count itself still comes from the error code, so a refusal that a Copilot version records only in a permission event is not counted, without any signal.
 - **Availability:** the Guards figures on the Sessions page and the session detail. The split by who decided is in the session detail, on Overview (the "Permission denials" tile, as a summary) and on Usage (the Guards card, as a table). Both show the same figure.
 
 ### Input tokens
@@ -274,7 +279,7 @@ These metrics describe how the running user uses AI over weeks and months, from 
 - **Claude and Copilot are kept apart.** Every series is per `source`. A figure that adds the two sources together is never shown, because none of these metrics is comparable across the two CLIs (see the Comparable line of each metric).
 - **Not available is not zero.** A field that a source does not provide is "not available". It is stored as null (or absent), shown as "not available", and left out of every sum, rate and share. A rate whose denominator is 0 is "not available", not 0%.
 - **Small samples.** A rate or share is always shown with the count behind it. The three rates of this section, the tool failure rate, the permission-denial rate (both over tool calls) and the hook failure rate (over hook runs), are shown as a percentage only with at least 100 tool calls or 100 hook runs in the period. Below that the page shows the two counts without a percentage and says "too little data", the label of the rule in "Rules for every metric". This is a rule about whether a percentage is shown, not a status: no status, colour, badge or threshold is defined for any metric in this section. Shares of tokens and sessions (model usage, cache-read share, subagent, agent and skill usage, harness-in-effect) have no minimum; they show "n of m sessions" or the token counts next to the percentage. A badge, a threshold or a comparison that is not written here does not exist.
-- **No comparison with an earlier period.** A day or week series here is a list of values per period. It defines no change against an earlier period, so the rule "Only one comparison exists" under "Rules for every metric" still holds.
+- **No comparison with an earlier period.** A day or week series here is a list of values per period. It defines no change against an earlier period, so the rule "Only these comparisons exist" under "Rules for every metric" still holds.
 - **History starts when the store starts.** The store is filled by a back-fill of the transcripts that still exist, then by every later read. Claude Code deletes transcripts after `cleanupPeriodDays` (30 days by default), so a field that the store does not keep from the start cannot be computed later for sessions that were pruned in between. For Copilot the retention of its session state could not be determined (inventory, "Open items"), so the depth of its back-fill is unknown.
 
 | Metric | Unit | Granularity | Comparable across Claude and Copilot |
@@ -458,3 +463,280 @@ Consent-gated fields, for #69 to add (owner decision of 2026-12-19, see the scop
 - **Project hash salt (owner decision, recorded here, not yet in ADR-0008).** The salt behind `projectHash` is not recoverable. It is kept next to `snapshots/` and is deleted together with the data. Each record carries a `saltId`, so that a lost or regenerated salt shows as a labelled break in a project's history and not as silent mis-counting (see the `saltId` row above). ADR-0008 still calls this an open question; its amendment belongs to #69 and this page does not edit it.
 
 Open points for implementation, not blocking this page: the five token fields and the cost fields are summed once per contribution, so #69 must make sure every field above is revised, not added again, when a session is re-read (ADR-0008, overlap-aware reconciliation).
+
+## Developer insights
+
+These metrics describe how the running user works with an AI CLI: per prompt, per session and per repository. They feed the Working style page (#373) and the session pages (#369), and the backend work of #252, #254, #255, #256, #257 and #259. No screen shows them yet, and a screen shows nothing that is not defined here. They use the field set of "Usage metrics over time" and do not repeat its rules. They never measure the developer's performance or output, and none of them is a target (see "Anti-gaming" in each metric).
+
+### Scope and rules for developer insights
+
+- **The rules of "Usage metrics over time" apply here and are not repeated:** consent first; per user on the user's machine; no team data and no delivered work; contributions, not totals; ISO weeks by the local `day`; the `saltId` break for per-repository views; Claude and Copilot kept apart; not available is not zero; small samples; history starts when the store starts. Read them in [Scope and rules for these metrics](#scope-and-rules-for-these-metrics).
+- **Own sessions only.** Every figure is computed from the running user's own sessions, on the user's machine (ADR-0017). No metric uses another person's sessions, team data or Azure DevOps data, and none compares people.
+- **Every figure is per source.** Signals, baselines, medians and labels are computed per `source`, Claude and Copilot, and are never pooled or compared across the two. A repository used with both CLIs can have two labels, one per CLI.
+- **Not stored until a lawful basis exists.** This page defines metrics; it decides no lawful basis and creates none. Each metric names the kind of record it needs, and none is stored until the ADR-0021 amendment gives that kind a basis. The consent texts of #543 list the consents: session history, per-prompt records, effort ratings and build and test outcomes. Each metric's Store and gate line ends with "lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later)". The amendment may still defer a kind.
+- **Being defined on this page does not bring a field under "keep usage history"; each field is covered only by the consent that the ADR-0021 amendment names for its kind.**
+- **Never stored.** Prompt text, tool arguments, tool output, file contents and paths, and branch names are never stored by any metric here. Where a command or a branch name is needed (metrics 8 and 9), it is used in memory to choose a category or a count and then discarded.
+- **Dimensions.** Each metric lists the dimensions it can be cut by, from this set: prompt, session, repository (`projectHash`), week (ISO), task type (from #259, "not available" without that consent) and harness version (later, from the attribution of #72). A dimension that a metric does not offer has its reason on its Dimensions line.
+- **Minimum per metric.** Each metric has a Minimum line. A figure below its minimum shows "too little data" with what is missing, no colour and no comparison. The period unit is the ISO week, and the minimum is per source and per week unless the line says otherwise. A week that meets the minimum is a "week with data".
+- **Comparisons.** Only the comparisons of "Rules for every metric" exist. For the period comparison (Working style, #373), this ISO week's value is compared with the median of at least 4 earlier weeks with data in the selected range, and the current week must meet the minimum too. Below that: "too little data", no colour, no comparison. The repository friction label is the other comparison (see [Repository friction label rule](#repository-friction-label-rule)).
+- **Fields.** Each metric lists Formula, Source, Granularity, Dimensions, Unit, Minimum, Stored fields, Store and gate, Privacy source, Comparable across Claude and Copilot, Own sessions only, Caveats and Anti-gaming, in that order. A Terms line follows Formula where a word needs defining. The **Privacy source** line names the data source of the privacy sentence that an info dialog for the metric ends with (see "Rules for every metric"): `transcripts`, `your ratings` or `classification by your own CLI`. The last two are new sources: the dialog that first shows a figure from one needs a true sentence for it, with the owner's agreement, as the design system says. The info dialog sections for these metrics are written by the pages that show them (#373, #369), each with its content module and agreement test.
+- **Sources.** "Claude transcript" and "Copilot session state" refer to the sections of [the data inventory](investigations/ai-usage-data-inventory.md) (#66), as above. The prompt-level signals are in [the prompt-level signals investigation](investigations/prompt-level-signals.md) (#249), cited by question. Tool names below are those seen in the owner's own history on 2026-12-19 (structure only, counts only). A tool name never seen is not in a list, and a tool list changes only with a new version of the metric.
+- **Store kinds.**
+  - **Per-prompt records** (ADR-0021's per-prompt kind, JSON-lines, 12 months), for metrics 1 to 4. Each record carries `source`, `sessionId`, `projectHash` and `saltId` itself, because the consents are independent and nothing may rely on a join with another kind.
+  - **Fields on the day contribution rows** (ADR-0008), under the history consent, for metrics 6, 7 and 9(b). The per-session figure is derived from them at read time. See the Developer insights schema check for the row that carries each field and how a session adds up.
+  - **Build and test outcomes**, its own record kind under its own consent, independent of history, for metric 8.
+  - **Derived records** (labels, `insights.db`, removed with their sources), for metric 5 and the label of metric 11.
+  - **User-entered records** (ratings, `insights.db`, until the user deletes them), for metric 10.
+  - Metric 9(a) is not stored: it is computed at read time from the transcripts still present.
+
+| Metric | Unit | Granularity | Store kind | Comparable across Claude and Copilot |
+|---|---|---|---|---|
+| [Context size per prompt](#context-size-per-prompt) | tokens | prompt | per-prompt | no |
+| [Agent working time per prompt](#agent-working-time-per-prompt) | seconds | prompt | per-prompt | no |
+| [Blocked time per prompt](#blocked-time-per-prompt) | seconds | prompt | per-prompt | no |
+| [User reply time per prompt](#user-reply-time-per-prompt) | seconds | prompt | per-prompt | no |
+| [Corrections per 10 prompts](#corrections-per-10-prompts) | corrections per 10 prompts | session | derived | no |
+| [Clarifying questions at the start](#clarifying-questions-at-the-start) | questions | session | day-row fields | no |
+| [Searches before the first edit](#searches-before-the-first-edit) | tool calls | session | day-row fields | no |
+| [Build and test failure rate by command category](#build-and-test-failure-rate-by-command-category) | % and counts | session, per period | build and test outcomes | no |
+| [Parallel tasks](#parallel-tasks) | repositories, tasks | week, session | day-row field (session part) | no |
+| [Effort rating share](#effort-rating-share) | % of rated sessions | session | user-entered | no |
+| [Repository friction signals and label](#repository-friction-signals-and-label) | label and signals | repository, week | derived | no |
+
+### Context size per prompt
+
+- **Formula:** the tokens of the first request after a user prompt. Claude: `input + cache read + cache write` of the first assistant request in the prompt's `parentUuid` chain. Copilot: `inputTokens` of the first `session.usage_record` after the prompt (cache read is probably included; whether cache write is, is not determined). A prompt with no such request is "not available". Over many prompts: the median, with p90.
+- **Terms:** a user prompt is a user turn as defined under "Session counts". Context size is what the model was given for the first request, not what the user typed.
+- **Source:** Claude transcript (`message.usage` of the first assistant request) and Copilot session state (`session.usage_record`); the prompt-level signals investigation, Q1 and the Copilot section; #254.
+- **Granularity:** prompt.
+- **Dimensions:** prompt, session, repository, week, task type, harness version.
+- **Unit:** tokens.
+- **Minimum:** 20 prompts with a value, per source and week.
+- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `promptId`, `promptIndex`, `day`, `contextTokens`. Metrics 2 to 4 add their fields to the same record.
+- **Store and gate:** per-prompt records (ADR-0021, 12 months). Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs count input and cache differently, and Copilot's figure is a proxy.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** Copilot's figure is a proxy (cache write undetermined), and some prompts have no usage record (254 of 1,232 in the investigation), which are "not available". Compaction resets the figure.
+- **Anti-gaming:** a smaller context is not better. Starving the agent of context to lower the figure makes the work worse.
+
+### Agent working time per prompt
+
+- **Formula:** from the prompt to the end of the main agent's turn: Copilot `assistant.turn_end`; Claude per the rule of #254, `system.turn_duration` where present. Over many prompts: the median per period.
+- **Source:** Claude transcript and Copilot session state; the prompt-level signals investigation, Q4 and the Copilot section; #254.
+- **Granularity:** prompt.
+- **Dimensions:** prompt, session, repository, week, task type, harness version.
+- **Unit:** seconds.
+- **Minimum:** 20 prompts with a value, per source and week.
+- **Stored fields:** `agentWorkingMs` on the per-prompt record of Context size per prompt.
+- **Store and gate:** per-prompt records. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs mark the end of a turn differently.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** it includes tool execution and, for Claude, permission waits, which are not separable. Long tasks run long.
+- **Anti-gaming:** it describes the session, not the user's productivity. It is never a target, and never a measure of how hard anyone worked.
+
+### Blocked time per prompt
+
+- **Formula:** **Copilot:** from `permission.requested` to the `permission.completed` with the same `requestId`, summed per prompt. A request with no completion has no blocked time ("not available"). There is no split by who decided. **Claude:** not available as a figure; at most an upper bound (`tool_result` time minus `tool_use` time on human-approved calls), labelled as an upper bound and never shown next to a Copilot figure.
+- **Terms:** blocked time is the time the agent waited for a permission decision, not the time a tool ran.
+- **Source:** the prompt-level signals investigation, Q4 (Claude) and Q4 (Copilot); #256. The Copilot reader change is #560.
+- **Granularity:** prompt.
+- **Dimensions:** prompt, session, repository, week, harness version. No task type: blocked time follows the permission setup, not the task, and splitting it by task type would cut a small Copilot-only sample further.
+- **Unit:** seconds.
+- **Minimum:** 20 prompts with a permission request (Copilot), per week.
+- **Stored fields:** `blockedMs` and `blockedIsUpperBound` on the per-prompt record of Context size per prompt.
+- **Store and gate:** per-prompt records. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later). The Copilot figure needs the reader change of #560.
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. Claude has an upper bound only.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Permission events, a deliberate and narrow exception (owner decision of 2026-12-19).** Of `permission.requested`, only the `requestId` and the timestamp are used. Of `permission.completed`, for blocked time, its `requestId` and timestamp are used for every result kind, in addition to the three fields it already uses for denials (see "Permission denials", Limit). No other field of either event is used, kept or logged, and that includes `data.permissionRequest`, which for a shell request can hold the command. Each line is parsed whole in memory and discarded, as for every event the reader reads. A permission event still does not count as session activity.
+- **Caveats:** Claude has an upper bound only, labelled. Copilot's figure exists only in sessions that write permission events (24 of 106 sessions in the owner's history); elsewhere it is "not available".
+- **Anti-gaming:** loosening permission rules lowers it and removes a safeguard. Never argue for that from this figure.
+
+### User reply time per prompt
+
+- **Formula:** from the main agent's last end of turn to the next human prompt. Resumes inflate the tail, so the median is shown, with p90 marked as such.
+- **Terms:** reply time is the time between turns that the user took; it is not the time the user spent working on the answer.
+- **Source:** the prompt-level signals investigation, Q4 and the Copilot section (the last main-agent `turn_end` to the next human `user.message`); #254.
+- **Granularity:** prompt.
+- **Dimensions:** prompt, session, repository, week, task type. No harness version: reply time is the user's time between turns, which no harness version affects.
+- **Unit:** seconds.
+- **Minimum:** 20 prompts with a value, per source and week.
+- **Stored fields:** `userReplyMs` on the per-prompt record of Context size per prompt.
+- **Store and gate:** per-prompt records. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs mark turns differently.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** resumes, breaks and the end of the working day inflate it. The median is shown, and p90 is marked.
+- **Anti-gaming:** it describes the session, not the user's responsiveness. It is not time tracking and never a target.
+
+### Corrections per 10 prompts
+
+- **Formula:** `10 x prompts labelled correction / labelled prompts`, per session and per period. "Not available" without the classification consent of #259.
+- **Terms:** a correction is a prompt that #259's label set marks as correcting the agent's previous answer. The label set is versioned (`labelVersion`).
+- **Source:** #259 labels, from the user's own CLI behind the AI-call gate of #258. There is no keyword fallback.
+- **Granularity:** session.
+- **Dimensions:** session, repository, week, task type, harness version. No prompt: the figure is a rate over prompts, so it has no value for one prompt.
+- **Unit:** corrections per 10 prompts.
+- **Minimum:** 30 labelled prompts, per source and week.
+- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `promptId`, `correction`, `labelVersion`, `confidence`.
+- **Store and gate:** derived records (`insights.db`), removed with their sources; behind the AI-call gate of #258 and the classification consent. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `classification by your own CLI` (a new source; see the scope rules).
+- **Comparable across Claude and Copilot:** no. A label is a model judgement over each CLI's own prompts.
+- **Own sessions only:** yes. Only the running user's own prompts are classified, with the user's own CLI.
+- **Caveats:** a model judgement with a confidence. It changes when the label version changes.
+- **Anti-gaming:** lower is not better. Avoiding a needed correction to lower it makes the work worse.
+
+### Clarifying questions at the start
+
+- **Formula:** the main agent's question-tool calls before the first edit tool call of the session. A session with no edit is "no edit": it is left out of the median and is never 0. Plain-text questions are a separate labelled count from #259, only with that consent.
+- **Terms:** "at the start" means before the first edit tool call of the session. A question tool is Claude `AskUserQuestion` and Copilot `ask_user`. An edit tool is Claude `Edit` and `Write`, and Copilot `edit`, `create` and `apply_patch` (`MultiEdit` and `NotebookEdit` were not seen for Claude, so they are not listed).
+- **Source:** the prompt-level signals investigation, Q2 (`AskUserQuestion`) and the Copilot section (`ask_user`); #259 for the plain-text part.
+- **Granularity:** session.
+- **Dimensions:** session, repository, week, task type, harness version. No prompt: the figure is counted over the start of a session.
+- **Unit:** questions.
+- **Minimum:** 5 sessions with an edit, per source and week.
+- **Stored fields:** `questionsBeforeFirstEdit` and `hadEdit` on the day contribution rows (see the Developer insights schema check).
+- **Store and gate:** day-row fields, under the history consent. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later). The plain-text part is a derived record behind #258.
+- **Privacy source:** `transcripts` (the plain-text part: `classification by your own CLI`).
+- **Comparable across Claude and Copilot:** no. The two CLIs have different question tools and different edit tools.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** only question-tool calls count. A question asked in plain text needs classification.
+- **Anti-gaming:** more or fewer is not better. A good question saves work, and suppressing questions defeats the point.
+
+### Searches before the first edit
+
+- **Formula:** the main agent's search and read tool calls before the first edit tool call. A session with no edit is "no edit": it is left out of the median and is never 0.
+- **Terms:** a search tool is, for Claude, `Grep`, `Glob`, `Read` and `WebSearch`, and for Copilot `grep`, `rg`, `glob`, `view` and `web_fetch`. An edit tool is as under Clarifying questions at the start. `Read` and `view` are counted because reading files is how an agent looks for the place to change.
+- **Source:** Claude transcript and Copilot session state (tool use rows; inventory sections for both).
+- **Granularity:** session.
+- **Dimensions:** session, repository, week, task type, harness version. No prompt: the figure is counted over the start of a session.
+- **Unit:** tool calls.
+- **Minimum:** 5 sessions with an edit, per source and week.
+- **Stored fields:** `searchesBeforeFirstEdit` and `hadEdit` on the day contribution rows.
+- **Store and gate:** day-row fields, under the history consent. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs have different search tools and different edit tools.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** a session with no edit is left out. The tool lists are per CLI version.
+- **Anti-gaming:** more or fewer is not better. Reading before editing is often right.
+
+### Build and test failure rate by command category
+
+- **Formula:** `failures / runs` per category `<ecosystem>:<action>`. There are 11 ecosystems (`dotnet`, `node`, `python`, `jvm`, `go`, `rust`, `ruby`, `php`, `swift`, `elixir`, `native`) and 4 actions (`build`, `test`, `lint`, `install`), so at most 44 categories. A fixed, versioned classifier chooses the category from the shell command. The command text is used only to choose a category; it is never stored, logged or sent anywhere. A command that is in no category is `other`, and `other` is not counted. The exact classification rules are in #561.
+- **Run and failure, Claude** (`Bash` and `PowerShell` tools): a run is a call with a matching `tool_result`. `is_error == true` is a failure; a missing or false `is_error` is a success.
+- **Run and failure, Copilot** (`bash` and `powershell` tools): a run is a `tool.execution_complete` with an explicit boolean `success`; `success == false` is a failure, and a missing `success` means it is not a run. **Not confirmed:** whether a non-zero exit of the command sets `success == false` is not shown for Copilot (in the owner's history 55 of 6,368 shell completions were `false`: 42 `denied`, 2 `rejected` and 13 `failure`, and the result carries no exit code). Until #561 shows it, this metric is "not available" for Copilot.
+- **Not a run, for either CLI:** a refused call (a permission denial); an interrupted call (an interrupt marker, or an abort before the result); a background or async launch (Claude: `run_in_background`; Copilot: `mode` `async`, or a result that carries `shellId`); and the follow-up calls `read_*`, `write_*`, `stop_*` and `list_*`. Tool output is never parsed to recover an exit code.
+- **Interpretation of ADR-0021 item 7.** This is an interpretation of ADR-0021 item 7, not a settled fact: a category from a fixed list is not a tool argument. It differs from the Name fields (see Schema check): a name is copied verbatim from the transcript, while a category is chosen from a fixed list and keeps no part of the command text. The owner, or #543's item-5 AI-assisted review, confirms this interpretation before anything is stored.
+- **Source:** Claude transcript and Copilot session state (tool use and tool result rows; inventory sections for both).
+- **Granularity:** session, per period.
+- **Dimensions:** session, repository, week, task type, harness version. No prompt: a run belongs to a session and a day.
+- **Unit:** % and counts.
+- **Minimum:** 100 runs per category, per source and week, for a percentage (the rule of "Usage metrics over time"). Below that, the counts only.
+- **Stored fields:** `source`, `sessionId`, `day`, `projectHash`, `saltId`, `commandCategory`, `allowlistVersion`, `runs`, `failures`.
+- **Store and gate:** its own record kind, build and test outcomes, under its own consent (independent of history; not a contribution row). Nothing is stored until the interpretation above is confirmed and the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs report a failure differently, and the Copilot rule is not confirmed.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** only categories in the list count. A failure can be the test doing its job (red before green). A chained command counts once, under its first recognised part, so a test failure in `build && test` counts as build. A timeout is `is_error` for Claude and counts as a failure, because the output is never parsed.
+- **Anti-gaming:** a lower rate is not better. Skipping tests or builds lowers it and makes the work worse.
+
+### Parallel tasks
+
+- **Formula:** per source. (a) **Per week:** over the week's active hours, the median and the maximum of the number of distinct repositories with activity in that hour. (b) **Per session:** the maximum number of other sessions of the same source that were active during it; over a week, the median of the sessions' values.
+- **Terms:** "active" means an activity window, not an open session (#256): an idle session is not active. A repository is a `projectHash`. Branch names are never stored.
+- **Source:** #256; session timestamps (inventory sections for both CLIs).
+- **Granularity:** week (a), session (b).
+- **Dimensions:** session, repository, week. No task type and no harness version: parallel work spans several sessions at once, which can have different task types and versions, so it has no single value for either.
+- **Unit:** repositories (a), tasks (b).
+- **Minimum:** (a) 5 active hours in the week (an active hour has any activity window of that source); (b) 5 sessions.
+- **Stored fields:** (b) `maxParallelTasks` on the day contribution rows; (a) none.
+- **Store and gate:** (b) a day-row field, under the history consent; (a) computed at read time from the transcripts still present, not stored, because an hourly activity mask would record the user's working hours. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** long idle sessions do not count as active. It is counted per CLI, so working in Claude and Copilot at the same time is not counted as parallel work.
+- **Anti-gaming:** more parallel work is not better or worse. It is a description.
+
+### Effort rating share
+
+- **Formula:** per period, the rated sessions per level (Smooth, Some friction, Hard going) divided by the rated sessions. Unrated sessions are left out and are never counted as Smooth. Shown with "n of m sessions rated".
+- **Source:** #257 (the user's own rating on a three-level scale).
+- **Granularity:** session.
+- **Dimensions:** session, repository, week, task type, harness version.
+- **Unit:** % of rated sessions.
+- **Minimum:** 5 rated sessions, per source and week.
+- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `rating`, `ratedAt`.
+- **Store and gate:** user-entered records (`insights.db`), until the user deletes them, under the effort-rating consent. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** `your ratings` (a new source; see the scope rules).
+- **Comparable across Claude and Copilot:** no. This is the default, and the owner kept it: a "yes" would let the Working style page show Claude against Copilot ratings.
+- **Own sessions only:** yes. The rating is the user's own, about the user's own sessions.
+- **Caveats:** only rated sessions count. The rating is the user's own subjective scale.
+- **Anti-gaming:** rating everything Smooth to improve the share destroys the signal.
+
+### Repository friction signals and label
+
+- **Formula:** per repository and source, five signals over the trailing 4 ISO weeks, each compared with the user's own median across their repositories, and a label from those comparisons. The rule is in [Repository friction label rule](#repository-friction-label-rule).
+- **Source:** metrics 3, 5, 8 and 10 above, and the interruptions of "Session counts".
+- **Granularity:** repository, week.
+- **Dimensions:** repository, week, task type, harness version. No prompt and no session: the label is about a repository.
+- **Unit:** a label ("somewhat worse", "clearly worse") and the signals behind it.
+- **Minimum:** the sample of the label rule (at least 10 sessions, 5 rated sessions and 3 qualifying repositories of the same source), plus each signal's own minimum.
+- **Stored fields:** `projectHash`, `saltId`, `label`, `mainCause`, `since`, `ruleVersion`.
+- **Store and gate:** derived records (`insights.db`). It inherits the consents of its signals. Not stored until the ADR-0021 amendment gives this kind a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Privacy source:** depends on its signals: `transcripts`, `your ratings` and `classification by your own CLI`.
+- **Comparable across Claude and Copilot:** no. Each source has its own signals, baselines and label.
+- **Own sessions only:** yes. The baseline is the user's own median, never another person's.
+- **Caveats:** it inherits every caveat of its signals. Few repositories mean little data.
+- **Anti-gaming:** it describes friction in a repository, never the user. It is not a ranking and never a target.
+
+### Repository friction label rule
+
+These are starting values. A later small change to this page can tune them, and the rule is versioned (`ruleVersion`), like the label set of #259. The thresholds are observation-based (rule 1 of "Rules for every metric") and are revisited once the store holds data; until then they are a prompt to look.
+
+- **Per source.** Signals, baselines and labels are computed per repository and per source. Claude and Copilot values are never pooled or compared.
+- **Signals**, per repository and source, over the trailing 4 ISO weeks. Each has its own minimum in the window and an absolute floor:
+
+  | Signal | Definition | Own minimum in the window | Absolute floor |
+  |---|---|---|---|
+  | Corrections | metric 5: `10 x corrections / labelled prompts` | 30 labelled prompts | 1 per 10 prompts |
+  | Build and test failures | metric 8, pooled over the `build` and `test` categories only (not `lint` or `install`) of that repository and source: `sum(failures) / sum(runs)` | 100 runs | 5% (the warning level of Tool failures on Home) |
+  | Worse ratings | metric 10: `(Some friction + Hard going) / rated sessions` | 5 rated sessions | 20% |
+  | Interruptions | `10 x interruptions / user turns`, both as defined under "Session counts" | 30 user turns | 0.5 per 10 prompts |
+  | Blocked time | metric 3, median per prompt (Copilot only; Claude's upper bound is never a signal) | 20 prompts with a permission request | 10 s |
+
+- **A signal below its own minimum is dropped** for that repository and window. It is not a zero and cannot raise or lower a label.
+- **Baseline:** for each signal, the user's own median across their repositories of the same source that meet that signal's minimum. If fewer than 3 repositories meet it, the signal has no baseline and is dropped. Never another person's.
+- **Minimum sample:** at least 10 sessions and at least 5 rated sessions in the repository over the window, at least 3 qualifying repositories of the same source, and at least one signal that is not dropped. Below that: "too little data" with what is missing, and no label.
+- **Ratio:** a signal's ratio is `value / max(median, floor)`. A median of 0 therefore never gives an infinite ratio, and a value at or below the floor is never "worse".
+- **Thresholds:**
+  - "Somewhat worse": at least one signal at 1.25 times or more.
+  - "Clearly worse": at least one signal at 1.5 times or more, or two signals at 1.25 times or more.
+  - The label is a text badge with an icon. Warning level at most, no red (it keeps "No red for the failure rates").
+- **Main cause:** the signal with the largest ratio `value / max(median, floor)`. On a tie, a fixed order: ratings, corrections, build and test, interruptions, blocked time.
+- **Stability:** a label changes only after the new state has held for 3 consecutive ISO weeks.
+- **Salt:** after a salt change (`saltId`), the history restarts and the label starts from no label.
+
+### Developer insights schema check
+
+This lists what the metrics above need from the ADR-0008 and ADR-0021 record schemas, so that the store (#252) and the readers (#254, #256, #257) can add what is missing before the metrics ship. Fields that the schemas lack:
+
+| Field | Type | Needed by | Carried on, and how it adds up | Status |
+|---|---|---|---|---|
+| `questionsBeforeFirstEdit` | count | Clarifying questions at the start | the day row of the question-tool calls that came before the session's first edit; an earlier day's row is revised when the first edit lands on a later day (ADR-0008 reconciliation); a session adds up as a sum | missing; add in #252, #254, #255, #256 or #257 |
+| `searchesBeforeFirstEdit` | count | Searches before the first edit | the same, for search tool calls; sum | missing; add in #252, #254, #255, #256 or #257 |
+| `hadEdit` | flag | metrics 6 and 7 | the day row of a day with an edit tool call; any | missing; add in #252, #254, #255, #256 or #257 |
+| `maxParallelTasks` | count | Parallel tasks (b) | the most other same-source sessions active during that day's part of the session; max | missing; add in #252, #254, #255, #256 or #257 |
+| `interruptions` | count | the interruptions signal of the label | that day's interruptions as "Session counts" defines them; sum | missing; add in #252, #254, #255, #256 or #257 |
+| `promptId`, `promptIndex`, `contextTokens`, `agentWorkingMs`, `blockedMs`, `blockedIsUpperBound`, `userReplyMs` | id, count, number, number, number, flag, number | metrics 1 to 4 | per-prompt record | missing; add in #252, #254, #255, #256 or #257 |
+| `correction`, `labelVersion`, `confidence` | flag, text, number | Corrections per 10 prompts | derived record per prompt | missing; add in #252, #254, #255, #256 or #257 |
+| `rating`, `ratedAt` | enum, time | Effort rating share | user-entered record per session | missing; add in #252, #254, #255, #256 or #257 |
+| `label`, `mainCause`, `since`, `ruleVersion` | enum, enum, date, text | the repository label | derived record per repository and source | missing; add in #252, #254, #255, #256 or #257 |
+| `source`, `sessionId`, `projectHash`, `saltId` | text, text, opaque id, opaque id | every per-prompt, rating, label and outcome record | carried by the record itself, because the consents are independent and a record must not rely on a join with another kind | missing on these record kinds; add in #252, #254, #255, #256 or #257 |
+
+A day contribution row carries each day-row field once per (source, session, day). Where a day has several contribution rows, the field goes on the row that #69 designates and is null on the others (null is not 0).
+
+The **build and test outcomes** record kind is new: `source`, `sessionId`, `day`, `projectHash`, `saltId`, `commandCategory`, `allowlistVersion`, `runs`, `failures`. It is not a contribution row and is not under "keep usage history". Missing; add in #252, #254, #255, #256 or #257. It stores a category from a fixed list and never a command, subject to the interpretation of ADR-0021 item 7 under Build and test failure rate by command category.
+
+**Consent-text impact.** The history consent text (see "What the consent texts must say", item 3) gains only the counts of metrics 6, 7 and 9: questions and searches before the first edit, whether an edit happened, and the most parallel sessions. Build and test categories are covered by the build-and-test consent's own text (#543), not by the history text.

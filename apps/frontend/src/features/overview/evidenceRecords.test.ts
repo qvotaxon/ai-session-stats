@@ -41,4 +41,15 @@ describe("evidenceRecordsText", () => {
   it("reports direct invocations when there are no activations", () => {
     expect(evidenceRecordsText(row({ directInvocations: 4 }))).toBe("4 direct invocation records");
   });
+
+  it("uses singular for one direct invocation record", () => {
+    expect(evidenceRecordsText(row({ directInvocations: 1 }))).toBe("1 direct invocation record");
+  });
+
+  it("formats counts of 1,000 or more with thousands separators", () => {
+    expect(evidenceRecordsText(row({ activations: 1500, contractActivations: 1200, hookPathActivations: 300 }))).toBe(
+      "1,500 activations: 1,200 from the version line, 300 from the install path (indirect)",
+    );
+    expect(evidenceRecordsText(row({ directInvocations: 2048 }))).toBe("2,048 direct invocation records");
+  });
 });

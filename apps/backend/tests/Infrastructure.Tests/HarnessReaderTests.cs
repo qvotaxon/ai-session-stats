@@ -410,6 +410,20 @@ public sealed class HarnessReaderTests
         session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
     }
 
+    [Theory]
+    [InlineData("start-1")]
+    [InlineData(null)]
+    public void Claude_a_row_directly_after_a_combined_row_begins_a_new_start(string? toolUseId)
+    {
+        var next = toolUseId is null
+            ? Attachment(Ts(2), new { type = "hook_success", hookEvent = "SessionStart", hookName = "SessionStart:resume", stdout = JsonStdout(@"msdc-harness-version: msdc-harness@0.35.0\nx") })
+            : Harness(2, "msdc-harness-version: msdc-harness@0.35.0", toolUseId);
+
+        var session = Claude(Harness(0), CombinedRow(1, $"{Line}\nDoctrine text"), next);
+
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
+    }
+
     [Fact]
     public void Claude_back_to_back_starts_with_different_tool_use_ids_are_split()
     {

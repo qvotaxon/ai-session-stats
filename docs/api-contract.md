@@ -256,8 +256,11 @@ configured plugin name wins; other names and other `msdc-harness-<key>:` lines a
 paths are found and agree the result is `contract`; when they differ, or several path versions are found, it
 is `conflicting` (version null). Both plain-text paths and JSON-escaped
 path separators inside JSON-valued stdout are supported. No hook stdout or paths are returned or persisted
-by this feature. `hookPath` is **indirect evidence**, not a verified plugin activation record. Missing or
-conflicting versions reset attribution to unknown. Tool executions must start and finish strictly
+by this feature. `hookPath` is **indirect evidence**, not a verified plugin activation record. A `conflicting`
+Claude activation (null version) resets attribution to unknown; a start without harness evidence yields no
+activation and does not reset it. Copilot never resets a window this way: its activations always carry the version
+from the line, and an `invocation` observation without a valid `pluginVersion` is `unknown` but starts no window.
+Tool executions must start and finish strictly
 within a recorded activation window; same-boundary events, untimed events, and subagent activity
 are unattributed. An untimed activation makes all health attribution for that session unknown.
 

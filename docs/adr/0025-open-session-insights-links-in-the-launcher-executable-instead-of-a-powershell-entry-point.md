@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-18). Supersedes the click path and the launcher rules of [ADR-0022](0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md), as listed in its Solution; the rest of ADR-0022 stands.
+Accepted (2026-12-18). Supersedes the click path and the launcher rules of [ADR-0022](0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md), as listed in its Solution, and this ADR's listener scope (Solution 1.3) is superseded by [ADR-0027](0027-open-the-dashboard-only-from-a-launcher-that-checks-every-listener-on-its-port-at-the-moment-of-opening.md); the rest of ADR-0022 and of this ADR stands.
 
 ## Prologue (Summary)
 

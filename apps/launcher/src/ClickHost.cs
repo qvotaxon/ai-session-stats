@@ -14,11 +14,15 @@ internal static class ClickHost
 {
     private static readonly Uri HealthAddress = new($"http://{DashboardRoute.Host}:{DashboardRoute.Port}/health");
 
+    // The listener reader the click path uses. The tests read real sockets through it.
+    internal static ListenerReader CreateReader() =>
+        new ListenerReader(Native.GetTcpTable, Native.GetTcp6Table, Native.TryGetImagePath, Native.OwnImagePath);
+
     public static int Run(string[] args, string rawCommandLine, string ownPath)
     {
         try
         {
-            var reader = new ListenerReader(Native.GetTcpTable, Native.TryGetImagePath, Native.OwnImagePath);
+            var reader = CreateReader();
             var seams = new ClickSeams(
                 () => reader.Read(DashboardRoute.Port),
                 IsHealthy,

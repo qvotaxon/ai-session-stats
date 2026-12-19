@@ -1,5 +1,5 @@
 {
-  "description": "Shared by the launcher's C# tests and, from the PowerShell launcher step on, the tray and Start Menu launcher tests. links: accepted and refused session-insights links. routes: the page of an accepted link and the route it opens. outcomes: first = the listener state at the first check, health = the answer of /health (ok, fail or none when it is not asked), recheck = the listener state right before the token read, token = the token file (valid, missing or invalid); kind = dashboard, startup or nothing. Nothing means no page opens (PowerShell: the AnotherListener throw). launcherGuard (PowerShell builder only): serverUp = the server was reported up, installed = the answer of the installed-server check, state = the listener state asked when that check did not pass or the server was not up; kind as above. startupUris: the address of the token-free startup page for an app folder, from new Uri(<folder>\\wwwroot\\starting.html).AbsoluteUri. All values are made up.",
+  "description": "Shared by the launcher's C# tests and, from the PowerShell launcher step on, the tray and Start Menu launcher tests. links: accepted and refused session-insights links. routes: the page of an accepted link and the route it opens. outcomes: first = the listener state at the first check, health = the answer of /health (ok, fail or none when it is not asked), recheck = the listener state right before the token read, token = the token file (valid, missing or invalid); kind = dashboard, startup or nothing. Nothing means no page opens (PowerShell: the AnotherListener throw). launcherGuard (PowerShell builder only): serverUp = the server was reported up, installed = the answer of the installed-server check, state = the listener state asked when that check did not pass or the server was not up; kind as above. startupUris: the address of the token-free startup page for an app folder, from new Uri(<folder>\\wwwroot\\starting.html).AbsoluteUri. listenerRows: the rows of listening sockets on the dashboard port, in either address family (address; process = installed for the installed server, other for another program, unreadable when its path cannot be read), and the listener state they read as. All values are made up.",
   "port": 5180,
   "ownFolder": "C:\\Apps\\SessionInsights",
   "token": "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG",
@@ -84,5 +84,39 @@
     { "folder": "C:\\Apps\\A%41", "uri": "file:///C:/Apps/A%2541/wwwroot/starting.html" },
     { "folder": "C:\\Apps\\Bob's", "uri": "file:///C:/Apps/Bob's/wwwroot/starting.html" },
     { "folder": "C:\\Apps\\\u00dcn\u00ef", "uri": "file:///C:/Apps/%C3%9Cn%C3%AF/wwwroot/starting.html" }
+  ],
+  "listenerRows": [
+    { "case": "V1", "rows": [], "expected": "None" },
+    { "case": "V2", "rows": [{ "address": "127.0.0.1", "process": "installed" }], "expected": "Installed" },
+    { "case": "V3", "rows": [{ "address": "127.0.0.1", "process": "installed" }, { "address": "127.0.0.1", "process": "installed" }], "expected": "Installed" },
+    { "case": "V4", "rows": [{ "address": "127.0.0.1", "process": "other" }], "expected": "Other" },
+    { "case": "V5", "rows": [{ "address": "127.0.0.1", "process": "unreadable" }], "expected": "Other" },
+    { "case": "V6", "rows": [{ "address": "0.0.0.0", "process": "other" }], "expected": "Other" },
+    { "case": "V7", "rows": [{ "address": "0.0.0.0", "process": "installed" }], "expected": "Other" },
+    { "case": "V8", "rows": [{ "address": "::", "process": "other" }], "expected": "Other" },
+    { "case": "V9", "rows": [{ "address": "::", "process": "installed" }], "expected": "Other" },
+    { "case": "V10", "rows": [{ "address": "::1", "process": "other" }], "expected": "Other" },
+    { "case": "V11", "rows": [{ "address": "127.0.0.1", "process": "installed" }, { "address": "0.0.0.0", "process": "other" }], "expected": "Other" },
+    { "case": "V12", "rows": [{ "address": "127.0.0.1", "process": "installed" }, { "address": "::", "process": "other" }], "expected": "Other" },
+    { "case": "V13", "rows": [{ "address": "127.0.0.1", "process": "installed" }, { "address": "::1", "process": "other" }], "expected": "Other" },
+    { "case": "V14", "rows": [{ "address": "127.0.0.2", "process": "other" }], "expected": "Other" },
+    { "case": "V15", "rows": [{ "address": "192.0.2.10", "process": "other" }], "expected": "Other" },
+    { "case": "V16", "rows": [{ "address": "2001:db8::1", "process": "other" }], "expected": "Other" }
+  ],
+  "pendingOpen": [
+    { "case": "none", "pending": false, "deadlineIn": 10, "up": false, "step": "none" },
+    { "case": "none, up", "pending": false, "deadlineIn": 10, "up": true, "step": "none" },
+    { "case": "wait", "pending": true, "deadlineIn": 10, "up": false, "step": "wait" },
+    { "case": "try", "pending": true, "deadlineIn": 10, "up": true, "step": "try" },
+    { "case": "expire at the deadline", "pending": true, "deadlineIn": 0, "up": false, "step": "expire" },
+    { "case": "expire after the deadline, up", "pending": true, "deadlineIn": -1, "up": true, "step": "expire" }
+  ],
+  "foreignNotice": [
+    { "case": "Other, not shown", "state": "Other", "shown": false, "result": "show" },
+    { "case": "Other, shown", "state": "Other", "shown": true, "result": "none" },
+    { "case": "Installed, shown", "state": "Installed", "shown": true, "result": "reset" },
+    { "case": "Installed, not shown", "state": "Installed", "shown": false, "result": "reset" },
+    { "case": "None, shown", "state": "None", "shown": true, "result": "reset" },
+    { "case": "unknown state", "state": "", "shown": false, "result": "none" }
   ]
 }

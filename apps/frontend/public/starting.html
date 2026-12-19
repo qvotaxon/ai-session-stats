@@ -46,41 +46,69 @@
     </head>
     <body>
         <main role="status">
-            <div class="spinner" aria-hidden="true"></div>
-            <h1>Starting Session Insights</h1>
-            <p id="message">The dashboard will open automatically when the server is ready.</p>
-            <noscript>JavaScript is required to open the dashboard automatically.</noscript>
+            <div id="spinner" class="spinner" aria-hidden="true"></div>
+            <h1 id="heading">Starting Session Insights</h1>
+            <p id="message">Waiting for the server to answer.</p>
+            <noscript>JavaScript is required to show when Session Insights is ready.</noscript>
         </main>
         <script>
+            // The page shows progress only; a launcher that checks the listener opens the dashboard. The page gives up
+            // later than every launcher stops waiting (180 s).
+            const GIVE_UP_MS = 200000;
             const params = new URLSearchParams(location.hash.slice(1));
             const port = params.get("port") || "5180";
-            const path = params.get("path") === "changelog" ? "/changelog" : "/";
             const message = document.getElementById("message");
+            const spinner = document.getElementById("spinner");
+            const heading = document.getElementById("heading");
 
             if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
                 message.textContent = "The configured server port is invalid.";
             } else {
                 const base = `http://127.0.0.1:${Number(port)}`;
-                setTimeout(() => {
+                let stopped = false;
+                let probeTimeout;
+                let retryTimer;
+
+                function stop(title, text) {
+                    stopped = true;
+                    clearTimeout(slowTimer);
+                    clearTimeout(giveUpTimer);
+                    clearTimeout(probeTimeout);
+                    clearTimeout(retryTimer);
+                    spinner.hidden = true;
+                    heading.textContent = title;
+                    message.textContent = text;
+                }
+
+                const slowTimer = setTimeout(() => {
                     message.textContent =
                         "Still waiting for the server. If this continues, check that Session Insights is running.";
                 }, 30000);
+                const giveUpTimer = setTimeout(() => {
+                    stop(
+                        "Session Insights did not start",
+                        "Nothing was opened. Start it from the Start Menu, or choose Restart in the tray icon menu.",
+                    );
+                }, GIVE_UP_MS);
 
                 function probe() {
+                    if (stopped) return;
                     const image = new Image();
                     let finished = false;
-                    const timeout = setTimeout(retry, 5000);
+                    probeTimeout = setTimeout(retry, 5000);
                     function retry() {
-                        if (finished) return;
+                        if (finished || stopped) return;
                         finished = true;
-                        clearTimeout(timeout);
-                        setTimeout(probe, 1000);
+                        clearTimeout(probeTimeout);
+                        retryTimer = setTimeout(probe, 1000);
                     }
                     image.onload = () => {
-                        if (finished) return;
+                        if (finished || stopped) return;
                         finished = true;
-                        clearTimeout(timeout);
-                        location.replace(base + path);
+                        stop(
+                            "Session Insights is ready",
+                            "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu.",
+                        );
                     };
                     image.onerror = retry;
                     image.src = `${base}/startup-probe.svg?${Date.now()}`;

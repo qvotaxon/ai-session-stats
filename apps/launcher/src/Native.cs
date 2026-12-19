@@ -10,6 +10,7 @@ internal static class Native
     public const uint ErrorInsufficientBuffer = 122;
 
     private const int AfInet = 2;
+    private const int AfInet6 = 23;
     private const int TcpTableOwnerPidListener = 3;
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const int ImagePathCapacity = 32768;
@@ -17,6 +18,10 @@ internal static class Native
     // A null buffer asks for the size. The size is the buffer's length on the way in.
     public static uint GetTcpTable(byte[]? buffer, ref int size) =>
         GetExtendedTcpTable(buffer, ref size, false, AfInet, TcpTableOwnerPidListener, 0);
+
+    // The same call for the IPv6 table.
+    public static uint GetTcp6Table(byte[]? buffer, ref int size) =>
+        GetExtendedTcpTable(buffer, ref size, false, AfInet6, TcpTableOwnerPidListener, 0);
 
     // The path of a process, read with limited query rights. False when the process cannot be opened or the path does
     // not fit the buffer; the handle is always closed.

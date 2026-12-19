@@ -28,13 +28,15 @@ function Read-ApiToken {
     return $null
 }
 
-# True only when every process listening on 127.0.0.1:<Port> is the installed server executable.
-# Anything else (no listener, another path, a path that cannot be read, a failed lookup) is false.
+# True only when every listener on <Port>, on any address and in either address family, is the installed server
+# executable on 127.0.0.1. Anything else (no listener, a listener on another address, another path, a path that cannot
+# be read, a failed lookup) is false.
 function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
     try {
-        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+        $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
         if ($listeners.Count -eq 0) { return $false }
         foreach ($listener in $listeners) {
+            if ($listener.LocalAddress -cne '127.0.0.1') { return $false }
             $path = (Get-Process -Id $listener.OwningProcess -ErrorAction Stop).Path
             if (-not $path -or $path -ine $ServerExe) { return $false }
         }
@@ -57,11 +59,11 @@ function ConvertTo-DashboardRoute([string] $Page) {
     return $null
 }
 
-# None when nothing listens on 127.0.0.1:<Port>, Installed when only the installed server does, Other otherwise.
-# Every failed lookup is Other, never Installed.
+# None when nothing listens on <Port> at any address, Installed when only the installed server does (on 127.0.0.1), Other
+# otherwise. Every failed lookup is Other, never Installed.
 function Get-ListenerState([int] $Port, [string] $ServerExe) {
     try {
-        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+        $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
     } catch {
         if ($_.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) { return 'None' }
         return 'Other'
@@ -73,13 +75,15 @@ function Get-ListenerState([int] $Port, [string] $ServerExe) {
 
 # The address to open: the dashboard with the token when the installed server is up and listening; the token-free startup
 # page when nothing listens or the server is not up. While another process listens on the port it opens nothing: it
-# throws SessionInsights.AnotherListener.
-function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page) {
+# throws SessionInsights.AnotherListener. With -NoStartupPage it raises SessionInsights.NotReady (its error id
+# starts with that name) where it would return the startup page, so a caller that is already waiting never opens a second one.
+function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page, [switch] $NoStartupPage) {
     $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
     # A -Page decides the route alone: a page outside the shared grammar gives the dashboard root.
     if ($Page) { $suffix = [string] (ConvertTo-DashboardRoute -Page $Page) }
     if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
         if ((Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) -ceq 'Other') { throw 'SessionInsights.AnotherListener' }
+        if ($NoStartupPage) { Write-Error -Message 'The server is not ready.' -ErrorId 'SessionInsights.NotReady' -ErrorAction Stop }
         $fallback = "$StartingPageUri#port=$Port"
         if ($suffix -ceq 'changelog') { $fallback += '&path=changelog' }
         return $fallback
@@ -117,17 +121,27 @@ if (-not $Detached) {
 }
 
 $startingPageUri = ([System.Uri](Join-Path $PSScriptRoot 'wwwroot\starting.html')).AbsoluteUri
-$serverUp = Wait-ServerHealthy -Port $Port -TimeoutSeconds $WaitSeconds
-# The address goes from Get-LaunchUrl's return value straight into the process API, never through a command parameter.
-try {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = Get-LaunchUrl -Port $Port -Path '' -ServerUp $serverUp -StartingPageUri $startingPageUri
-    $psi.UseShellExecute = $true
-    [void][System.Diagnostics.Process]::Start($psi)
-} catch {
-    if ($_.FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') {
-        return
-    } else {
-        throw
+# Another program on the port: open nothing, and probe nothing.
+if ((Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) -ceq 'Other') { return }
+# Pass 1 tries the server once (a timeout of 0 is one try); pass 2 waits for it. Every open goes through Get-LaunchUrl,
+# which checks the listener again right before it reads the token.
+foreach ($waitFor in @(0, $WaitSeconds)) {
+    $serverUp = Wait-ServerHealthy -Port $Port -TimeoutSeconds $waitFor
+    # After the wait, a server that did not answer gets no second page: the startup page is already open.
+    if ($waitFor -ne 0 -and -not $serverUp) { return }
+    # The address goes from Get-LaunchUrl's return value straight into the process API, never through a command parameter.
+    try {
+        $psi = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = Get-LaunchUrl -Port $Port -Path '' -ServerUp $serverUp -StartingPageUri $startingPageUri
+        $psi.UseShellExecute = $true
+        [void][System.Diagnostics.Process]::Start($psi)
+    } catch {
+        if ($_.FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') {
+            return
+        } else {
+            throw
+        }
     }
+    # The server answered and the open went through the re-check: done.
+    if ($serverUp) { return }
 }

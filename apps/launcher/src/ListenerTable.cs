@@ -1,8 +1,12 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace SessionInsights.Open;
+
+// A listening row on the port: its owning process, and whether it is bound to 127.0.0.1.
+internal readonly record struct ListenerRow(uint ProcessId, bool OnLoopback);
 
 // Reads a MIB_TCPTABLE_OWNER_PID buffer (GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER): a DWORD row count, then
 // 24-byte MIB_TCPROW_OWNER_PID rows (state, local address, local port, remote address, remote port, owning process id).
@@ -15,7 +19,12 @@ internal static class ListenerTable
 
     // The owning process ids of the rows that listen on 127.0.0.1 at the port. A buffer that cannot hold what its own
     // row count says throws.
-    public static IReadOnlyList<uint> Parse(byte[] buffer, ushort port)
+    public static IReadOnlyList<uint> Parse(byte[] buffer, ushort port) =>
+        [.. ParseAll(buffer, port).Where(row => row.OnLoopback).Select(row => row.ProcessId)];
+
+    // Every row that listens at the port, whatever its address. A buffer that cannot hold what its own row count says
+    // throws.
+    public static IReadOnlyList<ListenerRow> ParseAll(byte[] buffer, ushort port)
     {
         if (buffer.Length < HeaderSize)
         {
@@ -28,7 +37,7 @@ internal static class ListenerTable
             throw new ArgumentException("The table holds fewer rows than it says.", nameof(buffer));
         }
 
-        var processIds = new List<uint>();
+        var rows = new List<ListenerRow>();
         for (var index = 0; index < count; index++)
         {
             var row = buffer.AsSpan(HeaderSize + (index * RowSize), RowSize);
@@ -38,12 +47,12 @@ internal static class ListenerTable
             // network byte order.
             var rawPort = (ushort)(BinaryPrimitives.ReadUInt32LittleEndian(row[8..]) & 0xFFFF);
             var localPort = BinaryPrimitives.ReverseEndianness(rawPort);
-            if (state == ListenState && address == LoopbackAddress && localPort == port)
+            if (state == ListenState && localPort == port)
             {
-                processIds.Add(BinaryPrimitives.ReadUInt32LittleEndian(row[20..]));
+                rows.Add(new ListenerRow(BinaryPrimitives.ReadUInt32LittleEndian(row[20..]), address == LoopbackAddress));
             }
         }
 
-        return processIds;
+        return rows;
     }
 }

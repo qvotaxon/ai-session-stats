@@ -38,6 +38,14 @@ internal static class LauncherVectors
             Text(row.GetProperty("kind")),
             row.TryGetProperty("url", out var url) ? url.GetString() : null));
 
+    public sealed record ListenerRowCase(string Case, IReadOnlyList<(string Address, string Process)> Rows, string Expected);
+
+    public static IEnumerable<ListenerRowCase> ListenerRows =>
+        Root.GetProperty("listenerRows").EnumerateArray().Select(row => new ListenerRowCase(
+            Text(row.GetProperty("case")),
+            [.. row.GetProperty("rows").EnumerateArray().Select(r => (Text(r.GetProperty("address")), Text(r.GetProperty("process"))))],
+            Text(row.GetProperty("expected"))));
+
     public static ListenerState State(string name) => Enum.Parse<ListenerState>(name, ignoreCase: true);
 
     private static IEnumerable<string> Strings(JsonElement array) => array.EnumerateArray().Select(Text);

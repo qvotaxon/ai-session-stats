@@ -131,7 +131,7 @@ You need Windows and some Claude Code or Copilot CLI sessions. You don't need ad
 
 1. Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it.
 2. Windows may warn you, because the installer isn't code-signed yet. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
-3. Open **Session Insights** from the Start Menu. The first start can take up to three minutes, so resist the urge to click again.
+3. Open **Session Insights** from the Start Menu. A startup page shows while the server starts, and the dashboard opens in a new tab once the server answers. The first start can take up to three minutes, so there is no need to click again.
 
 After that, the dashboard (Home and **Settings**) and the tray icon's menu offer an update when there is one, and check it before installing. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](#windows-notifications) needs Setup run again to register them.
 

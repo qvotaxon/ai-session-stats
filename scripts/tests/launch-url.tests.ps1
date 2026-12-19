@@ -639,6 +639,29 @@ $script:stateCalls = New-Object System.Collections.ArrayList
 $script:stateResult = 'None'
 # The launch outcomes of the builder for every combination of the two stubs and ServerUp (shared with the other launcher tests).
 $script:launcherGuardRows = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).launcherGuard)
+# The listening rows on the dashboard port, in either address family, and the state they read as (shared with the C# tests).
+$script:listenerRowVectors = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).listenerRows)
+
+# The tray's pending-open step for a pending open, its deadline, and whether the last probe answered (shared vectors).
+$script:pendingOpenVectors = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).pendingOpen)
+
+# The tray's foreign-listener notice for a listener state and whether it is shown already (shared vectors).
+$script:foreignNoticeVectors = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).foreignNotice)
+
+# The stub case for one listener-row vector: one stubbed connection row per vector row, in the order given.
+function Get-ListenerRowCase($Vector) {
+    $ids = @(); $addresses = @(); $paths = @{}
+    $index = 0
+    foreach ($row in @($Vector.rows)) {
+        $id = 100 + $index
+        $index++
+        $ids += $id
+        $addresses += [string] $row.address
+        if ($row.process -ceq 'installed') { $paths[$id] = 'C:\app\SessionInsights.Web.exe' }
+        elseif ($row.process -ceq 'other') { $paths[$id] = 'C:\other\x.exe' }
+    }
+    return @{ Pids = $ids; Addresses = $addresses; Paths = $paths }
+}
 
 # Runs the URL builder copies in the calling function's own scope, so each case sees only its own text.
 function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $DataRoot) {
@@ -767,6 +790,20 @@ function Invoke-BuilderCases([string] $Label, [string] $FunctionText, [string] $
             Assert-That ($script:stateCalls[0][0] -eq 5180 -and $script:stateCalls[0][1] -ceq (Join-Path $script:appRoot 'SessionInsights.Web.exe')) "$rowName asks about the port and the installed server path"
         }
     }
+    # -NoStartupPage: where the startup page was returned, the call throws NotReady instead; everything else is unchanged.
+    foreach ($row in $script:launcherGuardRows) {
+        $script:ownerResult = [bool] $row.installed
+        $script:stateResult = [string] $row.state
+        $rowName = "$Label -NoStartupPage, server up $($row.serverUp), installed check $($row.installed), state $($row.state)"
+        $result = @(try { Get-LaunchUrl -Port 5180 -Path '' -ServerUp ([bool] $row.serverUp) -StartingPageUri $starting -NoStartupPage *>&1 } catch { $_ })
+        if ($row.kind -ceq 'nothing') {
+            Assert-That ($result.Count -eq 1 -and $result[0] -is [System.Management.Automation.ErrorRecord] -and $result[0].FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') "$rowName still opens nothing"
+        } elseif ($row.kind -ceq 'startup') {
+            Assert-That ($result.Count -eq 1 -and $result[0] -is [System.Management.Automation.ErrorRecord] -and $result[0].FullyQualifiedErrorId -clike 'SessionInsights.NotReady,*') "$rowName raises NotReady instead of returning the startup page"
+        } else {
+            Assert-That ($result.Count -eq 1 -and $result[0] -ceq "http://127.0.0.1:5180/#token=$valid") "$rowName still opens the dashboard with the token"
+        }
+    }
     $script:ownerResult = $true
     $script:stateResult = 'None'
 
@@ -887,7 +924,13 @@ function Invoke-ListenerStateCase([string] $FunctionText, [hashtable] $Case) {
             $PSCmdlet.ThrowTerminatingError([System.Management.Automation.ErrorRecord]::new([System.Exception]::new('no match'), 'CmdletizationQuery_NotFound_LocalPort', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null))
         }
         if ($script:ownerCase.NetThrows) { throw 'no connection' }
-        foreach ($listenerPid in $script:ownerCase.Pids) { [pscustomobject]@{ OwningProcess = $listenerPid } }
+        $addresses = @(if ($script:ownerCase.ContainsKey('Addresses')) { $script:ownerCase.Addresses })
+        $index = 0
+        foreach ($listenerPid in $script:ownerCase.Pids) {
+            $address = if ($index -lt $addresses.Count) { $addresses[$index] } else { '127.0.0.1' }
+            $index++
+            [pscustomobject]@{ OwningProcess = $listenerPid; LocalAddress = $address }
+        }
     }
     function Get-Process {
         [CmdletBinding()]
@@ -923,6 +966,12 @@ function Invoke-ListenerStateCases([string] $Label, [string] $FunctionText) {
         $outcome = Invoke-ListenerStateCase $FunctionText $case
         Assert-That ($outcome.Count -eq 1 -and $outcome[0] -is [string] -and $outcome[0] -ceq $case.Expected) "$Label listener state, $($caseName): one string, $($case.Expected)"
     }
+    # Every row on the port counts, in either address family: only the installed server on 127.0.0.1 reads as Installed.
+    Assert-That ($script:listenerRowVectors.Count -eq 16) "$Label listener rows: the vectors file holds V1 to V16"
+    foreach ($vector in $script:listenerRowVectors) {
+        $outcome = Invoke-ListenerStateCase $FunctionText (Get-ListenerRowCase $vector)
+        Assert-That ($outcome.Count -eq 1 -and $outcome[0] -is [string] -and $outcome[0] -ceq $vector.expected) "$Label listener rows $($vector.case): $($vector.expected)"
+    }
 }
 
 # Runs Test-InstalledServerListening against stubbed Get-NetTCPConnection and Get-Process, in the calling function's own scope.
@@ -935,7 +984,13 @@ function Invoke-OwnerCase([string] $FunctionText, [hashtable] $Case) {
         param($LocalAddress, $LocalPort, $State)
         $script:ownerNetArgs = @{ LocalAddress = $LocalAddress; LocalPort = $LocalPort; State = $State }
         if ($script:ownerCase.NetThrows) { throw 'no connection' }
-        foreach ($listenerPid in $script:ownerCase.Pids) { [pscustomobject]@{ OwningProcess = $listenerPid } }
+        $addresses = @(if ($script:ownerCase.ContainsKey('Addresses')) { $script:ownerCase.Addresses })
+        $index = 0
+        foreach ($listenerPid in $script:ownerCase.Pids) {
+            $address = if ($index -lt $addresses.Count) { $addresses[$index] } else { '127.0.0.1' }
+            $index++
+            [pscustomobject]@{ OwningProcess = $listenerPid; LocalAddress = $address }
+        }
     }
     function Get-Process {
         [CmdletBinding()]
@@ -1049,11 +1104,56 @@ try {
                 $outcome = Invoke-OwnerCase $text $case
                 Assert-That ($outcome.Result.Count -eq 1 -and $outcome.Result[0] -is [bool] -and $outcome.Result[0] -eq $case.Expected) "$copy listener check, $($caseName): one bool, $($case.Expected)"
                 if ($caseName -eq 'the installed server') {
-                    Assert-That ($null -ne $outcome.NetArgs -and $outcome.NetArgs.LocalAddress -ceq '127.0.0.1') "$copy listener check asks for the 127.0.0.1 listener"
+                    Assert-That ($null -ne $outcome.NetArgs -and $null -eq $outcome.NetArgs.LocalAddress) "$copy listener check asks for every listener on the port, not only one address"
                     Assert-That ($null -ne $outcome.NetArgs -and $outcome.NetArgs.LocalPort -eq 4455) "$copy listener check asks for the given port"
                     Assert-That ($null -ne $outcome.NetArgs -and $outcome.NetArgs.State -ceq 'Listen') "$copy listener check asks for the Listen state"
                 }
             }
+
+            foreach ($vector in $script:listenerRowVectors) {
+                $outcome = Invoke-OwnerCase $text (Get-ListenerRowCase $vector)
+                $installed = $vector.expected -ceq 'Installed'
+                Assert-That ($outcome.Result.Count -eq 1 -and $outcome.Result[0] -is [bool] -and $outcome.Result[0] -eq $installed) "$copy listener check, rows $($vector.case): $installed"
+            }
+
+            # The real lookup against real sockets of this process, bound to the loopback addresses only (the any address
+            # raises a firewall prompt on a developer machine; the stubbed rows above cover it).
+            $real = & {
+                . ([scriptblock]::Create($text))
+                $ownExe = (Get-Process -Id $PID).Path
+                $v4 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+                $v4.Start()
+                $v6 = $null
+                $v6Only = $null
+                try {
+                    $port = $v4.LocalEndpoint.Port
+                    $row = @(Get-NetTCPConnection -LocalPort $port -State Listen)
+                    $alone = Get-ListenerState -Port $port -ServerExe $ownExe
+                    $foreign = Get-ListenerState -Port $port -ServerExe 'C:\not\the\installed\SessionInsights.Web.exe'
+                    $withV6 = $null
+                    try {
+                        $v6 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Loopback, $port)
+                        $v6.Start()
+                        $withV6 = Get-ListenerState -Port $port -ServerExe $ownExe
+                    } catch { $v6 = $null }
+                    $v6OnlyState = $null
+                    try {
+                        $v6Only = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Loopback, 0)
+                        $v6Only.Start()
+                        $v6OnlyState = Get-ListenerState -Port $v6Only.LocalEndpoint.Port -ServerExe $ownExe
+                    } catch { $v6Only = $null }
+                    [pscustomobject]@{ Addresses = @($row | ForEach-Object { [string] $_.LocalAddress }); Alone = $alone; Foreign = $foreign; WithV6 = $withV6; V6OnlyState = $v6OnlyState }
+                } finally {
+                    $v4.Stop()
+                    if ($null -ne $v6) { $v6.Stop() }
+                    if ($null -ne $v6Only) { $v6Only.Stop() }
+                }
+            }
+            Assert-That ($real.Addresses.Count -eq 1 -and $real.Addresses[0] -ceq '127.0.0.1') "$copy real socket: the 127.0.0.1 listener's row says LocalAddress 127.0.0.1"
+            Assert-That ($real.Alone -ceq 'Installed') "$copy real socket: this process alone on 127.0.0.1 reads as the installed server"
+            Assert-That ($real.Foreign -ceq 'Other') "$copy real socket: another program's path on 127.0.0.1 reads as Other"
+            if ($null -ne $real.WithV6) { Assert-That ($real.WithV6 -ceq 'Other') "$copy real socket: a listener on ::1 next to the server reads as Other" }
+            if ($null -ne $real.V6OnlyState) { Assert-That ($real.V6OnlyState -ceq 'Other') "$copy real socket: a listener on ::1 alone reads as Other" }
 
             # Default data root: no override, %LOCALAPPDATA%\SessionInsights.
             $env:SessionInsights__DataRoot = $null
@@ -1131,7 +1231,7 @@ try {
         Assert-That ($startingArgument -and $startingArgument.Extent.Text -ceq '$startingPageUri') 'the tray.ps1 Get-LaunchUrl call passes -StartingPageUri $startingPageUri'
     }
     $openCalls = Find-Commands $trayAst @('Open-Dashboard')
-    Assert-That ($openCalls.Count -eq 3) 'tray.ps1 calls Open-Dashboard exactly three times (open, changelog, left click)'
+    Assert-That ($openCalls.Count -eq 4) 'tray.ps1 calls Open-Dashboard exactly four times (open, changelog, left click, pending open)'
     $changelogCalls = 0
     foreach ($handler in '$open', '$changelog', '$notify') {
         $handlerBlock = Get-HandlerBlock $trayAst $handler 'add_Click'
@@ -1159,7 +1259,7 @@ try {
             $openerCatch = $openerTry.CatchClauses[0]
             Assert-That ((Test-Inside $trayUrlCalls[0] $openerTry.Body) -and @(Find-ProcessStarts $openers[0] | Where-Object { Test-Inside $_ $openerTry.Body }).Count -eq 1) 'tray.ps1 Open-Dashboard runs the address lookup and the one process start inside the try'
             $idIfs = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -ceq ''SessionInsights.AnotherListener''' })
-            Assert-That ($idIfs.Count -eq 1 -and $idIfs[0].Clauses.Count -eq 1 -and $null -ne $idIfs[0].ElseClause -and $idIfs[0].ElseClause.Statements.Count -eq 1 -and $idIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'tray.ps1 Open-Dashboard catches SessionInsights.AnotherListener by its exact id and rethrows any other error'
+            Assert-That ($idIfs.Count -eq 1 -and $idIfs[0].Clauses.Count -eq 2 -and $idIfs[0].Clauses[1].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -clike ''SessionInsights.NotReady,*''' -and $null -ne $idIfs[0].ElseClause -and $idIfs[0].ElseClause.Statements.Count -eq 1 -and $idIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'tray.ps1 Open-Dashboard catches SessionInsights.AnotherListener and SessionInsights.NotReady by their exact ids and rethrows any other error'
             $balloons = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'ShowBalloonTip' })
             Assert-That ($balloons.Count -eq 1 -and $balloons[0].Arguments.Count -eq 4 -and $balloons[0].Arguments[1].Extent.Text -ceq '''Session Insights''') 'tray.ps1 Open-Dashboard shows one balloon titled Session Insights when nothing is opened'
             if ($balloons.Count -eq 1 -and $balloons[0].Arguments.Count -eq 4) {
@@ -1170,6 +1270,50 @@ try {
             $catchSources = @(Find-Nodes $openerCatch.Body { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and @('psi', 'url', 'token', 'fallback') -contains $n.VariablePath.UserPath.ToLowerInvariant() })
             Assert-That ($catchSources.Count -eq 0) 'tray.ps1 Open-Dashboard catch refers to no address or token'
         }
+    }
+
+    # --- Pending open and foreign-listener notice (tray): the pure functions, and how the tick uses them ---
+    $stepFunctions = @(Find-Functions $trayAst 'Get-PendingOpenStep')
+    Assert-That ($stepFunctions.Count -eq 1) 'tray.ps1 defines Get-PendingOpenStep exactly once'
+    if ($stepFunctions.Count -eq 1) {
+        $stepNow = [DateTime]::new(2026, 1, 1, 12, 0, 0)
+        foreach ($row in $script:pendingOpenVectors) {
+            $step = & { . ([scriptblock]::Create($stepFunctions[0].Extent.Text)); Get-PendingOpenStep -Now $stepNow -Deadline $stepNow.AddSeconds([int] $row.deadlineIn) -Up ([bool] $row.up) -HasPending ([bool] $row.pending) }
+            Assert-That ($step -ceq $row.step) "pending open step, $($row.case): $($row.step)"
+        }
+    }
+    $noticeFunctions = @(Find-Functions $trayAst 'Get-ForeignListenerNotice')
+    Assert-That ($noticeFunctions.Count -eq 1) 'tray.ps1 defines Get-ForeignListenerNotice exactly once'
+    if ($noticeFunctions.Count -eq 1) {
+        foreach ($row in $script:foreignNoticeVectors) {
+            $notice = & { . ([scriptblock]::Create($noticeFunctions[0].Extent.Text)); Get-ForeignListenerNotice -State ([string] $row.state) -Shown ([bool] $row.shown) }
+            Assert-That ($notice -ceq $row.result) "foreign listener notice, $($row.case): $($row.result)"
+        }
+        # A second show only after a reset: feed a sequence of states through the function and the shown flag it implies.
+        $shown = $false
+        $sequence = foreach ($state in 'Other', 'Other', 'Installed', 'Other', 'None', 'Other') {
+            $notice = & { . ([scriptblock]::Create($noticeFunctions[0].Extent.Text)); Get-ForeignListenerNotice -State $state -Shown $shown }
+            if ($notice -ceq 'show') { $shown = $true } elseif ($notice -ceq 'reset') { $shown = $false }
+            $notice
+        }
+        Assert-That (($sequence -join ',') -ceq 'show,none,reset,show,reset,show') 'the foreign listener notice shows once per appearance and again only after the port was clean'
+    }
+    $foreignBalloons = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'ShowBalloonTip' -and $n.Extent.Text -match 'Notifications and update notices paused' })
+    Assert-That ($foreignBalloons.Count -eq 1 -and $foreignBalloons[0].Arguments[2] -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $foreignBalloons[0].Arguments[2].NestedExpressions.Count -eq 1 -and $foreignBalloons[0].Arguments[2].NestedExpressions[0].Extent.Text -ceq '$Port') 'the foreign listener balloon is one fixed text whose only variable is the port (no path, process or user)'
+    $dueSets = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:foreignCheckDue' -and $n.Right.Extent.Text -ceq '$Now.AddMinutes(5)' })
+    Assert-That ($dueSets.Count -eq 1) 'the foreign listener check runs at most every 5 minutes'
+    $pendingCalls = @(Find-Commands $trayAst @('Get-PendingOpenStep'))
+    $serverUpSets = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:serverUp' -and $n.Right.Extent.Text -ceq '$up' })
+    Assert-That ($pendingCalls.Count -eq 1 -and $serverUpSets.Count -eq 1 -and $serverUpSets[0].Extent.EndOffset -le $pendingCalls[0].Extent.StartOffset) 'the pending open step is evaluated after the tick has set $script:serverUp from the probe'
+    $pendingOpenCalls = @(Find-Commands $trayAst @('Open-Dashboard') | Where-Object { $_.Extent.Text -match '-Pending' })
+    Assert-That ($pendingOpenCalls.Count -eq 1 -and $pendingOpenCalls[0].Extent.Text -ceq 'Open-Dashboard -Path $script:pendingOpen.Path -Pending') 'the tick opens a pending path with Open-Dashboard -Pending, and nowhere else'
+    if ($openers.Count -eq 1) {
+        $pendingParam = @($openers[0].Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'Pending' })
+        Assert-That ($pendingParam.Count -eq 1 -and $pendingParam[0].StaticType -eq [System.Management.Automation.SwitchParameter]) 'Open-Dashboard has a -Pending switch'
+        $clears = @(Find-Nodes $openers[0] { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:pendingOpen' -and $n.Right.Extent.Text -ceq '$null' })
+        Assert-That ($clears.Count -eq 2) 'Open-Dashboard clears the pending open after an open and when another listener is found'
+        $arms = @(Find-Nodes $openers[0] { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '-not $Pending -and -not $wasUp' })
+        Assert-That ($arms.Count -eq 1 -and $arms[0].Extent.Text -match 'pendingOpenSeconds') 'only a click (not a pending open) made while the server was down arms a pending open'
     }
 
     $scriptLevel = Test-ScriptServerUpAssignment $trayAst {
@@ -1305,6 +1449,134 @@ try {
         param($n) $n -is [System.Management.Automation.Language.ParameterAst] -and $n.Name.VariablePath.UserPath -eq 'WaitSeconds'
     }
     Assert-That ($waitParam.Count -eq 1 -and $waitParam[0].DefaultValue -and $waitParam[0].DefaultValue.Extent.Text -eq '180') 'start-session-insights.ps1 has -WaitSeconds with default 180'
+
+    # --- The Start Menu launcher's detached flow, run against stubs: what opens, in which order, what it waits for, and how often the token is read ---
+    # The flow is the early listener check and the two-pass loop. Its one Process.Start is replaced by a recorder here, so
+    # the test starts nothing; every other line runs as written, including the real Get-LaunchUrl (only the listener
+    # lookups, the health wait and the token read are stubbed, and the token read is counted).
+    $launcherSource = Get-Content -LiteralPath $launcherPath -Raw
+    $flowIfs = @($launcherAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -match 'Get-ListenerState' })
+    $flowLoops = @($launcherAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.ForEachStatementAst] })
+    $realLaunchUrl = @(Find-Functions $launcherAst 'Get-LaunchUrl')
+    Assert-That ($flowIfs.Count -eq 1 -and $flowLoops.Count -eq 1 -and $realLaunchUrl.Count -eq 1 -and $flowIfs[0].Extent.EndOffset -le $flowLoops[0].Extent.StartOffset) 'the launcher checks the listener once, before its loop of two passes'
+    if ($flowIfs.Count -eq 1 -and $flowLoops.Count -eq 1 -and $realLaunchUrl.Count -eq 1) {
+        $flowText = $launcherSource.Substring($flowIfs[0].Extent.StartOffset, $flowLoops[0].Extent.EndOffset - $flowIfs[0].Extent.StartOffset)
+        $startCall = '[void][System.Diagnostics.Process]::Start($psi)'
+        Assert-That ($flowText.Contains($startCall)) 'the launcher flow holds the one Process.Start call'
+        $flowText = $flowText.Replace($startCall, '$script:flowOpens += $psi.FileName')
+        # A scriptblock made from text has no $PSScriptRoot: the stubs ignore the path, so any folder will do.
+        $flowText = $flowText.Replace('$PSScriptRoot', "'C:\app'")
+        $launchText = $realLaunchUrl[0].Extent.Text.Replace('$PSScriptRoot', "'C:\app'").Replace('function Get-LaunchUrl(', 'function Get-LaunchUrlReal(')
+        $flowCases = [ordered]@{
+            'another program on the port at the start' = @{ Start = 'Other'; Health = @(); Launch = @(); Opens = @(); Waits = @(); Tokens = 0 }
+            'the server answers at once and is the installed server' = @{ Start = 'Installed'; Health = @($true); Launch = @('Installed'); Opens = @('D'); Waits = @(0); Tokens = 1 }
+            'the server answers only after the wait' = @{ Start = 'None'; Health = @($false, $true); Launch = @('None', 'Installed'); Opens = @('S', 'D'); Waits = @(0, 180); Tokens = 1 }
+            'the server never answers' = @{ Start = 'None'; Health = @($false, $false); Launch = @('None'); Opens = @('S'); Waits = @(0, 180); Tokens = 0 }
+            'another program takes the port during the wait' = @{ Start = 'None'; Health = @($false, $true); Launch = @('None', 'Other'); Opens = @('S'); Waits = @(0, 180); Tokens = 0 }
+            'the server answers after the wait but nothing listens at the re-check' = @{ Start = 'None'; Health = @($false, $true); Launch = @('None', 'None'); Opens = @('S', 'S'); Waits = @(0, 180); Tokens = 0 }
+            'the first answer is a foreign listener at the re-check' = @{ Start = 'Installed'; Health = @($true); Launch = @('Other'); Opens = @(); Waits = @(0); Tokens = 0 }
+        }
+        foreach ($caseName in $flowCases.Keys) {
+            $case = $flowCases[$caseName]
+            $run = & {
+                $script:flowOpens = @()
+                $script:flowWaits = @()
+                $script:tokenReads = 0
+                $script:flowCurrent = $null
+                $script:flowHealth = [System.Collections.Generic.Queue[object]]::new([object[]] $case.Health)
+                $script:flowLaunch = [System.Collections.Generic.Queue[string]]::new([string[]] $case.Launch)
+                $script:flowStart = $case.Start
+                # The state each lookup reports: the start state for the early check, then the re-check state of the call in progress.
+                function Get-ListenerState([int] $Port, [string] $ServerExe) { if ($null -ne $script:flowCurrent) { return $script:flowCurrent }; return $script:flowStart }
+                function Test-InstalledServerListening([int] $Port, [string] $ServerExe) { return ($script:flowCurrent -ceq 'Installed') }
+                function Read-ApiToken { $script:tokenReads++; return ('A' * 43) }
+                function Wait-ServerHealthy([int] $Port, [int] $TimeoutSeconds) {
+                    $script:flowWaits += $TimeoutSeconds
+                    return [bool] $script:flowHealth.Dequeue()
+                }
+                . ([scriptblock]::Create($launchText))
+                function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri) {
+                    $script:flowCurrent = $script:flowLaunch.Dequeue()
+                    return (Get-LaunchUrlReal -Port $Port -Path $Path -ServerUp $ServerUp -StartingPageUri $StartingPageUri)
+                }
+                $Port = 5180
+                $WaitSeconds = 180
+                $startingPageUri = 'file:///C:/app/wwwroot/starting.html'
+                $outcome = @(try { & ([scriptblock]::Create($flowText)) *>&1 } catch { $_ })
+                $kinds = @($script:flowOpens | ForEach-Object { if ($_ -like 'file:*') { 'S' } elseif ($_ -like 'http://127.0.0.1:5180/*') { 'D' } else { '?' } })
+                [pscustomobject]@{ Opens = $kinds; Waits = @($script:flowWaits); Tokens = $script:tokenReads; Output = $outcome }
+            }
+            $opensText = $run.Opens -join ','
+            Assert-That ($opensText -ceq ($case.Opens -join ',') -and ($run.Waits -join ',') -ceq ($case.Waits -join ',') -and $run.Tokens -eq $case.Tokens -and $run.Output.Count -eq 0) "launcher flow, $($caseName): opens [$($case.Opens -join ',')], health waits [$($case.Waits -join ',')], token reads $($case.Tokens) (got opens [$opensText], waits [$($run.Waits -join ',')], token reads $($run.Tokens), output: $(($run.Output | Out-String).Trim()))"
+        }
+    }
+
+    # --- Tray tick: the interval, the foreign-listener check and the pending open's address ---
+    # The 15 s probe interval is restored only after the Restart grace window, never inside it.
+    $intervalSets = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$timer.Interval' -and $n.Right.Extent.Text -ceq '15000' })
+    $intervalSets = @($intervalSets | Where-Object { $up = $_.Parent; while ($null -ne $up -and -not ($up -is [System.Management.Automation.Language.ScriptBlockExpressionAst])) { $up = $up.Parent }; $null -ne $up })
+    $unguarded = @($intervalSets | Where-Object {
+            $node = $_
+            $parent = $node.Parent
+            $guarded = $false
+            while ($null -ne $parent -and -not ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst])) {
+                if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+                    foreach ($clause in $parent.Clauses) {
+                        if ($clause.Item2.Extent.StartOffset -le $node.Extent.StartOffset -and $node.Extent.EndOffset -le $clause.Item2.Extent.EndOffset -and $clause.Item1.Extent.Text -match 'graceUntil') { $guarded = $true }
+                    }
+                }
+                $parent = $parent.Parent
+            }
+            -not $guarded
+        })
+    Assert-That ($intervalSets.Count -ge 2 -and $unguarded.Count -eq 0) 'every place that restores the 15 s probe interval in the tray sits behind the Restart grace check'
+
+    # A pending open never opens a startup page: its Get-LaunchUrl call passes -NoStartupPage:$Pending.
+    if ($trayUrlCalls.Count -eq 1) {
+        $noStartup = @($trayUrlCalls[0].CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -ceq 'NoStartupPage' })
+        Assert-That ($noStartup.Count -eq 1 -and $null -ne $noStartup[0].Argument -and $noStartup[0].Argument.Extent.Text -ceq '$Pending') 'the tray Get-LaunchUrl call passes -NoStartupPage:$Pending, so a pending open never opens a startup page'
+    }
+
+    # The tick calls the foreign-listener update once, only after a probe that answered; the update itself is run with stubs.
+    $updateCalls = @(Find-Commands $trayAst @('Update-ForeignListenerNotice'))
+    $updateFunctions = @(Find-Functions $trayAst 'Update-ForeignListenerNotice')
+    Assert-That ($updateCalls.Count -eq 1 -and $updateFunctions.Count -eq 1) 'the tray defines Update-ForeignListenerNotice once and calls it once'
+    if ($updateCalls.Count -eq 1 -and $updateFunctions.Count -eq 1) {
+        $callIf = $updateCalls[0].Parent
+        while ($null -ne $callIf -and -not ($callIf -is [System.Management.Automation.Language.IfStatementAst])) { $callIf = $callIf.Parent }
+        Assert-That ($null -ne $callIf -and $callIf.Clauses[0].Item1.Extent.Text -ceq '$up' -and (Test-Inside $updateCalls[0] $callIf.Clauses[0].Item2)) 'the tick calls Update-ForeignListenerNotice only after a probe that answered'
+        $updateText = $updateFunctions[0].Extent.Text.Replace('$PSScriptRoot', "'C:\app'")
+        Add-Type -AssemblyName System.Windows.Forms
+        $balloonRun = & {
+            $script:balloons = @()
+            $script:lookups = 0
+            $Port = 5180
+            $notify = [pscustomobject]@{}
+            Add-Member -InputObject $notify -MemberType ScriptMethod -Name ShowBalloonTip -Value { param($ms, $title, $text, $icon) $script:balloons += $text }
+            $script:foreignCheckDue = [DateTime]::MinValue
+            $script:foreignNoticeShown = $false
+            $script:listenerNow = 'Other'
+            function Get-ListenerState([int] $Port, [string] $ServerExe) { $script:lookups++; return $script:listenerNow }
+            . ([scriptblock]::Create($noticeFunctions[0].Extent.Text))
+            . ([scriptblock]::Create($updateText))
+            $t0 = [DateTime]::new(2026, 1, 1, 12, 0, 0)
+            Update-ForeignListenerNotice -Now $t0
+            $afterFirst = $script:balloons.Count
+            Update-ForeignListenerNotice -Now $t0.AddMinutes(1)
+            $withinLimit = $script:balloons.Count
+            $lookupsWithinLimit = $script:lookups
+            Update-ForeignListenerNotice -Now $t0.AddMinutes(6)
+            $stillShown = $script:balloons.Count
+            $script:listenerNow = 'Installed'
+            Update-ForeignListenerNotice -Now $t0.AddMinutes(12)
+            $script:listenerNow = 'Other'
+            Update-ForeignListenerNotice -Now $t0.AddMinutes(18)
+            [pscustomobject]@{ AfterFirst = $afterFirst; WithinLimit = $withinLimit; StillShown = $stillShown; Total = $script:balloons.Count; LookupsWithinLimit = $lookupsWithinLimit; Lookups = $script:lookups; Text = $script:balloons[0] }
+        }
+        Assert-That ($balloonRun.AfterFirst -eq 1 -and $balloonRun.WithinLimit -eq 1 -and $balloonRun.StillShown -eq 1 -and $balloonRun.Total -eq 2) 'the tick update shows the balloon once per appearance, at most every 5 minutes, and again only after the port was clean'
+        Assert-That ($balloonRun.LookupsWithinLimit -eq 1 -and $balloonRun.Lookups -eq 5 - 1) 'the listener lookup runs at most once per 5 minutes (calls at 0, 1, 6, 12 and 18 minutes look it up 4 times, not 5)'
+        Assert-That ($balloonRun.Text -ceq 'Notifications and update notices paused. Another program is using port 5180, or Session Insights cannot check which program it is. They resume when this clears.') 'the foreign listener balloon says what is true (another program, or no way to check) and names no path or process'
+    }
 
     # --- Both scripts: where fragments are built, and no other way to open a URL ---
     $pollFunctions = @(Find-Functions $trayAst 'Invoke-NotificationPoll')

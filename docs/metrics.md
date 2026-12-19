@@ -1,6 +1,6 @@
 # Metrics
 
-This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, assistant turns, interruptions, permission denials and input tokens): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
+This page defines every figure that Home and the MSDC harness page show, and the session counts the readers produce (user turns, assistant turns, interruptions, permission denials and input tokens), and the usage metrics over time that the snapshot store feeds (see "Usage metrics over time"): what it means, how it is computed, and its threshold, or an explicit statement that none applies. The UI follows this page and nothing else: a colour, a badge or a comparison that is not defined here does not exist. The design rules for showing them are in [design-system/components.md](design-system/components.md) (KPI tile, Meter) and [design-system/patterns.md](design-system/patterns.md#honest-metrics).
 
 ## Rules for every metric
 
@@ -189,6 +189,10 @@ These metrics describe how the running user uses AI over weeks and months, from 
 
 ### Scope and rules for these metrics
 
+- **Consent first (owner decisions of 2026-12-19; these are the owner's choices, not legal conclusions).** Every metric stored for this section exists only for a user who consented. There are two in-app consents, each opt-in, default off, asked clearly at first start and separate from each other: (1) "keep usage history", which covers all the core metrics here; (2) "keep names of agents, skills and plugins", which covers only the name fields. Without consent (1) nothing is stored, the app stays fully usable, and the back-fill reads old transcripts only after the consent is given. Withdrawing it stops writing and deletes what it covered. Without consent (2) only counts are stored. There is no fallback to legitimate interest. This replaces the legitimate-interest basis that ADR-0021 (item 8) chose for the core metrics, once recorded; that recording (an ADR-0021 amendment) is still to be done, and so is the ADR-0008 amendment of #69. No human privacy review has taken place, and this page does not claim the basis is sufficient. This page edits no ADR.
+- **What the consent texts must say (requirements for the consent screens of #69, not UI copy).** The text of both consents says plainly that: (1) the data stays on the user's computer, in their own user folder; (2) it is not sent anywhere and not shared in any way, with no online storage and no tracking of usage history; (3) it holds only counts and token figures of their own sessions, never prompts, answers or files (the names consent says it also holds the names of agents, skills and plugins); (4) they can turn it off at any time and delete everything with one action.
+- **Declining.** Declining gets the same prominence and weight as accepting. There is no nagging, nothing is on by default, and the app works fully without consent.
+- **Every claim in a consent text must be true and testable.** #69 needs a test or check that the store and its writer make no network call. The wording is "your usage history is not sent anywhere", not "the app never connects", because the app has an update check. The consent text must not say the metric data is encrypted: ADR-0008 and ADR-0021 keep the metric month files as plain, readable JSON-lines, and only free text the user writes is encrypted (DPAPI, ADR-0021). Encryption of the metric files is not decided and is not part of #69 unless the owner decides so.
 - **Per user, on the user's machine.** Every metric here is per user. It is computed from the running user's own sessions (ADR-0017), from rows that the app keeps in the user's own data root. Nothing is sent anywhere and nothing is compared with another person.
 - **No team data and no delivered work.** No metric uses team data, Azure DevOps data (work items, story points, sprints) or any measure of delivered work (pull request counts included). Owner decision of 2026-12-18. ADR-0008 mentions cost next to delivered work for #77; that is outside this section and this section does not use it.
 - **Tokens first, money second.** Tokens are the primary efficiency measure. Money is at most a labelled estimate (see [Cost](#cost)).
@@ -197,7 +201,8 @@ These metrics describe how the running user uses AI over weeks and months, from 
 - **Per-project views split visibly when the salt is lost.** Every metric below can be filtered or grouped by project through `projectHash`. The salt is not recoverable and is deleted with the data, so after a loss or regeneration the same project has a new `projectHash` under a new `saltId`. A per-project series then shows a labelled break at that point ("history before this point belongs to an earlier salt") and never joins the two parts into one series or reads the older part as zero. Figures that are not grouped by project are not affected.
 - **Claude and Copilot are kept apart.** Every series is per `source`. A figure that adds the two sources together is never shown, because none of these metrics is comparable across the two CLIs (see the Comparable line of each metric).
 - **Not available is not zero.** A field that a source does not provide is "not available". It is stored as null (or absent), shown as "not available", and left out of every sum, rate and share. A rate whose denominator is 0 is "not available", not 0%.
-- **Small samples.** A rate or share is shown with the count behind it. The 100-call and 100-run rule of "Rules for every metric" applies to every failure rate here, and no status or colour is defined for any metric in this section. A badge, a threshold or a comparison that is not written here does not exist.
+- **Small samples.** A rate or share is always shown with the count behind it. The three rates of this section, the tool failure rate, the permission-denial rate (both over tool calls) and the hook failure rate (over hook runs), are shown as a percentage only with at least 100 tool calls or 100 hook runs in the period. Below that the page shows the two counts without a percentage and says "too few calls" or "too few runs for a rate", as the rule in "Rules for every metric" does. This is a rule about whether a percentage is shown, not a status: no status, colour, badge or threshold is defined for any metric in this section. Shares of tokens and sessions (model usage, cache-read share, subagent, agent and skill usage, harness-in-effect) have no minimum; they show "n of m sessions" or the token counts next to the percentage. A badge, a threshold or a comparison that is not written here does not exist.
+- **No comparison with an earlier period.** A day or week series here is a list of values per period. It defines no change against an earlier period, so the rule "Only one comparison exists" under "Rules for every metric" still holds.
 - **History starts when the store starts.** The store is filled by a back-fill of the transcripts that still exist, then by every later read. Claude Code deletes transcripts after `cleanupPeriodDays` (30 days by default), so a field that the store does not keep from the start cannot be computed later for sessions that were pruned in between. For Copilot the retention of its session state could not be determined (inventory, "Open items"), so the depth of its back-fill is unknown.
 
 | Metric | Unit | Granularity | Comparable across Claude and Copilot |
@@ -268,7 +273,7 @@ Sources below refer to the sections of [the data inventory](investigations/ai-us
 - **Unit:** % (and the two counts).
 - **Stored fields:** `day`, `source`, `toolCalls`, `toolFailures`.
 - **Comparable across Claude and Copilot:** no. The two CLIs have different tool sets, and mark failure differently (`is_error` against `success`), so a rate means something different in each.
-- **Caveats:** judged only with at least 100 calls in the period (see above); the all-history figure on Home uses the same counts. A rate says how often calls failed, not why.
+- **Caveats:** a percentage is shown only with at least 100 calls in the period, below that the counts only (see the small-sample rule above); the all-history figure on Home uses the same counts. A rate says how often calls failed, not why.
 - **Anti-gaming:** a lower rate is not better in itself. Avoiding tools that can fail, or approving everything, lowers the rate and makes the work worse.
 
 ### Hook failure rate
@@ -279,7 +284,7 @@ Sources below refer to the sections of [the data inventory](investigations/ai-us
 - **Unit:** % (and the two counts).
 - **Stored fields:** `day`, `source`, `hooks`, `hookFailures` (and `harnessVersion` for the per-version view of #72).
 - **Comparable across Claude and Copilot:** no. The hook systems and their events differ, and the hooks that run are the ones the user installed.
-- **Caveats:** a period with no hook runs is "not available", not 0%. Judged only with at least 100 runs. A blocking hook that does its job is recorded as a failure on the Claude side (a blocked hook is also part of the Guards count).
+- **Caveats:** a period with no hook runs is "not available", not 0%. A percentage is shown only with at least 100 runs in the period, below that the counts only. A blocking hook that does its job is recorded as a failure on the Claude side (a blocked hook is also part of the Guards count).
 - **Anti-gaming:** removing hooks makes the rate disappear. A low rate is not a reason to remove or weaken a hook.
 
 ### Permission-denial rate
@@ -290,7 +295,7 @@ Sources below refer to the sections of [the data inventory](investigations/ai-us
 - **Unit:** % (and the two counts).
 - **Stored fields:** `day`, `source`, `toolCalls`, `permissionDenials` (new, see Schema check).
 - **Comparable across Claude and Copilot:** no. Claude's count is inferred from transcript rows and Copilot's from an error code; the two CLIs ask for permission by different rules, and a Copilot denial can be an automatic one that the user never saw.
-- **Caveats:** the denial count is a guard count. A denied call that the CLI marks unsuccessful is also counted in Tool failures, so the two rates overlap and are not added. An interruption right after a refusal counts as both an interruption and a denial.
+- **Caveats:** a percentage is shown only with at least 100 tool calls in the period, below that the counts only (the small-sample rule above covers this rate too). The denial count is a guard count. A denied call that the CLI marks unsuccessful is also counted in Tool failures, so the two rates overlap and are not added. An interruption right after a refusal counts as both an interruption and a denial.
 - **Anti-gaming:** a refusal is often the right answer. Loosening the permission rules lowers the rate and also removes a safeguard; the metric must never be used to argue for that.
 
 ### Turns per session
@@ -307,8 +312,8 @@ Sources below refer to the sections of [the data inventory](investigations/ai-us
 ### Subagent, agent and skill usage over time
 
 - **Formula:** per source and period: the number of subagent invocations, agent invocations and skill invocations (the sum of `subagentInvocations`, `agentInvocations`, `skillInvocations`), and the share of sessions with at least one of each (distinct sessions with a non-zero count divided by distinct sessions with any row).
-- **Per-name usage is not available.** This metric stores counts only. Usage per skill, agent or subagent name is not available until the owner decides in #69 whether names are stored (see Schema check, "Pending owner decision"). The metric does not guess names, and a name is never taken from a prompt.
-- **Source:** Claude transcript: `tool_use` blocks for the Agent, Task and Skill tools. Copilot session state: `skill.invoked` and `skill.invoked_ref` for skills, and an `agentId` on turn events for subagents.
+- **Per-name usage (consent-gated).** The counts above are stored for every consenting user. Usage per skill, agent, subagent or plugin name exists only for sessions recorded after the user gave the names consent (see the scope rules and the Schema check); without it the metric is counts only, and names from before the consent cannot be recovered. A name is never taken from a prompt.
+- **Source:** Claude transcript: `tool_use` blocks for the Agent, Task and Skill tools. Copilot session state: `skill.invoked` and `skill.invoked_ref` for skills, and the `subagent.started` event (its `agentName`) for subagent invocations. The `agentId` on turn events is the source of `subagentAssistantTurns`, not of invocations. The #66 inventory does not list `subagent.started` yet.
 - **Granularity:** day and week.
 - **Unit:** invocations, and % of sessions.
 - **Stored fields:** `day`, `source`, `sessionId`, `skillInvocations`, `subagentInvocations`, `agentInvocations`.
@@ -319,13 +324,12 @@ Sources below refer to the sections of [the data inventory](investigations/ai-us
 ### Harness-in-effect share
 
 - **Formula:** distinct sessions with at least one row whose `harnessEvidence` is `activation` or `invocation`, divided by distinct sessions with any row in the period, per source. A session whose version is unknown still counts as in effect (active, version unknown); a row with `none` does not.
-- **Source:** Claude transcript: activation, read from the harness hook path and the version line (ADR-0006), counted as ADR-0026 decides (one activation per session start, only from output that carries harness evidence). Copilot session state: invocation only; Copilot has no activation evidence.
+- **Source:** Claude transcript: activation, read from the harness hook path and the version line (ADR-0006), counted as ADR-0026 decides (one activation per session start, only from output that carries harness evidence). Copilot session state: an `activation` from a `sessionStart` `hook.end` whose `additionalContext` carries the version line, which the attribution uses as a version window (ADR-0026, Copilot section), and an `invocation` from plugin use. ADR-0008's wording that invocation is the only kind Copilot produces is stale.
 - **Granularity:** day and week.
 - **Unit:** % of sessions (and the two counts).
 - **Stored fields:** `day`, `source`, `sessionId`, `harnessEvidence`, `harnessVersion` (and `cliVersion` for provenance).
-- **Comparable across Claude and Copilot:** no. The evidence differs in kind and strength (a hook that ran against a recorded invocation), so the same share does not mean the same coverage.
-- **Caveats:** this is evidence that the harness was in effect, not that it helped, and not how well it worked. It is a coverage figure, like Session evidence. A partial read must not turn a row into `none`; the store keeps the last known attribution (ADR-0008, attribution reconciliation), so a share can change when a later, complete read corrects a row. Rows counted before ADR-0026 held more activations in some sessions; the share counts sessions, so that change moves it only where a session had no real evidence.
-- **Anti-gaming:** it is not an adoption target and says nothing about the user. A session counts when evidence exists, so a share cannot be raised by working better.
+- **Comparable across Claude and Copilot:** no. Both CLIs can record an activation (a session-start hook that carries the version line) and an invocation, but the two readers find the evidence and decide the version window by different rules (see the Harness section above), so the same share does not mean the same coverage.
+- **Caveats:** this is evidence that the harness was in effect, not that it helped, and not how well it worked. It is a coverage figure, like Session evidence. A partial read must not turn a row into `none`; the store keeps the last known attribution (ADR-0008, attribution reconciliation), so a share can change when a later, complete read corrects a row.- **Anti-gaming:** it is not an adoption target and says nothing about the user. A session counts when evidence exists, so a share cannot be raised by working better.
 
 ### Cost
 
@@ -347,7 +351,7 @@ Sources below refer to the sections of [the data inventory](investigations/ai-us
 This lists what the metrics above need from the ADR-0008 record schema, so that #69 can add what is missing before the store ships. The check follows the ADR-0008 schema as ADR-0021 amends it. Two facts about the ADRs matter here:
 
 - ADR-0008 is still `Proposed` on `main`, although #69 describes it as accepted. This page does not change that status.
-- ADR-0021 changed the "never stored" list: repository names and file or folder names only after consent, free text only encrypted and after consent, and per-prompt rows kept 12 months (the metric contribution rows stay until cleared). No metric on this page needs a repository name, a file name, free text or a per-prompt row, so none depends on a consent. The per-name usage that would need names is pending the owner's decision below.
+- ADR-0021 changed the "never stored" list: repository names and file or folder names only after consent, free text only encrypted and after consent. ADR-0021 also sets a 12-month retention for per-prompt rows (a retention change, item 4 of its decision, not part of the never-stored list); the metric contribution rows stay until cleared. No metric on this page needs a per-prompt row, a repository name, a file name or free text. Per-name usage needs names, which the names consent below covers.
 
 Fields that the metrics need and that the ADR-0008 record schema does not have yet:
 
@@ -369,15 +373,15 @@ Availability by source (not available is never stored as 0):
 | tokens by type | available (`reasoningTokens` where the transcript has the detail) | available (input derived from the reported input minus cache counts) |
 | `costUsd` | not available from the transcript; from the status line only once #76 stores it (until then not available, label `tokens-only`) | not available (Copilot reports no dollars) |
 | `costPremiumRequests`, `costNanoAiu` | not available (Claude Code does not expose them) | available; the totals are complete only at shutdown |
-| `harnessEvidence` `activation` | available | not available (Copilot produces `invocation` only) |
+| `harnessEvidence` `activation` | available | available when a `sessionStart` hook output carries the version line (`HarnessEvidence.CopilotSessionStart`); otherwise Copilot produces `invocation` |
 | `permissionDenials` | available, inferred | available |
 | `subagentAssistantTurns` | available | available |
 | tool and hook counts | available | available; the harness-version attribution of Copilot's general tool and hook health stays unattributed |
 | retention of the source | transcripts deleted after `cleanupPeriodDays` (default 30 days) | could not be determined |
 
-Pending owner decision (#69), not decided on this page:
+Consent-gated fields, for #69 to add (owner decision of 2026-12-19, see the scope rules):
 
-- **Name fields.** Whether agent, subagent and skill names are stored, or only counts. The options are (a) counts only, (b) built-in and plugin names, with a salted hash for user and project names, (c) names under consent (ADR-0021 allows names only after consent). Until the owner decides, the fields `skillName`, `agentName` and `subagentName` are listed as "pending owner decision (#69)", and the per-name usage metric is not available.
+- **Name fields.** `skillName`, `agentName`, `subagentName` and `pluginName`, stored only for a user who gave the names consent ("keep names of agents, skills and plugins"). Without that consent only the counts above are stored. These are additions to the ADR-0008 schema that do not exist yet. Names are not on the ADR-0021 consent list (it covers repository names and file or folder names only), and for Claude a name arrives inside tool-use input, which is "tool arguments" on the never-stored list. The ADR-0008 amendment of #69 must therefore carve names out of that list, and a name is stored only through this consent. There is no allowlist or filter. Withdrawing the consent deletes the names (per-kind delete; the month files are rewritten without them). Per-name usage is defined only for sessions recorded after the consent; names from before it cannot be recovered. Earlier options, kept as history only: counts only, built-in and plugin names with a salted hash for the rest, or names under consent; the owner chose the last.
 - **Project hash salt (owner decision, recorded here, not yet in ADR-0008).** The salt behind `projectHash` is not recoverable. It is kept next to `snapshots/` and is deleted together with the data. Each record carries a `saltId`, so that a lost or regenerated salt shows as a labelled break in a project's history and not as silent mis-counting (see the `saltId` row above). ADR-0008 still calls this an open question; its amendment belongs to #69 and this page does not edit it.
 
 Open points for implementation, not blocking this page: the five token fields and the cost fields are summed once per contribution, so #69 must make sure every field above is revised, not added again, when a session is re-read (ADR-0008, overlap-aware reconciliation).

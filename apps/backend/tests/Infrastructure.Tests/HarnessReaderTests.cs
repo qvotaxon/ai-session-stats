@@ -333,6 +333,92 @@ public sealed class HarnessReaderTests
             .ShouldBe((null, "unknown"));
     }
 
+    // ADR-0026: the rows of one session start are one uninterrupted run of SessionStart attachment rows.
+    private static string StartRow(int minute, string stdout, string toolUseId = "start-1", string reason = "startup") =>
+        Attachment(Ts(minute), new { type = "hook_success", hookEvent = "SessionStart", hookName = $"SessionStart:{reason}", toolUseID = toolUseId, stdout });
+
+    private static string CombinedRow(int minute, params string[] content) =>
+        Attachment(Ts(minute), new { type = "hook_additional_context", hookEvent = "SessionStart", hookName = "SessionStart", toolUseID = "SessionStart", content });
+
+    private static string OtherPlugin(int minute, string toolUseId = "start-1") =>
+        StartRow(minute, JsonStdout("Another plugin doctrine"), toolUseId);
+
+    private static string Harness(int minute, string line = Line, string toolUseId = "start-1") =>
+        StartRow(minute, JsonStdout($@"{line}\nDoctrine text"), toolUseId);
+
+    [Fact]
+    public void Claude_a_start_recorded_as_four_rows_is_one_contract_activation()
+    {
+        var session = Claude(
+            OtherPlugin(0), OtherPlugin(0), Harness(1), CombinedRow(2, "Another plugin doctrine", $"{Line}\nDoctrine text"),
+            ToolStart(3, "a"), ToolEnd(4, "a", true));
+
+        var observation = session.Harness.Observations.Single();
+        (observation.Kind, observation.Version, observation.Evidence).ShouldBe(("activation", "0.34.1", "contract"));
+        observation.At.ShouldBe(DateTimeOffset.Parse(Ts(1)));
+        session.Harness.Activity.ShouldAllBe(a => a.Version == "0.34.1");
+        session.Harness.Activity.Sum(a => a.ToolFailures).ShouldBe(1);
+    }
+
+    [Fact]
+    public void Claude_another_plugins_output_after_the_harness_does_not_reset_attribution()
+    {
+        var session = Claude(
+            Harness(0), OtherPlugin(1), CombinedRow(2, "Another plugin doctrine", $"{Line}\nDoctrine text"),
+            ToolStart(3, "a"), ToolEnd(4, "a"));
+
+        Only(session).ShouldBe(("0.34.1", "contract"));
+        session.Harness.Activity.ShouldAllBe(a => a.Version == "0.34.1");
+    }
+
+    [Fact]
+    public void Claude_an_older_plugin_with_a_path_and_a_combined_row_without_the_line_is_one_hookPath_activation()
+    {
+        var session = Claude(Activation(0, "0.26.0"), CombinedRow(1, "Another plugin doctrine"), ToolStart(2, "a"), ToolEnd(3, "a"));
+
+        Only(session).ShouldBe(("0.26.0", "hookPath"));
+        session.Harness.Activity.ShouldAllBe(a => a.Version == "0.26.0");
+    }
+
+    [Fact]
+    public void Claude_session_start_output_without_harness_evidence_is_not_an_activation()
+    {
+        var session = Claude(OtherPlugin(0), CombinedRow(1, "Another plugin doctrine"), ToolStart(2, "a"), ToolEnd(3, "a"));
+
+        session.Harness.Observations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Claude_a_contract_and_a_different_path_within_one_start_stay_conflicting()
+    {
+        var session = Claude(
+            StartRow(0, @"C:\plugins\msdc-harness\0.33.0\scripts"), CombinedRow(1, $"{Line}\nDoctrine text"),
+            ToolStart(2, "a"), ToolEnd(3, "a"));
+
+        Only(session).ShouldBe((null, "conflicting"));
+        session.Harness.Activity.ShouldAllBe(a => a.Version == null);
+    }
+
+    [Fact]
+    public void Claude_two_starts_separated_by_other_rows_are_two_activations()
+    {
+        var session = Claude(
+            Harness(0), CombinedRow(1, $"{Line}\nDoctrine text"), ToolStart(2, "a"), ToolEnd(3, "a"),
+            Harness(4, "msdc-harness-version: msdc-harness@0.35.0", "start-2"),
+            CombinedRow(5, "msdc-harness-version: msdc-harness@0.35.0"));
+
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
+    }
+
+    [Fact]
+    public void Claude_back_to_back_starts_with_different_tool_use_ids_are_split()
+    {
+        var session = Claude(
+            Harness(0, toolUseId: "start-1"), Harness(1, "msdc-harness-version: msdc-harness@0.35.0", "start-2"));
+
+        session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.34.1", "0.35.0"]);
+    }
+
     private Session Copilot(params string[] lines)
     {
         var id = NewId();

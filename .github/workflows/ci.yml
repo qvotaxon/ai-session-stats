@@ -26,6 +26,7 @@ jobs:
       backend: ${{ steps.decide.outputs.backend }}
       frontend: ${{ steps.decide.outputs.frontend }}
       scripts: ${{ steps.decide.outputs.scripts }}
+      automation: ${{ steps.decide.outputs.automation }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +85,8 @@ jobs:
         run: pnpm --dir apps/frontend run format:check
       - name: Test
         run: pnpm --dir apps/frontend run test
+      - name: Startup page tests
+        run: node --test scripts/tests/startup-page.test.mjs
       - name: Build
         run: pnpm --dir apps/frontend run build
 
@@ -99,9 +102,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
       - name: Release readiness tests
         run: ./scripts/tests/release-readiness.tests.ps1
       - name: Provenance verification tests
@@ -132,6 +132,23 @@ jobs:
         run: ./scripts/tests/installer-registration.tests.ps1
       - name: Test summary tests
         run: ./scripts/tests/write-test-summary.tests.ps1
+
+  # The Node tests of the issue-management workflows and of release-please. Those scripts run on ubuntu-24.04 in
+  # production, so the tests run there too (issue 502).
+  automation:
+    needs: changes
+    if: needs.changes.outputs.automation == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: External blocker tests
         run: node --test scripts/tests/external-blockers.test.mjs
       - name: Issue housekeeping tests
@@ -144,8 +161,6 @@ jobs:
         run: node --test scripts/tests/workflow-token-jobs.test.mjs
       - name: Dependabot prefix tests
         run: node --test scripts/tests/dependabot-prefixes.test.mjs
-      - name: Startup page tests
-        run: node --test scripts/tests/startup-page.test.mjs
       - name: Issue dependency tests
         run: node --test scripts/tests/issue-dependencies.test.mjs
       - name: Issue planning tests

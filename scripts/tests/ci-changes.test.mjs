@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { EVERY_JOB_FILES, GROUPS, decide, readChangedFiles } from '../ci-changes.mjs';
@@ -13,15 +13,15 @@ const needed = (files, options) => {
   return GROUPS.filter((group) => groups[group]);
 };
 
-test('the groups are the three gated jobs', () => {
-  assert.deepEqual([...GROUPS], ['backend', 'frontend', 'scripts']);
+test('the groups are the four gated jobs', () => {
+  assert.deepEqual([...GROUPS], ['backend', 'frontend', 'scripts', 'automation']);
 });
 
 // [label, files, expected groups]
 const decideRows = [
   ['docs only', ['docs/adr/0001-x.md', 'docs/design-system/README.md'], []],
   ['an empty readable list (the empty first commit of a draft) needs nothing', [], []],
-  ['a backend source file', ['apps/backend/src/Web/Program.cs'], ['backend', 'scripts']],
+  ['a backend source file that no Node test reads', ['apps/backend/src/Web/Startup.cs'], ['backend']],
   ['a backend test file', ['apps/backend/tests/Web.Tests/SecurityMiddlewareTests.cs'], ['backend']],
   ['the launcher is part of the solution', ['apps/launcher/src/Program.cs'], ['backend']],
   ['the solution file', ['SessionInsights.slnx'], ['backend']],
@@ -33,31 +33,44 @@ const decideRows = [
   ['the launcher tests read the tray script', ['scripts/tray.ps1'], ['backend', 'scripts']],
   ['the launcher tests read the start script', ['scripts/start-session-insights.ps1'], ['backend', 'scripts']],
   ['a frontend source file', ['apps/frontend/src/App.tsx'], ['frontend']],
-  ['the startup page is read by a scripts test', ['apps/frontend/public/starting.html'], ['frontend', 'scripts']],
-  ['the root package.json', ['package.json'], ['frontend', 'scripts']],
-  ['the lock file', ['pnpm-lock.yaml'], ['frontend', 'scripts']],
-  ['pnpm-workspace.yaml is read by both installs', ['pnpm-workspace.yaml'], ['frontend', 'scripts']],
-  ['the Node version', ['.node-version'], ['frontend', 'scripts']],
-  ['the changelog is read by the frontend and by a scripts test', ['CHANGELOG.md'], ['frontend', 'scripts']],
-  ['the release manifest is read by the frontend and by a scripts test', ['.release-please-manifest.json'], ['frontend', 'scripts']],
-  ['a script', ['scripts/update.ps1'], ['scripts']],
-  ['a script test', ['scripts/tests/issue-triage.test.mjs'], ['scripts']],
-  ['a workflow', ['.github/workflows/release.yml'], ['scripts']],
-  ['dependabot configuration', ['.github/dependabot.yml'], ['scripts']],
-  ['the README', ['README.md'], ['scripts']],
-  ['release-please configuration', ['release-please-config.json'], ['scripts']],
-  ['AGENTS.md is read by a scripts test', ['AGENTS.md'], ['scripts']],
-  ['CONTRIBUTING.md is read by a scripts test', ['CONTRIBUTING.md'], ['scripts']],
+  ['the startup page is read by the startup page test, which runs in frontend', ['apps/frontend/public/starting.html'], ['frontend']],
+  ['the startup page test runs in frontend and, as a script under scripts/, in automation', ['scripts/tests/startup-page.test.mjs'], ['frontend', 'automation']],
+  ['the root package.json', ['package.json'], ['frontend', 'automation']],
+  ['the lock file', ['pnpm-lock.yaml'], ['frontend', 'automation']],
+  ['pnpm-workspace.yaml is read by the frontend install and by the release-please install', ['pnpm-workspace.yaml'], ['frontend', 'automation']],
+  ['the Node version', ['.node-version'], ['frontend', 'automation']],
+  ['the changelog is read by the frontend and by the release-please test', ['CHANGELOG.md'], ['frontend', 'automation']],
+  ['the release manifest is read by the frontend and by readme-facts', ['.release-please-manifest.json'], ['frontend', 'automation']],
+  ['a PowerShell script', ['scripts/update.ps1'], ['scripts']],
+  ['a PowerShell test', ['scripts/tests/tray-poll.tests.ps1'], ['scripts']],
+  ['a Node script', ['scripts/issue-planning.mjs'], ['automation']],
+  ['a Node test', ['scripts/tests/issue-triage.test.mjs'], ['automation']],
+  ['a workflow that only Node tests read', ['.github/workflows/issue-planning.yml'], ['automation']],
+  ['release.yml is read by a PowerShell test and by a Node test', ['.github/workflows/release.yml'], ['scripts', 'automation']],
+  ['package-release.yml is read by PowerShell tests and by .github/', ['.github/workflows/package-release.yml'], ['scripts', 'automation']],
+  ['dependabot configuration', ['.github/dependabot.yml'], ['automation']],
+  ['the README', ['README.md'], ['automation']],
+  ['release-please configuration', ['release-please-config.json'], ['automation']],
+  ['AGENTS.md is read by a Node test', ['AGENTS.md'], ['automation']],
+  ['CONTRIBUTING.md is read by a Node test', ['CONTRIBUTING.md'], ['automation']],
   ['the third-party notices are read by release-readiness', ['THIRD-PARTY-NOTICES.md'], ['scripts']],
   ['global.json is read by the backend build and by release-readiness', ['global.json'], ['backend', 'scripts']],
   ['the statusline script is read by a scripts test', ['apps/backend/src/Web/claude-statusline.ps1'], ['backend', 'scripts']],
-  ['readme-facts reads a checker source file', ['apps/backend/src/Infrastructure/Claude/ClaudeStatusLineChecker.cs'], ['backend', 'scripts']],
-  ['readme-facts reads the skill analyzer', ['apps/backend/src/Infrastructure/Sessions/SkillAnalyzer.cs'], ['backend', 'scripts']],
-  ['readme-facts reads the digest builder', ['apps/backend/src/Infrastructure/Reports/CopilotReportDigestBuilder.cs'], ['backend', 'scripts']],
+  ['the installer script is read by PowerShell tests and by readme-facts', ['scripts/installer/SessionInsights.iss'], ['scripts', 'automation']],
+  ['the pinned gh tools are read by PowerShell tests', ['scripts/tools/gh-pin.json'], ['scripts']],
+  ['a file under scripts/ that no job reads', ['scripts/notes.txt'], []],
+  ['readme-facts reads a checker source file', ['apps/backend/src/Infrastructure/Claude/ClaudeStatusLineChecker.cs'], ['backend', 'automation']],
+  ['readme-facts reads the skill analyzer', ['apps/backend/src/Infrastructure/Sessions/SkillAnalyzer.cs'], ['backend', 'automation']],
+  ['readme-facts reads the digest builder', ['apps/backend/src/Infrastructure/Reports/CopilotReportDigestBuilder.cs'], ['backend', 'automation']],
   ['tray-toast reads the notification state file reader', ['apps/backend/src/Infrastructure/Notifications/WindowsNotificationStateFileReader.cs'], ['backend', 'scripts']],
   ['release-packaging reads the launcher project file', ['apps/launcher/src/SessionInsights.Open.csproj'], ['backend', 'scripts']],
-  ['readme-facts reads Program.cs',['apps/backend/src/Web/Program.cs'], ['backend', 'scripts']],
-  ['a release-please pull request', ['CHANGELOG.md', '.release-please-manifest.json', 'README.md'], ['frontend', 'scripts']],
+  ['readme-facts reads Program.cs', ['apps/backend/src/Web/Program.cs'], ['backend', 'automation']],
+  ['a release-please pull request', ['CHANGELOG.md', '.release-please-manifest.json', 'README.md'], ['frontend', 'automation']],
+  ['a *.mjs lookalike outside scripts/ is not a match', ['scriptsx/a.mjs', 'docs/scripts/a.mjs', 'scripts-old/a.mjs'], []],
+  ['a *.ps1 lookalike outside scripts/ is not a match', ['scriptsx/a.ps1', 'docs/scripts/a.ps1', 'scripts-old/a.ps1'], []],
+  ['the extension must be the whole ending', ['scripts/a.mjs.bak', 'scripts/a.ps1.txt', 'scripts/a.mjsx'], []],
+  ['a PowerShell file in a nested folder of scripts/', ['scripts/installer/deep/x.ps1'], ['scripts']],
+  ['a Node file in a nested folder of scripts/', ['scripts/tests/fixtures/x.mjs'], ['automation']],
   ['a backslash path is normalised', ['apps\\frontend\\src\\App.tsx'], ['frontend']],
   ['a ./ prefix is normalised', ['./apps/frontend/src/App.tsx'], ['frontend']],
   ['a lookalike path is not a match', ['apps/frontend-notes/readme.txt', 'docs/apps/backend/x.md'], []],
@@ -372,6 +385,51 @@ test('ci.yml: every gated job needs changes and has exactly the if of its own gr
   }
 });
 
+// Issue 502. The Node tests run on Linux in `automation`; `scripts` keeps the PowerShell tests on Windows.
+const nodeSteps = (job) => job.steps.filter((step) => /^node --test /.test(step.run ?? ''));
+const testFilesOf = (step) => step.run.split(/\s+/).filter((word) => /^scripts\/tests\/[\w.-]+\.test\.mjs$/.test(word));
+
+test('ci.yml: automation runs on Linux with read-only contents, scripts stays on Windows', () => {
+  const automation = workflow.jobs.get('automation');
+  assert.equal(automation.keys.get('runs-on'), 'ubuntu-24.04');
+  assert.ok(automation.lines.some((line) => line === '      contents: read'), 'automation has contents: read');
+  assert.equal(workflow.jobs.get('scripts').keys.get('runs-on'), 'windows-2025');
+});
+
+test('ci.yml: the scripts job keeps only PowerShell tests, no Node step', () => {
+  const scripts = workflow.jobs.get('scripts');
+  const runs = scripts.steps.map((step) => step.run).filter(Boolean);
+  assert.ok(runs.length >= 15, 'the steps of scripts were read');
+  assert.deepEqual(runs.filter((run) => !/^\.\/scripts\/tests\/[\w-]+\.tests\.ps1$/.test(run)), []);
+  assert.ok(runs.includes('./scripts/tests/write-test-summary.tests.ps1'), 'the test summary test stays in scripts');
+});
+
+test('ci.yml: automation installs release-please and runs the changelog test after the other Node tests', () => {
+  const runs = workflow.jobs.get('automation').steps.map((step) => step.run);
+  const install = runs.indexOf('pnpm install --frozen-lockfile --filter ai-session-stats');
+  const changelog = runs.indexOf('node --test scripts/tests/release-please.test.mjs');
+  assert.ok(install >= 0, 'automation installs release-please');
+  assert.equal(changelog, install + 1, 'the changelog test follows the install');
+  const setup = workflow.jobs.get('automation').steps.map((step) => step.text.join('\n'));
+  assert.ok(setup.some((text) => /uses: actions\/setup-node@/.test(text)), 'automation sets up Node');
+  assert.ok(setup.some((text) => /uses: pnpm\/action-setup@/.test(text)), 'automation sets up pnpm');
+});
+
+test('ci.yml: the startup page test runs in frontend', () => {
+  const files = nodeSteps(workflow.jobs.get('frontend')).flatMap(testFilesOf);
+  assert.deepEqual(files, ['scripts/tests/startup-page.test.mjs']);
+});
+
+test('ci.yml: every Node test file of scripts/tests runs in exactly one job step', () => {
+  // These two run in their own workflows (adr-headings.yml, pr-privacy.yml); the mapping test runs in `changes`.
+  const elsewhere = new Set(['check-adr-headings.test.mjs', 'check-pr-privacy.test.mjs']);
+  const onDisk = readdirSync(new URL('./', import.meta.url)).filter((name) => name.endsWith('.test.mjs') && !elsewhere.has(name));
+  const run = [...workflow.jobs.values()].flatMap((job) => nodeSteps(job).flatMap(testFilesOf)).map((file) => file.split('/').pop());
+  assert.deepEqual([...run].sort(), [...onDisk].sort());
+  assert.equal(new Set(run).size, run.length, 'no test file runs twice');
+  assert.equal(workflow.jobs.get('changes').steps.some((step) => step.run === 'node --test scripts/tests/ci-changes.test.mjs'), true);
+});
+
 test('ci.yml: no paths or paths-ignore filter on a trigger', () => {
   assert.ok(workflow.onLines.length > 0, 'the on: block was read');
   assert.equal(workflow.onLines.some((line) => /^\s*paths(-ignore)?:/.test(line)), false);
@@ -385,7 +443,7 @@ test('ci.yml: every script the changes job runs is a file that runs every job', 
     .flatMap((run) => run.split(/\s+/))
     .filter((word) => /^scripts\/[\w./-]+$/.test(word));
   assert.ok(scriptsRun.length > 0);
-  // The tests of the mapping are in the scripts group, which the changes job runs on every run anyway.
+  // The tests of the mapping are in the automation group, which the changes job runs on every run anyway.
   const allowed = new Set([...EVERY_JOB_FILES, 'scripts/tests/ci-changes.test.mjs']);
   for (const file of scriptsRun) assert.ok(allowed.has(file), `${file} is run by changes but does not run every job`);
 });

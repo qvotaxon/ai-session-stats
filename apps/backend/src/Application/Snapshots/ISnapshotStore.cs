@@ -130,4 +130,24 @@ public interface ISnapshotStore
     /// <c>snapshots.clear-pending</c> and <c>snapshots.lock</c>. The consent files are the consent layer's.
     /// </summary>
     Task DeleteHistoryAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="body"/> while holding the store lock, so that the start-up of the consent layer and a withdrawal read the
+    /// consent state and delete or recover under one hold (ADR-0008, "Durable writes, pauses and the start order"). The steps do not
+    /// take the lock again.
+    /// </summary>
+    Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken);
+}
+
+/// <summary>The steps of the store that the consent layer runs while it holds the store lock (<see cref="ISnapshotStore.RunExclusiveAsync"/>).</summary>
+public interface IExclusiveSteps
+{
+    /// <summary>Recovery (see <see cref="ISnapshotStore.RecoverAsync"/>), without taking the lock again.</summary>
+    SnapshotStoreResult Recover();
+
+    /// <summary>Deletes the history (see <see cref="ISnapshotStore.DeleteHistoryAsync"/>), without taking the lock again.</summary>
+    void DeleteHistory();
+
+    /// <summary>Deletes the names (see <see cref="ISnapshotStore.DeleteNamesAsync"/>), without taking the lock again.</summary>
+    void DeleteNames();
 }

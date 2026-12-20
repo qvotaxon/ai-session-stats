@@ -1,0 +1,419 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using SessionInsights.Application.Snapshots;
+using Shouldly;
+using Xunit;
+using static SessionInsights.Infrastructure.Tests.Consent.ConsentFixture;
+
+namespace SessionInsights.Infrastructure.Tests.Consent;
+
+public sealed class ConsentServiceTests
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    private static JsonArray Answers(ConsentFixture f, string kind) =>
+        JsonNode.Parse(f.ReadConsents())!["kinds"]![kind]!["answers"]!.AsArray();
+
+    private static string Actions(ConsentFixture f, string kind) =>
+        string.Join(',', Answers(f, kind).Select(a => (string)a!["action"]!));
+
+    [Fact]
+    public async Task ConsentStore_WithdrawThenRegrant_KeepsAllAnswers()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        await f.GiveHistoryAsync();
+        Actions(f, ConsentKinds.UsageHistory).ShouldBe("give,withdraw,give");
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.Given);
+    }
+
+    [Fact]
+    public async Task ConsentStore_WithdrawHistory_WithdrawsNamesAndRemovesClearedAt()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)).Replace("]}", "],\"clearedAt\":\"2026-12-02T00:00:00Z\"}") + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2)));
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw");
+        Actions(f, ConsentKinds.UsageHistory).ShouldBe("give,withdraw");
+        JsonNode.Parse(f.ReadConsents())!["kinds"]![ConsentKinds.UsageHistory]!["clearedAt"].ShouldBeNull();
+        f.Fs.File.Exists(f.ConsentsPath).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ConsentStore_WithdrawHistory_NamesNeverGiven_NoNamesAnswerAdded()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("decline", 1, 2)));
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        Actions(f, ConsentKinds.AgentNames).ShouldBe("decline");
+    }
+
+    [Fact]
+    public async Task ConsentStore_RegrantHistory_NamesShowNotAsked()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        await f.GiveHistoryAsync();
+        f.Service.StateOf(ConsentKinds.AgentNames).ShouldBe(ConsentState.NotAsked);
+    }
+
+    [Fact]
+    public async Task ConsentStore_GrantNewHistoryTextVersion_NamesStayGiven()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        f.Versions[ConsentKinds.UsageHistory] = 2;
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.NewTextPending);
+        await f.GiveHistoryAsync();
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.Given);
+        f.Service.StateOf(ConsentKinds.AgentNames).ShouldBe(ConsentState.Given);
+    }
+
+    [Fact]
+    public async Task ConsentStore_NewTextVersion_PausesThatKindOnly()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        f.Versions[ConsentKinds.AgentNames] = 2;
+        f.Gate.IsGiven(ConsentKinds.UsageHistory).ShouldBeTrue();
+        f.Gate.IsGiven(ConsentKinds.AgentNames).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ConsentStore_DeclineNewText_DeletesNothing()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.Versions[ConsentKinds.UsageHistory] = 2;
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.NewTextDeclined);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeTrue();
+        f.Service.PromptAsks(ConsentKinds.UsageHistory).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ConsentStore_NamesWithoutHistory_Refused()
+    {
+        var f = new ConsentFixture();
+        (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.NamesNeedHistory);
+        f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ConsentStore_NamesWithdrawWhileHistoryNotGiven_Allowed()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("decline", 2, 2)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 3)));
+        f.Versions[ConsentKinds.UsageHistory] = 2;
+        (await f.Service.WithdrawAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw");
+    }
+
+    [Fact]
+    public async Task ConsentStore_OtherKindEntries_PreservedNeverCreated()
+    {
+        var f = new ConsentFixture();
+        var other = "\"prompt-records\":{\"answers\":[{\"action\":\"give\",\"textVersion\":7,\"at\":\"2026-11-01T00:00:00Z\",\"extra\":1}]}";
+        f.Seed(other);
+        await f.GiveBothAsync();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        var kinds = JsonNode.Parse(f.ReadConsents())!["kinds"]!.AsObject();
+        kinds["prompt-records"]!.ToJsonString().ShouldBe(JsonNode.Parse("{" + other + "}")!["prompt-records"]!.ToJsonString());
+        kinds.ContainsKey("effort-ratings").ShouldBeFalse();
+        kinds.ContainsKey("build-test-outcomes").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ConsentStore_SettingsJsonWrittenByTerminalStore_ConsentUnaffected()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteRoot("settings.json", "{\"terminal\":\"x\"}");
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.Given);
+        Actions(f, ConsentKinds.UsageHistory).ShouldBe("give");
+    }
+
+    [Fact]
+    public async Task ConsentStore_UnreadableRenamedAside_NothingDeleted()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("consents.json", "{ not json");
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordUnreadable);
+        await f.Service.StartAsync(Ct);
+        f.AsideFiles().Count.ShouldBe(1);
+        f.AsideFiles()[0].ShouldMatch(@"consents\.unreadable-\d{8}T\d{6}Z\.json$");
+        f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeTrue();
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordMissing);
+    }
+
+    [Fact]
+    public async Task Withdraw_History_DeletesAsideConsentFiles()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+        await f.GiveHistoryAsync();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        f.AsideFiles().ShouldBeEmpty();
+        f.Fs.Directory.Exists(f.Folder).ShouldBeFalse();
+        f.Fs.File.Exists(f.LockPathOf()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AsideConsentFile_KeptAfterDeclineClearAndNamesWithdrawal()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        await f.GiveHistoryAsync();
+        await f.GiveHistoryAsync();
+        await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct);
+        await f.Service.WithdrawAsync(ConsentKinds.AgentNames, Ct);
+        f.AsideFiles().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Withdraw_AnswerDurableBeforeAnyDelete()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteFolder("2026-12.jsonl", "row");
+        string? seen = null;
+        f.Rows.Hooked!.BeforeDelete = _ => seen ??= f.ReadConsents();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        seen.ShouldNotBeNull();
+        seen.ShouldContain("withdraw");
+    }
+
+    [Fact]
+    public async Task Grant_First_NoAnswersNoFiles_SaltCreated()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "salt.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Grant_AfterDeclineOnly_NoFiles_SaltCreated()
+    {
+        var f = new ConsentFixture();
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        await f.GiveHistoryAsync();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "salt.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Grant_AfterLostRecord_RowsPresent_KeepsWatermarkNoNewSalt()
+    {
+        var f = new ConsentFixture();
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteFolder("cleared.json", "{\"clearedAt\":\"2026-12-02T00:00:00Z\",\"schemaVersion\":1}");
+        await f.GiveHistoryAsync();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "salt.json")).ShouldBeFalse();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "cleared.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Grant_AfterLostRecord_AsideFileOnly_NoNewSalt()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+        await f.GiveHistoryAsync();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "salt.json")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Grant_AfterWithdrawal_NoWatermarkAndNewSalt()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        var first = f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "salt.json"));
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        await f.GiveHistoryAsync();
+        var second = f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "salt.json"));
+        second.ShouldNotBe(first);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "cleared.json")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_FreshInstall_NoRecord_NotAskedPromptOpens()
+    {
+        var f = new ConsentFixture();
+        await f.Service.StartAsync(Ct);
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.NotAsked);
+        f.Service.PromptAsks(ConsentKinds.UsageHistory).ShouldBeTrue();
+        f.AllFiles().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Startup_ConsentsMissingSnapshotsPresent_NothingDeleted()
+    {
+        var f = new ConsentFixture();
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteFolder("write-pending.json", "{}");
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordMissing);
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeTrue();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeTrue();
+        f.Service.PromptAsks(ConsentKinds.UsageHistory).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Reask_AfterUnreadableOrMissing_DeclineKeepsData()
+    {
+        var f = new ConsentFixture();
+        f.WriteFolder("2026-12.jsonl", "row");
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        f.Service.PromptAsks(ConsentKinds.UsageHistory).ShouldBeFalse();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_WithdrawalRecordedDataPresent_Finished()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("withdraw", 1, 2)));
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteFolder("write-pending.json", "{}");
+        f.WriteRoot("snapshots.clear-pending", "x");
+        f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+        await f.Service.StartAsync(Ct);
+        f.Fs.Directory.Exists(f.Folder).ShouldBeFalse();
+        f.AllFiles().ShouldBe(["consents.json"]);
+    }
+
+    [Fact]
+    public async Task Startup_Paused_DataKept()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)));
+        f.Versions[ConsentKinds.UsageHistory] = 2;
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteFolder("write-pending.json", "{}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeTrue();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_NotGiven_IndexEntriesWithoutRowKept()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("decline", 1, 1)));
+        var index = "{\"schemaVersion\":1,\"entries\":{\"orphan\":{\"month\":\"2026-12\"}},\"sessions\":{}}";
+        f.WriteFolder("index.json", index);
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "index.json")).ShouldBe(index);
+    }
+
+    [Fact]
+    public async Task Startup_Given_IndexEntriesWithoutRowRemoved()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteFolder("index.json", "{\"schemaVersion\":1,\"entries\":{\"orphan\":{\"month\":\"2026-12\"}},\"sessions\":{}}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "index.json")).ShouldNotContain("orphan");
+    }
+
+    [Fact]
+    public async Task Startup_SaltLost_JournalNotRolledForwardNothingDeleted()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.Fs.File.Delete(f.Fs.Path.Combine(f.Folder, "salt.json"));
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{}}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeTrue();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_IndexMissingWithMonthFiles_JournalNotRolledForward()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{}}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_JournalWhileNotGiven_KeptNotRolledForward()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("decline", 2, 2)));
+        f.Versions[ConsentKinds.UsageHistory] = 2;
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{}}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_Order_ConsentThenWithdrawalThenClearThenRollForwardThenIndexCleanup()
+    {
+        // Given: a journal exists and is completed first (rolled forward), then the orphan index entry is removed.
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteFolder("index.json", "{\"schemaVersion\":1,\"entries\":{\"orphan\":{\"month\":\"2026-12\"}},\"sessions\":{}}");
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{}}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "index.json")).ShouldNotContain("orphan");
+
+        // A recorded withdrawal wins over a journal: the journal goes with the folder, never rolled forward.
+        var g = new ConsentFixture();
+        g.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("withdraw", 1, 2)));
+        g.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{}}");
+        g.WriteFolder("index.json", "{\"schemaVersion\":1,\"entries\":{},\"sessions\":{}}");
+        await g.Service.StartAsync(Ct);
+        g.Fs.Directory.Exists(g.Folder).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_WithdrawnWithJournal_JournalDeletedNeverRolledForward()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("withdraw", 1, 2)));
+        f.WriteFolder("write-pending.json", "{}");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Withdraw_Names_RemovesJournalNameParts()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{},\"names\":[{\"month\":\"2026-12\",\"sliceId\":\"s\",\"names\":[]}]}");
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "n");
+        await f.Service.WithdrawAsync(ConsentKinds.AgentNames, Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldNotContain("sliceId");
+        f.Fs.Directory.Exists(f.Fs.Path.Combine(f.Folder, "names")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ConsentsJson_AclCannotBeSet_NothingWritten()
+    {
+        var f = new ConsentFixture();
+        f.Files.Succeeds = false;
+        (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBe(ConsentChangeResult.FileNotRestricted);
+        f.AllFiles().ShouldBeEmpty();
+    }
+}
+
+internal static class FixtureExtensions
+{
+    public static string LockPathOf(this ConsentFixture f) => f.Rows.LockPath;
+}

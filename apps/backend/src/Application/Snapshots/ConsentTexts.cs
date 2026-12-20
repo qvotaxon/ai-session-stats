@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SessionInsights.Application.Snapshots;
+
+/// <summary>Where the data lives decides one sentence of a consent text (ADR-0021 amendment of #543, decision 9).</summary>
+public enum ConsentTextVariant
+{
+    /// <summary>The default data folder, in the user's own profile.</summary>
+    DefaultFolder,
+
+    /// <summary>A data root the user configured.</summary>
+    ConfiguredFolder,
+
+    /// <summary>A configured data root that looks synchronised by a sync client.</summary>
+    SynchronisedFolder,
+}
+
+/// <summary>One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543).</summary>
+public sealed record ConsentText(
+    string Title,
+    string Covers,
+    string UsedFor,
+    string Where,
+    string ConsequenceOfGranting,
+    string ConsequenceOfNotGranting,
+    string SwitchOff,
+    string? Extra)
+{
+    /// <summary>The whole text as the prompt shows it.</summary>
+    public string Full => string.Join(
+        "\n\n",
+        new[]
+        {
+            Title,
+            "What it covers: " + Covers,
+            "Where it is kept: " + Where,
+            "What it is used for: " + UsedFor,
+            "The consequence of granting it: " + ConsequenceOfGranting,
+            "The consequence of not granting it: " + ConsequenceOfNotGranting,
+            "Switching it off: " + SwitchOff,
+            Extra ?? string.Empty,
+        }.Where(part => part.Length > 0));
+}
+
+/// <summary>
+/// The consent texts. Every <c>textVersion</c> of every kind maps to one immutable text (per location variant); a changed wording is a
+/// new version, never an edit. Each claim is true and testable: nothing says the metric files are encrypted, and nothing says the app
+/// never connects (it has an update check).
+/// </summary>
+public static class ConsentTexts
+{
+    public const int CurrentVersion = 1;
+
+    private const string DefaultWhere = "on your computer, in your own user folder.";
+    private const string ConfiguredWhere = "on your computer, in the folder you configured.";
+    private const string SynchronisedWhere =
+        "on your computer, in the folder you configured. That folder looks synchronised: the sync client you use copies the files in it to its cloud. "
+        + "Session Insights itself sends nothing.";
+
+    /// <summary>The variant for a data root: a synchronised-looking root, else a configured one, else the default.</summary>
+    public static ConsentTextVariant VariantFor(FolderFlags flags) =>
+        flags.DataRootSynchronised ? ConsentTextVariant.SynchronisedFolder
+        : flags.DataRootConfigured ? ConsentTextVariant.ConfiguredFolder
+        : ConsentTextVariant.DefaultFolder;
+
+    /// <summary>The text of a kind at a version, or null when that version does not exist.</summary>
+    public static ConsentText? Get(string consentKind, int textVersion, ConsentTextVariant variant)
+    {
+        if (textVersion != 1)
+        {
+            return null;
+        }
+
+        var where = variant switch
+        {
+            ConsentTextVariant.ConfiguredFolder => ConfiguredWhere,
+            ConsentTextVariant.SynchronisedFolder => SynchronisedWhere,
+            _ => DefaultWhere,
+        };
+
+        return consentKind switch
+        {
+            ConsentKinds.UsageHistory => new ConsentText(
+                "Keep your usage history",
+                "Counts per day, project and model from your own Claude Code and Copilot CLI transcripts, such as tokens, turns, tool calls and tool failures. "
+                    + "It never holds prompts, answers, file contents or paths.",
+                "To show how your own usage changes over time on the trend pages.",
+                "It is kept " + where + " Your usage history is not sent anywhere and not shared.",
+                "The trend pages show figures about your own sessions that go back further than the transcripts that still exist.",
+                "The app works fully, and the trend pages show no history. Nothing is stored.",
+                "You can switch it off and delete everything it stored in one action.",
+                "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names."),
+            ConsentKinds.AgentNames => new ConsentText(
+                "Keep the names of agents, skills and plugins",
+                "The names of the agents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, stored exactly as written, "
+                    + "including the names of your own custom agents and skills.",
+                "To show which agents, skills and plugins you use, instead of only how many.",
+                "It is kept " + where + " Your usage history is not sent anywhere and not shared.",
+                "The trend pages can name the agents, skills and plugins. A name you chose yourself is stored as written, so a name that holds a personal or customer name is stored too.",
+                "Only counts are stored, without names.",
+                "You can switch it off and delete the names in one action.",
+                "Do not use personal names, customer names or health, religious or similar terms in the names of your own agents and skills."),
+            _ => null,
+        };
+    }
+}

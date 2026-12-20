@@ -31,14 +31,14 @@ namespace SessionInsights.Infrastructure.Snapshots;
 /// </remarks>
 internal sealed class SnapshotStore : ISnapshotStore
 {
-    private const string FolderName = "snapshots";
+    private const string FolderName = SnapshotFiles.FolderName;
     private const string NamesFolderName = "names";
-    private const string SaltFileName = "salt.json";
-    private const string ClearedFileName = "cleared.json";
-    private const string IndexFileName = "index.json";
+    private const string SaltFileName = SnapshotFiles.SaltFileName;
+    private const string ClearedFileName = SnapshotFiles.ClearedFileName;
+    private const string IndexFileName = SnapshotFiles.IndexFileName;
     private const string JournalFileName = "write-pending.json";
     private const string LockFileName = "snapshots.lock";
-    private const string ClearMarkerFileName = "snapshots.clear-pending";
+    private const string ClearMarkerFileName = SnapshotFiles.ClearMarkerFileName;
     private const int CurrentSchemaVersion = 1;
     private const int LockAttempts = 100;
 
@@ -117,11 +117,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public Task<SnapshotStoreResult> RecoverAsync(CancellationToken cancellationToken) =>
         LockedAsync(
-            () =>
-            {
-                var refused = CheckWritable(out _, out _) ?? Prepare(out _, consent.IsGiven(ConsentKinds.AgentNames));
-                return refused ?? SnapshotStoreResult.Written;
-            },
+            RecoverLocked,
             cancellationToken,
             // Recovery runs only while usage-history is given; without a folder there is nothing to recover and nothing is created.
             guard: () => !consent.IsGiven(ConsentKinds.UsageHistory)
@@ -215,43 +211,45 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public async Task DeleteNamesAsync(CancellationToken cancellationToken) =>
         await LockedAsync(
-            () =>
-            {
-                if (fs.Directory.Exists(NamesFolder))
-                {
-                    fs.Directory.Delete(NamesFolder, recursive: true);
-                }
-
-                // The name parts of a present journal go too, so a roll-forward can never bring a name row back. ReadFile has already
-                // tried a failed read a second time, so a transient failure is read and stripped like any other journal. A journal that
-                // is still unreadable may hold name parts that cannot be separated from the rest, so it is deleted whole (the owner's
-                // decision of 2026-12-20, privacy): the loss is the metric after-images of a write in flight, which a later pass
-                // derives again from the session files while they exist. A failed delete throws, so the withdrawal never reports done
-                // while a name part is left.
-                // A temp file of the journal holds the same name parts until its move (a write killed before it leaves it behind), and
-                // recovery, which removes temp files, does not run while the store is paused. The other temp files hold no names: those
-                // under names/ go with that folder, and month and index files carry none. A failed delete throws here too.
-                if (fs.File.Exists(JournalTempPath))
-                {
-                    fs.File.Delete(JournalTempPath);
-                }
-
-                switch (ReadFile<JournalFile>(JournalPath, out var journal))
-                {
-                    case FileState.Ok when journal!.Names is not null:
-                        WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
-                        break;
-                    case FileState.Unreadable:
-                        fs.File.Delete(JournalPath);
-                        break;
-                    default:
-                        break;
-                }
-
-                return true;
-            },
+            DeleteNamesLocked,
             cancellationToken,
             guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
+
+    private bool DeleteNamesLocked()
+    {
+        if (fs.Directory.Exists(NamesFolder))
+        {
+            fs.Directory.Delete(NamesFolder, recursive: true);
+        }
+
+        // The name parts of a present journal go too, so a roll-forward can never bring a name row back. ReadFile has already
+        // tried a failed read a second time, so a transient failure is read and stripped like any other journal. A journal that
+        // is still unreadable may hold name parts that cannot be separated from the rest, so it is deleted whole (the owner's
+        // decision of 2026-12-20, privacy): the loss is the metric after-images of a write in flight, which a later pass
+        // derives again from the session files while they exist. A failed delete throws, so the withdrawal never reports done
+        // while a name part is left.
+        // A temp file of the journal holds the same name parts until its move (a write killed before it leaves it behind), and
+        // recovery, which removes temp files, does not run while the store is paused. The other temp files hold no names: those
+        // under names/ go with that folder, and month and index files carry none. A failed delete throws here too.
+        if (fs.File.Exists(JournalTempPath))
+        {
+            fs.File.Delete(JournalTempPath);
+        }
+
+        switch (ReadFile<JournalFile>(JournalPath, out var journal))
+        {
+            case FileState.Ok when journal!.Names is not null:
+                WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
+                break;
+            case FileState.Unreadable:
+                fs.File.Delete(JournalPath);
+                break;
+            default:
+                break;
+        }
+
+        return true;
+    }
 
     public async Task DeleteHistoryAsync(CancellationToken cancellationToken)
     {
@@ -264,24 +262,69 @@ internal sealed class SnapshotStore : ISnapshotStore
             }
 
             using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
-            if (fs.Directory.Exists(Folder))
-            {
-                fs.Directory.Delete(Folder, recursive: true);
-            }
-
-            if (fs.File.Exists(ClearMarkerPath))
-            {
-                fs.File.Delete(ClearMarkerPath);
-            }
-
-            // The lock file is deleted while this store still holds it: it is opened with FileShare.Delete for that reason.
-            fs.File.Delete(LockPath);
-            folderReady = false;
+            DeleteHistoryLocked();
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    public async Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            body(new ExclusiveSteps(this));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private void DeleteHistoryLocked()
+    {
+        if (fs.Directory.Exists(Folder))
+        {
+            fs.Directory.Delete(Folder, recursive: true);
+        }
+
+        if (fs.File.Exists(ClearMarkerPath))
+        {
+            fs.File.Delete(ClearMarkerPath);
+        }
+
+        // The lock file is deleted while this store still holds it: it is opened with FileShare.Delete for that reason.
+        fs.File.Delete(LockPath);
+        folderReady = false;
+    }
+
+    private SnapshotStoreResult RecoverLocked()
+    {
+        // Recovery runs only while usage-history is given; without a folder there is nothing to recover and nothing is created.
+        if (!consent.IsGiven(ConsentKinds.UsageHistory))
+        {
+            return SnapshotStoreResult.NoConsent;
+        }
+
+        if (!fs.Directory.Exists(Folder))
+        {
+            return SnapshotStoreResult.Written;
+        }
+
+        var refused = CheckWritable(out _, out _) ?? Prepare(out _, consent.IsGiven(ConsentKinds.AgentNames));
+        return refused ?? SnapshotStoreResult.Written;
+    }
+
+    private sealed class ExclusiveSteps(SnapshotStore store) : IExclusiveSteps
+    {
+        public SnapshotStoreResult Recover() => store.RecoverLocked();
+
+        public void DeleteHistory() => store.DeleteHistoryLocked();
+
+        public void DeleteNames() => store.DeleteNamesLocked();
     }
 
     private static SnapshotUpsertResult Refused(SnapshotStoreResult result) => new(result, []);

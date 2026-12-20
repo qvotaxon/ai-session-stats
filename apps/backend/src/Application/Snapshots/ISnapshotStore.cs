@@ -148,6 +148,9 @@ public interface IExclusiveSteps
     /// <summary>Deletes the history (see <see cref="ISnapshotStore.DeleteHistoryAsync"/>), without taking the lock again.</summary>
     void DeleteHistory();
 
+    /// <summary>The salt step of a grant (see <see cref="ISnapshotStore.CreateSaltForGrantAsync"/>), without taking the lock again.</summary>
+    GrantSaltResult CreateSaltForGrant(GrantFacts facts);
+
     /// <summary>Deletes the names (see <see cref="ISnapshotStore.DeleteNamesAsync"/>), without taking the lock again.</summary>
     void DeleteNames();
 }

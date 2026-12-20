@@ -141,38 +141,38 @@ internal sealed class SnapshotStore : ISnapshotStore
     }
 
     public Task<GrantSaltResult> CreateSaltForGrantAsync(GrantFacts facts, CancellationToken cancellationToken) =>
-        LockedAsync(
-            () =>
-            {
-                // Only a clean slate gets a salt: a first grant (no give or withdraw answer, no aside consent file) or a grant after a
-                // withdrawal. Anything left over means a lost record or an unfinished withdrawal, and a new salt would split every
-                // project's history.
-                var clean = !fs.File.Exists(SaltPath)
-                    && !fs.File.Exists(IndexPath)
-                    && !fs.File.Exists(ClearedPath)
-                    && !MonthFiles().Any();
-                var firstGrant = !facts.HasGiveOrWithdrawAnswer && !facts.ConsentFileRenamedAsideExists;
-                var afterWithdrawal = facts.HasGiveOrWithdrawAnswer && facts.LatestGiveOrWithdrawIsWithdraw;
-                if (!clean || !(firstGrant || afterWithdrawal))
-                {
-                    return GrantSaltResult.NotCreated;
-                }
+        LockedAsync(() => CreateSaltLocked(facts), cancellationToken);
 
-                if (!EnsureFolder())
-                {
-                    return GrantSaltResult.FolderNotRestricted;
-                }
+    private GrantSaltResult CreateSaltLocked(GrantFacts facts)
+    {
+        // Only a clean slate gets a salt: a first grant (no give or withdraw answer, no aside consent file) or a grant after a
+        // withdrawal. Anything left over means a lost record or an unfinished withdrawal, and a new salt would split every
+        // project's history.
+        var clean = !fs.File.Exists(SaltPath)
+            && !fs.File.Exists(IndexPath)
+            && !fs.File.Exists(ClearedPath)
+            && !MonthFiles().Any();
+        var firstGrant = !facts.HasGiveOrWithdrawAnswer && !facts.ConsentFileRenamedAsideExists;
+        var afterWithdrawal = facts.HasGiveOrWithdrawAnswer && facts.LatestGiveOrWithdrawIsWithdraw;
+        if (!clean || !(firstGrant || afterWithdrawal))
+        {
+            return GrantSaltResult.NotCreated;
+        }
 
-                var file = new SaltFile
-                {
-                    SaltId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
-                    Salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-                    SchemaVersion = CurrentSchemaVersion,
-                };
-                WriteAtomic(SaltPath, SnapshotJson.Serialize(file));
-                return GrantSaltResult.Created;
-            },
-            cancellationToken);
+        if (!EnsureFolder())
+        {
+            return GrantSaltResult.FolderNotRestricted;
+        }
+
+        var file = new SaltFile
+        {
+            SaltId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
+            Salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            SchemaVersion = CurrentSchemaVersion,
+        };
+        WriteAtomic(SaltPath, SnapshotJson.Serialize(file));
+        return GrantSaltResult.Created;
+    }
 
     public Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken) =>
         LockedAsync(
@@ -323,6 +323,8 @@ internal sealed class SnapshotStore : ISnapshotStore
         public SnapshotStoreResult Recover() => store.RecoverLocked();
 
         public void DeleteHistory() => store.DeleteHistoryLocked();
+
+        public GrantSaltResult CreateSaltForGrant(GrantFacts facts) => store.CreateSaltLocked(facts);
 
         public void DeleteNames() => store.DeleteNamesLocked();
     }

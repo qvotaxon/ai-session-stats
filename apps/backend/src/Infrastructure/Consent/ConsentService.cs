@@ -19,71 +19,90 @@ internal sealed class ConsentService(
     public bool PromptAsks(string consentKind) =>
         ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
 
-    public async Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken)
-    {
-        if (!catalogue.Knows(consentKind))
-        {
-            return ConsentChangeResult.UnknownKind;
-        }
-
-        if (consentKind == ConsentKinds.AgentNames && reader.StateOf(ConsentKinds.UsageHistory) != ConsentState.Given)
-        {
-            return ConsentChangeResult.NamesNeedHistory;
-        }
-
-        var record = LoadForWrite();
-        if (consentKind == ConsentKinds.UsageHistory)
-        {
-            // The salt comes first: a crash between the two leaves a salt and no answer, which the next grant treats as a lost record
-            // (no new salt). The other order could leave a given consent without a salt, which pauses writing.
-            var history = record.Answers(ConsentKinds.UsageHistory);
-            var changes = history.Where(a => a.Action != ConsentAction.Decline).ToList();
-            var facts = new GrantFacts(changes.Count > 0, changes.Count > 0 && changes[^1].Action == ConsentAction.Withdraw, store.AsideFiles().Count > 0);
-            if (await snapshots.CreateSaltForGrantAsync(facts, cancellationToken).ConfigureAwait(false) == GrantSaltResult.FolderNotRestricted)
-            {
-                return ConsentChangeResult.FolderNotRestricted;
-            }
-        }
-
-        return Append(record, consentKind, ConsentAction.Give);
-    }
-
-    public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) =>
-        Task.FromResult(catalogue.Knows(consentKind) ? Append(LoadForWrite(), consentKind, ConsentAction.Decline) : ConsentChangeResult.UnknownKind);
-
-    public async Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken)
-    {
-        if (!catalogue.Knows(consentKind))
-        {
-            return ConsentChangeResult.UnknownKind;
-        }
-
-        if (consentKind == ConsentKinds.AgentNames)
-        {
-            var result = Withdraw(LoadForWrite(), ConsentKinds.AgentNames, history: false);
-            if (result == ConsentChangeResult.Done)
-            {
-                await snapshots.DeleteNamesAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            return result;
-        }
-
-        var outcome = ConsentChangeResult.Done;
-        await snapshots.RunExclusiveAsync(
+    public Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken) =>
+        MutateAsync(
+            consentKind,
             steps =>
             {
-                // Step 1 is one durable write; nothing is deleted before it. Step 2 deletes the folder, the marker, the lock and every
-                // consent file renamed aside. consents.json itself is kept until uninstall.
-                outcome = Withdraw(LoadForWrite(), ConsentKinds.UsageHistory, history: true);
+                if (consentKind == ConsentKinds.AgentNames && reader.StateOf(ConsentKinds.UsageHistory) != ConsentState.Given)
+                {
+                    return ConsentChangeResult.NamesNeedHistory;
+                }
+
+                var record = LoadForWrite();
+
+                // A recorded withdrawal whose deletes did not finish (a failed delete, a crash) is finished before a new give is
+                // appended: otherwise the latest answer would be a give, start-up would never repeat step (2), and the old data would
+                // live on under the new consent. A failed delete throws, so no give is recorded over leftover data.
+                if (consentKind == ConsentKinds.UsageHistory)
+                {
+                    var changes = record.Answers(ConsentKinds.UsageHistory).Where(a => a.Action != ConsentAction.Decline).ToList();
+                    if (changes.Count > 0 && changes[^1].Action == ConsentAction.Withdraw && reader.HasStartupWork())
+                    {
+                        steps.DeleteHistory();
+                        store.DeleteAsideFiles();
+                    }
+
+                    // The salt comes first: a crash between the two leaves a salt and no answer, which the next grant treats as a lost
+                    // record (no new salt). The other order could leave a given consent without a salt, which pauses writing.
+                    var facts = new GrantFacts(changes.Count > 0, changes.Count > 0 && changes[^1].Action == ConsentAction.Withdraw, store.AsideFiles().Count > 0);
+                    if (steps.CreateSaltForGrant(facts) == GrantSaltResult.FolderNotRestricted)
+                    {
+                        return ConsentChangeResult.FolderNotRestricted;
+                    }
+                }
+                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault()?.Action == ConsentAction.Withdraw)
+                {
+                    steps.DeleteNames();
+                }
+
+                return Append(record, consentKind, ConsentAction.Give);
+            },
+            cancellationToken);
+
+    public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) =>
+        MutateAsync(consentKind, _ => Append(LoadForWrite(), consentKind, ConsentAction.Decline), cancellationToken);
+
+    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken) =>
+        MutateAsync(
+            consentKind,
+            steps =>
+            {
+                // Step 1 is one durable write; nothing is deleted before it. Step 2 deletes; for usage-history it removes the folder,
+                // the marker, the lock and every consent file renamed aside. consents.json itself is kept until uninstall.
+                var history = consentKind == ConsentKinds.UsageHistory;
+                var outcome = Withdraw(LoadForWrite(), consentKind, history);
                 if (outcome == ConsentChangeResult.Done)
                 {
-                    steps.DeleteHistory();
-                    store.DeleteAsideFiles();
+                    if (history)
+                    {
+                        steps.DeleteHistory();
+                        store.DeleteAsideFiles();
+                    }
+                    else
+                    {
+                        steps.DeleteNames();
+                    }
                 }
+
+                return outcome;
             },
-            cancellationToken).ConfigureAwait(false);
-        return outcome;
+            cancellationToken);
+
+    /// <summary>
+    /// Every read-modify-write of <c>consents.json</c> runs under the store lock, so that no answer is lost to a concurrent one. The
+    /// salt step and the deletes run as steps of the same hold, because the store's own methods would take the lock again.
+    /// </summary>
+    private async Task<ConsentChangeResult> MutateAsync(string consentKind, Func<IExclusiveSteps, ConsentChangeResult> action, CancellationToken cancellationToken)
+    {
+        if (!catalogue.Knows(consentKind))
+        {
+            return ConsentChangeResult.UnknownKind;
+        }
+
+        var result = ConsentChangeResult.Done;
+        await snapshots.RunExclusiveAsync(steps => result = action(steps), cancellationToken).ConfigureAwait(false);
+        return result;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)

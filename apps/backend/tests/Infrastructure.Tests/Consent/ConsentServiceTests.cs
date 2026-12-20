@@ -409,7 +409,75 @@ public sealed class ConsentServiceTests
         var f = new ConsentFixture();
         f.Files.Succeeds = false;
         (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBe(ConsentChangeResult.FileNotRestricted);
-        f.AllFiles().ShouldBeEmpty();
+        f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse();
+        f.Fs.File.Exists(f.ConsentsPath + ".tmp").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Grant_AfterRecordedWithdrawalWithDataLeft_OldDataGoneFirst()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("withdraw", 1, 2)));
+        f.WriteFolder("2026-12.jsonl", "old row");
+        f.WriteFolder("cleared.json", "{}");
+        f.WriteFolder("salt.json", "old salt");
+        f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+        await f.GiveHistoryAsync();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "2026-12.jsonl")).ShouldBeFalse();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "cleared.json")).ShouldBeFalse();
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "salt.json")).ShouldNotBe("old salt");
+        f.AsideFiles().ShouldBeEmpty();
+        Actions(f, ConsentKinds.UsageHistory).ShouldBe("give,withdraw,give");
+    }
+
+    [Fact]
+    public async Task Grant_AfterWithdrawalWhoseDeleteFails_RefusedAndNoGiveRecorded()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1), Answer("withdraw", 1, 2)));
+        f.WriteFolder("2026-12.jsonl", "old row");
+        f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+        f.Rows.Hooked!.BeforeDelete = path => throw new IOException("delete failed: " + path);
+        await Should.ThrowAsync<IOException>(() => f.Service.GiveAsync(ConsentKinds.UsageHistory, Ct));
+        Actions(f, ConsentKinds.UsageHistory).ShouldBe("give,withdraw");
+    }
+
+    [Fact]
+    public async Task Grant_Names_AfterRecordedWithdrawalWithNamesLeft_NamesGoneFirst()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "old name");
+        (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.Fs.Directory.Exists(f.Fs.Path.Combine(f.Folder, "names")).ShouldBeFalse();
+        Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw,give");
+    }
+
+    [Fact]
+    public async Task ConsentsJson_ParallelAnswers_NoAnswerLost()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        var tasks = Enumerable.Range(0, 12).Select(i => Task.Run(() => i % 2 == 0
+            ? f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)
+            : f.Service.DeclineAsync(ConsentKinds.AgentNames, Ct))).ToArray();
+        await Task.WhenAll(tasks);
+        Answers(f, ConsentKinds.UsageHistory).Count.ShouldBe(7);
+        Answers(f, ConsentKinds.AgentNames).Count.ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task ConsentsJson_ParallelGiveAndWithdraw_StateFollowsLastAnswer()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await Task.WhenAll(Task.Run(() => f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)), Task.Run(() => f.Service.GiveAsync(ConsentKinds.UsageHistory, Ct)));
+        var actions = Actions(f, ConsentKinds.UsageHistory).Split(',');
+        actions.Length.ShouldBe(3);
+        actions.ShouldContain("withdraw");
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(actions[^1] == "give" ? ConsentState.Given : ConsentState.Withdrawn);
+        f.Fs.Directory.Exists(f.Folder).ShouldBe(actions[^1] == "give");
     }
 }
 

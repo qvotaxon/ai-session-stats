@@ -53,8 +53,9 @@ public static class ConsentTexts
 {
     public const int CurrentVersion = 1;
 
-    private const string DefaultWhere = "on your computer, in your own user folder.";
-    private const string ConfiguredWhere = "on your computer, in the folder you configured.";
+    private const string NotSent = " Your usage history is not sent anywhere and not shared.";
+    private const string DefaultWhere = "on your computer, in your own user folder." + NotSent;
+    private const string ConfiguredWhere = "on your computer, in the folder you configured." + NotSent;
     private const string SynchronisedWhere =
         "on your computer, in the folder you configured. That folder looks synchronised: the sync client you use copies the files in it to its cloud. "
         + "Session Insights itself sends nothing.";
@@ -65,8 +66,12 @@ public static class ConsentTexts
         : flags.DataRootConfigured ? ConsentTextVariant.ConfiguredFolder
         : ConsentTextVariant.DefaultFolder;
 
+    private static string NotGranted(string text, bool storedDataExists) =>
+        storedDataExists ? text + " What is already stored stays on your computer until you clear it or switch it off." : text;
+
     /// <summary>The text of a kind at a version, or null when that version does not exist.</summary>
-    public static ConsentText? Get(string consentKind, int textVersion, ConsentTextVariant variant)
+    /// <param name="storedDataExists">Data is already stored (for example in the re-ask after a missing or unreadable record): declining then keeps it.</param>
+    public static ConsentText? Get(string consentKind, int textVersion, ConsentTextVariant variant, bool storedDataExists = false)
     {
         if (textVersion != 1)
         {
@@ -84,22 +89,22 @@ public static class ConsentTexts
         {
             ConsentKinds.UsageHistory => new ConsentText(
                 "Keep your usage history",
-                "Counts per day, project and model from your own Claude Code and Copilot CLI transcripts, such as tokens, turns, tool calls and tool failures. "
-                    + "It never holds prompts, answers, file contents or paths.",
+                "Numbers per day, session, project and model from your own Claude Code and Copilot CLI transcripts: tokens, costs, turns, tool calls and failures, hooks, permission denials, how often skills and subagents ran, and the versions of the CLI and the plugin. "
+                    + "A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths.",
                 "To show how your own usage changes over time on the trend pages.",
-                "It is kept " + where + " Your usage history is not sent anywhere and not shared.",
+                "It is kept " + where,
                 "The trend pages show figures about your own sessions that go back further than the transcripts that still exist.",
-                "The app works fully, and the trend pages show no history. Nothing is stored.",
+                NotGranted("The app works fully, and the trend pages show no history. Nothing new is stored.", storedDataExists),
                 "You can switch it off and delete everything it stored in one action.",
                 "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names."),
             ConsentKinds.AgentNames => new ConsentText(
                 "Keep the names of agents, skills and plugins",
-                "The names of the agents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, stored exactly as written, "
+                "The names of the agents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored per session and day and exactly as written, "
                     + "including the names of your own custom agents and skills.",
                 "To show which agents, skills and plugins you use, instead of only how many.",
-                "It is kept " + where + " Your usage history is not sent anywhere and not shared.",
+                "It is kept " + where,
                 "The trend pages can name the agents, skills and plugins. A name you chose yourself is stored as written, so a name that holds a personal or customer name is stored too.",
-                "Only counts are stored, without names.",
+                NotGranted("Only counts are stored, without names. No new names are stored.", storedDataExists),
                 "You can switch it off and delete the names in one action.",
                 "Do not use personal names, customer names or health, religious or similar terms in the names of your own agents and skills."),
             _ => null,

@@ -156,15 +156,14 @@ internal sealed class SnapshotStore : ISnapshotStore
         LockedAsync(
             () =>
             {
-                // The deletes never depend on the access rule: a Clear that cannot re-apply it still deletes, and says so.
+                // Neither the watermark nor the deletes depend on the access rule: the watermark holds a time only, and an erase must
+                // not be refused because the rule cannot be re-applied. The Clear says so in its result.
                 var restricted = EnsureFolder();
-                if (restricted)
-                {
-                    // The later time always wins, so a repeated Clear never moves the watermark back.
-                    var existing = ReadFile<ClearedFile>(ClearedPath, out var stored);
-                    var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
-                    WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
-                }
+
+                // The later time always wins, so a repeated Clear never moves the watermark back. It is durable before the first delete.
+                var existing = ReadFile<ClearedFile>(ClearedPath, out var stored);
+                var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
+                WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
 
                 foreach (var file in fs.Directory.GetFiles(Folder))
                 {
@@ -180,7 +179,7 @@ internal sealed class SnapshotStore : ISnapshotStore
                     fs.Directory.Delete(directory, recursive: true);
                 }
 
-                return restricted ? SnapshotStoreResult.Written : SnapshotStoreResult.FolderNotRestricted;
+                return restricted ? SnapshotStoreResult.Written : SnapshotStoreResult.ClearedWithoutAccessRule;
             },
             cancellationToken,
             // Without a snapshots folder there is nothing to clear, and a Clear must not create the folder, the lock or cleared.json:

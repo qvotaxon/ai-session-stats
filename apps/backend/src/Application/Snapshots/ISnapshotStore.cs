@@ -5,7 +5,11 @@ using System.Threading.Tasks;
 
 namespace SessionInsights.Application.Snapshots;
 
-/// <summary>What a write or a Clear of the store did. Anything other than <see cref="Written"/> wrote nothing and deleted nothing.</summary>
+/// <summary>
+/// What a write or a Clear of the store did. Any value other than <see cref="Written"/> from <c>UpsertAsync</c> wrote no row and
+/// deleted no row, month file or name file; it may still remove leftover temp files or drop a stale <c>writing</c>-phase marker
+/// before it stops. <see cref="ClearedWithoutAccessRule"/> is the one value that comes with deletes.
+/// </summary>
 public enum SnapshotStoreResult
 {
     Written,
@@ -35,6 +39,12 @@ public enum SnapshotStoreResult
 
     /// <summary>A slice of the batch has no <see cref="ContributionRecord.FileKey"/>, so its stale copies could never be replaced.</summary>
     SliceWithoutFileKey,
+
+    /// <summary>
+    /// Only from <c>ClearAsync</c>: the access rule of <c>snapshots/</c> could not be re-applied, and the Clear was done anyway (the
+    /// watermark written, everything else deleted), because an erase must not depend on the rule.
+    /// </summary>
+    ClearedWithoutAccessRule,
 }
 
 /// <summary>What the consent layer knows about the record of <c>usage-history</c> at a grant (ADR-0008, "The salt").</summary>

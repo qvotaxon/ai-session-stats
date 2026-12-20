@@ -696,13 +696,22 @@ public sealed class SnapshotStoreTests
     public async Task Clear_FolderCannotBeRestrictedAgain_StillDeletes()
     {
         await ReadyAsync();
+        await fx.Store.ClearAsync(Built.AddHours(-1), CancellationToken.None);
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+        var beforeClear = fx.Slice("b", Day(12, 20));
         fx.Fake.Succeeds = false;
         fx.NewStore();
 
-        (await fx.Store.ClearAsync(Built, CancellationToken.None)).ShouldBe(SnapshotStoreResult.FolderNotRestricted);
+        (await fx.Store.ClearAsync(Built, CancellationToken.None)).ShouldBe(SnapshotStoreResult.ClearedWithoutAccessRule);
 
-        fx.FilesUnderFolder().ShouldBe(["salt.json"]);
+        // Everything is deleted and the watermark is durable (the later time replaced the older one), whatever the access state.
+        fx.FilesUnderFolder().ShouldBe(["cleared.json", "salt.json"]);
+
+        // Once the rule works again, nothing built before the Clear comes back.
+        fx.Fake.Succeeds = true;
+        fx.NewStore();
+        (await fx.UpsertAsync([beforeClear], [], Built.AddMinutes(-1))).ShouldBe(SnapshotStoreResult.BatchBuiltBeforeClear);
+        fx.Stored("2026-12").ShouldBeEmpty();
     }
 
     [Fact]

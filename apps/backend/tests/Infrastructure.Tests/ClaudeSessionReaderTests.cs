@@ -439,6 +439,52 @@ public sealed class ClaudeSessionReaderTests
         session.Interruptions.ShouldBe(1);
     }
 
+    private static string DenialRow(int minute, string? uuid) =>
+        $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}",{{{(uuid is null ? "" : $"\"uuid\":\"{uuid}\",")}}}"permissionDecision":{"decision":"reject","source":"user_reject"},"message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true}]}}""";
+
+    private SessionFileGroup WriteWithSubagent(string id, string[] main, string[] subagent)
+    {
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}.jsonl", main);
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-1.jsonl", subagent);
+        return Reader().Discover().Single(g => g.SessionId == id);
+    }
+
+    [Fact]
+    public void Parse_DenialRowInMainAndSubagentFile_CountedOnce()
+    {
+        var group = WriteWithSubagent(
+            NewId(),
+            [User(0, "Add a login page"), Assistant(1, "m1", """{"type":"tool_use","id":"t1","name":"Bash"}"""), DenialRow(2, "row-1")],
+            [DenialRow(2, "row-1")]);
+
+        var session = Reader().Parse(group, Now)!;
+
+        session.Guards.ShouldBe([new SessionInsights.Domain.Sessions.GuardItem(SessionInsights.Domain.Sessions.GuardKind.PermissionDenial, "Bash", 1)]);
+        session.GuardTotal.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Parse_DenialRowsWithDifferentUuids_BothCounted()
+    {
+        var group = WriteWithSubagent(
+            NewId(),
+            [User(0, "Add a login page"), Assistant(1, "m1", """{"type":"tool_use","id":"t1","name":"Bash"}"""), DenialRow(2, "row-1")],
+            [DenialRow(3, "row-2")]);
+
+        Reader().Parse(group, Now)!.GuardTotal.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Parse_DenialRowsWithoutUuid_AreEachCounted()
+    {
+        var group = WriteWithSubagent(
+            NewId(),
+            [User(0, "Add a login page"), Assistant(1, "m1", """{"type":"tool_use","id":"t1","name":"Bash"}"""), DenialRow(2, null)],
+            [DenialRow(2, null)]);
+
+        Reader().Parse(group, Now)!.GuardTotal.ShouldBe(2, "a row with no uuid cannot be recognised, so it is never merged");
+    }
+
     [Fact]
     public void Parse_has_no_permission_denial_split()
     {

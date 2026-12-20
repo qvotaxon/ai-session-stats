@@ -244,7 +244,7 @@ These counts are produced by the Claude and Copilot session readers from the run
 ### Permission denials
 
 - **Meaning:** how many tool calls were refused when the CLI asked for permission.
-- **Claude:** a user row that carries a permission decision other than accept, or a tool denial kind, outside a report turn.
+- **Claude:** a user row that carries a permission decision other than accept, or a tool denial kind, outside a report turn. A row that occurs in more than one transcript file of the session (the same row uuid) counts once, on the first file in read order (the main transcript first, then the subagent transcripts by name); a row without a uuid counts each time.
 - **Copilot:** a tool call that finished with the error code `denied` or `rejected`, outside a report turn.
 - **Reading it:** the denial count is a guard count, not a rate. A denied or refused call is also a failed tool call when the CLI marks it unsuccessful, so it is part of Tool failures.
 - **Not a denial (Copilot):** an approval of any kind (a `permission.completed` result kind that starts with `approved`), and a request cancelled by a user abort: the open request is completed as `cancelled` and the tool call never finishes, so it has no error code.

@@ -133,6 +133,9 @@ internal sealed class ClaudeSessionReader(
         var toolUses = new Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)>(StringComparer.Ordinal);
         var seenResults = new HashSet<string>(StringComparer.Ordinal);
 
+        // Row uuids of the permission denials counted so far, in memory only: a row copied into a second file of the session counts once.
+        var seenDenialRows = new HashSet<string>(StringComparer.Ordinal);
+
         string? cwd = null, aiTitle = null, customTitle = null, recap = null, firstHuman = null, firstTitleSource = null, lastHuman = null, lastHumanEntrypoint = null;
         DateTimeOffset? recapAt = null;
         long apiDuration = 0;
@@ -179,7 +182,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, reportTurns, inReportTurn, collector, row, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
+                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, seenDenialRows, skillPrompts, reportTurns, inReportTurn, collector, row, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
                             break;
 
                         case "assistant":
@@ -421,6 +424,7 @@ internal sealed class ClaudeSessionReader(
         SessionAccumulator acc,
         Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> toolUses,
         HashSet<string> seenResults,
+        HashSet<string> seenDenialRows,
         List<SkillPrompt> skillPrompts,
         ReportTurns reportTurns,
         bool inReportTurn,
@@ -473,7 +477,9 @@ internal sealed class ClaudeSessionReader(
         }
 
         var decision = root.Get("permissionDecision").Str("decision");
-        if (!(toolInReportTurn ?? inReportTurn) && ((decision is not null && !decision.Equals("accept", StringComparison.OrdinalIgnoreCase)) || root.Get("toolDenialKind") is not null))
+        if (!(toolInReportTurn ?? inReportTurn)
+            && ((decision is not null && !decision.Equals("accept", StringComparison.OrdinalIgnoreCase)) || root.Get("toolDenialKind") is not null)
+            && (root.Str("uuid") is not { } rowId || seenDenialRows.Add(rowId)))
         {
             acc.Guard(GuardKind.PermissionDenial, toolNameForDenial ?? "unknown", at);
             collector?.PermissionDenial(row, isMainFile);

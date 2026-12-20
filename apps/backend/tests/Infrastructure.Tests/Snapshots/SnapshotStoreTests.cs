@@ -556,6 +556,90 @@ public sealed class SnapshotStoreTests
     }
 
     [Fact]
+    public async Task Upsert_HistoryWithdrawalQueuedBeforeIt_NothingRecreated()
+    {
+        await ReadyAsync();
+        var second = fx.Slice("b", Day(12, 21));
+        Task? delete = null;
+        Task<SnapshotStoreResult>? queued = null;
+        fx.Hooked!.BeforeMove = (_, _) =>
+        {
+            if (queued is not null)
+            {
+                return;
+            }
+
+            // While the first write holds the store: a withdrawal arrives, then a write that was already past its consent check.
+            delete = fx.Store.DeleteHistoryAsync(CancellationToken.None);
+            queued = fx.UpsertAsync(second);
+            fx.Gate.Given.Clear();
+        };
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+
+        await delete!;
+        (await queued!).ShouldBe(SnapshotStoreResult.NoConsent);
+
+        fx.Fs.Directory.Exists(fx.Folder).ShouldBeFalse();
+        fx.Fs.File.Exists(fx.LockPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Upsert_NamesWithdrawalQueuedBeforeIt_NoNameFileWritten()
+    {
+        await ReadyAsync();
+        fx.Gate.Given.Add(ConsentKinds.AgentNames);
+        var second = fx.Slice("b", Day(12, 21));
+        Task? delete = null;
+        Task<SnapshotStoreResult>? queued = null;
+        fx.Hooked!.BeforeMove = (_, _) =>
+        {
+            if (queued is not null)
+            {
+                return;
+            }
+
+            delete = fx.Store.DeleteNamesAsync(CancellationToken.None);
+            queued = fx.UpsertAsync([second], [new NameRecord(second.ContributionId, NameKinds.Skill, "review", 1)]);
+            fx.Gate.Given.Remove(ConsentKinds.AgentNames);
+        };
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+
+        await delete!;
+        (await queued!).ShouldBe(SnapshotStoreResult.Written);
+
+        fx.Fs.Directory.Exists(fx.NamesFolder).ShouldBeFalse();
+        fx.Stored("2026-12").Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task DeleteNames_QueuedBehindHistoryWithdrawal_RecreatesNothing()
+    {
+        await ReadyAsync();
+        fx.Gate.Given.Add(ConsentKinds.AgentNames);
+        var slice = fx.Slice("a", Day(12, 20));
+        Task? names = null;
+        Task? delete = null;
+        fx.Hooked!.BeforeMove = (source, _) =>
+        {
+            // The names folder exists once the first name file is being written.
+            if (delete is not null || !source.StartsWith(fx.NamesFolder, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            delete = fx.Store.DeleteHistoryAsync(CancellationToken.None);
+            names = fx.Store.DeleteNamesAsync(CancellationToken.None);
+        };
+        await fx.UpsertAsync([slice], [new NameRecord(slice.ContributionId, NameKinds.Skill, "review", 1)]);
+
+        await delete!;
+        await names!;
+
+        fx.Fs.Directory.Exists(fx.Folder).ShouldBeFalse();
+        fx.Fs.File.Exists(fx.LockPath).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Store_BatchBuiltBeforeClear_NotWrittenAfterClear()
     {
         await ReadyAsync();

@@ -89,19 +89,20 @@ internal sealed class SnapshotStore : ISnapshotStore
         DateTimeOffset builtAt,
         CancellationToken cancellationToken)
     {
+        // The fast path: a user who never gave consent costs no lock and no file.
         if (!consent.IsGiven(ConsentKinds.UsageHistory))
         {
             return SnapshotStoreResult.NoConsent;
         }
 
-        // A salt can only exist inside the folder, so without it there is nothing to write and nothing to create.
-        if (!fs.Directory.Exists(Folder))
-        {
-            return SnapshotStoreResult.SaltMissing;
-        }
-
-        var writeNames = consent.IsGiven(ConsentKinds.AgentNames);
-        return await LockedAsync(() => Upsert(contributions, names, builtAt, writeNames), cancellationToken).ConfigureAwait(false);
+        // The state is read again inside the store's gate, before the lock file is touched: a withdrawal that was queued before this
+        // write has deleted the folder and the lock, and this write must not bring either back.
+        return await LockedAsync(
+            () => Upsert(contributions, names, builtAt, consent.IsGiven(ConsentKinds.AgentNames)),
+            cancellationToken,
+            guard: () => !consent.IsGiven(ConsentKinds.UsageHistory)
+                ? SnapshotStoreResult.NoConsent
+                : fs.Directory.Exists(Folder) ? null : SnapshotStoreResult.SaltMissing).ConfigureAwait(false);
     }
 
     public async Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken)
@@ -183,25 +184,15 @@ internal sealed class SnapshotStore : ISnapshotStore
             },
             cancellationToken);
 
-    public async Task DeleteNamesAsync(CancellationToken cancellationToken)
-    {
-        if (!fs.Directory.Exists(NamesFolder))
-        {
-            return;
-        }
-
+    public async Task DeleteNamesAsync(CancellationToken cancellationToken) =>
         await LockedAsync(
             () =>
             {
-                if (fs.Directory.Exists(NamesFolder))
-                {
-                    fs.Directory.Delete(NamesFolder, recursive: true);
-                }
-
+                fs.Directory.Delete(NamesFolder, recursive: true);
                 return true;
             },
-            cancellationToken).ConfigureAwait(false);
-    }
+            cancellationToken,
+            guard: () => fs.Directory.Exists(NamesFolder) ? null : true).ConfigureAwait(false);
 
     public async Task DeleteHistoryAsync(CancellationToken cancellationToken)
     {
@@ -607,11 +598,21 @@ internal sealed class SnapshotStore : ISnapshotStore
         return false;
     }
 
-    private async Task<T> LockedAsync<T>(Func<T> action, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs <paramref name="action"/> under the in-process gate and the file lock. <paramref name="guard"/> runs under the gate before
+    /// the lock file is opened; a non-null result ends the call there, so a call that no longer applies creates nothing.
+    /// </summary>
+    private async Task<T> LockedAsync<T>(Func<T> action, CancellationToken cancellationToken, Func<T?>? guard = null)
+        where T : struct
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (guard?.Invoke() is { } stopped)
+            {
+                return stopped;
+            }
+
             using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
             return action();
         }

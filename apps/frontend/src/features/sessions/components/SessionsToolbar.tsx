@@ -1,8 +1,8 @@
-import { Check, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 import { PAGE_SIZES, type SessionsSearch } from "../searchParams";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -23,24 +23,6 @@ interface SessionsToolbarProps {
   /** Shown at the right end of the row. */
   children?: ReactNode;
 }
-
-/** A filter chip (docs/design-system/components.md): 24 px pill, a check and the brand tint when selected. */
-const Chip = ({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) => (
-  <button
-    type="button"
-    aria-pressed={selected}
-    onClick={onClick}
-    className={cn(
-      "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-      selected
-        ? "border-brand bg-brand-soft font-medium text-brand-on-soft"
-        : "border-border text-muted-foreground hover:bg-hover hover:text-foreground",
-    )}
-  >
-    {selected && <Check className="size-3" aria-hidden />}
-    {children}
-  </button>
-);
 
 export const SessionsToolbar = ({
   search,
@@ -119,13 +101,7 @@ export const SessionsToolbar = ({
           className="pl-8"
         />
       </div>
-      <div role="group" aria-label="Filter by source" className="flex items-center gap-1.5">
-        {SOURCES.map((option) => (
-          <Chip key={option.value} selected={source === option.value} onClick={() => onSourceChange(option.value)}>
-            {option.label}
-          </Chip>
-        ))}
-      </div>
+      <SegmentedControl aria-label="Filter by source" value={source} onValueChange={onSourceChange} options={SOURCES} />
       <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
         <SelectTrigger className="w-28" aria-label="Rows per page">
           <SelectValue />

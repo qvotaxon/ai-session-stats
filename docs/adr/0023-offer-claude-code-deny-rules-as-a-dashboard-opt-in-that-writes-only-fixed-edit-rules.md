@@ -90,11 +90,11 @@ Follow-ups:
 
 ## Amendment 2026-12-20: the real uninstall with a failing removal was run (#530)
 
-- This answers the two TODO lines that say a real uninstall with a failing removal was not run (one in Consequences, one in the amendment of 2026-12-12). They stay as written.
-- The owner ran the real uninstall with the removal of the deny rules forced to fail, in interactive mode and silent mode (`/VERYSILENT /SUPPRESSMSGBOXES`), on a real per-user install.
+- This answers two TODO lines. The one in Consequences asks to confirm the recorded uninstall command of an older Setup by running an uninstall of an install made by a real older Setup. The one in the amendment of 2026-12-12 says that a real uninstall with a failing removal was not run. The spike ran the released Setups of v1.10.0 and v1.11.0 over an existing install and then uninstalled it, which answers both. The TODO lines themselves stay as written.
+- The owner ran the real uninstall with the removal of the deny rules forced to fail, in interactive mode and silent mode (`/VERYSILENT /SUPPRESSMSGBOXES`), on a real per-user install. The facts in the next five lines were measured on that install.
 - `uninstall-task.ps1` ran once per uninstall, in both modes.
 - The warning appeared once in both modes, including with `/SUPPRESSMSGBOXES`.
 - The uninstaller did not wait for the warning. It ended with a success message that does not mention the failed removal.
 - The warning was visible with `runhidden`: it appeared on top of other windows, and in the interactive mode before the progress bar.
 - The deny rules stayed in place when the removal failed.
-- The order in one uninstall was `usUninstall`, then the `[UninstallRun]` entries, then the file deletion.
+- The order of the uninstall events was `usUninstall`, then the `[UninstallRun]` entries, then the file deletion, `usPostUninstall` and `usDone`. A detached child kept running 5 seconds after `usDone`. This order was measured with a separate throwaway Setup with its own AppId (NQ8), not on the real per-user install.

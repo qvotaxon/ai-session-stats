@@ -14,6 +14,8 @@ namespace SessionInsights.Infrastructure.Tests.Snapshots;
 /// <summary>The session-hold contract of ADR-0008 (amendment of #580): hold reasons, the journal, recovery and the readers.</summary>
 public sealed class SnapshotStoreSessionTests
 {
+    private static readonly ContributionIdBuilder Ids = new();
+
     private readonly StoreFixture fx = new();
 
     private async Task ReadyAsync(bool names = false)
@@ -83,8 +85,8 @@ public sealed class SnapshotStoreSessionTests
 
         var index = fx.Fs.File.ReadAllText(fx.IndexPath);
 
-        index.ShouldContain(ContributionId.FileGroupKey("claude", "s1", ContributionId.FileKey("a")));
-        index.ShouldContain(ContributionId.FileGroupKey("claude", "s1", ContributionId.FileKey("empty")));
+        index.ShouldContain(Ids.FileGroupKey("claude", "s1", Ids.FileKey("a")));
+        index.ShouldContain(Ids.FileGroupKey("claude", "s1", Ids.FileKey("empty")));
     }
 
     [Fact]
@@ -93,8 +95,8 @@ public sealed class SnapshotStoreSessionTests
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20)), fx.Total(SessionTotalKinds.PremiumRequests, Day(12, 20), 3));
 
-        fx.Fs.File.ReadAllText(fx.IndexPath).ShouldContain(ContributionId.SessionKey("claude", "s1"));
-        fx.Fs.File.ReadAllText(fx.IndexPath).ShouldContain(ContributionId.SessionKey("copilot", "s1"));
+        fx.Fs.File.ReadAllText(fx.IndexPath).ShouldContain(Ids.SessionKey("claude", "s1"));
+        fx.Fs.File.ReadAllText(fx.IndexPath).ShouldContain(Ids.SessionKey("copilot", "s1"));
     }
 
     [Fact]

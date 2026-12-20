@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace SessionInsights.Application.Snapshots;
 
 /// <summary>One transcript file that a read opened, and how completely it was read (ADR-0008, amendment of #580).</summary>
-/// <param name="FileKey">The file key of the slices of this file (<see cref="ContributionId.FileKey"/>); the same text as <see cref="ContributionRecord.FileKey"/>.</param>
+/// <param name="FileKey">The file key of the slices of this file (<see cref="IContributionIdBuilder.FileKey"/>); the same text as <see cref="ContributionRecord.FileKey"/>.</param>
 /// <param name="ReadKind">Whether the file was read completely.</param>
 public sealed record FileRead(string FileKey, ReadKind ReadKind);
 

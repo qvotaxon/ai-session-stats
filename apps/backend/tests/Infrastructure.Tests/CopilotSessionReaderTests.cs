@@ -16,7 +16,7 @@ public sealed class CopilotSessionReaderTests
 {
     private readonly MockFileSystem fs = new();
 
-    private CopilotSessionReader Reader() => new(fs, Options(), NullLogger<CopilotSessionReader>.Instance, TimeProvider.System);
+    private CopilotSessionReader Reader() => new(fs, Options(), NullLogger<CopilotSessionReader>.Instance, TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
     private SessionFileGroup Write(string id, params string[] lines)
     {

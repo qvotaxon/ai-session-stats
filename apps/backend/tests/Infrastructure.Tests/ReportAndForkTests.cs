@@ -29,7 +29,7 @@ public sealed class ForkExclusionTests
     private ExcludedSessionsStore Store() => new(fs, Options(), NullLogger<ExcludedSessionsStore>.Instance);
 
     private SessionIndex Index(IExcludedSessions excluded, IReportActivity activity, ISkillAnalysisActivity? skillAnalysis = null) => new(
-        [new ClaudeSessionReader(fs, Options(), NullLogger<ClaudeSessionReader>.Instance)],
+        [new ClaudeSessionReader(fs, Options(), NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder())],
         excluded,
         activity,
         skillAnalysis ?? Substitute.For<ISkillAnalysisActivity>(),
@@ -120,8 +120,8 @@ public sealed class ForkExclusionTests
         var analysis = new SkillAnalysisActivity();
         var index = new SessionIndex(
             [
-                new ClaudeSessionReader(fs, options, NullLogger<ClaudeSessionReader>.Instance),
-                new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System),
+                new ClaudeSessionReader(fs, options, NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder()),
+                new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder()),
             ],
             Substitute.For<IExcludedSessions>(),
             Substitute.For<IReportActivity>(),
@@ -161,7 +161,7 @@ public sealed class ForkExclusionTests
         var kept = NewId();
         WriteCopilotSession(options, kept, folder + "-other");
         var index = new SessionIndex(
-            [new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System)],
+            [new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder())],
             Substitute.For<IExcludedSessions>(),
             Substitute.For<IReportActivity>(),
             Substitute.For<ISkillAnalysisActivity>(),

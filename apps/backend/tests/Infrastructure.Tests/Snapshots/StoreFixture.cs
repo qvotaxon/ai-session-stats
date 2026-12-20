@@ -93,6 +93,8 @@ internal sealed class HookedFileSystem(MockFileSystem inner, IFile file) : IFile
 /// <summary>A store over a mock file system (or a real one), a consent switch and the row builders of the tests.</summary>
 internal sealed class StoreFixture
 {
+    private static readonly ContributionIdBuilder Ids = new();
+
     public static readonly DateTimeOffset Built = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
 
     private ProjectHasher? hasher;
@@ -146,7 +148,7 @@ internal sealed class StoreFixture
     public ProjectHasher Hasher => hasher ?? throw new InvalidOperationException("Call GrantAsync first.");
 
     public SnapshotStore NewStore() =>
-        Store = new SnapshotStore(Fs, Options.Create(new SessionInsightsOptions { DataRoot = Root }), Gate, Access, Logger);
+        Store = new SnapshotStore(Fs, Options.Create(new SessionInsightsOptions { DataRoot = Root }), Gate, Access, Ids, Logger);
 
     public async Task GrantAsync()
     {
@@ -173,7 +175,7 @@ internal sealed class StoreFixture
 
     /// <summary>One session read, listing the given files (null is the main file), all read the same way.</summary>
     public static SessionRead Read(string session, ReadKind kind, bool continuationOnly, params string?[] files) =>
-        new("claude", session, continuationOnly, [.. files.Select(f => new FileRead(ContributionId.FileKey(f), kind))]);
+        new("claude", session, continuationOnly, [.. files.Select(f => new FileRead(Ids.FileKey(f), kind))]);
 
     public static List<SessionRead> SessionsOf(IReadOnlyList<ContributionRecord> rows) =>
         [
@@ -193,10 +195,10 @@ internal sealed class StoreFixture
 
     public ContributionRecord Slice(string? file, DateOnly day, string? model = "m1", long tokens = 10, ReadKind read = ReadKind.Complete, string session = "s1")
     {
-        var fileKey = ContributionId.FileKey(file);
+        var fileKey = Ids.FileKey(file);
         return new ContributionRecord
         {
-            ContributionId = ContributionId.ForSlice("claude", session, fileKey, day, model),
+            ContributionId = Ids.ForSlice("claude", session, fileKey, day, model),
             Source = "claude",
             SessionId = session,
             Day = day,
@@ -212,7 +214,7 @@ internal sealed class StoreFixture
 
     public ContributionRecord Total(string kind, DateOnly day, long requests, ReadKind read = ReadKind.Complete) => new()
     {
-        ContributionId = ContributionId.ForSessionTotal("copilot", "s1", kind),
+        ContributionId = Ids.ForSessionTotal("copilot", "s1", kind),
         Source = "copilot",
         SessionId = "s1",
         Day = day,

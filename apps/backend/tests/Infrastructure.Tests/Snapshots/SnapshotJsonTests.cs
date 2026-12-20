@@ -9,11 +9,13 @@ namespace SessionInsights.Infrastructure.Tests.Snapshots;
 
 public sealed class SnapshotJsonTests
 {
+    private static readonly ContributionIdBuilder Ids = new();
+
     private static ContributionRecord Row(string? sessionTotalKind, string? model = null) => new()
     {
         ContributionId = sessionTotalKind is null
-            ? ContributionId.ForSlice("claude", "s1", ContributionId.MainFileKey, new DateOnly(2026, 12, 20), model)
-            : ContributionId.ForSessionTotal("copilot", "s1", sessionTotalKind),
+            ? Ids.ForSlice("claude", "s1", ContributionId.MainFileKey, new DateOnly(2026, 12, 20), model)
+            : Ids.ForSessionTotal("copilot", "s1", sessionTotalKind),
         Source = sessionTotalKind is null ? "claude" : "copilot",
         SessionId = "s1",
         Day = new DateOnly(2026, 12, 20),
@@ -61,7 +63,7 @@ public sealed class SnapshotJsonTests
         back!.IsSessionTotal.ShouldBeTrue();
         back.SessionTotalKind.ShouldBe(kind);
         // The kind is the text that went into the contributionId, so the id can be checked against it.
-        ContributionId.ForSessionTotal(back.Source, back.SessionId, back.SessionTotalKind!).ShouldBe(back.ContributionId);
+        Ids.ForSessionTotal(back.Source, back.SessionId, back.SessionTotalKind!).ShouldBe(back.ContributionId);
     }
 
     [Fact]

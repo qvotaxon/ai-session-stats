@@ -131,35 +131,61 @@ internal static class HarnessEvidence
                 Version(data.Str("pluginVersion")) is null ? "unknown" : "invocation", Version(cliVersion))
             : null;
 
-    public static IReadOnlyList<HarnessActivity> Attribute(
-        IReadOnlyList<HarnessObservation> observations,
-        IReadOnlyList<(DateTimeOffset? At, DateTimeOffset? StartedAt, bool Tool, bool Failed, bool Eligible)> events)
+    /// <summary>
+    /// The version windows of ADR-0026: an activation opens a window that runs to the next one. One rule for every counted
+    /// event, so the activity groups and the harness fields of a slice (ADR-0008) cannot disagree.
+    /// </summary>
+    public sealed class Windows
     {
-        var activations = observations.Where(o => o.Kind == "activation").ToArray();
-        var boundaries = activations.Where(o => o.At is not null).GroupBy(o => o.At!.Value).OrderBy(g => g.Key)
-            .Select(g =>
-            {
-                var candidates = g.Select(o => (o.Version, o.CliVersion)).Distinct().ToArray();
-                return (At: g.Key, Version: candidates.Length == 1 ? candidates[0].Version : null,
-                    CliVersion: candidates.Length == 1 ? candidates[0].CliVersion : null);
-            }).ToArray();
-        var groups = new Dictionary<(string? Version, string? CliVersion), (int Tools, int FailedTools, int Hooks, int FailedHooks)>();
-        var hasUntimedActivation = activations.Any(o => o.At is null);
-        var boundaryTimes = boundaries.Select(b => b.At).ToHashSet();
-        var index = -1;
-        foreach (var e in events.OrderBy(e => e.At))
+        private readonly (DateTimeOffset At, string? Version, string? CliVersion)[] boundaries;
+        private readonly HashSet<DateTimeOffset> boundaryTimes;
+        private readonly bool hasUntimedActivation;
+
+        public Windows(IReadOnlyList<HarnessObservation> observations)
         {
-            while (index + 1 < boundaries.Length && e.At is { } time && boundaries[index + 1].At < time)
+            var activations = observations.Where(o => o.Kind == "activation").ToArray();
+            boundaries = [.. activations.Where(o => o.At is not null).GroupBy(o => o.At!.Value).OrderBy(g => g.Key)
+                .Select(g =>
+                {
+                    var candidates = g.Select(o => (o.Version, o.CliVersion)).Distinct().ToArray();
+                    return (At: g.Key, Version: candidates.Length == 1 ? candidates[0].Version : null,
+                        CliVersion: candidates.Length == 1 ? candidates[0].CliVersion : null);
+                })];
+            hasUntimedActivation = activations.Any(o => o.At is null);
+            boundaryTimes = [.. boundaries.Select(b => b.At)];
+        }
+
+        /// <summary>The version window that holds an event, or null values when the event is outside every window.</summary>
+        public (string? Version, string? CliVersion) Of(DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible)
+        {
+            if (at is not { } time)
+            {
+                return (null, null);
+            }
+
+            var index = -1;
+            while (index + 1 < boundaries.Length && boundaries[index + 1].At < time)
             {
                 index++;
             }
 
             // Same-timestamp events and subagents cannot reliably be assigned to a main-session activation.
-            var known = e.Eligible && e.At is not null && index >= 0
-                && !hasUntimedActivation && e.StartedAt > boundaries[index].At
-                && e.StartedAt <= e.At && !boundaryTimes.Contains(e.At.Value);
-            var version = known ? boundaries[index].Version : null;
-            var key = (version, version is null ? null : boundaries[index].CliVersion);
+            var known = eligible && index >= 0
+                && !hasUntimedActivation && startedAt > boundaries[index].At
+                && startedAt <= at && !boundaryTimes.Contains(time);
+            return known && boundaries[index].Version is { } version ? (version, boundaries[index].CliVersion) : (null, null);
+        }
+    }
+
+    public static IReadOnlyList<HarnessActivity> Attribute(
+        IReadOnlyList<HarnessObservation> observations,
+        IReadOnlyList<(DateTimeOffset? At, DateTimeOffset? StartedAt, bool Tool, bool Failed, bool Eligible)> events)
+    {
+        var windows = new Windows(observations);
+        var groups = new Dictionary<(string? Version, string? CliVersion), (int Tools, int FailedTools, int Hooks, int FailedHooks)>();
+        foreach (var e in events.OrderBy(e => e.At))
+        {
+            var key = windows.Of(e.At, e.StartedAt, e.Eligible);
             var current = groups.GetValueOrDefault(key);
             groups[key] = (current.Tools + (e.Tool ? 1 : 0), current.FailedTools + (e.Tool && e.Failed ? 1 : 0),
                 current.Hooks + (e.Tool ? 0 : 1), current.FailedHooks + (!e.Tool && e.Failed ? 1 : 0));

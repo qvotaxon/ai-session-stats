@@ -39,6 +39,7 @@ internal sealed class ClaudeSessionReader(
         }
 
         var byId = new Dictionary<string, SessionFileGroup>(StringComparer.OrdinalIgnoreCase);
+        var folderCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var projectDir in fs.Directory.EnumerateDirectories(root))
         {
             foreach (var file in fs.Directory.EnumerateFiles(projectDir, "*.jsonl"))
@@ -56,6 +57,7 @@ internal sealed class ClaudeSessionReader(
                     files.AddRange(fs.Directory.EnumerateFiles(subagents, "agent-*.jsonl").OrderBy(f => f, StringComparer.Ordinal));
                 }
 
+                folderCount[id] = folderCount.GetValueOrDefault(id) + 1;
                 var group = new SessionFileGroup(id, SessionFileGroup.SignatureOf(fs, files), files);
                 if (!byId.TryGetValue(id, out var existing) || fs.FileInfo.New(existing.Files[0]).Length < fs.FileInfo.New(file).Length)
                 {
@@ -64,7 +66,7 @@ internal sealed class ClaudeSessionReader(
             }
         }
 
-        return [.. byId.Values];
+        return [.. byId.Values.Select(g => g with { FolderCount = folderCount[g.SessionId] })];
     }
 
     public Session? Parse(SessionFileGroup group, DateTimeOffset now) =>
@@ -74,10 +76,7 @@ internal sealed class ClaudeSessionReader(
     {
         try
         {
-            // Extraction of the rows is #547; until then a requested list is empty, never filled with a guess.
-            return ParseCore(group, now) is { } session
-                ? new ParseResult(session, options.Contributions ? [] : null, options.Names ? [] : null)
-                : null;
+            return ParseCore(group, now, options);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -86,8 +85,48 @@ internal sealed class ClaudeSessionReader(
         }
     }
 
-    private Session? ParseCore(SessionFileGroup group, DateTimeOffset now)
+    /// <summary>
+    /// The files of a session in the one order every figure uses (ADR-0008, amendment of #580): the main transcript first, then
+    /// the others by ordinal order of their names relative to the session folder, whatever the order of the list. The main
+    /// transcript is the file named after the session; a list that has none keeps its first file as the main one.
+    /// </summary>
+    internal static IReadOnlyList<(string Path, string? Relative, bool IsMain)> ReadOrder(SessionFileGroup group)
     {
+        var all = group.Files.Select(f => (Path: f, Relative: RelativeName(group.SessionId, f))).ToList();
+        var main = all.FindIndex(f => f.Relative is null);
+        if (main < 0)
+        {
+            main = 0;
+        }
+
+        var mainFile = all[main];
+        var others = all.Where((_, i) => i != main).OrderBy(f => f.Relative ?? f.Path, StringComparer.Ordinal);
+        return [(mainFile.Path, null, true), .. others.Select(f => (f.Path, f.Relative ?? f.Path, false))];
+    }
+
+    // The name of a file relative to the session's folder (<sessionId>/), with / as separator; null for the main transcript, which
+    // is not inside that folder. A file outside such a folder that is not the main transcript keeps its own name.
+    private static string? RelativeName(string sessionId, string path)
+    {
+        var parts = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = parts.Length - 2; i >= 0; i--)
+        {
+            if (string.Equals(parts[i], sessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Join('/', parts[(i + 1)..]);
+            }
+        }
+
+        return parts.Length > 0 && string.Equals(parts[^1], sessionId + ".jsonl", StringComparison.OrdinalIgnoreCase) ? null : parts.LastOrDefault() ?? path;
+    }
+
+    private ParseResult? ParseCore(SessionFileGroup group, DateTimeOffset now, ParseOptions parse)
+    {
+        var collector = parse.Contributions || parse.Names
+            ? new ClaudeContributions(group.SessionId, parse.Contributions, parse.Names, clock, ids, parse.NotBefore)
+            : null;
+        var malformedLine = false;
+        var order = ReadOrder(group);
         var acc = new SessionAccumulator();
         var skillPrompts = new List<SkillPrompt>();
         var messages = new Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)>(StringComparer.Ordinal);
@@ -102,23 +141,26 @@ internal sealed class ClaudeSessionReader(
         var reportSubagentFiles = 0;
         var sessionStart = new HarnessEvidence.SessionStartRun(options.Value.HarnessPluginName);
 
-        for (var i = 0; i < group.Files.Count; i++)
+        for (var i = 0; i < order.Count; i++)
         {
-            var isMainFile = i == 0;
+            var isMainFile = order[i].IsMain;
+            var fileIndex = collector?.AddFile(isMainFile, order[i].Relative) ?? i;
             DateTimeOffset? firstAt = null, fileLastAt = null;
-            using var stream = fs.File.OpenRead(group.Files[i]);
-            foreach (var doc in JsonLines.Read(stream, WantsLine))
+            using var stream = fs.File.OpenRead(order[i].Path);
+            foreach (var doc in JsonLines.Read(stream, WantsLine, () => malformedLine = true))
             {
                 using (doc)
                 {
                     JsonElement? root = doc.RootElement;
                     var at = root.Time("timestamp");
                     acc.Seen(at);
+                    collector?.Seen(fileIndex, at);
                     firstAt ??= at;
 
                     // A row without a timestamp takes the time of the row before it in the same file.
                     var rowAt = at ?? fileLastAt;
                     fileLastAt = rowAt;
+                    var row = new ClaudeRow(fileIndex, at, rowAt);
                     var inReportTurn = reportTurns.Contains(isMainFile, rowAt);
 
                     // Any row other than a SessionStart attachment ends the run of rows that make up one session start.
@@ -137,7 +179,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, reportTurns, inReportTurn, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
+                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, skillPrompts, reportTurns, inReportTurn, collector, row, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
                             break;
 
                         case "assistant":
@@ -146,7 +188,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleAssistant(root, at, isMainFile, inReportTurn, acc, messages, toolUses);
+                            HandleAssistant(root, at, isMainFile, inReportTurn, acc, messages, toolUses, collector, row);
                             break;
 
                         case "attachment" when inReportTurn:
@@ -160,7 +202,7 @@ internal sealed class ClaudeSessionReader(
                                 acc.HarnessObservations.Add(observation);
                             }
 
-                            HandleAttachment(attachment, at, acc, isMainFile);
+                            HandleAttachment(attachment, at, acc, isMainFile, collector, row);
                             break;
 
                         case "system" when root.Str("subtype") == "stop_hook_summary":
@@ -227,6 +269,7 @@ internal sealed class ClaudeSessionReader(
 
         // A subagent transcript that started inside a report turn is left out, and so is the "unknown" subagent it would add.
         var subagentFiles = group.Files.Count - 1 - reportSubagentFiles;
+        var paddedSubagents = Math.Max(0, subagentFiles - acc.SubagentCount);
         for (var extra = acc.SubagentCount; extra < subagentFiles; extra++)
         {
             acc.Subagent("unknown");
@@ -250,7 +293,7 @@ internal sealed class ClaudeSessionReader(
             || (string.Equals(lastHuman, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase)
                 && lastHumanEntrypoint?.StartsWith("sdk", StringComparison.OrdinalIgnoreCase) == true);
 
-        return new Session
+        var session = new Session
         {
             Id = group.SessionId,
             Source = SessionSource.Claude,
@@ -296,6 +339,12 @@ internal sealed class ClaudeSessionReader(
             ],
             LooksLikeReportFork = isFork,
         };
+
+        // One value per session, as the live active-session check: a malformed line in any file, or any file written lately.
+        var readKind = malformedLine || isActive ? ReadKind.Incomplete : ReadKind.Complete;
+        return collector is null
+            ? new ParseResult(session, null, null)
+            : collector.Build(session, readKind, acc.HarnessObservations, paddedSubagents);
     }
 
     // The two fixed texts Claude Code writes as a user row when the user interrupts, matched exactly.
@@ -375,6 +424,8 @@ internal sealed class ClaudeSessionReader(
         List<SkillPrompt> skillPrompts,
         ReportTurns reportTurns,
         bool inReportTurn,
+        ClaudeContributions? collector,
+        ClaudeRow row,
         ref string? firstHuman,
         ref string? firstTitleSource,
         ref string? lastHuman,
@@ -403,6 +454,7 @@ internal sealed class ClaudeSessionReader(
                 hasToolResult = true;
                 if (!seenResults.Add(id))
                 {
+                    collector?.ToolResultAgain(row, id);
                     continue;
                 }
 
@@ -415,6 +467,7 @@ internal sealed class ClaudeSessionReader(
                 if (!callInReportTurn)
                 {
                     acc.Tool(name, b.Bool("is_error") != true, duration, at, isMainFile, use.At);
+                    collector?.ToolResult(row, id, b.Bool("is_error") == true, use.At, isMainFile);
                 }
             }
         }
@@ -423,6 +476,7 @@ internal sealed class ClaudeSessionReader(
         if (!(toolInReportTurn ?? inReportTurn) && ((decision is not null && !decision.Equals("accept", StringComparison.OrdinalIgnoreCase)) || root.Get("toolDenialKind") is not null))
         {
             acc.Guard(GuardKind.PermissionDenial, toolNameForDenial ?? "unknown", at);
+            collector?.PermissionDenial(row, isMainFile);
         }
 
         if (!isMainFile || hasToolResult || root.Bool("isMeta") == true || root.Get("sourceToolUseID") is not null)
@@ -490,6 +544,7 @@ internal sealed class ClaudeSessionReader(
         {
             reportTurns.Close(at);
             humanTurns++;
+            collector?.UserTurn(row, isMainFile);
             skillPrompts.Add(new SkillPrompt(text, at));
         }
     }
@@ -547,7 +602,9 @@ internal sealed class ClaudeSessionReader(
         bool inReportTurn,
         SessionAccumulator acc,
         Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)> messages,
-        Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> toolUses)
+        Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> toolUses,
+        ClaudeContributions? collector,
+        ClaudeRow row)
     {
         var message = root.Get("message");
         var model = message.Str("model");
@@ -566,6 +623,8 @@ internal sealed class ClaudeSessionReader(
             {
                 messages[id] = (model, tokens, at, isMainFile);
             }
+
+            collector?.Message(row, id, model, tokens, isMainFile);
         }
 
         if (message.Get("content") is not { ValueKind: JsonValueKind.Array } blocks)
@@ -580,6 +639,10 @@ internal sealed class ClaudeSessionReader(
             {
                 continue;
             }
+
+            var kind = name is "Agent" or "Task" ? NameKinds.Subagent : name == "Skill" ? NameKinds.Skill : null;
+            var invocationName = kind is null ? null : b.Get("input").Str(kind == NameKinds.Skill ? "skill" : "subagent_type") ?? "unknown";
+            collector?.ToolUse(row, toolId, model is null or "<synthetic>" ? null : model, inReportTurn, isMainFile, kind, invocationName);
 
             // The use is always registered, with the report turn flag of the row that made it, so its result is counted by that flag.
             if (!toolUses.TryAdd(toolId, (name, at, inReportTurn)) || inReportTurn)
@@ -598,7 +661,7 @@ internal sealed class ClaudeSessionReader(
         }
     }
 
-    private static void HandleAttachment(JsonElement? attachment, DateTimeOffset? at, SessionAccumulator acc, bool isMainFile)
+    private static void HandleAttachment(JsonElement? attachment, DateTimeOffset? at, SessionAccumulator acc, bool isMainFile, ClaudeContributions? collector, ClaudeRow row)
     {
         var type = attachment.Str("type");
         if (type is null || !type.StartsWith("hook_", StringComparison.Ordinal))
@@ -619,6 +682,7 @@ internal sealed class ClaudeSessionReader(
                 var exit = attachment.Get("exitCode") is { } e ? (e.ValueKind == JsonValueKind.String ? e.GetString() : e.ToString()) : "0";
                 var failed = exit is not null and not "0";
                 acc.Hook(hookEvent, failed, duration, at, isMainFile);
+                collector?.Hook(row, failed, isMainFile, SessionAccumulator.HookStartedAt(at, duration), hookEvent);
                 if (failed)
                 {
                     acc.Guard(GuardKind.HookFailure, name, at);
@@ -627,10 +691,12 @@ internal sealed class ClaudeSessionReader(
                 break;
             case "hook_blocking_error" or "hook_stopped_continuation":
                 acc.Hook(hookEvent, true, duration, at, isMainFile);
+                collector?.Hook(row, true, isMainFile, SessionAccumulator.HookStartedAt(at, duration), hookEvent);
                 acc.Guard(GuardKind.BlockedHook, name, at);
                 break;
             case "hook_non_blocking_error" or "hook_error_during_execution" or "hook_cancelled":
                 acc.Hook(hookEvent, true, duration, at, isMainFile);
+                collector?.Hook(row, true, isMainFile, SessionAccumulator.HookStartedAt(at, duration), hookEvent);
                 acc.Guard(GuardKind.HookFailure, name, at);
                 break;
         }

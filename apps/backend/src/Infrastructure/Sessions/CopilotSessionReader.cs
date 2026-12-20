@@ -99,7 +99,7 @@ internal sealed class CopilotSessionReader(
     private ParseResult ParseCore(SessionFileGroup group, DateTimeOffset now, ParseOptions parse)
     {
         var contributions = parse.Contributions || parse.Names
-            ? new CopilotContributions(group.SessionId, parse.Contributions, parse.Names, clock, ids)
+            ? new CopilotContributions(group.SessionId, parse.Contributions, parse.Names, clock, ids, parse.NotBefore)
             : null;
         var malformedLines = false;
         var eventsPath = group.Files[0];

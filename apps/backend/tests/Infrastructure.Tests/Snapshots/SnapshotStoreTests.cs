@@ -41,7 +41,7 @@ public sealed class SnapshotStoreTests
         var b = fx.Slice("b", Day(12, 20), tokens: 20);
         await fx.UpsertAsync(a, b);
 
-        await fx.UpsertAsync(fx.Slice("c", Day(12, 21), tokens: 15));
+        await fx.UpsertAsync(fx.Slice("c", Day(12, 21), tokens: 15, session: "s2"));
 
         var stored = fx.Stored("2026-12");
         stored.Count.ShouldBe(3);
@@ -125,9 +125,10 @@ public sealed class SnapshotStoreTests
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("f", Day(12, 10), tokens: 30));
 
+        // The amendment of #580 holds the session instead of writing the new day beside the stored one: nothing is written, nothing removed.
         await fx.UpsertAsync(fx.Slice("f", Day(12, 12), tokens: 30, read: ReadKind.Incomplete));
 
-        fx.Stored("2026-12").Select(r => r.Day).Order().ShouldBe([Day(12, 10), Day(12, 12)]);
+        fx.Stored("2026-12").Select(r => r.Day).ShouldBe([Day(12, 10)]);
     }
 
     [Fact]
@@ -149,7 +150,7 @@ public sealed class SnapshotStoreTests
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("f", Day(12, 10)));
 
-        await fx.UpsertAsync(fx.Slice("g", Day(12, 12)));
+        await fx.UpsertAsync(fx.Slice("g", Day(12, 12), session: "s2"));
 
         fx.Stored("2026-12").Count.ShouldBe(2);
     }
@@ -220,7 +221,7 @@ public sealed class SnapshotStoreTests
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20)), fx.Slice("b", Day(12, 20)));
         fx.Fs.File.AppendAllText(fx.MonthPath("2026-12"), "{\"contributionId\":\"torn\",\"source\":\"cl");
 
-        await fx.UpsertAsync(fx.Slice("c", Day(12, 21)));
+        await fx.UpsertAsync(fx.Slice("c", Day(12, 21), session: "s2"));
 
         fx.Stored("2026-12").Count.ShouldBe(3);
     }
@@ -232,7 +233,7 @@ public sealed class SnapshotStoreTests
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
         fx.Fs.File.AppendAllText(fx.MonthPath("2026-12"), "SENTINEL-PROMPT-TEXT not json\n");
 
-        await fx.UpsertAsync(fx.Slice("b", Day(12, 21)));
+        await fx.UpsertAsync(fx.Slice("b", Day(12, 21), session: "s2"));
 
         fx.Logger.Entries.ShouldContain(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
         fx.Logger.AllText().ShouldAllBe(text => !text.Contains("SENTINEL", StringComparison.Ordinal));
@@ -523,7 +524,7 @@ public sealed class SnapshotStoreTests
     public async Task Upsert_HistoryWithdrawalQueuedBeforeIt_NothingRecreated()
     {
         await ReadyAsync();
-        var second = fx.Slice("b", Day(12, 21));
+        var second = fx.Slice("b", Day(12, 21), session: "s2");
         Task? delete = null;
         Task<SnapshotStoreResult>? queued = null;
         fx.Hooked!.BeforeMove = (_, _) =>
@@ -552,7 +553,7 @@ public sealed class SnapshotStoreTests
     {
         await ReadyAsync();
         fx.Gate.Given.Add(ConsentKinds.AgentNames);
-        var second = fx.Slice("b", Day(12, 21));
+        var second = fx.Slice("b", Day(12, 21), session: "s2");
         Task? delete = null;
         Task<SnapshotStoreResult>? queued = null;
         fx.Hooked!.BeforeMove = (_, _) =>

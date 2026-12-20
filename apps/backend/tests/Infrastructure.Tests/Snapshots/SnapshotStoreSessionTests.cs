@@ -450,7 +450,7 @@ public sealed class SnapshotStoreSessionTests
     {
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
-        await CrashAfterJournalAsync(fx.Slice("b", Day(12, 21)));
+        await CrashAfterJournalAsync(fx.Slice("b", Day(12, 21), session: "s2"));
         fx.Fs.File.Delete(fx.IndexPath);
         fx.NewStore();
 
@@ -468,11 +468,11 @@ public sealed class SnapshotStoreSessionTests
         await CrashAfterJournalAsync(a);
         var salt = fx.Fs.File.ReadAllText(fx.SaltPath);
         fx.Fs.File.Delete(fx.SaltPath);
-        (await fx.UpsertAsync(fx.Slice("b", Day(12, 21)))).ShouldBe(SnapshotStoreResult.SaltMissing);
+        (await fx.UpsertAsync(fx.Slice("b", Day(12, 21), session: "s2"))).ShouldBe(SnapshotStoreResult.SaltMissing);
         fx.Fs.File.Exists(fx.JournalPath).ShouldBeTrue();
 
         fx.Fs.File.WriteAllText(fx.SaltPath, salt);
-        (await fx.UpsertAsync(fx.Slice("b", Day(12, 21)))).ShouldBe(SnapshotStoreResult.Written);
+        (await fx.UpsertAsync(fx.Slice("b", Day(12, 21), session: "s2"))).ShouldBe(SnapshotStoreResult.Written);
 
         fx.Stored("2026-12").Select(r => r.ContributionId).ShouldContain(a.ContributionId);
         fx.Stored("2026-12").Count.ShouldBe(2);
@@ -486,11 +486,11 @@ public sealed class SnapshotStoreSessionTests
         var a = fx.Slice("a", Day(12, 20));
         await CrashAfterJournalAsync(a);
         fx.Gate.Given.Remove(ConsentKinds.UsageHistory);
-        (await fx.UpsertAsync(fx.Slice("b", Day(12, 21)))).ShouldBe(SnapshotStoreResult.NoConsent);
+        (await fx.UpsertAsync(fx.Slice("b", Day(12, 21), session: "s2"))).ShouldBe(SnapshotStoreResult.NoConsent);
         fx.Fs.File.Exists(fx.JournalPath).ShouldBeTrue();
 
         fx.Gate.Given.Add(ConsentKinds.UsageHistory);
-        await fx.UpsertAsync(fx.Slice("b", Day(12, 21)));
+        await fx.UpsertAsync(fx.Slice("b", Day(12, 21), session: "s2"));
 
         fx.Stored("2026-12").Count.ShouldBe(2);
         fx.Fs.File.Exists(fx.JournalPath).ShouldBeFalse();
@@ -517,7 +517,7 @@ public sealed class SnapshotStoreSessionTests
         await CrashAfterJournalAsync(a);
 
         // The next write completes the journal first: both rows are there afterwards, and no journal.
-        await fx.UpsertAsync(fx.Slice("b", Day(12, 21)));
+        await fx.UpsertAsync(fx.Slice("b", Day(12, 21), session: "s2"));
 
         fx.Stored("2026-12").Select(r => r.ContributionId).ShouldContain(a.ContributionId);
         fx.Fs.File.Exists(fx.JournalPath).ShouldBeFalse();

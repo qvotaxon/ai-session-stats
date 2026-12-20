@@ -1,0 +1,20 @@
+namespace SessionInsights.Application.Snapshots;
+
+/// <summary>The stable names of the consent kinds (ADR-0021, amendment of 2026-12-19, decision 11). #69 uses the first two only.</summary>
+public static class ConsentKinds
+{
+    public const string UsageHistory = "usage-history";
+    public const string AgentNames = "agent-names";
+}
+
+/// <summary>Answers whether a consent kind is currently given. Anything that stores usage history asks it first.</summary>
+public interface IConsentGate
+{
+    bool IsGiven(string consentKind);
+}
+
+/// <summary>The default gate: nothing is granted, so nothing is written.</summary>
+public sealed class NoConsentGate : IConsentGate
+{
+    public bool IsGiven(string consentKind) => false;
+}

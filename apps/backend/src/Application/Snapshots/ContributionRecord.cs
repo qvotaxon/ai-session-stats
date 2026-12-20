@@ -1,0 +1,93 @@
+using System;
+
+namespace SessionInsights.Application.Snapshots;
+
+/// <summary>The strongest harness evidence seen in a slice, ordered weakest to strongest (ADR-0008, amendment of 2026-12-20).</summary>
+public enum HarnessEvidenceLevel
+{
+    None = 0,
+    Invocation = 1,
+    Activation = 2,
+}
+
+/// <summary>Whether a read of the transcript file was complete; an incomplete read never lowers a stored value.</summary>
+public enum ReadKind
+{
+    Complete,
+    Incomplete,
+}
+
+/// <summary>
+/// One metric row (ADR-0008, amendments of 2026-12-19 and 2026-12-20): a slice of (source, session, transcript file, day,
+/// model), or a <c>session-total:&lt;kind&gt;</c> row. <see cref="Model"/> is null on the modelless slice. A measure that a
+/// source cannot give is null (not available), never 0. It holds no name, no path, no file name and no coverage field.
+/// </summary>
+public sealed record ContributionRecord
+{
+    public required string ContributionId { get; init; }
+
+    public required string Source { get; init; }
+
+    public required string SessionId { get; init; }
+
+    /// <summary>Local date of the slice; for a session total the day of the session start.</summary>
+    public required DateOnly Day { get; init; }
+
+    public string? Model { get; init; }
+
+    public long? InputTokens { get; init; }
+
+    public long? OutputTokens { get; init; }
+
+    public long? CacheReadTokens { get; init; }
+
+    public long? CacheWriteTokens { get; init; }
+
+    public long? ReasoningTokens { get; init; }
+
+    public decimal? CostUsd { get; init; }
+
+    public double? CostPremiumRequests { get; init; }
+
+    public double? CostNanoAiu { get; init; }
+
+    public string? CostLabel { get; init; }
+
+    public long? ToolCalls { get; init; }
+
+    public long? ToolFailures { get; init; }
+
+    public long? SkillInvocations { get; init; }
+
+    public long? SubagentInvocations { get; init; }
+
+    public long? Hooks { get; init; }
+
+    public long? HookFailures { get; init; }
+
+    public long? PermissionDenials { get; init; }
+
+    public long? UserTurns { get; init; }
+
+    public long? AssistantTurns { get; init; }
+
+    public long? SubagentAssistantTurns { get; init; }
+
+    /// <summary>Request count of a per-model session total (<c>model:&lt;model&gt;</c>); null on every other row.</summary>
+    public long? Requests { get; init; }
+
+    public required string ProjectHash { get; init; }
+
+    public required string SaltId { get; init; }
+
+    public HarnessEvidenceLevel HarnessEvidence { get; init; } = HarnessEvidenceLevel.None;
+
+    /// <summary>Set only when every event on the slice has the same attributed version; otherwise null (unknown).</summary>
+    public string? HarnessVersion { get; init; }
+
+    public string? CliVersion { get; init; }
+
+    public required ReadKind ReadKind { get; init; }
+
+    public required int SchemaVersion { get; init; }
+}

@@ -8,6 +8,7 @@ using SessionInsights.Application.Logs;
 using SessionInsights.Application.Notifications;
 using SessionInsights.Infrastructure.Claude;
 using SessionInsights.Application.Sessions;
+using SessionInsights.Application.Snapshots;
 using SessionInsights.Infrastructure.Logs;
 using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
@@ -27,6 +28,7 @@ public static class DependencyInjection
         services.AddSingleton<ApplicationReadiness>();
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 
+        services.TryAddSingleton<IConsentGate, NoConsentGate>();
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();
         services.AddSingleton<SkillAnalysisActivity>();

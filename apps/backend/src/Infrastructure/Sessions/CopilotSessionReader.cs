@@ -77,11 +77,15 @@ internal sealed class CopilotSessionReader(
         return groups;
     }
 
-    public Session? Parse(SessionFileGroup group, DateTimeOffset now)
+    public Session? Parse(SessionFileGroup group, DateTimeOffset now) =>
+        ParseWithContributions(group, now, ParseOptions.Default)?.Session;
+
+    public ParseResult? ParseWithContributions(SessionFileGroup group, DateTimeOffset now, ParseOptions options)
     {
         try
         {
-            return ParseCore(group, now);
+            // Extraction of the rows is #548; until then a requested list is empty, never filled with a guess.
+            return new ParseResult(ParseCore(group, now), options.Contributions ? [] : null, options.Names ? [] : null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

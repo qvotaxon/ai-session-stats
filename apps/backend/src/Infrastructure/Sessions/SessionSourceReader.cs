@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.Linq;
+using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Sessions;
 
 namespace SessionInsights.Infrastructure.Sessions;
@@ -17,13 +18,30 @@ public sealed record SessionFileGroup(string SessionId, string Signature, IReadO
         }));
 }
 
+/// <summary>What <see cref="ISessionSourceReader.ParseWithContributions"/> builds besides the session. Both default to off.</summary>
+public sealed record ParseOptions
+{
+    public static ParseOptions Default { get; } = new();
+
+    public bool Contributions { get; init; }
+
+    public bool Names { get; init; }
+}
+
+/// <summary>The session, and the contribution and name rows when the options asked for them (null when not asked).</summary>
+public sealed record ParseResult(Session Session, IReadOnlyList<ContributionRecord>? Contributions, IReadOnlyList<NameRecord>? Names);
+
 public interface ISessionSourceReader
 {
     SessionSource Source { get; }
 
     IReadOnlyList<SessionFileGroup> Discover();
 
+    /// <summary>The session only. Runs the same code path as <see cref="ParseWithContributions"/> with the default options.</summary>
     Session? Parse(SessionFileGroup group, DateTimeOffset now);
+
+    /// <summary>Null when the session cannot be read, as <see cref="Parse"/>.</summary>
+    ParseResult? ParseWithContributions(SessionFileGroup group, DateTimeOffset now, ParseOptions options);
 }
 
 internal sealed class ModelAggregate

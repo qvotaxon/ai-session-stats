@@ -713,6 +713,92 @@ public sealed class SnapshotStoreSessionTests
     }
 
     [Fact]
+    public async Task Index_AfterDayChangeAcrossMonths_DeletedEntryRemovedAndIncompleteReadWritten()
+    {
+        await ReadyAsync();
+        var old = fx.Slice("f", Day(12, 31), tokens: 30);
+        var fresh = fx.Slice("f", Day(1, 1, 2027), tokens: 30);
+        await fx.UpsertAsync(old);
+        await fx.UpsertAsync(fresh);
+
+        // Step 4 of the write: the index no longer holds the slice that the day change deleted.
+        var index = fx.Fs.File.ReadAllText(fx.IndexPath);
+        index.ShouldNotContain(old.ContributionId);
+        index.ShouldContain(fresh.ContributionId);
+
+        // So a later incomplete read of the same file is written, not held for a slice that is gone.
+        var result = await fx.UpsertSessionsAsync([fresh with { ReadKind = ReadKind.Incomplete, InputTokens = 31 }], [Read("s1", ReadKind.Incomplete, false, "f")]);
+        result.Held.ShouldBeEmpty();
+        fx.Stored("2027-01").Single().InputTokens.ShouldBe(31);
+    }
+
+    [Fact]
+    public async Task Journal_CrashAfterJournalBeforeMonthFiles_RolledForward()
+    {
+        await ReadyAsync();
+        var a = fx.Slice("a", Day(12, 20), tokens: 12);
+        await CrashAfterJournalAsync(a);
+        fx.Stored("2026-12").ShouldBeEmpty();
+        fx.NewStore();
+
+        (await fx.Store.RecoverAsync(Ct)).ShouldBe(SnapshotStoreResult.Written);
+
+        fx.Stored("2026-12").Single().InputTokens.ShouldBe(12);
+        fx.Fs.File.Exists(fx.JournalPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Upsert_FileReadKindCompleteRowKindIncomplete_FileKindDecides()
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
+
+        // The file was read completely, so its lower value replaces the stored one, whatever the row says.
+        var result = await fx.UpsertSessionsAsync([fx.Slice("a", Day(12, 20), tokens: 40, read: ReadKind.Incomplete)], [Read("s1", ReadKind.Complete, false, "a")]);
+
+        result.Held.ShouldBeEmpty();
+        var row = fx.Stored("2026-12").Single();
+        (row.InputTokens, row.ReadKind).ShouldBe((40, ReadKind.Complete));
+    }
+
+    [Fact]
+    public async Task Upsert_FileReadKindIncompleteRowKindComplete_FileKindDecides()
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
+
+        // The file was read incompletely: the raised value is written as an incomplete row, whatever the row says.
+        var result = await fx.UpsertSessionsAsync([fx.Slice("a", Day(12, 20), tokens: 150)], [Read("s1", ReadKind.Incomplete, false, "a")]);
+
+        result.Held.ShouldBeEmpty();
+        var row = fx.Stored("2026-12").Single();
+        (row.InputTokens, row.ReadKind).ShouldBe((150, ReadKind.Incomplete));
+    }
+
+    [Fact]
+    public async Task Read_NamesNotGiven_JournalNamePartsNotOverlaid()
+    {
+        await ReadyAsync(names: true);
+        var slice = fx.Slice("a", Day(12, 20));
+        fx.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination.EndsWith(".jsonl", StringComparison.Ordinal))
+            {
+                throw new IOException("The process was killed before a month file was written.");
+            }
+        };
+        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync([slice], [Skill(slice, 4)]));
+        fx.Hooked.BeforeMove = null;
+        (await fx.Store.ReadAsync(Ct)).Names.Count.ShouldBe(1);
+        fx.Gate.Given.Remove(ConsentKinds.AgentNames);
+
+        var read = await fx.Store.ReadAsync(Ct);
+
+        read.Rows.Count.ShouldBe(1);
+        read.Names.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Upsert_Written_LeavesNoJournalAndNoReplaceMarker()
     {
         await ReadyAsync();

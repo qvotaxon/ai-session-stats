@@ -526,7 +526,7 @@ internal sealed class SnapshotStore : ISnapshotStore
     private void Stage(
         string sessionKey,
         Dictionary<string, ReadKind> listed,
-        List<ContributionRecord> rows,
+        List<ContributionRecord> batchRows,
         ILookup<string, NameRecord> namesBySlice,
         List<string> stale,
         IndexFile index,
@@ -534,6 +534,11 @@ internal sealed class SnapshotStore : ISnapshotStore
         Plan plan,
         bool writeNames)
     {
+        // The read kind of a slice is the one of its file (FileRead.ReadKind), the same that decided the hold and the stale set; a row's
+        // own kind cannot disagree with it. A session total has no file, so it keeps its own.
+        var rows = batchRows
+            .Select(r => GroupOf(r) is { } group && listed.TryGetValue(group, out var kind) ? r with { ReadKind = kind } : r)
+            .ToList();
         foreach (var row in rows)
         {
             index.Entries.TryGetValue(row.ContributionId, out var entry);
@@ -817,7 +822,8 @@ internal sealed class SnapshotStore : ISnapshotStore
                 Rows(work, deleted.Month).Remove(deleted.Id);
             }
 
-            foreach (var set in journal.Names ?? [])
+            // The name parts lie over the name files only while agent-names is given, as the roll-forward applies them.
+            foreach (var set in consent.IsGiven(ConsentKinds.AgentNames) ? journal.Names ?? [] : [])
             {
                 var all = NameRows(work, set.Month);
                 foreach (var key in all.Where(kv => kv.Value.ContributionId == set.SliceId).Select(kv => kv.Key).ToList())

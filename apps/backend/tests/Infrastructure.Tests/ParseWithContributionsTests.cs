@@ -14,9 +14,9 @@ public sealed class ParseWithContributionsTests
 
     private readonly MockFileSystem _fs = new();
 
-    private ClaudeSessionReader ClaudeReader() => new(_fs, Options(), NullLogger<ClaudeSessionReader>.Instance);
+    private ClaudeSessionReader ClaudeReader() => new(_fs, Options(), NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
-    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, System.TimeProvider.System);
+    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
     private SessionFileGroup ClaudeGroup()
     {
@@ -78,13 +78,14 @@ public sealed class ParseWithContributionsTests
     }
 
     [Fact]
-    public void ParseWithContributions_RequestedBeforeExtraction_ReturnsEmptyLists()
+    public void ParseWithContributions_Requested_ClaudeFillsTheListsAndFilesRead()
     {
-        // Copilot extraction exists since #548 (see CopilotContributionTests); Claude's is #547, so only Claude is still empty.
-        var claudeResult = ClaudeReader().ParseWithContributions(ClaudeGroup(), Now, s_requested);
+        // Copilot extraction is in CopilotContributionTests, Claude's in ClaudeContributionTests; this shows that both lists come back.
+        var result = ClaudeReader().ParseWithContributions(ClaudeGroup(), Now, s_requested);
 
-        claudeResult.ShouldNotBeNull();
-        claudeResult.Contributions.ShouldNotBeNull().ShouldBeEmpty();
-        claudeResult.Names.ShouldNotBeNull().ShouldBeEmpty();
+        result.ShouldNotBeNull();
+        result.Contributions.ShouldNotBeNull().ShouldNotBeEmpty();
+        result.Names.ShouldNotBeNull();
+        result.FilesRead.ShouldHaveSingleItem();
     }
 }

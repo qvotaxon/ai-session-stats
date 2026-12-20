@@ -72,12 +72,7 @@ internal sealed class SessionAccumulator
 
     public void Hook(string type, bool failed, long? durationMs, DateTimeOffset? at, bool harnessEligible = true)
     {
-        DateTimeOffset? startedAt = null;
-        if (at is { } time && durationMs is { } duration && duration >= 0 && duration <= (time - DateTimeOffset.MinValue).TotalMilliseconds)
-        {
-            startedAt = time - TimeSpan.FromMilliseconds(duration);
-        }
-
+        var startedAt = HookStartedAt(at, durationMs);
         health.Add((at, startedAt, false, failed, harnessEligible));
         hooks.TryGetValue(type, out var cur);
         hooks[type] = (cur.Count + 1, cur.Failed + (failed ? 1 : 0), cur.Duration + Math.Max(0, durationMs ?? 0));
@@ -89,6 +84,12 @@ internal sealed class SessionAccumulator
 
         Mark(at, EventKind.Hook, 1);
     }
+
+    /// <summary>The start of a hook that ran for <paramref name="durationMs"/> and ended at <paramref name="at"/>; null when either is unknown or the start would be before the first representable time.</summary>
+    public static DateTimeOffset? HookStartedAt(DateTimeOffset? at, long? durationMs) =>
+        at is { } time && durationMs is { } duration && duration >= 0 && duration <= (time - DateTimeOffset.MinValue).TotalMilliseconds
+            ? time - TimeSpan.FromMilliseconds(duration)
+            : null;
 
     public void Guard(GuardKind kind, string name, DateTimeOffset? at)
     {

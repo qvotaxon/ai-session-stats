@@ -57,7 +57,7 @@ internal sealed record CopilotShutdownTotals(
 /// totals of <c>session.shutdown</c> are <c>session-total</c> rows that are never added to a slice. Holds counts, names and
 /// dates only: no prompt, tool input, path or file name.
 /// </summary>
-internal sealed class CopilotContributions(string sessionId, bool contributions, bool names, TimeProvider clock)
+internal sealed class CopilotContributions(string sessionId, bool contributions, bool names, TimeProvider clock, IContributionIdBuilder ids, DateTimeOffset? notBefore)
 {
     private const string Source = "copilot";
 
@@ -110,7 +110,7 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
 
         var windows = new HarnessEvidence.Windows(observations);
         var slices = new Dictionary<(DateOnly Day, string? Model), Slice>();
-        foreach (var e in events)
+        foreach (var e in events.Where(e => AfterWatermark(e.At)))
         {
             var key = (DayOf(e.At), e.Model);
             if (!slices.TryGetValue(key, out var slice))
@@ -141,7 +141,9 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
                 rows.Add(SliceRow(day, model, slice, safeCliVersion, readKind));
             }
 
-            if (shutdown is not null)
+            // A session total is kept only for a session that started at or after the watermark (ADR-0008, amendment of #544): a
+            // Copilot session that straddles a Clear never brings its earlier cumulative total back.
+            if (shutdown is not null && (notBefore is not { } watermark || started >= watermark))
             {
                 rows.AddRange(TotalRows(shutdown, LocalDay(started), safeCliVersion, readKind));
             }
@@ -152,7 +154,7 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
         {
             nameRows =
             [
-                .. nameEvents
+                .. nameEvents.Where(n => AfterWatermark(n.At))
                     .GroupBy(n => (Id: SliceId(DayOf(n.At), null), n.Kind, n.Name))
                     .OrderBy(g => g.Key.Id, StringComparer.Ordinal).ThenBy(g => g.Key.Kind, StringComparer.Ordinal).ThenBy(g => g.Key.Name, StringComparer.Ordinal)
                     .Select(g => new NameRecord(g.Key.Id, g.Key.Kind, g.Key.Name, g.Count())),
@@ -165,6 +167,9 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             FilesRead = [new FileRead(ContributionId.MainFileKey, readKind)],
         };
     }
+
+    // Every Copilot event is its own unit (ADR-0008, amendment of #580): kept only when it records its own time, at or after the watermark.
+    private bool AfterWatermark(DateTimeOffset? at) => notBefore is not { } watermark || (at is { } time && time >= watermark);
 
     private ContributionRecord SliceRow(DateOnly day, string? model, Slice slice, string? cliVersion, ReadKind readKind)
     {
@@ -250,9 +255,9 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
 
     // The only two calls into the contributionId builder, so that the builder can become injectable in one place (#547).
     private string SliceId(DateOnly day, string? model) =>
-        ContributionId.ForSlice(Source, sessionId, ContributionId.MainFileKey, day, model);
+        ids.ForSlice(Source, sessionId, ContributionId.MainFileKey, day, model);
 
-    private string TotalId(string kind) => ContributionId.ForSessionTotal(Source, sessionId, kind);
+    private string TotalId(string kind) => ids.ForSessionTotal(Source, sessionId, kind);
 
     private DateOnly LocalDay(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, clock.LocalTimeZone).DateTime);

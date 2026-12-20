@@ -207,6 +207,17 @@ describe("SessionsPage", () => {
         .getAllByRole("columnheader")
         .map((h) => h.textContent?.trim());
 
+    it("sets source=copilot in the URL when Copilot is picked in the source filter", async () => {
+      const user = userEvent.setup();
+      const { router } = renderApp("/sessions");
+      await screen.findByRole("table");
+
+      await user.click(screen.getByRole("radio", { name: "Copilot" }));
+
+      await waitFor(() => expect(router.state.location.search).toMatchObject({ source: "copilot" }));
+      expect(screen.getByRole("radio", { name: "Copilot" })).toBeChecked();
+    });
+
     it("opens the detail in a side panel when a row is clicked, keeping the list and its filters", async () => {
       const user = userEvent.setup();
       const { router } = renderApp("/sessions?source=claude&sort=totalTokens&direction=asc");
@@ -318,7 +329,7 @@ describe("SessionsPage", () => {
       it("when picking a source chip", () =>
         keepsPanel(
           async (user) => {
-            await user.click(await screen.findByRole("button", { name: "Claude" }));
+            await user.click(await screen.findByRole("radio", { name: "Claude" }));
           },
           { source: "claude" },
         ));
@@ -362,7 +373,7 @@ describe("SessionsPage", () => {
         const { router } = renderApp("/sessions/a");
         await screen.findByRole("heading", { name: "a detail title" });
 
-        await user.click(screen.getByRole("button", { name: "Claude" }));
+        await user.click(screen.getByRole("radio", { name: "Claude" }));
 
         await waitFor(() => expect(screen.queryByRole("link", { name: "Alpha session" })).not.toBeInTheDocument());
         expect(router.state.location.pathname).toBe("/sessions/a");
@@ -560,7 +571,7 @@ describe("SessionsPage", () => {
       const { router } = renderApp("/sessions/a");
       await screen.findByRole("heading", { name: "a detail title" });
 
-      await user.click(screen.getByRole("button", { name: "Claude" }));
+      await user.click(screen.getByRole("radio", { name: "Claude" }));
       await user.keyboard("{Escape}");
 
       await waitFor(() => expect(router.state.location.pathname).toBe("/sessions"));
@@ -591,7 +602,7 @@ describe("SessionsPage", () => {
         const user = userEvent.setup();
         const { router } = renderApp("/sessions/a");
         await screen.findByRole("heading", { name: "a detail title" });
-        await user.click(screen.getByRole("button", { name: "Claude" }));
+        await user.click(screen.getByRole("radio", { name: "Claude" }));
         await waitFor(() => expect(screen.queryByRole("link", { name: "Alpha session" })).not.toBeInTheDocument());
 
         await user.click(screen.getByRole("button", { name: "Close the panel" }));

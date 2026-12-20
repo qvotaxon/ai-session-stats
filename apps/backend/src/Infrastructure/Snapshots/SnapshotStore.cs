@@ -48,6 +48,7 @@ internal sealed class SnapshotStore : ISnapshotStore
     private readonly IFileSystem fs;
     private readonly IConsentGate consent;
     private readonly ISnapshotFolderAccess access;
+    private readonly IContributionIdBuilder ids;
     private readonly ILogger<SnapshotStore> logger;
     private readonly string root;
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -56,11 +57,12 @@ internal sealed class SnapshotStore : ISnapshotStore
     // True until the index has been checked against the month files by recovery, and again from the moment a write starts until it is done.
     private bool needsRecovery = true;
 
-    public SnapshotStore(IFileSystem fs, IOptions<SessionInsightsOptions> options, IConsentGate consent, ISnapshotFolderAccess access, ILogger<SnapshotStore> logger)
+    public SnapshotStore(IFileSystem fs, IOptions<SessionInsightsOptions> options, IConsentGate consent, ISnapshotFolderAccess access, IContributionIdBuilder ids, ILogger<SnapshotStore> logger)
     {
         this.fs = fs;
         this.consent = consent;
         this.access = access;
+        this.ids = ids;
         this.logger = logger;
         root = options.Value.ResolveDataRoot();
     }
@@ -290,8 +292,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private static string SessionOf(string source, string sessionId) => source + '\u001f' + sessionId;
 
-    private static string? GroupOf(ContributionRecord row) =>
-        row.IsSessionTotal || row.FileKey is null ? null : ContributionId.FileGroupKey(row.Source, row.SessionId, row.FileKey);
+    private string? GroupOf(ContributionRecord row) =>
+        row.IsSessionTotal || row.FileKey is null ? null : ids.FileGroupKey(row.Source, row.SessionId, row.FileKey);
 
     private static T? Max<T>(T? a, T? b)
         where T : struct, IComparable<T> =>
@@ -424,7 +426,7 @@ internal sealed class SnapshotStore : ISnapshotStore
         foreach (var (key, session) in sessions)
         {
             var rows = rowsBySession.GetValueOrDefault(key) ?? [];
-            var sessionKey = ContributionId.SessionKey(session.Source, session.SessionId);
+            var sessionKey = ids.SessionKey(session.Source, session.SessionId);
             var stored = storedBySession[sessionKey].ToList();
             var listed = ListedGroups(session);
             if (Decide(session, sessionKey, listed, rows, namesBySlice, stored, index, work, writeNames, out var stale) is { } reason)
@@ -467,8 +469,8 @@ internal sealed class SnapshotStore : ISnapshotStore
             StringComparer.Ordinal);
 
     /// <summary>The file group key of every file the read listed, with how completely it was read.</summary>
-    private static Dictionary<string, ReadKind> ListedGroups(SessionRead session) =>
-        session.Files.ToDictionary(f => ContributionId.FileGroupKey(session.Source, session.SessionId, f.FileKey), f => f.ReadKind, StringComparer.Ordinal);
+    private Dictionary<string, ReadKind> ListedGroups(SessionRead session) =>
+        session.Files.ToDictionary(f => ids.FileGroupKey(session.Source, session.SessionId, f.FileKey), f => f.ReadKind, StringComparer.Ordinal);
 
     /// <summary>
     /// The first hold reason that applies to a session, in the order of <see cref="HoldReason"/>, or null. Nothing is changed. The

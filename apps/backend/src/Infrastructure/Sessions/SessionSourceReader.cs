@@ -10,6 +10,9 @@ namespace SessionInsights.Infrastructure.Sessions;
 /// <summary>The files that make up one session and a signature (path+mtime+size) used as the parse-cache key.</summary>
 public sealed record SessionFileGroup(string SessionId, string Signature, IReadOnlyList<string> Files)
 {
+    /// <summary>The number of project folders that hold this session id (Claude Code); 1 when the source has one folder. The writer (#551) passes it on as <c>ContinuationOnly</c> when it is above 1.</summary>
+    public int FolderCount { get; init; } = 1;
+
     public static string SignatureOf(IFileSystem fs, IEnumerable<string> files) =>
         string.Join('|', files.Select(f =>
         {
@@ -26,6 +29,13 @@ public sealed record ParseOptions
     public bool Contributions { get; init; }
 
     public bool Names { get; init; }
+
+    /// <summary>
+    /// The Clear watermark (ADR-0008, amendment of #580, "After a Clear"): a counted unit is kept only when every one of its rows
+    /// records its own time and the earliest is at or after this instant. Null (the default) keeps every unit. It changes the rows
+    /// only, never the <see cref="Domain.Sessions.Session"/>.
+    /// </summary>
+    public DateTimeOffset? NotBefore { get; init; }
 }
 
 /// <summary>

@@ -51,9 +51,9 @@ public sealed record ContributionRecord
     public bool IsSessionTotal => SessionTotalKind is not null;
 
     /// <summary>
-    /// The opaque file key of the transcript file this slice was built from (<see cref="ContributionId.FileKey"/>); null on a
+    /// The opaque file key of the transcript file this slice was built from (<see cref="IContributionIdBuilder.FileKey"/>); null on a
     /// session total. The store hashes it with the source and session into the file group key of its month index
-    /// (<see cref="ContributionId.FileGroupKey"/>). Never stored on its own: it is not written to any file.
+    /// (<see cref="IContributionIdBuilder.FileGroupKey"/>). Never stored on its own: it is not written to any file.
     /// </summary>
     [JsonIgnore]
     public string? FileKey { get; init; }

@@ -8,7 +8,7 @@ The ring sits outside the element, so no ancestor of a focusable element may cli
 
 Where the code draws its own ring instead of using the rule (grep `outline-none`, `ring-offset` and `focus-visible:ring` in `apps/frontend/src` to find them), it must give the same result: solid `--ring`, 2 px wide, with a 2 px gap in the colour of the surface.
 
-- `ring-2 ring-ring ring-offset-2` with the surface as the offset colour: the sidebar items (`Sidebar.tsx`), the switch (`switch.tsx`), the sort headers and row links of the Sessions table (`SessionsTable.tsx`) and the filter chips (`SessionsToolbar.tsx`).
+- `ring-2 ring-ring ring-offset-2` with the surface as the offset colour: the sidebar items (`Sidebar.tsx`), the switch (`switch.tsx`), the sort headers and row links of the Sessions table (`SessionsTable.tsx`).
 - A box-shadow with the same two rings: the session link of the recent sessions card (`RecentSessionsCard.tsx`).
 - Everything else uses the rule, including the log message button (it had its own ring without a gap; it now uses the rule) and the scrollable `pre` of the log entry and the report, which are keyboard stops through `tabindex="0"`.
 
@@ -50,15 +50,17 @@ Announce the result for screen readers through the toast or a polite live region
 
 In `button.tsx` (#368) the state is the `state` prop: `idle` (default), `busy`, `done` or `failed`. The `icon` prop is the icon at rest; busy, done and failed replace it. A busy button is not `disabled`, so it keeps keyboard focus and its normal look (a disabled button drops focus and fades to 50% opacity): it sets `aria-busy` and ignores clicks. Done and failed only tint the button (the keyframes `si-draw`, `si-pulse` and `si-shake` are in `index.css`, with the class `si-check` for the drawn check; all are off under reduced motion); the page decides when the button returns to rest, and shows the failure reason inline with a "Try again" action (`QueryErrorAlert` with `onRetry`). While the user's own update restarts the server, `QueryErrorAlert` shows a neutral `Alert` ("Waiting for Session Insights to restart", no action) for a request that got no answer at all, see "Version row and update banner" in [patterns.md](patterns.md).
 
-## Segmented control — new, Radix `ToggleGroup`
+## Segmented control — `segmented-control.tsx`, Radix `ToggleGroup`
 
-A track in `--muted` with a thumb in `--card` and a 1 px `--input` outline that slides to the chosen option (250 ms). The selected label is `--foreground` at weight 500; the others are `--muted-foreground` at weight 400. The thumb outline gives the selected state its 3:1 against the track; the label change is the second signal. Use for 2–5 mutually exclusive views or ranges (7d · 30d · 90d · All, Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
+A track in `--muted` with a thumb in `--card` and a 1 px `--input` outline (radius `--radius-sm`) that slides to the chosen option (250 ms, `--ease`; no slide under reduced motion). The control is `--control-height` high: 28 px compact, 32 px comfortable. The selected label is `--foreground` at weight 500; the others are `--muted-foreground` at weight 400. The thumb outline gives the selected state its 3:1 against the track; the label change is the second signal. Use for 2–5 mutually exclusive views or ranges (Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
+
+`SegmentedControl` takes `value`, `onValueChange`, `options` (`{ value, label }[]`) and the required `aria-label`, the accessible name of the group. It is a `radiogroup` of `radio` options. One option is always checked: Radix reports an empty value when the checked option is pressed again, and the component ignores it, so `onValueChange` never receives it. The thumb is placed in `useLayoutEffect` from the checked option, so it follows density and width changes without sliding. The options take the global focus ring (no class of their own); the track does not clip it.
 
 ## Filter chip — new, or `button.tsx` variant `chip`
 
 Pill, 24 px, `--muted-foreground` with a 1 px `--border` outline. Selected: `--brand-on-soft` text on `--brand-soft`, a 1 px `--brand` outline and a check icon. Use for multi-select filters above a list. A chip may carry a count.
 
-**Documented exception (#365, decided by the owner):** chips are for multi-select and the segmented control is for mutually exclusive options, but no segmented control component exists yet. Until it does, the Sessions source filter (All sources · Copilot · Claude, one choice) uses chips: three `button`s with `aria-pressed` in a `role="group"`, the selected one with the check. It moves to the segmented control when that component lands. Do not copy this for new single-choice filters: build or wait for the segmented control.
+The Sessions source filter (All sources · Copilot · Claude) is a single choice, so it uses the [segmented control](#segmented-control--segmented-controltsx-radix-togglegroup) (moved from chips in #373).
 
 ## Badge — `badge.tsx`
 
@@ -198,7 +200,7 @@ Shimmering blocks in the shape of the content that is loading (`--muted` to `--b
 
 - **Top bar progress:** a 2 px `--brand` line at the bottom edge of the top bar during navigation and refreshes (`components/layout/NavigationProgress.tsx`).
 - **Meter:** a labelled horizontal bar for a share of a limit (allowance) with the percentage as text beside it. Warning colour from the documented threshold. `role="meter"` with `aria-valuenow` and a label. Decisions since #367: `meter.tsx` is its own component and not built on Radix `Progress`, which renders `role="progressbar"` (a task's progress), not a meter (a value within a range). It takes `value` (0–100, clamped), `label` and `valueText`, and an optional `tone`: `default` (`--primary`), `warning` (`--warning`) or `destructive` (`--destructive`). A tone other than `default` is used only where [`docs/metrics.md`](../metrics.md) documents a threshold for the metric (the allowance meters on Home show the share remaining and use it), and the page then also shows a status badge (`warning` or `destructive` variant, icon and text) beside the percentage, and `valueText` names the state, so colour is never the only signal. The thresholds are in `docs/metrics.md` and not repeated here. Check each tone in light and dark, and in compact and comfortable density, where the bar's size or spacing changes.
-- **Composition bar:** one stacked bar with a legend for parts of a whole (disk usage by category).
+- **Composition bar:** one stacked bar with a legend for parts of a whole (disk usage by category) (`components/ui/composition-bar.tsx`). It takes parts with an id, a label, a value, the figure as text and a token background class; the bar is hidden from assistive technology and the legend carries every figure as text.
 
 ## Sidebar navigation — `components/layout`
 

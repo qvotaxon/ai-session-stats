@@ -107,6 +107,16 @@ if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
 # A source install's marker goes with the install (update.ps1 reinstalls and writes it again).
 Remove-Item -LiteralPath (Join-Path $InstallPath 'source-install.marker') -Force -ErrorAction SilentlyContinue
 
+# The Start Menu launcher, SessionInsights.exe, can wait for the server for minutes with its image inside the app folder
+# that is about to be removed. The image path decides, never the process name alone.
+function Get-StartMenuExeProcess([string] $Folder) {
+    $exe = Join-Path $Folder 'SessionInsights.exe'
+    return @(Get-Process -Name 'SessionInsights' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+}
+
+Get-StartMenuExeProcess $InstallPath |
+    ForEach-Object { if ($PSCmdlet.ShouldProcess("PID $($_.Id)", 'Stop launcher process')) { Stop-Process -Id $_.Id -ErrorAction SilentlyContinue } }
+
 $exe = Join-Path $InstallPath 'SessionInsights.Web.exe'
 Get-Process -Name 'SessionInsights.Web' -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -eq $exe } |

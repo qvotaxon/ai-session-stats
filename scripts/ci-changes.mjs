@@ -28,6 +28,7 @@ const RULES = {
     'apps/backend/',
     'apps/launcher/',
     'apps/desktop/',
+    'apps/app/',
     'SessionInsights.slnx',
     'Directory.Build.props',
     'Directory.Packages.props',
@@ -37,7 +38,6 @@ const RULES = {
     'scripts/tests/update-version-vectors.json',
     'scripts/tests/fixtures/launcher-vectors.json',
     'scripts/tray.ps1',
-    'scripts/start-session-insights.ps1',
   ],
   frontend: [
     'apps/frontend/',
@@ -51,6 +51,8 @@ const RULES = {
     '.release-please-manifest.json',
     // The startup page test runs in this job; the page it reads is under apps/frontend/.
     'scripts/tests/startup-page.test.mjs',
+    // ... and it reads how long the Start Menu launcher waits for the server, which is a constant in this file.
+    'apps/app/src/StartPath.cs',
   ],
   scripts: [
     'scripts/**/*.ps1',
@@ -68,6 +70,12 @@ const RULES = {
     'apps/backend/src/Web/claude-statusline.ps1',
     'apps/backend/src/Infrastructure/Notifications/WindowsNotificationStateFileReader.cs',
     'apps/launcher/src/SessionInsights.Open.csproj',
+    // Read by the release packaging test: how the executable is built and published.
+    'apps/app/src/SessionInsights.App.csproj',
+    // ... and the bill-of-materials guard reads what the executable and the shared library depend on.
+    'apps/desktop/src/SessionInsights.Desktop.csproj',
+    'apps/desktop/src/packages.lock.json',
+    'apps/app/src/packages.lock.json',
   ],
   automation: [
     'scripts/**/*.mjs',

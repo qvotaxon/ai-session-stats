@@ -50,7 +50,7 @@ $setupLines = Get-IssSectionLines 'Setup'
 $registryEntries = @(Get-IssSectionLines 'Registry' | ForEach-Object { ConvertFrom-IssEntry $_ })
 $iconEntries = @(Get-IssSectionLines 'Icons' | ForEach-Object { ConvertFrom-IssEntry $_ })
 $uninstallRunEntries = @(Get-IssSectionLines 'UninstallRun' | ForEach-Object { ConvertFrom-IssEntry $_ })
-$runLines = Get-IssSectionLines 'Run'
+$runLines = @(Get-IssSectionLines 'Run')
 $codeLines = Get-IssSectionLines 'Code' '//'
 $code = $codeLines -join "`n"
 
@@ -109,7 +109,12 @@ Assert-That ($aumid -ceq 'SessionInsights.Desktop') 'The tray''s toast applicati
 Assert-That ($iconEntries.Count -eq 1) 'Setup must create exactly one shortcut.'
 if ($iconEntries.Count -eq 1) {
     Assert-That ($iconEntries[0].AppUserModelID -ceq $aumid) "The Start menu shortcut must carry AppUserModelID: $aumid, the id the tray shows toasts for."
+    # The new Setup registers the executable directly (ADR-0028): no PowerShell, no execution policy bypass, no working folder.
+    Assert-That ($iconEntries[0].Filename -ceq '{app}\SessionInsights.exe') 'The Start menu shortcut must run {app}\SessionInsights.exe directly.'
+    Assert-That (-not $iconEntries[0].ContainsKey('Parameters') -and -not $iconEntries[0].ContainsKey('WorkingDir')) 'The Start menu shortcut passes no parameters and sets no working folder (a working folder inside {app} blocks the updater).'
 }
+Assert-That ($runLines.Count -eq 1 -and $runLines[0] -match '^Filename: "\{app\}\\SessionInsights\.exe"; ' -and $runLines[0] -notmatch 'Parameters|powershell|ExecutionPolicy') 'The post-install run must start {app}\SessionInsights.exe directly, with no parameters and no PowerShell.'
+Assert-That ($runLines.Count -eq 1 -and $runLines[0] -match 'Flags: postinstall skipifsilent nowait') 'The post-install run must keep its flags: postinstall skipifsilent nowait.'
 
 # --- Uninstall: the toasts are cleared first, in the pinned form, and a failure never stops the uninstall -------------
 $clear = @($uninstallRunEntries | Where-Object { $_.Parameters -match 'ClearNotifications' })

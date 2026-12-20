@@ -177,8 +177,8 @@ test("the page uses only the tags it needs and has no way to navigate", () => {
 test("the page gives up later than the Start Menu launcher stops waiting", () => {
   const giveUp = Number(/const GIVE_UP_MS = (\d+);/.exec(script)?.[1]);
   assert.ok(giveUp > 0, "GIVE_UP_MS is defined");
-  const launcher = readFileSync(new URL("../start-session-insights.ps1", import.meta.url), "utf8");
-  const wait = Number(/\[int\] \$WaitSeconds = (\d+)/.exec(launcher)?.[1]);
+  const launcher = readFileSync(new URL("../../apps/app/src/StartPath.cs", import.meta.url), "utf8");
+  const wait = Number(/HealthWait = TimeSpan\.FromSeconds\((\d+)\)/.exec(launcher)?.[1]);
   assert.ok(wait > 0, "the launcher's wait is found");
   assert.ok(giveUp > wait * 1000, "GIVE_UP_MS is greater than the launcher's wait");
 });

@@ -46,6 +46,40 @@ Assert-That ($launcherProject -match '<PublishSingleFile>true</PublishSingleFile
 Assert-That ($launcherProject -match '<PublishTrimmed>true</PublishTrimmed>') 'The launcher is not trimmed (about 70 MB untrimmed).'
 Assert-That ($workflow -match '(?m)^[ \t]*cp "\$RUNNER_TEMP/launcher/SessionInsights\.Open\.exe" release/app/SessionInsights\.Open\.exe[ \t]*\r?$') 'The release workflow does not copy SessionInsights.Open.exe into release/app/.'
 
+# --- SessionInsights.exe is built on a Windows runner and reaches the archive that is attested ------------------------------
+# A separate windows-2025 job publishes it and uploads it; the ubuntu build job needs that job, downloads the file into
+# release/app, and zips, so the attestation (attest-archive, on the zip) covers the Windows-built file. No new Action.
+$buildApp = [regex]::Match($workflow, '(?ms)^  build-app:\r?\n(.*?)(?=^  \w[\w-]*:\r?$)').Value
+Assert-That ($buildApp.Length -gt 0) 'The release workflow has no build-app job.'
+Assert-That ($buildApp -match '(?m)^    runs-on: windows-2025\s*$') 'The app executable is not built on windows-2025.'
+Assert-That ($buildApp -match 'dotnet publish apps/app/src/SessionInsights\.App\.csproj' -and $buildApp -match '--runtime win-x64' -and $buildApp -match '--self-contained true') 'The app executable publish is not a self-contained win-x64 publish of apps/app/src/SessionInsights.App.csproj.'
+Assert-That ($buildApp -match 'actions/upload-artifact@[0-9a-f]{40}' -and $buildApp -match '(?m)^\s+name: app-exe\s*$') 'build-app does not upload the app-exe artifact with the pinned upload-artifact.'
+Assert-That ($buildApp -notmatch 'attest|sbom|zip ') 'build-app must not attest, scan or package: those stay in the archive jobs.'
+Assert-That ($workflow -match '(?ms)^  build:\r?\n    needs: build-app\s*$') 'The build job does not need build-app.'
+Assert-That ($workflow -match '(?m)^[ \t]*cp "\$RUNNER_TEMP/app-exe/SessionInsights\.exe" release/app/SessionInsights\.exe[ \t]*\r?$') 'The release workflow does not copy the Windows-built SessionInsights.exe into release/app/.'
+Assert-That ($workflow.IndexOf('release/app/SessionInsights.exe') -lt $workflow.IndexOf('zip -qr ../SessionInsights-win-x64.zip') -and $workflow.IndexOf('release/app/SessionInsights.exe') -lt $workflow.IndexOf('cp -R release/app sbom-source/app')) 'The exe is copied into release/app after the zip and the SBOM staging: it would be missing from both.'
+$knownActions = 'actions/checkout', 'actions/setup-node', 'pnpm/action-setup', 'actions/setup-dotnet', 'anchore/sbom-action', 'actions/upload-artifact', 'actions/download-artifact', 'actions/attest-build-provenance', 'actions/attest-sbom'
+$newActions = @([regex]::Matches($workflow, 'uses: ([^@\s]+)@') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin $knownActions })
+Assert-That ($newActions.Count -eq 0) "The release workflow uses an Action that was not there before: $($newActions -join ', ')."
+$appProject = Get-Content -LiteralPath (Join-Path $root 'apps/app/src/SessionInsights.App.csproj') -Raw
+Assert-That ($appProject -match '<OutputType>WinExe</OutputType>' -and $appProject -match '<PublishSingleFile>true</PublishSingleFile>' -and $appProject -match '<PublishTrimmed>true</PublishTrimmed>') 'SessionInsights.exe is not a GUI-subsystem, single-file, trimmed executable.'
+
+# Bill of materials. The scan of sbom-source sees files, not what a single-file executable embeds. What this executable embeds
+# is the .NET runtime (the same win-x64 runtime pack version as the server's publish, whose deps.json the scan reads and
+# whose notices ship in tools) and its own projects. It embeds no NuGet package: no PackageReference in it or in the shared
+# library, and a lock file that holds only the project reference and the build-time trimming tool. A new package fails here,
+# so the executable cannot start to embed something the scan misses without the owner's package approval and a scan check.
+Assert-That ($appProject -notmatch 'PackageReference') 'SessionInsights.App.csproj has a PackageReference: the bill of materials scan cannot see what a single-file executable embeds. Add an SPDX check first.'
+$desktopProject = Get-Content -LiteralPath (Join-Path $root 'apps/desktop/src/SessionInsights.Desktop.csproj') -Raw
+Assert-That ($desktopProject -notmatch 'PackageReference') 'SessionInsights.Desktop.csproj has a PackageReference that SessionInsights.exe would embed.'
+foreach ($lockFolder in 'apps/app/src', 'apps/desktop/src') {
+    $lock = Get-Content -LiteralPath (Join-Path $root "$lockFolder/packages.lock.json") -Raw | ConvertFrom-Json
+    foreach ($target in $lock.dependencies.PSObject.Properties) {
+        $packages = @($target.Value.PSObject.Properties | Where-Object { $_.Value.type -ne 'Project' -and $_.Name -ne 'Microsoft.NET.ILLink.Tasks' })
+        Assert-That ($packages.Count -eq 0) "$lockFolder lock file, target $($target.Name): holds package(s) the executable would embed: $(($packages | ForEach-Object { $_.Name }) -join ', ')."
+    }
+}
+
 # --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null
@@ -61,6 +95,7 @@ if ($guards.Count -eq 1) {
     $condition = $guards[0].Clauses[0].Item1.Extent.Text
     Assert-That ($condition -notmatch 'open-session-insights') 'The updater completeness check still requires open-session-insights.ps1: the launcher executable replaced it.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'SessionInsights\.Open\.exe'\)\)") 'The updater completeness check does not require SessionInsights.Open.exe in the new app folder.'
+    Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'SessionInsights\.exe'\)\)") 'The updater completeness check does not require SessionInsights.exe in the new app folder.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'update-release\.ps1'\)\)") 'The updater completeness check no longer lists update-release.ps1 (the pattern used here is out of date).'
 }
 

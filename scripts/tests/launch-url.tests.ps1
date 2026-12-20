@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-  Tests how the launchers (tray.ps1 and start-session-insights.ps1) build the dashboard URL and when they open it.
+  Tests how the tray (tray.ps1) builds the dashboard URL and when it opens it. The Start Menu launcher is
+  SessionInsights.exe (apps/app, tested in C#), and start-session-insights.ps1 only forwards to it.
 .DESCRIPTION
-  Plain script with a local Assert, like the other PowerShell tests here. It parses both launchers (AST), runs the
+  Plain script with a local Assert, like the other PowerShell tests here. It parses the tray (AST), runs the
   URL builder against a temporary data root with made-up tokens, and checks the wiring structurally. Assertion
   messages never carry a URL or a token.
 #>
@@ -10,7 +11,6 @@ $ErrorActionPreference = 'Stop'
 
 $scriptsRoot = Split-Path -Parent $PSScriptRoot
 $trayPath = Join-Path $scriptsRoot 'tray.ps1'
-$launcherPath = Join-Path $scriptsRoot 'start-session-insights.ps1'
 
 $script:failures = New-Object System.Collections.Generic.List[string]
 
@@ -1052,29 +1052,20 @@ try {
     $env:SessionInsights__DataRoot = $dataRoot
 
     $trayAst = Read-ScriptAst $trayPath
-    $launcherAst = Read-ScriptAst $launcherPath
 
     # --- Identity: exactly one definition of each shared function per file, and the copies are the same text ---
-    $copies = @{ tray = ''; launcher = '' }
-    $counts = @{ tray = 0; launcher = 0 }
-    # The list is compared across the two files that carry the functions: the tray and the Start Menu launcher.
+    # The tray holds the only copy of the functions now: the Start Menu launcher moved to SessionInsights.exe (issue 531).
+    $copies = @{ tray = '' }
+    $counts = @{ tray = 0 }
     $sharedNames = @('Read-ApiToken', 'Test-InstalledServerListening', 'ConvertTo-DashboardRoute', 'Get-ListenerState', 'Get-LaunchUrl')
     foreach ($name in $sharedNames) {
         $inTray = Find-Functions $trayAst $name
-        $inLauncher = Find-Functions $launcherAst $name
         Assert-That ($inTray.Count -eq 1) "tray.ps1 defines $name exactly once"
-        Assert-That ($inLauncher.Count -eq 1) "start-session-insights.ps1 defines $name exactly once"
-        if ($inTray.Count -eq 1 -and $inLauncher.Count -eq 1) {
-            Assert-That ($inTray[0].Extent.Text -ceq $inLauncher[0].Extent.Text) "$name is identical in tray.ps1 and start-session-insights.ps1"
-        }
         if ($inTray.Count -eq 1) { $copies['tray'] += $inTray[0].Extent.Text + "`n"; $counts['tray']++ }
-        if ($inLauncher.Count -eq 1) { $copies['launcher'] += $inLauncher[0].Extent.Text + "`n"; $counts['launcher']++ }
     }
-    $waitFunctions = Find-Functions $launcherAst 'Wait-ServerHealthy'
-    Assert-That ($waitFunctions.Count -eq 1) 'start-session-insights.ps1 defines Wait-ServerHealthy exactly once'
 
     # --- URL builder, run against each copy ---
-    foreach ($copy in 'tray', 'launcher') {
+    foreach ($copy in 'tray') {
         # The cases run only when every shared function was found once; a longer list must not skip them silently.
         Assert-That ($counts[$copy] -eq $sharedNames.Count) "$copy has all $($sharedNames.Count) shared functions, so the builder and listener cases run"
         if ($counts[$copy] -eq $sharedNames.Count) {
@@ -1183,7 +1174,7 @@ try {
         # No shared function names the automatic $Matches variable: it holds the token after a -cmatch, and the value-flow
         # checks below treat it as a source.
         foreach ($sharedName in $sharedNames) {
-            $sharedAst = if ($copy -ceq 'tray') { $trayAst } else { $launcherAst }
+            $sharedAst = $trayAst
             foreach ($definition in (Find-Functions $sharedAst $sharedName)) {
                 $matchRefs = @(Find-Nodes $definition { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ieq 'Matches' })
                 Assert-That ($matchRefs.Count -eq 0) "$copy $sharedName does not reference `$Matches"
@@ -1346,170 +1337,7 @@ try {
         }
     }
 
-    # --- Wiring: start-session-insights.ps1 ---
-    $launcherStarts = Find-Commands $launcherAst @('Start-Process')
-    Assert-That ($launcherStarts.Count -eq 1) 'start-session-insights.ps1 has exactly one Start-Process call (the self-restart)'
-    $detachedStarts = @($launcherStarts | Where-Object { $_.Extent.Text -match "'-Detached'|-Detached" })
-    $launcherUrlCalls = Find-Commands $launcherAst @('Get-LaunchUrl')
-    $launcherProcessStarts = Find-ProcessStarts $launcherAst
-    Assert-That ($detachedStarts.Count -eq 1) 'the one launcher Start-Process starts the -Detached instance'
-    Assert-That ($launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) 'the launcher has one Get-LaunchUrl call and one Process.Start call'
-
-    # The launcher body catches the nothing-to-open case by its exact id, silently, and rethrows anything else.
-    if ($launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) {
-        $launcherTries = @(Find-Nodes $launcherAst { param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and (Test-Inside $launcherUrlCalls[0] $n.Body) })
-        Assert-That ($launcherTries.Count -eq 1 -and $launcherTries[0].CatchClauses.Count -eq 1 -and $null -eq $launcherTries[0].Finally) 'start-session-insights.ps1 runs the address lookup inside one try with one catch'
-        if ($launcherTries.Count -eq 1 -and $launcherTries[0].CatchClauses.Count -eq 1) {
-            $launcherCatch = $launcherTries[0].CatchClauses[0]
-            Assert-That (Test-Inside $launcherProcessStarts[0] $launcherTries[0].Body) 'start-session-insights.ps1 starts the process inside the same try'
-            $launcherIdIfs = @(Find-Nodes $launcherCatch.Body { param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '$_.FullyQualifiedErrorId -ceq ''SessionInsights.AnotherListener''' })
-            Assert-That ($launcherIdIfs.Count -eq 1 -and $null -ne $launcherIdIfs[0].ElseClause -and $launcherIdIfs[0].ElseClause.Statements.Count -eq 1 -and $launcherIdIfs[0].ElseClause.Statements[0] -is [System.Management.Automation.Language.ThrowStatementAst]) 'start-session-insights.ps1 catches SessionInsights.AnotherListener by its exact id and rethrows any other error'
-            $launcherCatchOutput = @(Find-Nodes $launcherCatch.Body { param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] })
-            Assert-That ($launcherCatchOutput.Count -eq 0) 'start-session-insights.ps1 shows and runs nothing when it catches SessionInsights.AnotherListener'
-        }
-    }
-
-    if ($detachedStarts.Count -eq 1) {
-        $restartText = $detachedStarts[0].Extent.Text
-        Assert-That ($restartText -notmatch 'Get-LaunchUrl|#|token|Read-ApiToken') 'the self-restart carries no Get-LaunchUrl, fragment or token'
-        Assert-That ($restartText -match 'powershell\.exe' -and $restartText -match 'WindowStyle\s+Hidden' -and $restartText -match 'WorkingDirectory') 'the self-restart is hidden and sets a working directory'
-
-        $workingDirectory = Get-NamedArgument $detachedStarts[0] 'WorkingDirectory'
-        Assert-That ($null -ne $workingDirectory -and $workingDirectory.Extent.Text -match '^\(\s*\[System\.IO\.Path\]::GetTempPath\(\)\s*\)$') 'the self-restart runs in the temporary folder, not in the application folder'
-
-        $windowStyle = Get-NamedArgument $detachedStarts[0] 'WindowStyle'
-        Assert-That ($null -ne $windowStyle -and $windowStyle.Extent.Text -ceq 'Hidden') 'the self-restart passes -WindowStyle Hidden'
-        Assert-That ($detachedStarts[0].CommandElements.Count -eq 8 -and $detachedStarts[0].CommandElements[1].Extent.Text -ceq 'powershell.exe') 'the self-restart starts powershell.exe with only the window style, working directory and argument list'
-
-        # The whole argument list, element by element. -File takes the script path in quotes, so an install path with a
-        # space survives; without -ExecutionPolicy Bypass the hidden instance can be refused by the policy, and without
-        # -Port it ignores the caller's port.
-        $expectedArguments = @(
-            "'-NoProfile'", "'-ExecutionPolicy'", "'Bypass'", "'-File'", '"`"$PSCommandPath`""',
-            "'-Port'", '$Port', "'-WaitSeconds'", '$WaitSeconds', "'-Detached'"
-        )
-        $argumentList = Get-NamedArgument $detachedStarts[0] 'ArgumentList'
-        $argumentElements = if ($argumentList -is [System.Management.Automation.Language.ArrayLiteralAst]) { @($argumentList.Elements) } else { @() }
-        Assert-That ($argumentElements.Count -eq $expectedArguments.Count) 'the self-restart argument list has exactly ten elements'
-        for ($i = 0; $i -lt [Math]::Min($argumentElements.Count, $expectedArguments.Count); $i++) {
-            Assert-That ($argumentElements[$i].Extent.Text -ceq $expectedArguments[$i]) "the self-restart argument $($i + 1) is $($expectedArguments[$i])"
-        }
-    }
-
-    $detachedParam = Find-Nodes $launcherAst {
-        param($n) $n -is [System.Management.Automation.Language.ParameterAst] -and $n.Name.VariablePath.UserPath -eq 'Detached'
-    }
-    Assert-That ($detachedParam.Count -eq 1) 'start-session-insights.ps1 declares a -Detached parameter'
-
-    if ($detachedStarts.Count -eq 1 -and $launcherUrlCalls.Count -eq 1 -and $launcherProcessStarts.Count -eq 1) {
-        $selfStart = $detachedStarts[0]
-        $urlStart = $launcherProcessStarts[0]
-        $guards = Find-Nodes $launcherAst {
-            param($n)
-            $n -is [System.Management.Automation.Language.IfStatementAst] -and
-            (Test-Inside $selfStart $n) -and
-            (@($n.Clauses | Where-Object { $_.Item1.Extent.Text -match '^\s*(-not|!)\s*\$Detached\s*$' }).Count -gt 0)
-        }
-        Assert-That ($guards.Count -eq 1) 'the self-restart sits inside an if (-not $Detached) block'
-        if ($guards.Count -eq 1) {
-            $guard = $guards[0]
-            $leaves = Find-Nodes $guard {
-                param($n)
-                ($n -is [System.Management.Automation.Language.ReturnStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst]) -and
-                $n.Extent.StartOffset -gt $selfStart.Extent.StartOffset
-            }
-            Assert-That ($leaves.Count -ge 1) 'the non-detached instance leaves right after the self-restart'
-            Assert-That ($urlStart.Extent.StartOffset -gt $guard.Extent.EndOffset) 'the URL open is outside the non-detached block, so it runs only on the -Detached path'
-        }
-
-        $call = $launcherUrlCalls[0]
-        $serverUpArgument = Get-NamedArgument $call 'ServerUp'
-        Assert-That ($serverUpArgument -is [System.Management.Automation.Language.VariableExpressionAst]) 'the launcher Get-LaunchUrl call passes -ServerUp a variable'
-        if ($serverUpArgument -is [System.Management.Automation.Language.VariableExpressionAst]) {
-            $variableName = $serverUpArgument.VariablePath.UserPath
-            $assignments = Find-Nodes $launcherAst {
-                param($n)
-                $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                $n.Left.VariablePath.UserPath -eq $variableName -and
-                (@(Find-Nodes $n.Right { param($m) $m -is [System.Management.Automation.Language.CommandAst] -and $m.GetCommandName() -eq 'Wait-ServerHealthy' }).Count -gt 0)
-            }
-            Assert-That ($assignments.Count -eq 1) 'the -ServerUp variable is assigned from Wait-ServerHealthy exactly once'
-            if ($assignments.Count -eq 1) {
-                Assert-That ($assignments[0].Extent.EndOffset -le $call.Extent.StartOffset) 'the Wait-ServerHealthy assignment comes before the URL is built'
-                # The wait belongs to the detached instance: inside the non-detached block it would hold the shortcut's console, and so {app}, for the whole wait.
-                Assert-That ($guards.Count -eq 1 -and $assignments[0].Extent.StartOffset -gt $guards[0].Extent.EndOffset) 'the Wait-ServerHealthy assignment starts after the non-detached block ends'
-            }
-        }
-    }
-    $waitCalls = Find-Commands $launcherAst @('Wait-ServerHealthy')
-    Assert-That ($waitCalls.Count -eq 1) 'start-session-insights.ps1 calls Wait-ServerHealthy exactly once'
-
-    $waitParam = Find-Nodes $launcherAst {
-        param($n) $n -is [System.Management.Automation.Language.ParameterAst] -and $n.Name.VariablePath.UserPath -eq 'WaitSeconds'
-    }
-    Assert-That ($waitParam.Count -eq 1 -and $waitParam[0].DefaultValue -and $waitParam[0].DefaultValue.Extent.Text -eq '180') 'start-session-insights.ps1 has -WaitSeconds with default 180'
-
-    # --- The Start Menu launcher's detached flow, run against stubs: what opens, in which order, what it waits for, and how often the token is read ---
-    # The flow is the early listener check and the two-pass loop. Its one Process.Start is replaced by a recorder here, so
-    # the test starts nothing; every other line runs as written, including the real Get-LaunchUrl (only the listener
-    # lookups, the health wait and the token read are stubbed, and the token read is counted).
-    $launcherSource = Get-Content -LiteralPath $launcherPath -Raw
-    $flowIfs = @($launcherAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -match 'Get-ListenerState' })
-    $flowLoops = @($launcherAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.ForEachStatementAst] })
-    $realLaunchUrl = @(Find-Functions $launcherAst 'Get-LaunchUrl')
-    Assert-That ($flowIfs.Count -eq 1 -and $flowLoops.Count -eq 1 -and $realLaunchUrl.Count -eq 1 -and $flowIfs[0].Extent.EndOffset -le $flowLoops[0].Extent.StartOffset) 'the launcher checks the listener once, before its loop of two passes'
-    if ($flowIfs.Count -eq 1 -and $flowLoops.Count -eq 1 -and $realLaunchUrl.Count -eq 1) {
-        $flowText = $launcherSource.Substring($flowIfs[0].Extent.StartOffset, $flowLoops[0].Extent.EndOffset - $flowIfs[0].Extent.StartOffset)
-        $startCall = '[void][System.Diagnostics.Process]::Start($psi)'
-        Assert-That ($flowText.Contains($startCall)) 'the launcher flow holds the one Process.Start call'
-        $flowText = $flowText.Replace($startCall, '$script:flowOpens += $psi.FileName')
-        # A scriptblock made from text has no $PSScriptRoot: the stubs ignore the path, so any folder will do.
-        $flowText = $flowText.Replace('$PSScriptRoot', "'C:\app'")
-        $launchText = $realLaunchUrl[0].Extent.Text.Replace('$PSScriptRoot', "'C:\app'").Replace('function Get-LaunchUrl(', 'function Get-LaunchUrlReal(')
-        $flowCases = [ordered]@{
-            'another program on the port at the start' = @{ Start = 'Other'; Health = @(); Launch = @(); Opens = @(); Waits = @(); Tokens = 0 }
-            'the server answers at once and is the installed server' = @{ Start = 'Installed'; Health = @($true); Launch = @('Installed'); Opens = @('D'); Waits = @(0); Tokens = 1 }
-            'the server answers only after the wait' = @{ Start = 'None'; Health = @($false, $true); Launch = @('None', 'Installed'); Opens = @('S', 'D'); Waits = @(0, 180); Tokens = 1 }
-            'the server never answers' = @{ Start = 'None'; Health = @($false, $false); Launch = @('None'); Opens = @('S'); Waits = @(0, 180); Tokens = 0 }
-            'another program takes the port during the wait' = @{ Start = 'None'; Health = @($false, $true); Launch = @('None', 'Other'); Opens = @('S'); Waits = @(0, 180); Tokens = 0 }
-            'the server answers after the wait but nothing listens at the re-check' = @{ Start = 'None'; Health = @($false, $true); Launch = @('None', 'None'); Opens = @('S', 'S'); Waits = @(0, 180); Tokens = 0 }
-            'the first answer is a foreign listener at the re-check' = @{ Start = 'Installed'; Health = @($true); Launch = @('Other'); Opens = @(); Waits = @(0); Tokens = 0 }
-        }
-        foreach ($caseName in $flowCases.Keys) {
-            $case = $flowCases[$caseName]
-            $run = & {
-                $script:flowOpens = @()
-                $script:flowWaits = @()
-                $script:tokenReads = 0
-                $script:flowCurrent = $null
-                $script:flowHealth = [System.Collections.Generic.Queue[object]]::new([object[]] $case.Health)
-                $script:flowLaunch = [System.Collections.Generic.Queue[string]]::new([string[]] $case.Launch)
-                $script:flowStart = $case.Start
-                # The state each lookup reports: the start state for the early check, then the re-check state of the call in progress.
-                function Get-ListenerState([int] $Port, [string] $ServerExe) { if ($null -ne $script:flowCurrent) { return $script:flowCurrent }; return $script:flowStart }
-                function Test-InstalledServerListening([int] $Port, [string] $ServerExe) { return ($script:flowCurrent -ceq 'Installed') }
-                function Read-ApiToken { $script:tokenReads++; return ('A' * 43) }
-                function Wait-ServerHealthy([int] $Port, [int] $TimeoutSeconds) {
-                    $script:flowWaits += $TimeoutSeconds
-                    return [bool] $script:flowHealth.Dequeue()
-                }
-                . ([scriptblock]::Create($launchText))
-                function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri) {
-                    $script:flowCurrent = $script:flowLaunch.Dequeue()
-                    return (Get-LaunchUrlReal -Port $Port -Path $Path -ServerUp $ServerUp -StartingPageUri $StartingPageUri)
-                }
-                $Port = 5180
-                $WaitSeconds = 180
-                $startingPageUri = 'file:///C:/app/wwwroot/starting.html'
-                $outcome = @(try { & ([scriptblock]::Create($flowText)) *>&1 } catch { $_ })
-                $kinds = @($script:flowOpens | ForEach-Object { if ($_ -like 'file:*') { 'S' } elseif ($_ -like 'http://127.0.0.1:5180/*') { 'D' } else { '?' } })
-                [pscustomobject]@{ Opens = $kinds; Waits = @($script:flowWaits); Tokens = $script:tokenReads; Output = $outcome }
-            }
-            $opensText = $run.Opens -join ','
-            Assert-That ($opensText -ceq ($case.Opens -join ',') -and ($run.Waits -join ',') -ceq ($case.Waits -join ',') -and $run.Tokens -eq $case.Tokens -and $run.Output.Count -eq 0) "launcher flow, $($caseName): opens [$($case.Opens -join ',')], health waits [$($case.Waits -join ',')], token reads $($case.Tokens) (got opens [$opensText], waits [$($run.Waits -join ',')], token reads $($run.Tokens), output: $(($run.Output | Out-String).Trim()))"
-        }
-    }
+    # The Start Menu launcher is SessionInsights.exe now (issue 531); its wiring and flow are tested in apps/app/tests (StartPathTests).
 
     # --- Tray tick: the interval, the foreign-listener check and the pending open's address ---
     # The 15 s probe interval is restored only after the Restart grace window, never inside it.
@@ -1581,7 +1409,7 @@ try {
     # --- Both scripts: where fragments are built, and no other way to open a URL ---
     $pollFunctions = @(Find-Functions $trayAst 'Invoke-NotificationPoll')
     $bannedCommands = @('Invoke-Item', 'ii', 'start', 'saps', 'explorer', 'explorer.exe')
-    $checkedFiles = @(@('tray.ps1', $trayAst), @('start-session-insights.ps1', $launcherAst))
+    $checkedFiles = @(,@('tray.ps1', $trayAst))
     foreach ($pair in $checkedFiles) {
         $file = $pair[0]
         $ast = $pair[1]
@@ -1676,7 +1504,6 @@ try {
 
     # --- Invoke-NotificationPoll (tray.ps1 only; H3: one function, one token sink shape) ---
     Assert-That ($pollFunctions.Count -eq 1) 'tray.ps1 defines Invoke-NotificationPoll exactly once'
-    Assert-That ((Find-Functions $launcherAst 'Invoke-NotificationPoll').Count -eq 0) 'start-session-insights.ps1 defines no Invoke-NotificationPoll, so it keeps the strict token rule'
     if ($pollFunctions.Count -eq 1) {
         Assert-That ($pollFunctions[0].Parent.Parent -is [System.Management.Automation.Language.ScriptBlockAst] -and [object]::ReferenceEquals($pollFunctions[0].Parent.Parent, $trayAst)) 'Invoke-NotificationPoll is defined at script level in tray.ps1'
         Test-PollBody $pollFunctions[0]
@@ -1702,7 +1529,7 @@ try {
 $startupVectors = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\launcher-vectors.json') -Raw | ConvertFrom-Json).startupUris)
 $startupAssignment = '$startingPageUri = ([System.Uri](Join-Path $PSScriptRoot ''wwwroot\starting.html'')).AbsoluteUri'
 Assert-That ($startupVectors.Count -ge 5) 'test setup: the shared vectors list startup page folders'
-foreach ($startupFile in @($trayPath, $launcherPath)) {
+foreach ($startupFile in @($trayPath)) {
     Assert-That ((Get-Content -LiteralPath $startupFile -Raw).Contains($startupAssignment)) "$(Split-Path -Leaf $startupFile) builds the startup page address from its own folder with the shared expression"
 }
 for ($row = 0; $row -lt $startupVectors.Count; $row++) {

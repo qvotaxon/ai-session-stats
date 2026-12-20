@@ -61,8 +61,8 @@ public sealed class ClaudeContributionTests
     private static string Hook(string? ts, string exit = "0") =>
         $$$"""{"type":"attachment",{{{At(ts)}}}"attachment":{"type":"hook_success","hookEvent":"Stop","hookName":"Stop","exitCode":"{{{exit}}}","durationMs":12}}""";
 
-    private static string Denial(string? ts) =>
-        $$$"""{"type":"user",{{{At(ts)}}}"isMeta":true,"permissionDecision":{"decision":"reject"},"message":{"content":"x"}}""";
+    private static string Denial(string? ts, string? uuid = null) =>
+        $$$"""{"type":"user",{{{At(ts)}}}{{{(uuid is null ? "" : $"\"uuid\":\"{uuid}\",")}}}"isMeta":true,"permissionDecision":{"decision":"reject"},"message":{"content":"x"}}""";
 
     private const string Contract = "msdc-harness-version: msdc-harness@0.34.1";
     private const string OtherContract = "msdc-harness-version: msdc-harness@0.35.0";
@@ -194,6 +194,20 @@ public sealed class ClaudeContributionTests
         b.Session.SubagentAssistantTurns.ShouldBe(a.Session.SubagentAssistantTurns);
         b.Session.AssistantTurns.ShouldBe(a.Session.AssistantTurns);
         b.FilesRead.Select(f => f.FileKey).ShouldBe(a.FilesRead.Select(f => f.FileKey));
+    }
+
+    [Fact]
+    public void Contributions_DenialRowInTwoFiles_CountedOnceOnFirstFile()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1"), Denial(Ts(2), "row-1"));
+        Sub("1", Asst(Ts(3), "m2"), Denial(Ts(2), "row-1"), Denial(Ts(4), "row-2"));
+
+        var result = Read();
+
+        Slice(result, Main_, null).PermissionDenials.ShouldBe(1);
+        Slice(result, s_subKey, null).PermissionDenials.ShouldBe(1, "only the row of the subagent file that the main file does not hold");
+        Sum(result, c => c.PermissionDenials).ShouldBe(result.Session.Guards.Where(g => g.Kind == GuardKind.PermissionDenial).Sum(g => g.Count));
+        result.Session.GuardTotal.ShouldBe(2);
     }
 
     [Fact]

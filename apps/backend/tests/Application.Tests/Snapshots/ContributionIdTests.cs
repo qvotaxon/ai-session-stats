@@ -60,10 +60,10 @@ public sealed class ContributionIdTests
     [Fact]
     public void ContributionId_ModellessSlice_DistinctFromModelSlices()
     {
-        var modelless = ContributionId.ForSlice("claude", "s1", ContributionId.MainFileKey, s_day,null);
+        var modelless = ContributionId.ForSlice("claude", "s1", ContributionId.MainFileKey, s_day, null);
 
         modelless.ShouldNotBe(ContributionId.ForSlice("claude", "s1", ContributionId.MainFileKey, s_day, "m1"));
-        modelless.ShouldBe(ContributionId.ForSlice("claude", "s1", ContributionId.MainFileKey, s_day,null));
+        modelless.ShouldBe(ContributionId.ForSlice("claude", "s1", ContributionId.MainFileKey, s_day, null));
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class ContributionIdTests
         var total = ContributionId.ForSessionTotal("copilot", "s1", SessionTotalKinds.PremiumRequests);
 
         total.ShouldNotBe(ContributionId.ForSessionTotal("copilot", "s1", SessionTotalKinds.NanoAiu));
-        total.ShouldNotBe(ContributionId.ForSlice("copilot", "s1", ContributionId.MainFileKey, s_day,null));
-        total.ShouldNotBe(ContributionId.ForSlice("copilot", "s1", SessionTotalKinds.PremiumRequests, s_day,null));
+        total.ShouldNotBe(ContributionId.ForSlice("copilot", "s1", ContributionId.MainFileKey, s_day, null));
+        total.ShouldNotBe(ContributionId.ForSlice("copilot", "s1", SessionTotalKinds.PremiumRequests, s_day, null));
     }
 
     [Fact]
@@ -84,8 +84,8 @@ public sealed class ContributionIdTests
     [Fact]
     public void ContributionId_HoldsNoPathOrFileName()
     {
-        const string fileName = "agent-secret-name.jsonl";
-        var fileKey = ContributionId.FileKey(fileName);
+        const string FileName = "agent-secret-name.jsonl";
+        var fileKey = ContributionId.FileKey(FileName);
         var id = ContributionId.ForSlice("claude", "s1", fileKey, s_day, "m1");
 
         fileKey.ShouldNotContain("secret");

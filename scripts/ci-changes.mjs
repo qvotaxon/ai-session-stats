@@ -60,6 +60,8 @@ const RULES = {
     '.github/workflows/package-release.yml',
     'scripts/tests/update-version-vectors.json',
     'scripts/tests/fixtures/launcher-vectors.json',
+    // Read by the release pin test: what every released updater and Setup relies on.
+    'scripts/tests/fixtures/release-pin.json',
     'THIRD-PARTY-NOTICES.md',
     'global.json',
     'apps/backend/src/Web/claude-statusline.ps1',

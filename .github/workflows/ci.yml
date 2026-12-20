@@ -128,6 +128,8 @@ jobs:
         run: ./scripts/tests/tray-toast.tests.ps1
       - name: Release packaging tests
         run: ./scripts/tests/release-packaging.tests.ps1
+      - name: Release pin tests
+        run: ./scripts/tests/release-pin.tests.ps1
       - name: Installer registration tests
         run: ./scripts/tests/installer-registration.tests.ps1
       - name: Test summary tests

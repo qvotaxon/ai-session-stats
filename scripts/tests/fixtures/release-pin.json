@@ -1,0 +1,1845 @@
+{
+ "description": "What each released updater, Setup and the source-checkout update script rely on in a new release. Read by scripts/tests/release-pin.tests.ps1 (issue 530, ADR-0028).",
+ "method": "One entry per release returned by the GitHub releases API (gh api --paginate repos/<owner>/<repo>/releases). Facts were read from the tag itself (git show <tag>:<path>): scripts/update-release.ps1, scripts/update.ps1, scripts/installer/SessionInsights.iss and the scripts the updater calls. The Setup asset comes from the release assets. Identical facts share one profile; an entry names its profiles.",
+ "releases": {
+  "count": 71,
+  "readable": 71,
+  "unreadable": 0
+ },
+ "profiles": {
+  "updater": {
+   "U1": {
+    "path": "scripts/update-release.ps1",
+    "completeness": [
+     "app/SessionInsights.Web.exe",
+     "app/wwwroot/index.html",
+     "scripts/install-task.ps1",
+     "scripts/install-tray.ps1",
+     "scripts/tray.ps1",
+     "app/update-release.ps1"
+    ],
+    "calls": [
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp",
+       "SkipUpdaterCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       }
+      ],
+      "raw": "& $installTask -InstallPath $InstallPath -PublishedApp -SkipUpdaterCopy"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "Port",
+       "SkipTrayCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port -SkipTrayCopy"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-task.ps1') -InstallPath $InstallPath -PublishedApp"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "Port"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port"
+     }
+    ]
+   },
+   "U2": {
+    "path": "scripts/update-release.ps1",
+    "completeness": [
+     "app/SessionInsights.Web.exe",
+     "app/wwwroot/index.html",
+     "scripts/install-task.ps1",
+     "scripts/install-tray.ps1",
+     "scripts/tray.ps1",
+     "app/update-release.ps1"
+    ],
+    "calls": [
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp",
+       "SkipUpdaterCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       }
+      ],
+      "raw": "& $installTask -InstallPath $InstallPath -PublishedApp -SkipUpdaterCopy"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "Port",
+       "SkipTrayCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port -SkipTrayCopy"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-task.ps1') -InstallPath $InstallPath -PublishedApp"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "Port"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port"
+     }
+    ]
+   },
+   "U3": {
+    "path": "scripts/update-release.ps1",
+    "completeness": [
+     "app/SessionInsights.Web.exe",
+     "app/wwwroot/index.html",
+     "scripts/install-task.ps1",
+     "scripts/install-tray.ps1",
+     "scripts/tray.ps1",
+     "app/update-release.ps1"
+    ],
+    "calls": [
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp",
+       "SkipUpdaterCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       }
+      ],
+      "raw": "& $installTask -InstallPath $InstallPath -PublishedApp -SkipUpdaterCopy"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "Port",
+       "SkipTrayCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port -SkipTrayCopy"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-task.ps1') -InstallPath $InstallPath -PublishedApp"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "Port"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port"
+     }
+    ]
+   },
+   "U4": {
+    "path": "scripts/update-release.ps1",
+    "completeness": [
+     "app/SessionInsights.Web.exe",
+     "app/wwwroot/index.html",
+     "scripts/install-task.ps1",
+     "scripts/install-tray.ps1",
+     "scripts/tray.ps1",
+     "app/update-release.ps1"
+    ],
+    "calls": [
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp",
+       "SkipUpdaterCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       },
+       {
+        "kind": "installs-verifier-tools",
+        "name": "tools"
+       }
+      ],
+      "raw": "& $installTask -InstallPath $InstallPath -PublishedApp -SkipUpdaterCopy"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "Port",
+       "SkipTrayCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port -SkipTrayCopy"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       },
+       {
+        "kind": "installs-verifier-tools",
+        "name": "tools"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-task.ps1') -InstallPath $InstallPath -PublishedApp"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "Port"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port"
+     }
+    ]
+   },
+   "U5": {
+    "path": "scripts/update-release.ps1",
+    "completeness": [
+     "app/SessionInsights.Web.exe",
+     "app/SessionInsights.Web.dll",
+     "app/wwwroot/index.html",
+     "scripts/install-task.ps1",
+     "scripts/install-tray.ps1",
+     "scripts/tray.ps1",
+     "app/update-release.ps1"
+    ],
+    "calls": [
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp",
+       "SkipUpdaterCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       },
+       {
+        "kind": "installs-verifier-tools",
+        "name": "tools"
+       }
+      ],
+      "raw": "& $installTask -InstallPath $InstallPath -PublishedApp -SkipUpdaterCopy"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "Port",
+       "SkipTrayCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port -SkipTrayCopy"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       },
+       {
+        "kind": "installs-verifier-tools",
+        "name": "tools"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-task.ps1') -InstallPath $InstallPath -PublishedApp"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "Port"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port"
+     }
+    ]
+   },
+   "U6": {
+    "path": "scripts/update-release.ps1",
+    "completeness": [
+     "app/SessionInsights.Web.exe",
+     "app/SessionInsights.Web.dll",
+     "app/wwwroot/index.html",
+     "scripts/install-task.ps1",
+     "scripts/install-tray.ps1",
+     "scripts/tray.ps1",
+     "app/update-release.ps1",
+     "app/SessionInsights.Open.exe"
+    ],
+    "calls": [
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp",
+       "SkipUpdaterCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       },
+       {
+        "kind": "installs-verifier-tools",
+        "name": "tools"
+       }
+      ],
+      "raw": "& $installTask -InstallPath $InstallPath -PublishedApp -SkipUpdaterCopy"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "Restore-PreviousInstall",
+      "parameters": [
+       "InstallPath",
+       "Port",
+       "SkipTrayCopy"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port -SkipTrayCopy"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "PublishedApp"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsights"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "update-release.ps1"
+       },
+       {
+        "kind": "installs-verifier-tools",
+        "name": "tools"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-task.ps1') -InstallPath $InstallPath -PublishedApp"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "context": "the main block of update-release.ps1",
+      "parameters": [
+       "InstallPath",
+       "Port"
+      ],
+      "sideEffects": [
+       {
+        "kind": "registers-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "starts-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "unregisters-task",
+        "name": "SessionInsightsTray"
+       },
+       {
+        "kind": "copies-file-into-install-path",
+        "name": "tray.ps1"
+       }
+      ],
+      "raw": "& (Join-Path $packageRoot 'scripts\\install-tray.ps1') -InstallPath $InstallPath -Port $Port"
+     }
+    ]
+   }
+  },
+  "setup": {
+   "S1": {
+    "present": false,
+    "reason": "the tag has no scripts/installer/SessionInsights.iss and the release has no SessionInsights-Setup.exe asset: no Setup existed for this release, so there is no Start Menu, post-install or uninstall registration to pin"
+   },
+   "S2": {
+    "present": true,
+    "setupAsset": true,
+    "Icons": [
+     "Name: \"{autoprograms}\\Session Insights\"; Filename: \"{sys}\\conhost.exe\"; Parameters: \"--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\start-session-insights.ps1\"\"\"; WorkingDir: \"{app}\"; IconFilename: \"{app}\\SessionInsights.Web.exe\"; Comment: \"Start Session Insights and open the dashboard\""
+    ],
+    "Run": [
+     "Filename: \"http://localhost:5180\"; Description: \"Open Session Insights\"; Flags: shellexec postinstall skipifsilent"
+    ],
+    "UninstallRun": [
+     "Filename: \"{sys}\\WindowsPowerShell\\v1.0\\powershell.exe\"; Parameters: \"-NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\uninstall-task.ps1\"\" -InstallPath \"\"{app}\"\"\"; Flags: runhidden waituntilterminated; RunOnceId: \"StopSessionInsights\""
+    ]
+   },
+   "S3": {
+    "present": true,
+    "setupAsset": true,
+    "Icons": [
+     "Name: \"{autoprograms}\\Session Insights\"; Filename: \"{sys}\\conhost.exe\"; Parameters: \"--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\start-session-insights.ps1\"\"\"; WorkingDir: \"{app}\"; IconFilename: \"{app}\\SessionInsights.Web.exe\"; Comment: \"Start Session Insights and open the dashboard\""
+    ],
+    "Run": [
+     "Filename: \"{sys}\\conhost.exe\"; Parameters: \"--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\start-session-insights.ps1\"\"\"; Description: \"Open Session Insights\"; Flags: postinstall skipifsilent nowait"
+    ],
+    "UninstallRun": [
+     "Filename: \"{sys}\\WindowsPowerShell\\v1.0\\powershell.exe\"; Parameters: \"-NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\uninstall-task.ps1\"\" -InstallPath \"\"{app}\"\"\"; Flags: runhidden waituntilterminated; RunOnceId: \"StopSessionInsights\""
+    ]
+   },
+   "S4": {
+    "present": true,
+    "setupAsset": true,
+    "Icons": [
+     "Name: \"{autoprograms}\\Session Insights\"; Filename: \"{sys}\\conhost.exe\"; Parameters: \"--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\start-session-insights.ps1\"\"\"; WorkingDir: \"{app}\"; IconFilename: \"{app}\\SessionInsights.Web.exe\"; Comment: \"Start Session Insights and open the dashboard\"; AppUserModelID: \"SessionInsights.Desktop\""
+    ],
+    "Run": [
+     "Filename: \"{sys}\\conhost.exe\"; Parameters: \"--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\start-session-insights.ps1\"\"\"; Description: \"Open Session Insights\"; Flags: postinstall skipifsilent nowait"
+    ],
+    "UninstallRun": [
+     "Filename: \"{sys}\\WindowsPowerShell\\v1.0\\powershell.exe\"; Parameters: \"-NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\uninstall-task.ps1\"\" -InstallPath \"\"{app}\"\"\"; Flags: runhidden waituntilterminated; RunOnceId: \"StopSessionInsights\"",
+     "Filename: \"{sys}\\WindowsPowerShell\\v1.0\\powershell.exe\"; Parameters: \"-NoProfile -ExecutionPolicy Bypass -File \"\"{app}\\tray.ps1\"\" -ClearNotifications\"; Flags: runhidden waituntilterminated; RunOnceId: \"ClearSessionInsightsNotifications\""
+    ]
+   }
+  },
+  "sourceUpdate": {
+   "P1": {
+    "path": "scripts/update.ps1",
+    "calls": [
+     {
+      "script": "scripts/uninstall-task.ps1",
+      "parameters": [
+       "InstallPath"
+      ],
+      "raw": "& (Join-Path $PSScriptRoot 'uninstall-task.ps1') -InstallPath $InstallPath"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "parameters": [
+       "InstallPath"
+      ],
+      "raw": "& (Join-Path $PSScriptRoot 'install-task.ps1') -InstallPath $InstallPath"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "parameters": [
+       "InstallPath"
+      ],
+      "raw": "& (Join-Path $PSScriptRoot 'install-tray.ps1') -InstallPath $InstallPath"
+     }
+    ]
+   },
+   "P2": {
+    "path": "scripts/update.ps1",
+    "calls": [
+     {
+      "script": "scripts/uninstall-task.ps1",
+      "parameters": [
+       "InstallPath",
+       "KeepClaudeProtection"
+      ],
+      "raw": "& (Join-Path $PSScriptRoot 'uninstall-task.ps1') -InstallPath $InstallPath -KeepClaudeProtection"
+     },
+     {
+      "script": "scripts/install-task.ps1",
+      "parameters": [
+       "InstallPath"
+      ],
+      "raw": "& (Join-Path $PSScriptRoot 'install-task.ps1') -InstallPath $InstallPath"
+     },
+     {
+      "script": "scripts/install-tray.ps1",
+      "parameters": [
+       "InstallPath"
+      ],
+      "raw": "& (Join-Path $PSScriptRoot 'install-tray.ps1') -InstallPath $InstallPath"
+     }
+    ]
+   }
+  }
+ },
+ "tags": [
+  {
+   "tag": "v1.0.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U1",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.0.1",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U1",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.0.2",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U1",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.0.3",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U1",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.0.4",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.0.5",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.0.6",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S1"
+  },
+  {
+   "tag": "v1.1.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S2"
+  },
+  {
+   "tag": "v1.2.0-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S2"
+  },
+  {
+   "tag": "v1.2.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S2"
+  },
+  {
+   "tag": "v1.3.0-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.3.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.4.0-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.4.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.4.1-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.4.1",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U2",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.5.0-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U3",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.5.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U3",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.5.1-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U3",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.6.0-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.6.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.7.0-preview",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.7.0-preview.257",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.7.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.7.1-preview.267",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.0-preview.279",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.1-preview.360",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.1-preview.430",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.1-preview.436",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.1",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.2-preview.496",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U4",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.2",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.3-preview.567",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.3-preview.592",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.3",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.4-preview.725",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.8.4",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.747",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.771",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.776",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.789",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.798",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.801",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.822",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.831",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.836",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.881",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.895",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.904",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.909",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.926",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P1",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.930",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.942",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.946",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.956",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.967",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.969",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.989",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0-preview.999",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.9.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.10.0-preview.1046",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.10.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U5",
+   "sourceUpdate": "P2",
+   "setup": "S3"
+  },
+  {
+   "tag": "v1.11.0-preview.1118",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.0-preview.1123",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.0-preview.1125",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.0-preview.1127",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.0-preview.1130",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.0",
+   "prerelease": false,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-Setup.exe.sigstore.json",
+    "SessionInsights-win-x64.spdx.json",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256",
+    "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.1-preview.1135",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.1-preview.1139",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  }
+ ]
+}

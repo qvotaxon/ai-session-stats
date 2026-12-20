@@ -16,7 +16,7 @@ public sealed class ParseWithContributionsTests
 
     private ClaudeSessionReader ClaudeReader() => new(_fs, Options(), NullLogger<ClaudeSessionReader>.Instance);
 
-    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance);
+    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, System.TimeProvider.System);
 
     private SessionFileGroup ClaudeGroup()
     {
@@ -80,14 +80,11 @@ public sealed class ParseWithContributionsTests
     [Fact]
     public void ParseWithContributions_RequestedBeforeExtraction_ReturnsEmptyLists()
     {
+        // Copilot extraction exists since #548 (see CopilotContributionTests); Claude's is #547, so only Claude is still empty.
         var claudeResult = ClaudeReader().ParseWithContributions(ClaudeGroup(), Now, s_requested);
-        var copilotResult = CopilotReader().ParseWithContributions(CopilotGroup(), Now, s_requested);
 
         claudeResult.ShouldNotBeNull();
         claudeResult.Contributions.ShouldNotBeNull().ShouldBeEmpty();
         claudeResult.Names.ShouldNotBeNull().ShouldBeEmpty();
-        copilotResult.ShouldNotBeNull();
-        copilotResult.Contributions.ShouldNotBeNull().ShouldBeEmpty();
-        copilotResult.Names.ShouldNotBeNull().ShouldBeEmpty();
     }
 }

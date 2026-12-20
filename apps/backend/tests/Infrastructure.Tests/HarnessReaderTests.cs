@@ -211,7 +211,7 @@ public sealed class HarnessReaderTests
             Json("user.message", Ts(6), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
             Json("skill.invoked", Ts(7), """{"name":"report","pluginName":"msdc-harness","pluginVersion":"0.25.0"}"""),
         ]);
-        var reader = new CopilotSessionReader(fs, Settings, NullLogger<CopilotSessionReader>.Instance);
+        var reader = new CopilotSessionReader(fs, Settings, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System);
         var session = reader.Parse(reader.Discover().Single(), Now)!;
 
         session.Harness.Observations.Select(o => o.Version).ShouldBe(["0.24.0", null]);
@@ -437,7 +437,7 @@ public sealed class HarnessReaderTests
     {
         var id = NewId();
         WriteLines(fs, Path.Combine(Settings.Value.CopilotRoot!, id, "events.jsonl"), lines);
-        var reader = new CopilotSessionReader(fs, Settings, NullLogger<CopilotSessionReader>.Instance);
+        var reader = new CopilotSessionReader(fs, Settings, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System);
         return reader.Parse(reader.Discover().Single(), Now)!;
     }
 

@@ -37,6 +37,8 @@ const RULES = {
     // Read by the backend and launcher tests.
     'scripts/tests/update-version-vectors.json',
     'scripts/tests/fixtures/launcher-vectors.json',
+    // ... and by the status line executable tests (from step 2 of issue 537; the PowerShell status line test reads it today).
+    'scripts/tests/fixtures/statusline-vectors.json',
     'scripts/tray.ps1',
   ],
   frontend: [
@@ -63,6 +65,8 @@ const RULES = {
     '.github/workflows/package-release.yml',
     'scripts/tests/update-version-vectors.json',
     'scripts/tests/fixtures/launcher-vectors.json',
+    // Read by the PowerShell status line test (the script it runs against is listed further down).
+    'scripts/tests/fixtures/statusline-vectors.json',
     // Read by the release pin test: what every released updater and Setup relies on.
     'scripts/tests/fixtures/release-pin.json',
     'THIRD-PARTY-NOTICES.md',

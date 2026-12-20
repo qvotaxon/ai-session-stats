@@ -34,6 +34,7 @@ const decideRows = [
   ['the test summary script', ['scripts/write-test-summary.ps1'], ['backend', 'scripts']],
   ['the backend reads the update vectors', ['scripts/tests/update-version-vectors.json'], ['backend', 'scripts']],
   ['the launcher tests read the launcher vectors', ['scripts/tests/fixtures/launcher-vectors.json'], ['backend', 'scripts']],
+  ['the status line vectors are read by the PowerShell status line test and the status line executable tests', ['scripts/tests/fixtures/statusline-vectors.json'], ['backend', 'scripts']],
   ['the launcher tests read the tray script', ['scripts/tray.ps1'], ['backend', 'scripts']],
   ['the app executable is part of the solution', ['apps/app/src/Verbs.cs'], ['backend']],
   ['the app executable tests', ['apps/app/tests/VerbTests.cs'], ['backend']],

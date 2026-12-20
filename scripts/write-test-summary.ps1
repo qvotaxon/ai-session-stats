@@ -3,7 +3,7 @@
 .SYNOPSIS
   Appends a Markdown test report, built from TRX files, to a GitHub job summary.
 .PARAMETER ResultsDirectory
-  Folder that holds the .trx files written by `dotnet test --logger trx`.
+  Folder that holds the .trx files written by `dotnet test --report-xunit-trx`.
 .PARAMETER SummaryPath
   File to append the report to (GITHUB_STEP_SUMMARY in CI).
 .NOTES

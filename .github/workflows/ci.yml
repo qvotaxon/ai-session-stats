@@ -58,7 +58,7 @@ jobs:
       - name: Build
         run: dotnet build SessionInsights.slnx -c Release
       - name: Test
-        run: dotnet test SessionInsights.slnx -c Release --no-build --logger trx --results-directory "$env:RUNNER_TEMP/test-results"
+        run: dotnet test SessionInsights.slnx -c Release --no-build --report-xunit-trx --results-directory "$env:RUNNER_TEMP/test-results"
       - name: Test summary
         if: ${{ !cancelled() }}
         shell: pwsh

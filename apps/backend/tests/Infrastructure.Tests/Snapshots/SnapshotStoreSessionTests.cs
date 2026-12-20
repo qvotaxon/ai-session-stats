@@ -851,6 +851,70 @@ public sealed class SnapshotStoreSessionTests
     }
 
     [Fact]
+    public async Task DeleteNames_JournalTempLeftBehindByKilledWrite_DeletedWithTheNames()
+    {
+        await ReadyAsync(names: true);
+        var stored = fx.Slice("b", Day(12, 19), session: "s2");
+        await fx.UpsertAsync([stored], [Skill(stored, 2)]);
+        var slice = fx.Slice("a", Day(12, 20));
+        fx.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination == fx.JournalPath)
+            {
+                throw new IOException("The process was killed before the journal was moved into place.");
+            }
+        };
+        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync([slice], [Skill(slice, 4)]));
+        fx.Hooked.BeforeMove = null;
+        var temp = fx.JournalPath + ".tmp";
+        fx.Fs.File.ReadAllText(temp).ShouldContain("review");
+        fx.Gate.Given.Remove(ConsentKinds.AgentNames);
+
+        await fx.Store.DeleteNamesAsync(Ct);
+
+        fx.Fs.File.Exists(temp).ShouldBeFalse();
+        fx.Fs.Directory.Exists(fx.NamesFolder).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DeleteNames_DeleteOfUnreadableJournalFails_Throws()
+    {
+        await ReadyAsync(names: true);
+        await CrashWithNamePartAsync();
+        fx.Fs.File.WriteAllText(fx.JournalPath, "not json");
+        fx.Hooked!.BeforeDelete = path =>
+        {
+            if (path == fx.JournalPath)
+            {
+                throw new IOException("The journal cannot be deleted.");
+            }
+        };
+
+        await Should.ThrowAsync<IOException>(() => fx.Store.DeleteNamesAsync(Ct));
+
+        fx.Fs.File.Exists(fx.JournalPath).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteNames_DeleteOfJournalTempFails_Throws()
+    {
+        await ReadyAsync(names: true);
+        var temp = fx.JournalPath + ".tmp";
+        fx.Fs.File.WriteAllText(temp, "name parts");
+        fx.Hooked!.BeforeDelete = path =>
+        {
+            if (path == temp)
+            {
+                throw new IOException("The temp file cannot be deleted.");
+            }
+        };
+
+        await Should.ThrowAsync<IOException>(() => fx.Store.DeleteNamesAsync(Ct));
+
+        fx.Fs.File.Exists(temp).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task DeleteNames_TransientReadFailureClearsOnRetry_OnlyNamePartsStripped()
     {
         await ReadyAsync(names: true);

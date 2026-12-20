@@ -88,6 +88,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private string JournalPath => fs.Path.Combine(Folder, JournalFileName);
 
+    private string JournalTempPath => JournalPath + ".tmp";
+
     public async Task<SnapshotUpsertResult> UpsertAsync(
         IReadOnlyList<ContributionRecord> contributions,
         IReadOnlyList<NameRecord> names,
@@ -224,6 +226,14 @@ internal sealed class SnapshotStore : ISnapshotStore
                 // decision of 2026-12-20, privacy): the loss is the metric after-images of a write in flight, which a later pass
                 // derives again from the session files while they exist. A failed delete throws, so the withdrawal never reports done
                 // while a name part is left.
+                // A temp file of the journal holds the same name parts until its move (a write killed before it leaves it behind), and
+                // recovery, which removes temp files, does not run while the store is paused. The other temp files hold no names: those
+                // under names/ go with that folder, and month and index files carry none. A failed delete throws here too.
+                if (fs.File.Exists(JournalTempPath))
+                {
+                    fs.File.Delete(JournalTempPath);
+                }
+
                 switch (ReadFile<JournalFile>(JournalPath, out var journal))
                 {
                     case FileState.Ok when journal!.Names is not null:
@@ -239,7 +249,7 @@ internal sealed class SnapshotStore : ISnapshotStore
                 return true;
             },
             cancellationToken,
-            guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) ? null : true).ConfigureAwait(false);
+            guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
 
     public async Task DeleteHistoryAsync(CancellationToken cancellationToken)
     {

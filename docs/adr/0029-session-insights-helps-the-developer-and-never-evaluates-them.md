@@ -12,7 +12,7 @@ In the context of Session Insights, which shows a developer how they work with A
 
 On 2026-12-18 the owner decided that Session Insights is there to help a developer work better with AI. It must never put a developer under pressure, act as an employer, or map a developer's performance; the owner considers that not only out of scope but harmful. The app focuses on three things: the developer, the repository and the harness. Team data, Azure DevOps delivery data and delivered-work measures were dropped for this reason (#75 and #81 closed as not planned; #68, #69, #70 and #76 updated). Until now the principle was spread over a few issue texts and was not a rule that anyone could cite (#503). #503 asks for one rule and for its consequences: what counts as evaluating, what stays allowed, wording, reports, self-rated data, later measures and enforcement. This ADR holds that one decision. The items of the Solution say what it means in each of those places.
 
-Text that already points this way: ADR-0017 (own sessions only, no comparison with other people), "Honest metrics" in `docs/design-system/patterns.md` (own baseline; unrated sessions are never counted as good), the README ("There is no manager view"), and the anti-gaming line of each developer-insights metric in `docs/metrics.md`. Text that points the other way: "Honest metrics" opens with "Numbers in this app judge the user's own work".
+Text that already points this way: ADR-0017 (own sessions only, no comparison with other people), "Honest metrics" in `docs/design-system/patterns.md` (own baseline; unrated sessions are never counted as good), the README ("There is no manager view"), and the anti-gaming line of each developer-insights metric in `docs/metrics.md` (as pull request #559 proposes it; that text is not on main yet). Text that points the other way: "Honest metrics" opens with "Numbers in this app judge the user's own work".
 
 Forces:
 
@@ -51,6 +51,34 @@ Options considered for figures about the developer's own time (the time between 
 - Shown only inside one session, computed while the transcript exists, and not stored. Chosen.
 - Not shown at all. Lost: inside one session the developer's turn is part of where the time went (#256).
 
+Options considered for the label words of a repository (#260, #251):
+
+- "somewhat worse" and "clearly worse". Lost: the words are a verdict, and they do not describe the repository.
+- "More friction" and "Much more friction", shown with "vs your median repository", and the signal "Worse ratings" renamed "Friction ratings". Chosen: the words then describe the repository, and the thresholds stay the same.
+- Other words of the owner's choice, not a rating level such as "Some friction". Lost: no better words were put forward.
+
+Options considered for a dismissed recommendation (#262):
+
+- Kept only to keep the recommendation hidden and to allow restoring it, never counted, reported or used, and deleted with the other user-entered records. Chosen: #262 has restore, and ADR-0021 already lists dismissed items.
+- Not stored at all. Lost: it breaks restore, which #262 has.
+
+Options considered for the colour of the developer's own rating "Hard going":
+
+- It keeps its destructive (red) colour as the developer's own word about a session, and a figure derived from ratings gets no colour. Chosen: it needs no change to the design system.
+- Ratings move to the warning colour at most. Lost: it would change the design system (`patterns.md`, `components.md`, `foundations.md` and `components/ui`), and the rating is the developer's own word, not a figure about the person.
+
+Options considered for later measures over git changes (item 8):
+
+- Allowed later, as a measure of the AI efficiency of the agent and the setup only, counting only changes in the developer's own sessions, under a consent kind that an ADR-0021 amendment adds. Chosen.
+- Kept out entirely, like delivered work. Lost: it rules out a measure of the agent and the setup that does not evaluate the developer under those limits.
+
+Options considered for blocked time, the time the agent waits for a permission decision (#251):
+
+- Kept as #559 has it, as a cost of the permission setup (A). Lost: a weekly median of the waits trends the developer's decision speed.
+- Store and trend only how often the agent waited, which is also the repository signal, and show the waiting time only inside one session without storing it (B). Chosen.
+- Treated like user reply time throughout: inside one session only, with no repository signal (C). Lost: it drops a real setup signal, how often the setup stops the agent.
+- The waiting time stored, but never cut by week (D). Lost: it still keeps a cross-session record of decision time, and the repository signal stays a median of the developer's reaction time.
+
 Blocked time, the time the agent waits for a permission decision, mixes two things. How often the agent has to wait follows the permission setup. How long it waits is mostly how fast the developer decided, or whether they were away; the transcripts do not say who decided. The count is therefore treated as a property of the setup, and the duration as the developer's own time.
 
 Options considered for enforcement:
@@ -75,12 +103,12 @@ What we will do:
    - anything made to show the developer's work to someone else: a page, a print layout or a file that reads as a performance report.
 3. **What stays allowed:**
    - The developer's own figures and trends, compared only with their own history (their own median), with unit, basis and sample, as "Honest metrics" says. A comparison of a figure about the developer's way of working is shown as a signed difference with its basis ("↑ 0.4 vs your median, 12 sessions") and has no status colour and no "better" or "worse", because no such figure has a better direction.
-   - Labels and warnings about a property of the setup or a repository, as `docs/metrics.md` defines them (for example the repository friction label at warning level, the tool failure rate, the allowance).
+   - Labels and warnings about a property of the setup or a repository, as `docs/metrics.md` defines them (for example the tool failure rate and the allowance, and, as pull request #559 proposes it, the repository friction label at warning level).
    - Minimums, thresholds and floors that `docs/metrics.md` defines to decide whether a figure, a comparison or a label is shown. They are never shown as a target or a value the developer should reach.
    - Recommendations, phrased as options with their evidence (metric, value, basis and sample). They name a change to the setup or to a way of working, never a fault of the person. The developer can dismiss a recommendation with no consequence: a dismissal is kept only to keep the recommendation hidden and to allow restoring it, is deleted with the other user-entered records (ADR-0021), and is never counted, reported, summarised or used as evidence.
    - Effect measurement of a change the developer chose to apply, reported about the change ("after the instructions file was added, corrections per 10 prompts went from 2.1 to 1.4, 9 sessions"), never about the person.
    - Repository labels that are built partly from the developer's own corrections, ratings and interruptions, and from how often the agent waited at permission prompts. They describe the repository against the developer's other repositories, and use the developer's input and actions as evidence about the repository.
-4. **Self-rated data.** Effort ratings, findings and end-of-session reports are the developer's own notes. They are shown in the developer's own words and may be used as evidence about sessions, repositories and changes. They are never turned into a score, grade or index of the developer, and an unrated session is never counted (as "Honest metrics" already says). A rating keeps its own colour in the design system, because it is the developer's own word about a session. A figure derived from ratings has no status colour.
+4. **Self-rated data.** Effort ratings, findings and end-of-session reports are the developer's own notes. They are shown in the developer's own words and may be used as evidence about sessions, repositories and changes. They are never turned into a score, grade or index of the developer, and an unrated session is never counted (as "Honest metrics" already says). A rating keeps its own colour in the design system, because it is the developer's own word about a session. A figure derived from ratings has no status colour, except the repository friction label of item 3, at warning level at most.
 5. **The developer's own time.** A figure that measures the developer's own time or pace is shown only inside one session, as part of where that session's time went. Examples are user reply time and the duration of the waits at permission prompts. Such a figure is computed while the transcript exists and is not stored. Inside the session it may have its own median and p90, once the session has at least 5 prompts with a value. It is never trended, compared with other sessions or a median of them, or used in a label, a recommendation or a report. How often the agent had to wait for a permission decision is a property of the permission setup, not of the developer. That count may be stored, compared with the developer's own median and used as a repository signal, like the other setup figures.
 6. **Wording.** Labels, empty states, report summaries and recommendation texts are neutral and about the work setup:
    - When the text describes friction or a problem, the subject is the session, the repository, the setup or the harness, not the developer. "You" is fine for the developer's own actions and choices ("You applied this on 3 Dec").

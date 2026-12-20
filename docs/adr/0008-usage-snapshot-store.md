@@ -464,8 +464,8 @@ A slice holds the counts of one transcript file, and a slice of a file that is n
   - a user turn, hook or permission denial: its own row;
   - for Copilot CLI, every event is its own unit.
 - A unit is kept only when every one of its rows records its own time, and the earliest of those times is at or after the watermark. A unit with a row that records no time is dropped, whatever time that row takes for its day.
-- The count of subagent transcripts without a matching call cannot be split by file, because the application cannot tell which file is unmatched. It is kept only when the session started at or after the watermark, where the session start is the earliest time recorded in the main transcript; when the main transcript records no time, the count is dropped. Its name rows follow it. A subagent transcript is started from its session's main transcript, so a session that started after the Clear holds no subagent work from before it. This is the same test as for `session-total` rows.
-- So after a Clear nothing is written unless each of its rows records a time at or after the watermark. The one exception is the count of unmatched subagents, which is written only for a session that started at or after the watermark. Nothing is kept that the earlier rules dropped.
+- The count of subagent transcripts without a matching call cannot be split by file, because the application cannot tell which file is unmatched. It is kept only when the session started at or after the watermark, where the session start is the earliest time recorded in the main transcript; when the main transcript records no time, the count is dropped. Its name rows follow it. This rests on an assumption that was not measured: the subagent transcripts of a session are written only after its main transcript starts, so a session that started after the Clear holds no subagent work from before it. > TODO: confirm with real session folders that hold a subagent transcript without a matching call. Owner: the repository owner. Trigger: the implementing step of #551. This is the same test as for `session-total` rows.
+- So after a Clear nothing is written unless each of its rows records a time at or after the watermark. The one exception is the count of unmatched subagents, which is written only for a session that started at or after the watermark, under that assumption. Nothing is kept that the earlier rules dropped.
 - This changes two passages:
   - "After a Clear every event before the watermark is dropped when slices are built; an event without a time on the watermark's day is dropped" ("The Clear", amendment of #562). The watermark now applies per unit, and a unit with a row that records no time is dropped on every day.
   - "Slices (Claude and Copilot): rebuilt only from the events at or after the watermark. If the events of a slice cannot be separated by time, no slice is written for a day that straddles the watermark" ("What may be written after a Clear, per kind", amendment of #544). A slice is now rebuilt from the units kept under this rule, so no slice holds anything from before the watermark.
@@ -524,9 +524,10 @@ So:
 - The store is paused, and writes and deletes nothing, while any of these holds:
   - `salt.json` is missing or unreadable while `usage-history` is given, at any time other than the grant that creates it (the salt passage of the amendment of #562);
   - a month file exists and the month index is missing or cannot be read;
-  - a journal is present and cannot be read.
+  - a journal is present and cannot be read;
+  - a new text of `usage-history` is pending or was declined (decision 6 of the ADR-0021 amendment of #543).
 
-  For the last two, the Settings card says, in a neutral line, that the history cannot be updated because one of its files cannot be read and that nothing was deleted. No trend figures are shown. The storage summary, the export, Clear and withdraw stay available. This is the owner's decision of 2026-12-20.
+  For the month index and the journal, the Settings card says, in a neutral line, that the history cannot be updated because one of its files cannot be read and that nothing was deleted. No trend figures are shown. The storage summary, the export, Clear and withdraw stay available. This is the owner's decision of 2026-12-20.
 - Recovery is two steps: a present journal is completed from its after-images, with its name parts applied only while `agent-names` is given; then every index entry that has no row in the month files is removed, because it is not a stored slice. Recovery runs inside the store lock, and only while `usage-history` is given and the store is not paused.
 - At start, inside the store lock, before anything else is read or written:
   1. the consent state is read;
@@ -564,10 +565,10 @@ This amendment needs no amendment of ADR-0021. Its amendment of #543 already dec
 ### Consequences of this amendment
 
 - No message, tool call or tool result is counted twice within one session. A resumed or forked session under a new session id still counts its copied rows again (the amendment of #562).
-- After a Clear, the following are dropped. Nothing from before the Clear is kept.
+- After a Clear, the following are dropped. Under that assumption, nothing from before the Clear is kept.
   - a message that was in progress at the moment of the Clear, as a whole;
   - a unit with a row that records no time;
   - the count of unmatched subagents of a session that started before the Clear.
 - A session that loses a transcript file is no longer updated. Claude Code deletes whole files, and a resumed session gets a new session id, so this is not expected. Partial pruning within a session was not measured. > TODO: confirm with a real pruned folder. Owner: the repository owner. Trigger: a user report of a held count above zero.
-- A session found in more than one project folder is written only when a complete read reproduces or exceeds what is stored (case 3). Until then its figures stay as stored and it is in the held count.
+- A session found in more than one project folder is written only when a read reproduces or exceeds what is stored (case 3). Until then its figures stay as stored and it is in the held count.
 - `docs/metrics.md` states the held count, the known limit and what a Clear drops in the first release (#555).

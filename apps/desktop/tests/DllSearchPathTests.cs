@@ -32,7 +32,7 @@ public sealed class DllSearchPathTests
     {
         var unrestricted = PlatformCalls()
             .Where(method => method.GetCustomAttribute<DefaultDllImportSearchPathsAttribute>()?.Paths != DllImportSearchPath.System32)
-            .Select(method => $"{method.DeclaringType!.FullName}.{method.Name}")
+            .Select(method => $"{method.DeclaringType?.FullName ?? "(no type)"}.{method.Name}")
             .ToList();
 
         unrestricted.ShouldBeEmpty();

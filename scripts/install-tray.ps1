@@ -29,6 +29,15 @@ Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
     Where-Object { $_.CommandLine -like '*SessionInsights*tray.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
 
+# The Start Menu launcher, SessionInsights.exe, can wait for the server for minutes with its image inside the app folder
+# that is about to be replaced. The image path decides, never the process name alone.
+function Get-StartMenuExeProcess([string] $Folder) {
+    $exe = Join-Path $Folder 'SessionInsights.exe'
+    return @(Get-Process -Name 'SessionInsights' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+}
+
+Get-StartMenuExeProcess $InstallPath | ForEach-Object { Stop-Process -Id $_.Id -ErrorAction SilentlyContinue }
+
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $psArgs = "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$target`" -Port $Port"
 $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "--headless powershell.exe $psArgs" -WorkingDirectory $InstallPath

@@ -160,6 +160,17 @@ function Stop-Tray {
     Stop-ProcessesAndWait $processes
 }
 
+# The Start Menu launcher, SessionInsights.exe, can wait for the server for minutes with its image inside the app folder
+# that is about to be moved. The image path decides, never the process name alone.
+function Get-StartMenuExeProcess([string] $Folder) {
+    $exe = Join-Path $Folder 'SessionInsights.exe'
+    return @(Get-Process -Name 'SessionInsights' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+}
+
+function Stop-StartMenuExe {
+    Stop-ProcessesAndWait @(Get-StartMenuExeProcess $InstallPath | ForEach-Object { $null = $_.Handle; $_ })
+}
+
 function Write-ServerDiagnostics {
     try {
         $task = Get-ScheduledTask -TaskName 'SessionInsights' -ErrorAction Stop
@@ -191,6 +202,7 @@ function Write-ServerDiagnostics {
 function Restore-PreviousInstall {
     Stop-TaskAndProcesses 'SessionInsights' 'SessionInsights.Web' (Join-Path $InstallPath 'SessionInsights.Web.exe')
     Stop-Tray
+    Stop-StartMenuExe
     if ($appMoved -and (Test-Path $InstallPath)) {
         Move-InstallDirectory $InstallPath $failedPath
         Write-UpdateLog "Failed application retained at $failedPath."
@@ -475,6 +487,7 @@ try {
     }
     $trayStopped = $true
     Stop-Tray
+    Stop-StartMenuExe
     Assert-VerifierInstalled
     $installedVersion = Get-AppVersion (Join-Path $InstallPath 'SessionInsights.Web.dll')
     Assert-NewerThanInstalled $ExpectedTag $installedVersion

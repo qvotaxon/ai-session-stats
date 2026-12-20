@@ -486,8 +486,8 @@ try {
         $oldTrayDefinition = Export-ScheduledTask -TaskName 'SessionInsightsTray' -ErrorAction Stop
     }
     $trayStopped = $true
-    Stop-Tray
     Stop-StartMenuExe
+    Stop-Tray
     Assert-VerifierInstalled
     $installedVersion = Get-AppVersion (Join-Path $InstallPath 'SessionInsights.Web.dll')
     Assert-NewerThanInstalled $ExpectedTag $installedVersion

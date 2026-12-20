@@ -53,12 +53,13 @@ Root: HKA; Subkey: "Software\Classes\session-insights\shell\open\command"; Value
 Root: HKA; Subkey: "Software\Classes\Applications\SessionInsights.Open.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Session Insights"; Flags: uninsdeletekey
 
 [Icons]
-; conhost --headless keeps PowerShell from flashing a console window, as in the scheduled tasks.
+; The launcher is SessionInsights.exe (ADR-0028): a GUI-subsystem executable, so no console and no execution policy bypass.
+; It has no working folder here, because a process working inside {app} keeps the updater from moving it.
 ; AppUserModelID is the application id the tray shows toasts for, so Windows attributes them to Session Insights.
-Name: "{autoprograms}\Session Insights"; Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\start-session-insights.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\SessionInsights.Web.exe"; Comment: "Start Session Insights and open the dashboard"; AppUserModelID: "SessionInsights.Desktop"
+Name: "{autoprograms}\Session Insights"; Filename: "{app}\SessionInsights.exe"; IconFilename: "{app}\SessionInsights.Web.exe"; Comment: "Start Session Insights and open the dashboard"; AppUserModelID: "SessionInsights.Desktop"
 
 [Run]
-Filename: "{sys}\conhost.exe"; Parameters: "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""{app}\start-session-insights.ps1"""; Description: "Open Session Insights"; Flags: postinstall skipifsilent nowait
+Filename: "{app}\SessionInsights.exe"; Description: "Open Session Insights"; Flags: postinstall skipifsilent nowait
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall-task.ps1"" -InstallPath ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSessionInsights"

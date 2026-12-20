@@ -17,8 +17,8 @@ interface SegmentedControlProps<T extends string> {
 }
 
 /**
- * Moves the thumb to the checked option by setting `--seg-x` and `--seg-w` (px). It slides only when the user picks
- * another option; the first placement and a change of layout (resize, density) put it in place at once.
+ * Moves the thumb to the checked option by setting `--seg-x` and `--seg-w` (px). It slides when the checked option
+ * changes (the user picks one, or the URL sets the value); the first placement and a change of layout (resize, density) put it in place at once.
  */
 function useSlidingThumb(ref: React.RefObject<HTMLDivElement | null>) {
   React.useLayoutEffect(() => {
@@ -82,7 +82,7 @@ function SegmentedControl<T extends string>({
           key={option.value}
           value={option.value}
           data-slot="segmented-item"
-          className="relative z-10 inline-flex h-full items-center justify-center rounded-sm px-3 font-normal whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[state=on]:font-medium data-[state=on]:text-foreground"
+          className="relative z-10 inline-flex h-full items-center justify-center rounded-sm px-3 font-normal whitespace-nowrap text-muted-foreground hover:text-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
         >
           {option.label}
         </ToggleGroupPrimitive.Item>

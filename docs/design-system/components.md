@@ -8,7 +8,7 @@ The ring sits outside the element, so no ancestor of a focusable element may cli
 
 Where the code draws its own ring instead of using the rule (grep `outline-none`, `ring-offset` and `focus-visible:ring` in `apps/frontend/src` to find them), it must give the same result: solid `--ring`, 2 px wide, with a 2 px gap in the colour of the surface.
 
-- `ring-2 ring-ring ring-offset-2` with the surface as the offset colour: the sidebar items (`Sidebar.tsx`), the switch (`switch.tsx`), the sort headers and row links of the Sessions table (`SessionsTable.tsx`) and the segmented control items (`segmented-control.tsx`).
+- `ring-2 ring-ring ring-offset-2` with the surface as the offset colour: the sidebar items (`Sidebar.tsx`), the switch (`switch.tsx`), the sort headers and row links of the Sessions table (`SessionsTable.tsx`).
 - A box-shadow with the same two rings: the session link of the recent sessions card (`RecentSessionsCard.tsx`).
 - Everything else uses the rule, including the log message button (it had its own ring without a gap; it now uses the rule) and the scrollable `pre` of the log entry and the report, which are keyboard stops through `tabindex="0"`.
 
@@ -54,7 +54,7 @@ In `button.tsx` (#368) the state is the `state` prop: `idle` (default), `busy`, 
 
 A track in `--muted` with a thumb in `--card` and a 1 px `--input` outline (radius `--radius-sm`) that slides to the chosen option (250 ms, `--ease`; no slide under reduced motion). The control is `--control-height` high: 28 px compact, 32 px comfortable. The selected label is `--foreground` at weight 500; the others are `--muted-foreground` at weight 400. The thumb outline gives the selected state its 3:1 against the track; the label change is the second signal. Use for 2–5 mutually exclusive views or ranges (Week · Month · Half-year · Year). Single selection only; arrow keys move between options.
 
-`SegmentedControl` takes `value`, `onValueChange`, `options` (`{ value, label }[]`) and the required `aria-label`, the accessible name of the group. It is a `radiogroup` of `radio` options. One option is always checked: Radix reports an empty value when the checked option is pressed again, and the component ignores it, so `onValueChange` never receives it. The thumb is placed in `useLayoutEffect` from the checked option, so it follows density and width changes without sliding.
+`SegmentedControl` takes `value`, `onValueChange`, `options` (`{ value, label }[]`) and the required `aria-label`, the accessible name of the group. It is a `radiogroup` of `radio` options. One option is always checked: Radix reports an empty value when the checked option is pressed again, and the component ignores it, so `onValueChange` never receives it. The thumb is placed in `useLayoutEffect` from the checked option, so it follows density and width changes without sliding. The options take the global focus ring (no class of their own); the track does not clip it.
 
 ## Filter chip — new, or `button.tsx` variant `chip`
 

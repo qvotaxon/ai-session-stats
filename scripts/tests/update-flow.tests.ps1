@@ -66,12 +66,14 @@ esac
 # A release archive with the layout the updater expects. Its install-task.ps1 leaves a marker, so running it is visible.
 # -Incomplete leaves out tray.ps1, so a verified archive stops at the completeness check right after extraction.
 # -WithoutLauncher leaves out only app/SessionInsights.Open.exe, so the completeness check is the only thing that can stop it.
-function New-ReleaseArchive([bool] $incomplete, [bool] $withoutLauncher = $false) {
+# -WithoutApp leaves out only app/SessionInsights.exe (the Start Menu launcher), for the same reason.
+function New-ReleaseArchive([bool] $incomplete, [bool] $withoutLauncher = $false, [bool] $withoutApp = $false) {
     $layout = Join-Path $testRoot ('layout-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path (Join-Path $layout 'app/wwwroot'), (Join-Path $layout 'scripts') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $layout 'app/SessionInsights.Web.exe') -Value 'new-server' -NoNewline
     Set-Content -LiteralPath (Join-Path $layout 'app/SessionInsights.Web.dll') -Value 'new-server' -NoNewline
     if (-not $withoutLauncher) { Set-Content -LiteralPath (Join-Path $layout 'app/SessionInsights.Open.exe') -Value 'launcher' -NoNewline }
+    if (-not $withoutApp) { Set-Content -LiteralPath (Join-Path $layout 'app/SessionInsights.exe') -Value 'app' -NoNewline }
     Set-Content -LiteralPath (Join-Path $layout 'app/wwwroot/index.html') -Value '<html></html>' -NoNewline
     Set-Content -LiteralPath (Join-Path $layout 'app/update-release.ps1') -Value '# new updater' -NoNewline
     Set-Content -LiteralPath (Join-Path $layout 'scripts/install-task.ps1') -Value "Set-Content -LiteralPath '$markerPath' -Value 'ran'"
@@ -245,6 +247,11 @@ try {
     New-ReleaseArchive $false -withoutLauncher $true
     $result = Invoke-UpdateCase 'An archive without the launcher executable' 'pass' $true
     Assert ($result.Log -like '*does not contain a complete application*') "An archive without SessionInsights.Open.exe was not refused as incomplete:`n$($result.Log)"
+
+    # An archive without SessionInsights.exe is refused at the same check: the Start Menu entry of a new Setup would do nothing.
+    New-ReleaseArchive $false -withoutLauncher $false -withoutApp $true
+    $result = Invoke-UpdateCase 'An archive without the app executable' 'pass' $true
+    Assert ($result.Log -like '*does not contain a complete application*') "An archive without SessionInsights.exe was not refused as incomplete:`n$($result.Log)"
 
     # The same archive with every required file passes the completeness check. The fixture's version resource is not the
     # requested one, so it stops at the version check, which this case does not look at (it ends in a plain error, not a dialog).

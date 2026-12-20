@@ -16,7 +16,7 @@ public sealed class ParseWithContributionsTests
 
     private ClaudeSessionReader ClaudeReader() => new(_fs, Options(), NullLogger<ClaudeSessionReader>.Instance);
 
-    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance);
+    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, System.TimeProvider.System);
 
     private SessionFileGroup ClaudeGroup()
     {

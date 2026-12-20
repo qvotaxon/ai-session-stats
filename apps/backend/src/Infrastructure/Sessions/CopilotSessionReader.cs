@@ -18,7 +18,7 @@ internal sealed class CopilotSessionReader(
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
     ILogger<CopilotSessionReader> logger,
-    TimeProvider? clock = null) : ISessionSourceReader
+    TimeProvider clock) : ISessionSourceReader
 {
     private static readonly HashSet<string> WantedTypes =
     [
@@ -98,7 +98,7 @@ internal sealed class CopilotSessionReader(
     private ParseResult ParseCore(SessionFileGroup group, DateTimeOffset now, ParseOptions parse)
     {
         var contributions = parse.Contributions || parse.Names
-            ? new CopilotContributions(group.SessionId, parse.Contributions, parse.Names, clock ?? TimeProvider.System)
+            ? new CopilotContributions(group.SessionId, parse.Contributions, parse.Names, clock)
             : null;
         var malformedLines = false;
         var eventsPath = group.Files[0];

@@ -72,7 +72,7 @@ How Sessions builds it (#365):
 
 ## Honest metrics
 
-Numbers in this app describe the user's own sessions, repositories and setup, never the user (ADR-0029), so they must be fair and never look more certain than they are.
+Numbers in this app describe the user's own sessions, repositories, setup and harness, never the user (ADR-0029), so they must be fair and never look more certain than they are.
 
 - **Unit and basis.** Every value has a unit ("tokens", "min", "GB", "per 10 prompts") and every comparison names its basis ("vs your median", "last 30 days").
 - **Sample size.** A comparison shows how many sessions, prompts or ratings it rests on. Below the minimum sample that `docs/metrics.md` defines for that metric, show "too little data" with what is missing, and no colour. Until a metric is defined in `docs/metrics.md`, show its value with unit and sample size only: no comparison, colour or label.

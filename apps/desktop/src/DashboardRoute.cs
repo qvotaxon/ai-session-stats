@@ -1,8 +1,8 @@
 using System;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
-internal static class DashboardRoute
+public static class DashboardRoute
 {
     public const int Port = 5180;
     public const string Host = "127.0.0.1";

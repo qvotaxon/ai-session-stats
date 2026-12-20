@@ -27,6 +27,7 @@ const RULES = {
   backend: [
     'apps/backend/',
     'apps/launcher/',
+    'apps/desktop/',
     'SessionInsights.slnx',
     'Directory.Build.props',
     'Directory.Packages.props',

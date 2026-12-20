@@ -2,17 +2,17 @@ using System;
 using System.IO;
 using System.Linq;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
 // The native table call: a null buffer asks for the size. Returns the Windows error code (0 is NO_ERROR).
-internal delegate uint TableCall(byte[]? buffer, ref int size);
+public delegate uint TableCall(byte[]? buffer, ref int size);
 
 // The executable path of a process, or false when it cannot be read (including a buffer that is too small).
-internal delegate bool ImagePathCall(uint processId, out string? path);
+public delegate bool ImagePathCall(uint processId, out string? path);
 
 // Answers None, Installed or Other for the port. Every listening row on the port counts, in either address family: only
 // the installed server on 127.0.0.1 reads as Installed. Every failure, of any call, is Other, never None or Installed.
-internal sealed class ListenerReader
+public sealed class ListenerReader
 {
     private const int Slack = 4096;
     private const string ServerFileName = "SessionInsights.Web.exe";

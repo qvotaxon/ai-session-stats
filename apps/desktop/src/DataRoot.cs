@@ -1,9 +1,9 @@
 using System;
 using System.IO;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
-internal static class DataRoot
+public static class DataRoot
 {
     public const string EnvironmentVariable = "SessionInsights__DataRoot";
 

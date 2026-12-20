@@ -200,8 +200,14 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
-      "sessioninsights.open": {
+      "sessioninsights.desktop": {
         "type": "Project"
+      },
+      "sessioninsights.open": {
+        "type": "Project",
+        "dependencies": {
+          "SessionInsights.Desktop": "[1.0.0, )"
+        }
       }
     },
     "net10.0/win-x64": {

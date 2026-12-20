@@ -3,16 +3,16 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
-internal enum LaunchKind
+public enum LaunchKind
 {
     Nothing,
     Startup,
     Dashboard,
 }
 
-internal sealed record LaunchTarget(LaunchKind Kind, string? Url)
+public sealed record LaunchTarget(LaunchKind Kind, string? Url)
 {
     private static readonly LaunchTarget NothingToOpen = new(LaunchKind.Nothing, null);
 

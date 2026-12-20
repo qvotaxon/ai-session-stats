@@ -1,11 +1,11 @@
 using System;
 using System.Text.RegularExpressions;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
 // The only link the launcher acts on: the exact prefix followed by a page the dashboard knows. A raw string check,
 // nothing decoded.
-internal static class LinkRule
+public static class LinkRule
 {
     public const string Prefix = "session-insights:open?page=";
     public const int MaxLength = 100;

@@ -13,6 +13,9 @@
     <UseDefaultPublishRuntimeIdentifier>false</UseDefaultPublishRuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\desktop\src\SessionInsights.Desktop.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="SessionInsights.Open.Tests" />
   </ItemGroup>
 </Project>

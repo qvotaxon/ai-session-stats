@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The rules and the Windows calls the desktop executables share (the launcher now, the tray and the others later):
+       the listener table, the image-path check, the token rules, the link rule and the launch target. It is a plain
+       net10.0 library with no Windows target framework and no package: it is trimmed into each executable that uses
+       it. -->
+  <PropertyGroup>
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+</Project>

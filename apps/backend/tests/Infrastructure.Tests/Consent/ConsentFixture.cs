@@ -90,8 +90,9 @@ internal sealed class ConsentFixture
 
     public void WriteFolder(string name, string text)
     {
-        Fs.Directory.CreateDirectory(Folder);
-        Fs.File.WriteAllText(Fs.Path.Combine(Folder, name), text);
+        var path = Fs.Path.Combine(Folder, name);
+        Fs.Directory.CreateDirectory(Fs.Path.GetDirectoryName(path)!);
+        Fs.File.WriteAllText(path, text);
     }
 
     public string ReadConsents() => Fs.File.ReadAllText(ConsentsPath);

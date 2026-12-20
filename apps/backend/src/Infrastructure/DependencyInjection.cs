@@ -14,6 +14,7 @@ using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
 using SessionInsights.Infrastructure.Security;
 using SessionInsights.Infrastructure.Sessions;
+using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Snapshots;
 using SessionInsights.Infrastructure.Terminals;
 using SessionInsights.Infrastructure.Updates;
@@ -29,7 +30,14 @@ public static class DependencyInjection
         services.AddSingleton<ApplicationReadiness>();
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 
-        services.TryAddSingleton<IConsentGate, NoConsentGate>();
+        services.AddSingleton(ConsentCatalogue.Default);
+        services.AddSingleton<IConsentFileAccess, UserOnlyFileAccess>();
+        services.AddSingleton<ConsentStore>();
+        services.AddSingleton<ConsentStateReader>();
+        services.AddSingleton<IConsentGate, ConsentGate>();
+        services.AddSingleton<ConsentService>();
+        services.AddSingleton<IConsentService>(sp => sp.GetRequiredService<ConsentService>());
+        services.AddHostedService<ConsentStartup>();
         services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();

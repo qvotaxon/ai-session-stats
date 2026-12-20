@@ -1,11 +1,12 @@
 using System;
-using System.IO.Abstractions;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.Snapshots;
 
 namespace SessionInsights.Infrastructure.Consent;
 
+/// <summary>Give, decline and withdraw per kind, and the start-up invariant (issue #549; ADR-0008 and ADR-0021 amendments).</summary>
 internal sealed class ConsentService(
     ConsentStore store,
     ConsentStateReader reader,
@@ -13,15 +14,147 @@ internal sealed class ConsentService(
     ConsentCatalogue catalogue,
     TimeProvider clock) : IConsentService
 {
-    public ConsentState StateOf(string consentKind) => ConsentState.NotAsked;
+    public ConsentState StateOf(string consentKind) => reader.StateOf(consentKind);
 
-    public bool PromptAsks(string consentKind) => false;
+    public bool PromptAsks(string consentKind) =>
+        ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
 
-    public Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken) => Task.FromResult(ConsentChangeResult.Done);
+    public async Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken)
+    {
+        if (!catalogue.Knows(consentKind))
+        {
+            return ConsentChangeResult.UnknownKind;
+        }
 
-    public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) => Task.FromResult(ConsentChangeResult.Done);
+        if (consentKind == ConsentKinds.AgentNames && reader.StateOf(ConsentKinds.UsageHistory) != ConsentState.Given)
+        {
+            return ConsentChangeResult.NamesNeedHistory;
+        }
 
-    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken) => Task.FromResult(ConsentChangeResult.Done);
+        var record = LoadForWrite();
+        if (consentKind == ConsentKinds.UsageHistory)
+        {
+            // The salt comes first: a crash between the two leaves a salt and no answer, which the next grant treats as a lost record
+            // (no new salt). The other order could leave a given consent without a salt, which pauses writing.
+            var history = record.Answers(ConsentKinds.UsageHistory);
+            var changes = history.Where(a => a.Action != ConsentAction.Decline).ToList();
+            var facts = new GrantFacts(changes.Count > 0, changes.Count > 0 && changes[^1].Action == ConsentAction.Withdraw, store.AsideFiles().Count > 0);
+            if (await snapshots.CreateSaltForGrantAsync(facts, cancellationToken).ConfigureAwait(false) == GrantSaltResult.FolderNotRestricted)
+            {
+                return ConsentChangeResult.FolderNotRestricted;
+            }
+        }
 
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        return Append(record, consentKind, ConsentAction.Give);
+    }
+
+    public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) =>
+        Task.FromResult(catalogue.Knows(consentKind) ? Append(LoadForWrite(), consentKind, ConsentAction.Decline) : ConsentChangeResult.UnknownKind);
+
+    public async Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken)
+    {
+        if (!catalogue.Knows(consentKind))
+        {
+            return ConsentChangeResult.UnknownKind;
+        }
+
+        if (consentKind == ConsentKinds.AgentNames)
+        {
+            var result = Withdraw(LoadForWrite(), ConsentKinds.AgentNames, history: false);
+            if (result == ConsentChangeResult.Done)
+            {
+                await snapshots.DeleteNamesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return result;
+        }
+
+        var outcome = ConsentChangeResult.Done;
+        await snapshots.RunExclusiveAsync(
+            steps =>
+            {
+                // Step 1 is one durable write; nothing is deleted before it. Step 2 deletes the folder, the marker, the lock and every
+                // consent file renamed aside. consents.json itself is kept until uninstall.
+                outcome = Withdraw(LoadForWrite(), ConsentKinds.UsageHistory, history: true);
+                if (outcome == ConsentChangeResult.Done)
+                {
+                    steps.DeleteHistory();
+                    store.DeleteAsideFiles();
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+        return outcome;
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (store.Load().Health == ConsentFileHealth.Unreadable)
+        {
+            store.RenameAside(clock.GetUtcNow());
+        }
+
+        // A fresh install has nothing to act on: no lock file and no folder are created.
+        if (!reader.HasStartupWork())
+        {
+            return;
+        }
+
+        await snapshots.RunExclusiveAsync(
+            steps =>
+            {
+                // (1) read the consent state; (2) finish a recorded withdrawal; (3) a pending Clear is finished here, by #552;
+                // (4) and (5) recovery, only while usage-history is given. Nothing else is deleted.
+                var latest = store.Load().Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
+                if (latest?.Action == ConsentAction.Withdraw)
+                {
+                    steps.DeleteHistory();
+                    store.DeleteAsideFiles();
+                }
+                else if (reader.StateOf(ConsentKinds.UsageHistory) == ConsentState.Given)
+                {
+                    steps.Recover();
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The record, with an unreadable file renamed aside first so that a new answer starts a new record.</summary>
+    private ConsentRecord LoadForWrite()
+    {
+        var record = store.Load();
+        if (record.Health != ConsentFileHealth.Unreadable)
+        {
+            return record;
+        }
+
+        store.RenameAside(clock.GetUtcNow());
+        return store.Load();
+    }
+
+    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action)
+    {
+        record.Append(kind, new ConsentAnswer(action, catalogue.CurrentVersion(kind), clock.GetUtcNow()));
+        return store.Write(record) ? ConsentChangeResult.Done : ConsentChangeResult.FileNotRestricted;
+    }
+
+    private ConsentChangeResult Withdraw(ConsentRecord record, string kind, bool history)
+    {
+        var now = clock.GetUtcNow();
+        if (record.Answers(kind).LastOrDefault()?.Action != ConsentAction.Withdraw)
+        {
+            record.Append(kind, new ConsentAnswer(ConsentAction.Withdraw, catalogue.CurrentVersion(kind), now));
+        }
+
+        if (history)
+        {
+            if (record.Answers(ConsentKinds.AgentNames).LastOrDefault()?.Action == ConsentAction.Give)
+            {
+                record.Append(ConsentKinds.AgentNames, new ConsentAnswer(ConsentAction.Withdraw, catalogue.CurrentVersion(ConsentKinds.AgentNames), now));
+            }
+
+            record.RemoveClearedAt();
+        }
+
+        return store.Write(record) ? ConsentChangeResult.Done : ConsentChangeResult.FileNotRestricted;
+    }
 }

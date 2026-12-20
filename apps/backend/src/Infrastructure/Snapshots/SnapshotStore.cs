@@ -17,15 +17,17 @@ namespace SessionInsights.Infrastructure.Snapshots;
 
 /// <summary>
 /// The store of ADR-0008 under <c>DataRoot\snapshots\</c>: month files <c>YYYY-MM.jsonl</c>, name files <c>names\YYYY-MM.jsonl</c>,
-/// the month index <c>index.json</c>, <c>salt.json</c>, <c>cleared.json</c> and <c>replace-pending.json</c>; beside the folder
+/// the month index <c>index.json</c>, <c>salt.json</c>, <c>cleared.json</c> and the journal <c>write-pending.json</c>; beside the folder
 /// <c>snapshots.lock</c>. Every write is temp, flush and replace, and every <c>.tmp</c> lives inside the folder it belongs to, so a
 /// Clear or a withdrawal deletes it with the rest. A write creates nothing without consent, and the constructor touches no file. A Clear on an existing folder may
 /// write <c>cleared.json</c> and take the lock, because ADR-0008 does not make the Clear depend on consent; on a root without the
 /// folder it creates nothing.
 /// </summary>
 /// <remarks>
-/// Write order inside one upsert: the index first with the new entries added (an entry without a row is harmless, a row without an
-/// entry would not be found again), then the month and name files, then the index again without the entries of deleted slices.
+/// Write order inside one upsert (ADR-0008, amendment of #580): the index with the old and the new entries, the journal with the
+/// after-image of everything the write changes, the month and name files, the index again without the deleted entries and with the
+/// file lists of the sessions written, and the journal is deleted. The last three steps are the roll-forward of the journal, which
+/// recovery runs again after a crash, so a write is never half done for a reader or for the next write.
 /// </remarks>
 internal sealed class SnapshotStore : ISnapshotStore
 {
@@ -34,11 +36,9 @@ internal sealed class SnapshotStore : ISnapshotStore
     private const string SaltFileName = "salt.json";
     private const string ClearedFileName = "cleared.json";
     private const string IndexFileName = "index.json";
-    private const string PendingFileName = "replace-pending.json";
+    private const string JournalFileName = "write-pending.json";
     private const string LockFileName = "snapshots.lock";
     private const string ClearMarkerFileName = "snapshots.clear-pending";
-    private const string WritingPhase = "writing";
-    private const string DeletingPhase = "deleting";
     private const int CurrentSchemaVersion = 1;
     private const int LockAttempts = 100;
 
@@ -52,6 +52,9 @@ internal sealed class SnapshotStore : ISnapshotStore
     private readonly string root;
     private readonly SemaphoreSlim gate = new(1, 1);
     private bool folderReady;
+
+    // True until the index has been checked against the month files by recovery, and again from the moment a write starts until it is done.
+    private bool needsRecovery = true;
 
     public SnapshotStore(IFileSystem fs, IOptions<SessionInsightsOptions> options, IConsentGate consent, ISnapshotFolderAccess access, ILogger<SnapshotStore> logger)
     {
@@ -83,29 +86,48 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private string IndexPath => fs.Path.Combine(Folder, IndexFileName);
 
-    private string PendingPath => fs.Path.Combine(Folder, PendingFileName);
+    private string JournalPath => fs.Path.Combine(Folder, JournalFileName);
 
-    public async Task<SnapshotStoreResult> UpsertAsync(
+    private string JournalTempPath => JournalPath + ".tmp";
+
+    public async Task<SnapshotUpsertResult> UpsertAsync(
         IReadOnlyList<ContributionRecord> contributions,
         IReadOnlyList<NameRecord> names,
+        IReadOnlyList<SessionRead> sessionsRead,
         DateTimeOffset builtAt,
         CancellationToken cancellationToken)
     {
         // The fast path: a user who never gave consent costs no lock and no file.
         if (!consent.IsGiven(ConsentKinds.UsageHistory))
         {
-            return SnapshotStoreResult.NoConsent;
+            return Refused(SnapshotStoreResult.NoConsent);
         }
 
         // The state is read again inside the store's gate, before the lock file is touched: a withdrawal that was queued before this
         // write has deleted the folder and the lock, and this write must not bring either back.
-        return await LockedAsync(
-            () => Upsert(contributions, names, builtAt, consent.IsGiven(ConsentKinds.AgentNames)),
+        return await LockedRefAsync(
+            () => Upsert(contributions, names, sessionsRead, builtAt, consent.IsGiven(ConsentKinds.AgentNames)),
             cancellationToken,
             guard: () => !consent.IsGiven(ConsentKinds.UsageHistory)
-                ? SnapshotStoreResult.NoConsent
-                : fs.Directory.Exists(Folder) ? null : SnapshotStoreResult.SaltMissing).ConfigureAwait(false);
+                ? Refused(SnapshotStoreResult.NoConsent)
+                : fs.Directory.Exists(Folder) ? null : Refused(SnapshotStoreResult.SaltMissing)).ConfigureAwait(false);
     }
+
+    public Task<SnapshotStoreResult> RecoverAsync(CancellationToken cancellationToken) =>
+        LockedAsync(
+            () =>
+            {
+                var refused = CheckWritable(out _, out _) ?? Prepare(out _, consent.IsGiven(ConsentKinds.AgentNames));
+                return refused ?? SnapshotStoreResult.Written;
+            },
+            cancellationToken,
+            // Recovery runs only while usage-history is given; without a folder there is nothing to recover and nothing is created.
+            guard: () => !consent.IsGiven(ConsentKinds.UsageHistory)
+                ? SnapshotStoreResult.NoConsent
+                : fs.Directory.Exists(Folder) ? null : SnapshotStoreResult.Written);
+
+    public Task<SnapshotRead> ReadAsync(CancellationToken cancellationToken) =>
+        LockedRefAsync(Read, cancellationToken, guard: () => fs.Directory.Exists(Folder) ? null : new SnapshotRead([], [], SnapshotHealth.Ok));
 
     public async Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken)
     {
@@ -167,6 +189,7 @@ internal sealed class SnapshotStore : ISnapshotStore
                 var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
                 WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
 
+                // The month rows, the index, the name files and the journal all go; only the salt and the watermark stay.
                 foreach (var file in fs.Directory.GetFiles(Folder))
                 {
                     var name = fs.Path.GetFileName(file);
@@ -192,11 +215,41 @@ internal sealed class SnapshotStore : ISnapshotStore
         await LockedAsync(
             () =>
             {
-                fs.Directory.Delete(NamesFolder, recursive: true);
+                if (fs.Directory.Exists(NamesFolder))
+                {
+                    fs.Directory.Delete(NamesFolder, recursive: true);
+                }
+
+                // The name parts of a present journal go too, so a roll-forward can never bring a name row back. ReadFile has already
+                // tried a failed read a second time, so a transient failure is read and stripped like any other journal. A journal that
+                // is still unreadable may hold name parts that cannot be separated from the rest, so it is deleted whole (the owner's
+                // decision of 2026-12-20, privacy): the loss is the metric after-images of a write in flight, which a later pass
+                // derives again from the session files while they exist. A failed delete throws, so the withdrawal never reports done
+                // while a name part is left.
+                // A temp file of the journal holds the same name parts until its move (a write killed before it leaves it behind), and
+                // recovery, which removes temp files, does not run while the store is paused. The other temp files hold no names: those
+                // under names/ go with that folder, and month and index files carry none. A failed delete throws here too.
+                if (fs.File.Exists(JournalTempPath))
+                {
+                    fs.File.Delete(JournalTempPath);
+                }
+
+                switch (ReadFile<JournalFile>(JournalPath, out var journal))
+                {
+                    case FileState.Ok when journal!.Names is not null:
+                        WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
+                        break;
+                    case FileState.Unreadable:
+                        fs.File.Delete(JournalPath);
+                        break;
+                    default:
+                        break;
+                }
+
                 return true;
             },
             cancellationToken,
-            guard: () => fs.Directory.Exists(NamesFolder) ? null : true).ConfigureAwait(false);
+            guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
 
     public async Task DeleteHistoryAsync(CancellationToken cancellationToken)
     {
@@ -229,9 +282,13 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
+    private static SnapshotUpsertResult Refused(SnapshotStoreResult result) => new(result, []);
+
     private static string MonthOf(DateOnly day) => day.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private static string NameKey(NameRecord name) => string.Join('\u001f', name.ContributionId, name.Kind, name.Name);
+
+    private static string SessionOf(string source, string sessionId) => source + '\u001f' + sessionId;
 
     private static string? GroupOf(ContributionRecord row) =>
         row.IsSessionTotal || row.FileKey is null ? null : ContributionId.FileGroupKey(row.Source, row.SessionId, row.FileKey);
@@ -240,9 +297,41 @@ internal sealed class SnapshotStore : ISnapshotStore
         where T : struct, IComparable<T> =>
         a is null ? b : b is null ? a : a.Value.CompareTo(b.Value) >= 0 ? a : b;
 
+    /// <summary>A stored value against a value that the read cannot give counts as lower; a stored null against a value does not, and null against null is equal.</summary>
+    private static bool Lower<T>(T? stored, T? incoming)
+        where T : struct, IComparable<T> =>
+        stored is not null && (incoming is null || incoming.Value.CompareTo(stored.Value) < 0);
+
+    /// <summary>Whether the incoming slice would lower any measure field of the stored one.</summary>
+    private static bool Lowers(ContributionRecord stored, ContributionRecord incoming) =>
+        Lower(stored.InputTokens, incoming.InputTokens)
+        || Lower(stored.OutputTokens, incoming.OutputTokens)
+        || Lower(stored.CacheReadTokens, incoming.CacheReadTokens)
+        || Lower(stored.CacheWriteTokens, incoming.CacheWriteTokens)
+        || Lower(stored.ReasoningTokens, incoming.ReasoningTokens)
+        || Lower(stored.CostUsd, incoming.CostUsd)
+        || Lower(stored.CostPremiumRequests, incoming.CostPremiumRequests)
+        || Lower(stored.CostNanoAiu, incoming.CostNanoAiu)
+        || Lower(stored.ToolCalls, incoming.ToolCalls)
+        || Lower(stored.ToolFailures, incoming.ToolFailures)
+        || Lower(stored.SkillInvocations, incoming.SkillInvocations)
+        || Lower(stored.SubagentInvocations, incoming.SubagentInvocations)
+        || Lower(stored.Hooks, incoming.Hooks)
+        || Lower(stored.HookFailures, incoming.HookFailures)
+        || Lower(stored.PermissionDenials, incoming.PermissionDenials)
+        || Lower(stored.UserTurns, incoming.UserTurns)
+        || Lower(stored.AssistantTurns, incoming.AssistantTurns)
+        || Lower(stored.SubagentAssistantTurns, incoming.SubagentAssistantTurns)
+        || Lower(stored.Requests, incoming.Requests);
+
+    /// <summary>A stored name count that the batch drops or lowers.</summary>
+    private static bool NamesLower(IEnumerable<NameRecord> stored, IReadOnlyDictionary<string, NameRecord> incoming) =>
+        stored.Any(s => !incoming.TryGetValue(NameKey(s), out var next) || next.Count < s.Count);
+
     /// <summary>
     /// A complete read replaces the stored row, lower values included; its day stays the stored one (fixed at first write). An
-    /// incomplete read never lowers a value and never downgrades the harness evidence.
+    /// incomplete read never lowers a value (a session that would lower one is held before it gets here) and never downgrades the
+    /// harness evidence.
     /// </summary>
     private static ContributionRecord Reconcile(ContributionRecord stored, ContributionRecord incoming)
     {
@@ -284,243 +373,349 @@ internal sealed class SnapshotStore : ISnapshotStore
         return merged == stored ? stored : merged with { ReadKind = ReadKind.Incomplete };
     }
 
-    private SnapshotStoreResult Upsert(IReadOnlyList<ContributionRecord> contributions, IReadOnlyList<NameRecord> names, DateTimeOffset builtAt, bool writeNames)
+    private SnapshotUpsertResult Upsert(
+        IReadOnlyList<ContributionRecord> contributions,
+        IReadOnlyList<NameRecord> names,
+        IReadOnlyList<SessionRead> sessionsRead,
+        DateTimeOffset builtAt,
+        bool writeNames)
     {
-        if (!EnsureFolder())
+        if (CheckWritable(out var hasher, out var cleared) is { } notWritable)
         {
-            return SnapshotStoreResult.FolderNotRestricted;
-        }
-
-        var saltState = ReadSalt(out var hasher);
-        if (saltState != FileState.Ok)
-        {
-            return saltState == FileState.Missing ? SnapshotStoreResult.SaltMissing : SnapshotStoreResult.SaltUnreadable;
-        }
-
-        if (ReadFile<ClearedFile>(ClearedPath, out var cleared) == FileState.Unreadable)
-        {
-            return SnapshotStoreResult.WatermarkUnreadable;
+            return Refused(notWritable);
         }
 
         if (cleared is not null && builtAt < cleared.ClearedAt)
         {
-            return SnapshotStoreResult.BatchBuiltBeforeClear;
+            return Refused(SnapshotStoreResult.BatchBuiltBeforeClear);
         }
 
         if (contributions.Any(c => !string.Equals(c.SaltId, hasher!.SaltId, StringComparison.Ordinal)))
         {
-            return SnapshotStoreResult.SaltMismatch;
+            return Refused(SnapshotStoreResult.SaltMismatch);
         }
 
         // A slice without a file key could never have its stale copies replaced, which double counts: the batch is refused.
         if (contributions.Any(c => !c.IsSessionTotal && c.FileKey is null))
         {
-            return SnapshotStoreResult.SliceWithoutFileKey;
+            return Refused(SnapshotStoreResult.SliceWithoutFileKey);
         }
 
-        // Recovery deletes stale slices, so it runs only when writing is not paused (lost salt, unreadable watermark, refused batch).
-        Recover();
-
-        if (!TryReadIndex(out var index))
+        var sessions = MergeSessions(sessionsRead);
+        if (contributions.Any(c => !sessions.TryGetValue(SessionOf(c.Source, c.SessionId), out var s) || (!c.IsSessionTotal && s.Files.All(f => f.FileKey != c.FileKey))))
         {
-            return SnapshotStoreResult.IndexUnreadable;
+            return Refused(SnapshotStoreResult.SessionNotListed);
+        }
+
+        // Recovery runs before the first write; any pause it meets ends the call here, with nothing written or deleted.
+        if (Prepare(out var index, writeNames) is { } paused)
+        {
+            return Refused(paused);
         }
 
         var work = new Work();
-        var batch = new Dictionary<string, ContributionRecord>(StringComparer.Ordinal);
-        foreach (var row in contributions)
+        var plan = new Plan();
+        var held = new List<HeldSession>();
+        var rowsBySession = contributions.GroupBy(c => SessionOf(c.Source, c.SessionId), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.GroupBy(c => c.ContributionId, StringComparer.Ordinal).Select(r => r.Last()).ToList(), StringComparer.Ordinal);
+        var namesBySlice = names.ToLookup(n => n.ContributionId, StringComparer.Ordinal);
+        var storedBySession = index.Entries.ToLookup(e => e.Value.Session ?? string.Empty, StringComparer.Ordinal);
+
+        foreach (var (key, session) in sessions)
         {
-            batch[row.ContributionId] = row;
+            var rows = rowsBySession.GetValueOrDefault(key) ?? [];
+            var sessionKey = ContributionId.SessionKey(session.Source, session.SessionId);
+            var stored = storedBySession[sessionKey].ToList();
+            var listed = ListedGroups(session);
+            if (Decide(session, sessionKey, listed, rows, namesBySlice, stored, index, work, writeNames, out var stale) is { } reason)
+            {
+                held.Add(new HeldSession(session.Source, session.SessionId, reason));
+                continue;
+            }
+
+            Stage(sessionKey, listed, rows, namesBySlice, stale, index, work, plan, writeNames);
         }
 
-        var indexChanged = false;
-        foreach (var row in batch.Values)
+        if (plan.IsEmpty)
+        {
+            return new SnapshotUpsertResult(SnapshotStoreResult.Written, held);
+        }
+
+        // 1. the index with the old and the new entries; 2. the journal; 3 to 5. the month and name files, the index without the
+        // deleted entries and with the file lists of the sessions written, and the journal is deleted: the roll-forward.
+        needsRecovery = true;
+        if (plan.IndexChanged)
+        {
+            WriteIndex(index);
+        }
+
+        var journal = BuildJournal(plan, work, writeNames);
+        WriteAtomic(JournalPath, SnapshotJson.Serialize(journal));
+        RollForward(journal, index, writeNames);
+        needsRecovery = false;
+        return new SnapshotUpsertResult(SnapshotStoreResult.Written, held);
+    }
+
+    private static Dictionary<string, SessionRead> MergeSessions(IReadOnlyList<SessionRead> sessionsRead) =>
+        sessionsRead.GroupBy(s => SessionOf(s.Source, s.SessionId), StringComparer.Ordinal).ToDictionary(
+            g => g.Key,
+            g => new SessionRead(
+                g.First().Source,
+                g.First().SessionId,
+                g.Any(s => s.ContinuationOnly),
+                [.. g.SelectMany(s => s.Files).GroupBy(f => f.FileKey, StringComparer.Ordinal).Select(f => new FileRead(f.Key, f.Any(x => x.ReadKind == ReadKind.Incomplete) ? ReadKind.Incomplete : ReadKind.Complete))]),
+            StringComparer.Ordinal);
+
+    /// <summary>The file group key of every file the read listed, with how completely it was read.</summary>
+    private static Dictionary<string, ReadKind> ListedGroups(SessionRead session) =>
+        session.Files.ToDictionary(f => ContributionId.FileGroupKey(session.Source, session.SessionId, f.FileKey), f => f.ReadKind, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The first hold reason that applies to a session, in the order of <see cref="HoldReason"/>, or null. Nothing is changed. The
+    /// stale slices of a session that is written come out in <paramref name="stale"/>: stored slices of a file that was read
+    /// completely and that the read did not produce.
+    /// </summary>
+    private HoldReason? Decide(
+        SessionRead session,
+        string sessionKey,
+        Dictionary<string, ReadKind> listed,
+        List<ContributionRecord> rows,
+        ILookup<string, NameRecord> namesBySlice,
+        List<KeyValuePair<string, IndexEntry>> stored,
+        IndexFile index,
+        Work work,
+        bool writeNames,
+        out List<string> stale)
+    {
+        stale = [];
+        var storedSlices = stored.Where(e => e.Value.Group is not null).ToList();
+
+        // 1. A file that the index keeps for the session and the read did not list: held for good.
+        var kept = storedSlices.Select(e => e.Value.Group!).Concat(index.Sessions.GetValueOrDefault(sessionKey) ?? []);
+        if (kept.Any(g => !listed.ContainsKey(g)))
+        {
+            return HoldReason.FileMissing;
+        }
+
+        var batch = rows.Where(r => !r.IsSessionTotal).ToDictionary(r => r.ContributionId, StringComparer.Ordinal);
+
+        // 2. An incomplete read that would drop or lower something it stored.
+        if (storedSlices.Any(e => listed[e.Value.Group!] == ReadKind.Incomplete && WouldLower(e, batch, namesBySlice, work, writeNames)))
+        {
+            return HoldReason.IncompleteWouldLower;
+        }
+
+        // 3. A session id in more than one project folder is written only as a continuation.
+        if (session.ContinuationOnly && storedSlices.Any(e => WouldLower(e, batch, namesBySlice, work, writeNames)))
+        {
+            return HoldReason.NotContinuation;
+        }
+
+        // 4. A slice with name rows that would be removed as stale while the names cannot be rewritten.
+        stale = [.. storedSlices.Where(e => listed[e.Value.Group!] == ReadKind.Complete && !batch.ContainsKey(e.Key)).Select(e => e.Key)];
+        if (!writeNames && stale.Any(id => NameRows(work, index.Entries[id].Month).Values.Any(n => n.ContributionId == id)))
+        {
+            return HoldReason.NamesKept;
+        }
+
+        return null;
+    }
+
+    /// <summary>The batch drops the stored slice, lowers one of its measure fields, or (while names are given) drops or lowers a stored name count.</summary>
+    private bool WouldLower(
+        KeyValuePair<string, IndexEntry> entry,
+        Dictionary<string, ContributionRecord> batch,
+        ILookup<string, NameRecord> namesBySlice,
+        Work work,
+        bool writeNames)
+    {
+        if (!batch.TryGetValue(entry.Key, out var incoming))
+        {
+            return true;
+        }
+
+        if (Rows(work, entry.Value.Month).TryGetValue(entry.Key, out var storedRow) && Lowers(storedRow, incoming))
+        {
+            return true;
+        }
+
+        var incomingNames = namesBySlice[entry.Key].GroupBy(NameKey, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        return writeNames && NamesLower(NameRows(work, entry.Value.Month).Values.Where(n => n.ContributionId == entry.Key), incomingNames);
+    }
+
+    /// <summary>Applies a session that is not held to the work in memory and records what the journal must hold.</summary>
+    private void Stage(
+        string sessionKey,
+        Dictionary<string, ReadKind> listed,
+        List<ContributionRecord> batchRows,
+        ILookup<string, NameRecord> namesBySlice,
+        List<string> stale,
+        IndexFile index,
+        Work work,
+        Plan plan,
+        bool writeNames)
+    {
+        // The read kind of a slice is the one of its file (FileRead.ReadKind), the same that decided the hold and the stale set; a row's
+        // own kind cannot disagree with it. A session total has no file, so it keeps its own.
+        var rows = batchRows
+            .Select(r => GroupOf(r) is { } group && listed.TryGetValue(group, out var kind) ? r with { ReadKind = kind } : r)
+            .ToList();
+        foreach (var row in rows)
         {
             index.Entries.TryGetValue(row.ContributionId, out var entry);
             var month = entry?.Month ?? MonthOf(row.Day);
             var group = GroupOf(row) ?? entry?.Group;
-            var rows = Rows(work, month);
+            var monthRows = Rows(work, month);
             var incoming = row with { FileKey = null };
-            if (rows.TryGetValue(row.ContributionId, out var stored))
+            var next = monthRows.TryGetValue(row.ContributionId, out var existing) ? Reconcile(existing, incoming) : incoming;
+            if (existing is null || next != existing)
             {
-                var next = Reconcile(stored, incoming);
-                if (next != stored)
-                {
-                    rows[row.ContributionId] = next;
-                    work.DirtyMonths.Add(month);
-                }
-            }
-            else
-            {
-                rows[row.ContributionId] = incoming;
-                work.DirtyMonths.Add(month);
+                monthRows[row.ContributionId] = next;
+                plan.Rows.Add(new JournalRow(month, group, sessionKey, next));
             }
 
-            if (entry is null || entry.Group != group)
+            if (entry is null || entry.Group != group || entry.Session != sessionKey)
             {
-                index.Entries[row.ContributionId] = new IndexEntry(month, group);
-                indexChanged = true;
+                index.Entries[row.ContributionId] = new IndexEntry(month, group, sessionKey);
+                plan.IndexChanged = true;
             }
         }
 
         if (writeNames)
         {
-            ReconcileNames(work, index, batch, names);
+            StageNames(rows.Where(r => !r.IsSessionTotal), namesBySlice, index, work, plan);
         }
 
-        var (staleInOneMonth, staleAcrossMonths) = FindStaleSlices(index, batch);
-        RemoveSlices(work, index, staleInOneMonth);
-
-        // The index first, with the new entries and the old ones: an entry without a row is harmless.
-        if (staleAcrossMonths.Count > 0)
+        foreach (var id in stale)
         {
-            WritePending(WritingPhase, staleAcrossMonths);
+            var month = index.Entries[id].Month;
+            Rows(work, month).Remove(id);
+            plan.Deleted.Add(new JournalDelete(id, month));
+            if (writeNames)
+            {
+                // The name rows of a deleted slice go with it: its journal part is the empty set.
+                var all = NameRows(work, month);
+                foreach (var key in all.Where(kv => kv.Value.ContributionId == id).Select(kv => kv.Key).ToList())
+                {
+                    all.Remove(key);
+                }
+
+                plan.NameSlices.Add((month, id));
+            }
         }
 
-        if (indexChanged)
+        var list = listed.Keys.Order(StringComparer.Ordinal).ToList();
+        if (!index.Sessions.TryGetValue(sessionKey, out var current) || !current.SequenceEqual(list, StringComparer.Ordinal))
         {
-            WriteIndex(index);
+            plan.Sessions[sessionKey] = list;
         }
-
-        FlushWork(work);
-
-        foreach (var id in staleInOneMonth)
-        {
-            index.Entries.Remove(id);
-        }
-
-        if (staleInOneMonth.Count > 0)
-        {
-            WriteIndex(index);
-        }
-
-        if (staleAcrossMonths.Count > 0)
-        {
-            WritePending(DeletingPhase, staleAcrossMonths);
-            DeleteSlices(staleAcrossMonths);
-            fs.File.Delete(PendingPath);
-        }
-
-        return SnapshotStoreResult.Written;
     }
+
+    /// <summary>A complete read replaces the name rows of its slice; an incomplete read keeps the larger count of each name.</summary>
+    private void StageNames(IEnumerable<ContributionRecord> slices, ILookup<string, NameRecord> namesBySlice, IndexFile index, Work work, Plan plan)
+    {
+        foreach (var slice in slices)
+        {
+            var month = index.Entries[slice.ContributionId].Month;
+            var all = NameRows(work, month);
+            var existing = all.Where(kv => kv.Value.ContributionId == slice.ContributionId).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            var incoming = namesBySlice[slice.ContributionId].GroupBy(NameKey, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+            var after = new Dictionary<string, NameRecord>(incoming, StringComparer.Ordinal);
+            if (slice.ReadKind != ReadKind.Complete)
+            {
+                foreach (var (key, name) in existing)
+                {
+                    after[key] = after.TryGetValue(key, out var added) ? added with { Count = Math.Max(added.Count, name.Count) } : name;
+                }
+            }
+
+            if (existing.Count == after.Count && existing.All(kv => after.TryGetValue(kv.Key, out var next) && next == kv.Value))
+            {
+                continue;
+            }
+
+            foreach (var key in existing.Keys)
+            {
+                all.Remove(key);
+            }
+
+            foreach (var (key, name) in after)
+            {
+                all[key] = name;
+            }
+
+            plan.NameSlices.Add((month, slice.ContributionId));
+        }
+    }
+
+    private JournalFile BuildJournal(Plan plan, Work work, bool writeNames) => new()
+    {
+        SchemaVersion = CurrentSchemaVersion,
+        Rows = plan.Rows,
+        Deleted = plan.Deleted,
+        Sessions = plan.Sessions,
+
+        // While agent-names is not given the journal has no name part, and a journal without one never deletes a name row.
+        Names = writeNames
+            ? [.. plan.NameSlices.Select(t => new JournalNames(t.Month, t.Slice, [.. NameRows(work, t.Month).Values.Where(n => n.ContributionId == t.Slice)]))]
+            : null,
+    };
 
     /// <summary>
-    /// The stale slices of the files that a complete read of a present file brought: stored slices of the same file group that the
-    /// read did not produce. Those whose file group lives in one month are replaced by one atomic rewrite of that month; the
-    /// others go through the marker protocol. A group with an incomplete row never deletes.
+    /// Steps 3 to 5 of a write, and the whole of recovery's first step: applies the after-images of the journal to the month and name
+    /// files, writes the index without the deleted entries and with the session file lists, and deletes the journal. Applying the
+    /// same journal twice gives the same files, so a crash anywhere in here is repaired by running it again.
     /// </summary>
-    private static (List<string> InOneMonth, List<string> AcrossMonths) FindStaleSlices(IndexFile index, Dictionary<string, ContributionRecord> batch)
+    private void RollForward(JournalFile journal, IndexFile index, bool applyNames)
     {
-        var inOneMonth = new List<string>();
-        var acrossMonths = new List<string>();
-        var groups = batch.Values
-            .Where(r => GroupOf(r) is not null)
-            .GroupBy(r => GroupOf(r)!, StringComparer.Ordinal)
-            .Where(g => g.All(r => r.ReadKind == ReadKind.Complete))
-            .ToDictionary(g => g.Key, g => g.Select(r => r.ContributionId).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
-        if (groups.Count == 0)
-        {
-            return (inOneMonth, acrossMonths);
-        }
-
-        var stale = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var (id, entry) in index.Entries)
-        {
-            if (entry.Group is not null && groups.TryGetValue(entry.Group, out var produced) && !produced.Contains(id))
-            {
-                if (!stale.TryGetValue(entry.Group, out var list))
-                {
-                    stale[entry.Group] = list = [];
-                }
-
-                list.Add(id);
-            }
-        }
-
-        foreach (var (group, ids) in stale)
-        {
-            var months = ids.Select(id => index.Entries[id].Month).Concat(groups[group].Select(id => index.Entries[id].Month)).ToHashSet(StringComparer.Ordinal);
-            (months.Count == 1 ? inOneMonth : acrossMonths).AddRange(ids);
-        }
-
-        return (inOneMonth, acrossMonths);
-    }
-
-    private void ReconcileNames(Work work, IndexFile index, Dictionary<string, ContributionRecord> batch, IReadOnlyList<NameRecord> names)
-    {
-        var bySlice = names.Where(n => batch.ContainsKey(n.ContributionId)).ToLookup(n => n.ContributionId, StringComparer.Ordinal);
-        foreach (var month in batch.Values.GroupBy(r => index.Entries[r.ContributionId].Month))
-        {
-            var rows = NameRows(work, month.Key);
-            var complete = month.Where(r => r.ReadKind == ReadKind.Complete).Select(r => r.ContributionId).ToHashSet(StringComparer.Ordinal);
-            var replaced = rows.Where(kv => complete.Contains(kv.Value.ContributionId)).Select(kv => kv.Key).ToList();
-            foreach (var key in replaced)
-            {
-                rows.Remove(key);
-            }
-
-            if (replaced.Count > 0)
-            {
-                work.DirtyNameMonths.Add(month.Key);
-            }
-
-            foreach (var name in month.SelectMany(r => bySlice[r.ContributionId]))
-            {
-                var key = NameKey(name);
-                var next = rows.TryGetValue(key, out var existing) ? name with { Count = Math.Max(existing.Count, name.Count) } : name;
-                if (existing != next)
-                {
-                    rows[key] = next;
-                    work.DirtyNameMonths.Add(month.Key);
-                }
-            }
-        }
-    }
-
-    private void RemoveSlices(Work work, IndexFile index, IReadOnlyCollection<string> ids)
-    {
-        foreach (var month in ids.Where(index.Entries.ContainsKey).GroupBy(id => index.Entries[id].Month))
-        {
-            var set = month.ToHashSet(StringComparer.Ordinal);
-            var rows = Rows(work, month.Key);
-            if (set.Count(rows.Remove) > 0)
-            {
-                work.DirtyMonths.Add(month.Key);
-            }
-
-            var names = NameRows(work, month.Key);
-            var stale = names.Where(kv => set.Contains(kv.Value.ContributionId)).Select(kv => kv.Key).ToList();
-            foreach (var key in stale)
-            {
-                names.Remove(key);
-            }
-
-            if (stale.Count > 0)
-            {
-                work.DirtyNameMonths.Add(month.Key);
-            }
-        }
-    }
-
-    /// <summary>Deletes the given slices and their name rows from the month files, then their index entries (rows first, so no row is left without an entry).</summary>
-    private bool DeleteSlices(IReadOnlyCollection<string> ids)
-    {
-        if (!TryReadIndex(out var index))
-        {
-            logger.LogWarning("The month index cannot be read; the stale slices are kept");
-            return false;
-        }
-
         var work = new Work();
-        RemoveSlices(work, index, ids);
-        FlushWork(work);
-        foreach (var id in ids)
+        foreach (var written in journal.Rows)
         {
-            index.Entries.Remove(id);
+            Rows(work, written.Month)[written.Row.ContributionId] = written.Row;
+            work.DirtyMonths.Add(written.Month);
+            index.Entries[written.Row.ContributionId] = new IndexEntry(written.Month, written.Group, written.Session);
+        }
+
+        foreach (var deleted in journal.Deleted)
+        {
+            if (Rows(work, deleted.Month).Remove(deleted.Id))
+            {
+                work.DirtyMonths.Add(deleted.Month);
+            }
+        }
+
+        if (applyNames && journal.Names is not null)
+        {
+            foreach (var set in journal.Names)
+            {
+                var all = NameRows(work, set.Month);
+                foreach (var key in all.Where(kv => kv.Value.ContributionId == set.SliceId).Select(kv => kv.Key).ToList())
+                {
+                    all.Remove(key);
+                }
+
+                foreach (var name in set.Names)
+                {
+                    all[NameKey(name)] = name;
+                }
+
+                work.DirtyNameMonths.Add(set.Month);
+            }
+        }
+
+        FlushWork(work);
+        foreach (var deleted in journal.Deleted)
+        {
+            index.Entries.Remove(deleted.Id);
+        }
+
+        foreach (var (sessionKey, groups) in journal.Sessions)
+        {
+            index.Sessions[sessionKey] = groups;
         }
 
         WriteIndex(index);
-        return true;
+        fs.File.Delete(JournalPath);
     }
 
     private void FlushWork(Work work)
@@ -537,25 +732,137 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
-    /// <summary>At the start of every locked write: removes leftover temp files and finishes or drops an interrupted cross-month replacement.</summary>
-    private void Recover()
+    /// <summary>The checks every write and recovery share: the folder rule, a usable salt and a readable watermark.</summary>
+    private SnapshotStoreResult? CheckWritable(out ProjectHasher? hasher, out ClearedFile? cleared)
+    {
+        hasher = null;
+        cleared = null;
+        if (!EnsureFolder())
+        {
+            return SnapshotStoreResult.FolderNotRestricted;
+        }
+
+        var saltState = ReadSalt(out hasher);
+        if (saltState != FileState.Ok)
+        {
+            return saltState == FileState.Missing ? SnapshotStoreResult.SaltMissing : SnapshotStoreResult.SaltUnreadable;
+        }
+
+        return ReadFile(ClearedPath, out cleared) == FileState.Unreadable ? SnapshotStoreResult.WatermarkUnreadable : null;
+    }
+
+    /// <summary>
+    /// Recovery, for a store that is writable: removes leftover temp files, rolls a present journal forward, then removes every index
+    /// entry that has no row in the month files. A month index or a journal that cannot be read pauses it, and nothing is deleted.
+    /// The entry check runs once per start and after a write that did not finish, and always after a journal.
+    /// </summary>
+    private SnapshotStoreResult? Prepare(out IndexFile index, bool applyNames)
     {
         DeleteTempFiles(Folder);
         DeleteTempFiles(NamesFolder);
-        var state = ReadFile<PendingFile>(PendingPath, out var pending);
-        if (state == FileState.Missing)
+        if (!TryReadIndex(out index))
+        {
+            return SnapshotStoreResult.IndexUnreadable;
+        }
+
+        var journalState = ReadFile<JournalFile>(JournalPath, out var journal);
+        if (journalState == FileState.Unreadable)
+        {
+            return SnapshotStoreResult.JournalUnreadable;
+        }
+
+        if (journalState == FileState.Ok)
+        {
+            RollForward(journal!, index, applyNames);
+        }
+
+        if (journalState == FileState.Ok || needsRecovery)
+        {
+            RemoveEntriesWithoutRow(index);
+            needsRecovery = false;
+        }
+
+        return null;
+    }
+
+    private void RemoveEntriesWithoutRow(IndexFile index)
+    {
+        var work = new Work();
+        var orphans = index.Entries.Where(e => !Rows(work, e.Value.Month).ContainsKey(e.Key)).Select(e => e.Key).ToList();
+        if (orphans.Count == 0)
         {
             return;
         }
 
-        // Phase deleting: the new slices are written, so the stale ones are deleted now. Phase writing, or a marker that cannot be
-        // read: it is dropped and the stale slices stay, which at worst double counts until the next complete read.
-        if (state == FileState.Ok && pending!.Phase == DeletingPhase && !DeleteSlices(pending.StaleIds))
+        foreach (var id in orphans)
         {
-            return;
+            index.Entries.Remove(id);
         }
 
-        fs.File.Delete(PendingPath);
+        WriteIndex(index);
+    }
+
+    private SnapshotRead Read()
+    {
+        var health = SnapshotHealth.Ok;
+        if (!TryReadIndex(out _))
+        {
+            health = SnapshotHealth.IndexUnreadable;
+        }
+
+        var journalState = ReadFile<JournalFile>(JournalPath, out var journal);
+        if (journalState == FileState.Unreadable && health == SnapshotHealth.Ok)
+        {
+            health = SnapshotHealth.JournalUnreadable;
+        }
+
+        var work = new Work();
+        foreach (var file in MonthFiles())
+        {
+            Rows(work, fs.Path.GetFileNameWithoutExtension(file));
+        }
+
+        if (fs.Directory.Exists(NamesFolder))
+        {
+            foreach (var file in fs.Directory.GetFiles(NamesFolder, "*.jsonl"))
+            {
+                NameRows(work, fs.Path.GetFileNameWithoutExtension(file));
+            }
+        }
+
+        // The journal that can be read lies over the files in memory: no state shows a partial write.
+        if (journalState == FileState.Ok)
+        {
+            foreach (var written in journal!.Rows)
+            {
+                Rows(work, written.Month)[written.Row.ContributionId] = written.Row;
+            }
+
+            foreach (var deleted in journal.Deleted)
+            {
+                Rows(work, deleted.Month).Remove(deleted.Id);
+            }
+
+            // The name parts lie over the name files only while agent-names is given, as the roll-forward applies them.
+            foreach (var set in consent.IsGiven(ConsentKinds.AgentNames) ? journal.Names ?? [] : [])
+            {
+                var all = NameRows(work, set.Month);
+                foreach (var key in all.Where(kv => kv.Value.ContributionId == set.SliceId).Select(kv => kv.Key).ToList())
+                {
+                    all.Remove(key);
+                }
+
+                foreach (var name in set.Names)
+                {
+                    all[NameKey(name)] = name;
+                }
+            }
+        }
+
+        return new SnapshotRead(
+            [.. work.Months.Values.SelectMany(m => m.Values)],
+            [.. work.NameMonths.Values.SelectMany(m => m.Values)],
+            health);
     }
 
     private void DeleteTempFiles(string folder)
@@ -637,6 +944,27 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
+    /// <summary>The same as <see cref="LockedAsync{T}"/> for a result that is a reference type.</summary>
+    private async Task<T> LockedRefAsync<T>(Func<T> action, CancellationToken cancellationToken, Func<T?>? guard = null)
+        where T : class
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (guard?.Invoke() is { } stopped)
+            {
+                return stopped;
+            }
+
+            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            return action();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     /// <summary>
     /// The exclusive <c>snapshots.lock</c> beside the folder. Opened with <c>FileShare.Delete</c> only, so that no other process can
     /// open it, while the store itself can still delete it during a withdrawal.
@@ -674,13 +1002,22 @@ internal sealed class SnapshotStore : ISnapshotStore
             return FileState.Missing;
         }
 
-        try
+        // A read that fails with an IOException is tried once more, so a transient failure (a scanner holding the file) is not taken for
+        // a file that cannot be read; text that does not parse is not retried.
+        for (var attempt = 1; ; attempt++)
         {
-            return SnapshotJson.TryRead(fs.File.ReadAllText(path), out value) ? FileState.Ok : FileState.Unreadable;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return FileState.Unreadable;
+            try
+            {
+                return SnapshotJson.TryRead(fs.File.ReadAllText(path), out value) ? FileState.Ok : FileState.Unreadable;
+            }
+            catch (IOException) when (attempt == 1)
+            {
+                logger.LogDebug("A store file could not be read; trying once more");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return FileState.Unreadable;
+            }
         }
     }
 
@@ -714,7 +1051,7 @@ internal sealed class SnapshotStore : ISnapshotStore
     {
         switch (ReadFile<IndexFile>(IndexPath, out var file))
         {
-            case FileState.Ok when file!.Entries is not null && file.Entries.Values.All(e => !string.IsNullOrEmpty(e.Month)):
+            case FileState.Ok when file!.Entries is not null && file.Sessions is not null && file.Entries.Values.All(e => !string.IsNullOrEmpty(e.Month)):
                 index = file;
                 return true;
             case FileState.Missing when !MonthFiles().Any():
@@ -727,9 +1064,6 @@ internal sealed class SnapshotStore : ISnapshotStore
     }
 
     private void WriteIndex(IndexFile index) => WriteAtomic(IndexPath, SnapshotJson.Serialize(index));
-
-    private void WritePending(string phase, IReadOnlyCollection<string> staleIds) =>
-        WriteAtomic(PendingPath, SnapshotJson.Serialize(new PendingFile { Phase = phase, StaleIds = [.. staleIds], SchemaVersion = CurrentSchemaVersion }));
 
     private Dictionary<string, ContributionRecord> Rows(Work work, string month)
     {
@@ -842,6 +1176,22 @@ internal sealed class SnapshotStore : ISnapshotStore
         public HashSet<string> DirtyNameMonths { get; } = new(StringComparer.Ordinal);
     }
 
+    /// <summary>What one upsert changes: the rows it writes, the slices it deletes, the slices whose name rows change, and the sessions whose file list changes.</summary>
+    private sealed class Plan
+    {
+        public List<JournalRow> Rows { get; } = [];
+
+        public List<JournalDelete> Deleted { get; } = [];
+
+        public HashSet<(string Month, string Slice)> NameSlices { get; } = [];
+
+        public Dictionary<string, List<string>> Sessions { get; } = new(StringComparer.Ordinal);
+
+        public bool IndexChanged { get; set; }
+
+        public bool IsEmpty => Rows.Count == 0 && Deleted.Count == 0 && NameSlices.Count == 0 && Sessions.Count == 0 && !IndexChanged;
+    }
+
     private sealed record SaltFile
     {
         public required string SaltId { get; init; }
@@ -858,21 +1208,37 @@ internal sealed class SnapshotStore : ISnapshotStore
         public int SchemaVersion { get; init; }
     }
 
-    private sealed record PendingFile
+    /// <summary>The after-image of one row: its month, its file group key and session key for the index, and the row.</summary>
+    private sealed record JournalRow(string Month, string? Group, string Session, ContributionRecord Row);
+
+    private sealed record JournalDelete(string Id, string Month);
+
+    /// <summary>The full set of name rows of one slice after the write; an empty set deletes them.</summary>
+    private sealed record JournalNames(string Month, string SliceId, List<NameRecord> Names);
+
+    private sealed record JournalFile
     {
-        public required string Phase { get; init; }
-
-        public required List<string> StaleIds { get; init; }
-
         public int SchemaVersion { get; init; }
+
+        public required List<JournalRow> Rows { get; init; }
+
+        public required List<JournalDelete> Deleted { get; init; }
+
+        public required Dictionary<string, List<string>> Sessions { get; init; }
+
+        /// <summary>Null while <c>agent-names</c> was not given: a journal without a name part never deletes a name row.</summary>
+        public List<JournalNames>? Names { get; init; }
     }
 
-    private sealed record IndexEntry(string Month, string? Group);
+    private sealed record IndexEntry(string Month, string? Group, string? Session);
 
     private sealed class IndexFile
     {
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
         public Dictionary<string, IndexEntry> Entries { get; set; } = new(StringComparer.Ordinal);
+
+        /// <summary>Per session key: the file group keys of every file read at the session's last write.</summary>
+        public Dictionary<string, List<string>> Sessions { get; set; } = new(StringComparer.Ordinal);
     }
 }

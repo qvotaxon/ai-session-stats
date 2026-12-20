@@ -43,6 +43,10 @@ public static class ContributionId
     public static string FileGroupKey(string source, string sessionId, string fileKey) =>
         Hash(string.Join('|', source, sessionId, fileKey));
 
+    /// <summary>The session key of the month index: the lowercase hex SHA-256 of <c>source|sessionId</c>.</summary>
+    public static string SessionKey(string source, string sessionId) =>
+        Hash(string.Join('|', source, sessionId));
+
     private static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

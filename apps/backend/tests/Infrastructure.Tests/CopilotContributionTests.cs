@@ -406,6 +406,33 @@ public sealed class CopilotContributionTests
     }
 
     [Fact]
+    public void Copilot_SliceRows_FileKeyMain()
+    {
+        var (result, _) = Read(User(Ts(1)), Usage(Ts(2), "gpt-5"));
+
+        result.Contributions.ShouldNotBeNull().Where(c => !c.IsSessionTotal).ShouldNotBeEmpty();
+        result.Contributions!.Where(c => !c.IsSessionTotal).ShouldAllBe(c => c.FileKey == ContributionId.MainFileKey);
+        result.Contributions!.Where(c => c.IsSessionTotal).ShouldAllBe(c => c.FileKey == null);
+    }
+
+    [Fact]
+    public void Copilot_FilesRead_EventsJsonlOnly()
+    {
+        var (result, _) = Read(User(Ts(1)));
+
+        // events.jsonl is the main file; workspace.yaml counts nothing and is not listed.
+        result.FilesRead.ShouldBe([new FileRead(ContributionId.MainFileKey, ReadKind.Complete)]);
+    }
+
+    [Fact]
+    public void Copilot_FilesRead_CarriesTheReadKindOfTheSession()
+    {
+        var (result, _) = Read(User(Ts(1)), """{"type":"user.message","timestamp":"2026-01-10T10:02:00.000Z","data":{"con""");
+
+        result.FilesRead.ShouldBe([new FileRead(ContributionId.MainFileKey, ReadKind.Incomplete)]);
+    }
+
+    [Fact]
     public void ReadKind_TornLastLine_Incomplete()
     {
         var (result, _) = Read(User(Ts(1)), """{"type":"user.message","timestamp":"2026-01-10T10:02:00.000Z","data":{"con""");

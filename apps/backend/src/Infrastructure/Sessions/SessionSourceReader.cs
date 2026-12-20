@@ -28,8 +28,15 @@ public sealed record ParseOptions
     public bool Names { get; init; }
 }
 
-/// <summary>The session, and the contribution and name rows when the options asked for them (null when not asked).</summary>
-public sealed record ParseResult(Session Session, IReadOnlyList<ContributionRecord>? Contributions, IReadOnlyList<NameRecord>? Names);
+/// <summary>
+/// The session, and the contribution and name rows when the options asked for them (null when not asked). <see cref="FilesRead"/>
+/// lists every transcript file that the read opened, also a file that gave no slice; empty by default, so a reader that does not
+/// build contributions needs no change.
+/// </summary>
+public sealed record ParseResult(Session Session, IReadOnlyList<ContributionRecord>? Contributions, IReadOnlyList<NameRecord>? Names)
+{
+    public IReadOnlyList<FileRead> FilesRead { get; init; } = [];
+}
 
 public interface ISessionSourceReader
 {

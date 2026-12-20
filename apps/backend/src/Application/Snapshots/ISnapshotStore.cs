@@ -6,9 +6,10 @@ using System.Threading.Tasks;
 namespace SessionInsights.Application.Snapshots;
 
 /// <summary>
-/// What a write or a Clear of the store did. Any value other than <see cref="Written"/> from <c>UpsertAsync</c> wrote no row and
-/// deleted no row, month file or name file; it may still remove leftover temp files or drop a stale <c>writing</c>-phase marker,
-/// or a marker that cannot be read or has an unknown phase, before it stops. <see cref="ClearedWithoutAccessRule"/> is the one value that comes with deletes.
+/// What a write, a recovery or a Clear of the store did. Any value other than <see cref="Written"/> from <c>UpsertAsync</c> or
+/// <c>RecoverAsync</c> wrote no row and deleted no row, month file, name file or journal; it may still remove leftover temp files
+/// before it stops. <see cref="Written"/> does not mean that every session was written: the sessions that were held are in the
+/// result of <c>UpsertAsync</c>. <see cref="ClearedWithoutAccessRule"/> is the one value that comes with deletes.
 /// </summary>
 public enum SnapshotStoreResult
 {
@@ -39,6 +40,12 @@ public enum SnapshotStoreResult
 
     /// <summary>A slice of the batch has no <see cref="ContributionRecord.FileKey"/>, so its stale copies could never be replaced.</summary>
     SliceWithoutFileKey,
+
+    /// <summary>A row of the batch belongs to a session that <c>sessionsRead</c> does not list, or to a file that its <c>SessionRead</c> does not list.</summary>
+    SessionNotListed,
+
+    /// <summary>A journal is present and cannot be read: writing is paused and nothing is deleted.</summary>
+    JournalUnreadable,
 
     /// <summary>
     /// Only from <c>ClearAsync</c>: the access rule of <c>snapshots/</c> could not be re-applied, and the Clear was done anyway (the
@@ -71,16 +78,33 @@ public interface ISnapshotStore
 {
     /// <summary>
     /// Reconciles a batch: a row of a complete read replaces the stored row, a row of an incomplete read never lowers one, a
-    /// row not in the batch is not touched. A batch holds every slice of each transcript file it names, so that a complete
-    /// read of a present file can replace the stored slices of that file that the read did not produce (the stale ones, for
-    /// instance after a change of time zone); an incomplete read never deletes. <paramref name="names"/> are written only
-    /// while <c>agent-names</c> is given. A batch built before the latest Clear is refused.
+    /// row of a session or file that the batch does not list is not touched. A batch holds every slice of each transcript
+    /// file it lists in <paramref name="sessionsRead"/>, so that a complete read of a present file can replace the stored slices
+    /// of that file that the read did not produce (the stale ones, for instance after a change of time zone); an incomplete
+    /// read never deletes. A session that must not be written (<see cref="HoldReason"/>) is left as stored and named in the
+    /// result; the other sessions of the batch are written as normal. <paramref name="names"/> are written only while
+    /// <c>agent-names</c> is given. A batch built before the latest Clear is refused.
     /// </summary>
-    Task<SnapshotStoreResult> UpsertAsync(
+    Task<SnapshotUpsertResult> UpsertAsync(
         IReadOnlyList<ContributionRecord> contributions,
         IReadOnlyList<NameRecord> names,
+        IReadOnlyList<SessionRead> sessionsRead,
         DateTimeOffset builtAt,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Recovery (ADR-0008, amendment of #580): rolls a present journal forward, then removes every index entry that has no row
+    /// in the month files. It runs only while <c>usage-history</c> is given and the store is not paused, and is the caller's
+    /// step 4 and 5 at start; every upsert also runs it before its first write. A result other than
+    /// <see cref="SnapshotStoreResult.Written"/> means nothing was rolled forward and nothing was deleted.
+    /// </summary>
+    Task<SnapshotStoreResult> RecoverAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The rows and name rows with a present journal that can be read laid over the month files in memory, so that no state
+    /// shows a partial write, also while writing is paused. Every reader uses this. Creates nothing.
+    /// </summary>
+    Task<SnapshotRead> ReadAsync(CancellationToken cancellationToken);
 
     /// <summary>The hasher of the stored salt; null when there is no usable salt.</summary>
     Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken);

@@ -32,6 +32,9 @@ public enum SnapshotStoreResult
 
     /// <summary>The batch was built before the latest Clear (ADR-0008, "The Clear").</summary>
     BatchBuiltBeforeClear,
+
+    /// <summary>A slice of the batch has no <see cref="ContributionRecord.FileKey"/>, so its stale copies could never be replaced.</summary>
+    SliceWithoutFileKey,
 }
 
 /// <summary>What the consent layer knows about the record of <c>usage-history</c> at a grant (ADR-0008, "The salt").</summary>

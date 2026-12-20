@@ -156,15 +156,15 @@ internal sealed class SnapshotStore : ISnapshotStore
         LockedAsync(
             () =>
             {
-                if (!EnsureFolder())
+                // The deletes never depend on the access rule: a Clear that cannot re-apply it still deletes, and says so.
+                var restricted = EnsureFolder();
+                if (restricted)
                 {
-                    return SnapshotStoreResult.FolderNotRestricted;
+                    // The later time always wins, so a repeated Clear never moves the watermark back.
+                    var existing = ReadFile<ClearedFile>(ClearedPath, out var stored);
+                    var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
+                    WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
                 }
-
-                // The later time always wins, so a repeated Clear never moves the watermark back.
-                var existing = ReadFile<ClearedFile>(ClearedPath, out var stored);
-                var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
-                WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
 
                 foreach (var file in fs.Directory.GetFiles(Folder))
                 {
@@ -180,9 +180,12 @@ internal sealed class SnapshotStore : ISnapshotStore
                     fs.Directory.Delete(directory, recursive: true);
                 }
 
-                return SnapshotStoreResult.Written;
+                return restricted ? SnapshotStoreResult.Written : SnapshotStoreResult.FolderNotRestricted;
             },
-            cancellationToken);
+            cancellationToken,
+            // Without a snapshots folder there is nothing to clear, and a Clear must not create the folder, the lock or cleared.json:
+            // a cleared.json would make the next first grant look like a grant after a lost record.
+            guard: () => fs.Directory.Exists(Folder) ? null : SnapshotStoreResult.Written);
 
     public async Task DeleteNamesAsync(CancellationToken cancellationToken) =>
         await LockedAsync(
@@ -248,7 +251,7 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
 
         var strongerEvidence = incoming.HarnessEvidence > stored.HarnessEvidence;
-        return stored with
+        var merged = stored with
         {
             InputTokens = Max(stored.InputTokens, incoming.InputTokens),
             OutputTokens = Max(stored.OutputTokens, incoming.OutputTokens),
@@ -274,6 +277,10 @@ internal sealed class SnapshotStore : ISnapshotStore
             HarnessEvidence = strongerEvidence ? incoming.HarnessEvidence : stored.HarnessEvidence,
             HarnessVersion = strongerEvidence ? incoming.HarnessVersion : stored.HarnessVersion ?? incoming.HarnessVersion,
         };
+
+        // ADR-0008 (2026-12-19): "The row's revision provenance records which kind of read wrote it". A row whose values an
+        // incomplete read raised was written by that read, so it is incomplete; a read that changed nothing leaves the kind alone.
+        return merged == stored ? stored : merged with { ReadKind = ReadKind.Incomplete };
     }
 
     private SnapshotStoreResult Upsert(IReadOnlyList<ContributionRecord> contributions, IReadOnlyList<NameRecord> names, DateTimeOffset builtAt, bool writeNames)
@@ -282,8 +289,6 @@ internal sealed class SnapshotStore : ISnapshotStore
         {
             return SnapshotStoreResult.FolderNotRestricted;
         }
-
-        Recover();
 
         var saltState = ReadSalt(out var hasher);
         if (saltState != FileState.Ok)
@@ -305,6 +310,15 @@ internal sealed class SnapshotStore : ISnapshotStore
         {
             return SnapshotStoreResult.SaltMismatch;
         }
+
+        // A slice without a file key could never have its stale copies replaced, which double counts: the batch is refused.
+        if (contributions.Any(c => !c.IsSessionTotal && c.FileKey is null))
+        {
+            return SnapshotStoreResult.SliceWithoutFileKey;
+        }
+
+        // Recovery deletes stale slices, so it runs only when writing is not paused (lost salt, unreadable watermark, refused batch).
+        Recover();
 
         if (!TryReadIndex(out var index))
         {
@@ -637,6 +651,7 @@ internal sealed class SnapshotStore : ISnapshotStore
             }
             catch (IOException) when (attempt < LockAttempts)
             {
+                logger.LogDebug("The store lock is held elsewhere; trying again");
                 await Task.Delay(LockRetryDelay, cancellationToken).ConfigureAwait(false);
             }
         }

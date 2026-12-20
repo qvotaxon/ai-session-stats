@@ -17,7 +17,19 @@ internal sealed class SwitchGate : IConsentGate
 {
     public HashSet<string> Given { get; } = [ConsentKinds.UsageHistory];
 
-    public bool IsGiven(string consentKind) => Given.Contains(consentKind);
+    /// <summary>When set, <c>usage-history</c> reads as given for this many more calls only: a withdrawal that lands after them.</summary>
+    public int? UsageHistoryTrueCalls { get; set; }
+
+    public bool IsGiven(string consentKind)
+    {
+        if (consentKind == ConsentKinds.UsageHistory && UsageHistoryTrueCalls is { } left)
+        {
+            UsageHistoryTrueCalls = Math.Max(0, left - 1);
+            return left > 0;
+        }
+
+        return Given.Contains(consentKind);
+    }
 }
 
 internal sealed class FakeAccess : ISnapshotFolderAccess
@@ -31,6 +43,14 @@ internal sealed class FakeAccess : ISnapshotFolderAccess
 internal sealed class HookedFile(MockFileSystem fileSystem) : MockFile(fileSystem)
 {
     public Action<string, string>? BeforeMove { get; set; }
+
+    public Action<string>? BeforeDelete { get; set; }
+
+    public override void Delete(string path)
+    {
+        BeforeDelete?.Invoke(path);
+        base.Delete(path);
+    }
 
     public override void Move(string sourceFileName, string destFileName, bool overwrite)
     {

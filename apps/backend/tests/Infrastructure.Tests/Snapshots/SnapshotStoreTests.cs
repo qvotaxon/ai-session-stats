@@ -159,14 +159,34 @@ public sealed class SnapshotStoreTests
     {
         await ReadyAsync();
         var stale = fx.Slice("f", Day(12, 31), tokens: 30);
-        var fresh = fx.Slice("g", Day(1, 1, 2027), tokens: 30);
-        await fx.UpsertAsync(stale, fresh);
-        fx.Fs.File.WriteAllText(fx.PendingPath, PendingJson("writing", stale.ContributionId));
+        var fresh = fx.Slice("f", Day(1, 1, 2027), tokens: 30);
+        await fx.UpsertAsync(stale);
+        fx.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination == fx.MonthPath("2027-01"))
+            {
+                throw new IOException("The process was killed while the new slice was written.");
+            }
+        };
 
+        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync(fresh));
+
+        // The marker was written before the new slice, and nothing stale was touched.
+        var marker = fx.Fs.File.ReadAllText(fx.PendingPath);
+        marker.ShouldContain("\"phase\":\"writing\"");
+        marker.ShouldContain(stale.ContributionId);
+        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
+        fx.Stored("2027-01").ShouldBeEmpty();
+
+        // At the next start the marker is dropped with the stale slice kept; the next complete read converges without a loss.
+        fx.Hooked.BeforeMove = null;
+        fx.NewStore();
         (await fx.UpsertAsync()).ShouldBe(SnapshotStoreResult.Written);
-
         fx.Fs.File.Exists(fx.PendingPath).ShouldBeFalse();
         fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
+
+        await fx.UpsertAsync(fresh);
+        fx.Stored("2026-12").ShouldBeEmpty();
         fx.Stored("2027-01").Single().ContributionId.ShouldBe(fresh.ContributionId);
     }
 
@@ -175,10 +195,25 @@ public sealed class SnapshotStoreTests
     {
         await ReadyAsync();
         var stale = fx.Slice("f", Day(12, 31), tokens: 30);
-        var fresh = fx.Slice("g", Day(1, 1, 2027), tokens: 30);
-        await fx.UpsertAsync(stale, fresh);
-        fx.Fs.File.WriteAllText(fx.PendingPath, PendingJson("deleting", stale.ContributionId));
+        var fresh = fx.Slice("f", Day(1, 1, 2027), tokens: 30);
+        await fx.UpsertAsync(stale);
+        fx.Hooked!.BeforeDelete = path =>
+        {
+            if (path == fx.MonthPath("2026-12"))
+            {
+                throw new IOException("The process was killed while the stale slice was deleted.");
+            }
+        };
 
+        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync(fresh));
+
+        // The new slice is written, and the marker says that the stale one is next.
+        fx.Fs.File.ReadAllText(fx.PendingPath).ShouldContain("\"phase\":\"deleting\"");
+        fx.Stored("2027-01").Single().ContributionId.ShouldBe(fresh.ContributionId);
+        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
+
+        fx.Hooked.BeforeDelete = null;
+        fx.NewStore();
         (await fx.UpsertAsync()).ShouldBe(SnapshotStoreResult.Written);
 
         fx.Fs.File.Exists(fx.PendingPath).ShouldBeFalse();
@@ -637,6 +672,119 @@ public sealed class SnapshotStoreTests
 
         fx.Fs.Directory.Exists(fx.Folder).ShouldBeFalse();
         fx.Fs.File.Exists(fx.LockPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Clear_RootWithoutSnapshots_CreatesNothing()
+    {
+        (await fx.Store.ClearAsync(Built, CancellationToken.None)).ShouldBe(SnapshotStoreResult.Written);
+
+        fx.Mock!.AllPaths.ShouldNotContain(p => p.Contains("snapshots", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Salt_FirstGrantAfterClearOnRootWithoutSnapshots_StillCreatesSalt()
+    {
+        await fx.Store.ClearAsync(Built, CancellationToken.None);
+
+        await fx.GrantAsync();
+
+        fx.Fs.File.Exists(fx.SaltPath).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Clear_FolderCannotBeRestrictedAgain_StillDeletes()
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+        fx.Fake.Succeeds = false;
+        fx.NewStore();
+
+        (await fx.Store.ClearAsync(Built, CancellationToken.None)).ShouldBe(SnapshotStoreResult.FolderNotRestricted);
+
+        fx.FilesUnderFolder().ShouldBe(["salt.json"]);
+    }
+
+    [Fact]
+    public async Task Upsert_SliceWithoutFileKey_RefusedNothingWritten()
+    {
+        await ReadyAsync();
+
+        (await fx.UpsertAsync(fx.Slice("a", Day(12, 20)) with { FileKey = null })).ShouldBe(SnapshotStoreResult.SliceWithoutFileKey);
+
+        fx.Fs.File.Exists(fx.MonthPath("2026-12")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("2026-12.jsonl")]
+    [InlineData("index.json")]
+    [InlineData("cleared.json")]
+    [InlineData("salt.json")]
+    public async Task Salt_FirstGrantWithLeftoverFile_NoNewSalt(string leftover)
+    {
+        fx.Fs.Directory.CreateDirectory(fx.Folder);
+        fx.Fs.File.WriteAllText(fx.Fs.Path.Combine(fx.Folder, leftover), "{}");
+
+        var result = await fx.Store.CreateSaltForGrantAsync(new GrantFacts(false, false, false), CancellationToken.None);
+
+        result.ShouldBe(GrantSaltResult.NotCreated);
+        fx.Fs.File.Exists(fx.SaltPath).ShouldBe(leftover == "salt.json");
+    }
+
+    [Fact]
+    public async Task Upsert_RecoveryWhileSaltLost_DeletesNothing()
+    {
+        await ReadyAsync();
+        var stale = fx.Slice("f", Day(12, 31));
+        var fresh = fx.Slice("g", Day(1, 1, 2027));
+        await fx.UpsertAsync(stale, fresh);
+        fx.Fs.File.WriteAllText(fx.PendingPath, PendingJson("deleting", stale.ContributionId));
+        fx.Fs.File.Delete(fx.SaltPath);
+
+        (await fx.UpsertAsync()).ShouldBe(SnapshotStoreResult.SaltMissing);
+
+        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
+        fx.Fs.File.Exists(fx.PendingPath).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Upsert_ConsentOffWhileFolderExists_WritesAndCreatesNothing()
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+        fx.Fs.File.Delete(fx.LockPath);
+        var next = fx.Slice("b", Day(12, 21));
+
+        // The consent record changes after the fast path (step 1 of a withdrawal done, step 2 not yet): only the check inside the gate sees it.
+        fx.Gate.UsageHistoryTrueCalls = 1;
+        (await fx.UpsertAsync(next)).ShouldBe(SnapshotStoreResult.NoConsent);
+
+        fx.Stored("2026-12").Count.ShouldBe(1);
+        fx.Fs.File.Exists(fx.LockPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Upsert_IncompleteReadRaisingValue_RowIsMarkedIncomplete()
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
+
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 150, read: ReadKind.Incomplete));
+
+        var row = fx.Stored("2026-12").Single();
+        row.InputTokens.ShouldBe(150);
+        row.ReadKind.ShouldBe(ReadKind.Incomplete);
+    }
+
+    [Fact]
+    public async Task Upsert_IncompleteReadChangingNothing_KeepsCompleteKind()
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
+
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 40, read: ReadKind.Incomplete));
+
+        fx.Stored("2026-12").Single().ReadKind.ShouldBe(ReadKind.Complete);
     }
 
     [Fact]

@@ -29,6 +29,29 @@ public sealed class SnapshotStoreDiskTests : IDisposable
         }
     }
 
+    private sealed class ProbingAccess(string lockPath) : ISnapshotFolderAccess
+    {
+        public bool Called { get; private set; }
+
+        public bool OpenedByOthers { get; private set; }
+
+        public bool TryRestrictToCurrentUser(string folder)
+        {
+            Called = true;
+            try
+            {
+                using var other = new FileStream(lockPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                OpenedByOthers = true;
+            }
+            catch (IOException)
+            {
+                // The store holds the lock, as it should.
+            }
+
+            return true;
+        }
+    }
+
     private StoreFixture Fixture(ISnapshotFolderAccess? access = null)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows ACLs and file sharing only.");
@@ -94,11 +117,31 @@ public sealed class SnapshotStoreDiskTests : IDisposable
         using var other = new FileStream(fx.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
         var blocked = fx.UpsertAsync(fx.Slice("b", Day(12, 21)));
-        await Task.Delay(300, TestContext.Current.CancellationToken);
-        blocked.IsCompleted.ShouldBeFalse();
 
+        // Wait until the store has found the lock taken and is retrying, then release it: no fixed delay decides the outcome.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!fx.Logger.Entries.Any(e => e.Template.Contains("held elsewhere", StringComparison.Ordinal)))
+        {
+            DateTime.UtcNow.ShouldBeLessThan(deadline);
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        blocked.IsCompleted.ShouldBeFalse();
         other.Dispose();
         (await blocked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe(SnapshotStoreResult.Written);
+    }
+
+    [Fact]
+    public async Task Lock_WhileHeldByStore_NoOtherHandleCanOpenIt()
+    {
+        var probe = new ProbingAccess(Path.Combine(root, "snapshots.lock"));
+        var fx = Fixture(probe);
+
+        // EnsureFolder runs inside the lock, so the probe sees the lock as other processes do.
+        await fx.GrantAsync();
+
+        probe.Called.ShouldBeTrue();
+        probe.OpenedByOthers.ShouldBeFalse();
     }
 
     [Fact]

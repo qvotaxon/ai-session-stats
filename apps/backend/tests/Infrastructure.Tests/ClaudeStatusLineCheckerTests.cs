@@ -31,7 +31,7 @@ public sealed class ClaudeStatusLineCheckerTests
     {
         var options = Options();
         return new ClaudeStatusLineChecker(fs, options, new InstallLayout(fs, options, baseDirectory),
-            new StatusLineExpectation(expectedHash.Length > 0 ? expectedHash : Sha256(ScriptText)));
+            new StatusLineExpectation(expectedHash.Length > 0 ? expectedHash : Sha256(ScriptText), string.Empty));
     }
 
     private void InstallScript(string text = ScriptText) => fs.AddFile(Script, new MockFileData(Encoding.UTF8.GetBytes(text)));

@@ -1,5 +1,5 @@
 // Decides which CI job groups a change needs (issues 501 and 502). The `changes` job in .github/workflows/ci.yml runs
-// this file and passes its answer to `backend`, `frontend`, `scripts` and `automation` as job outputs.
+// this file and passes its answer to `backend`, `frontend`, `scripts`, `automation` and `statusline-package-proof` as job outputs.
 //
 // One file on purpose: every file the `changes` job executes belongs in EVERY_JOB_FILES, and
 // scripts/tests/ci-changes.test.mjs checks that. Any doubt (an unreadable file list, an event it does not know) runs
@@ -10,7 +10,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-export const GROUPS = ['backend', 'frontend', 'scripts', 'automation'];
+export const GROUPS = ['backend', 'frontend', 'scripts', 'automation', 'statusline-package-proof'];
 
 // A change to one of these runs every job. The mapping script is one of them, so a broken mapping cannot switch off
 // the jobs that would catch it.
@@ -85,6 +85,20 @@ const RULES = {
     // guard its lock file, from step 3b.
     'apps/statusline/src/SessionInsights.StatusLine.csproj',
     'apps/statusline/src/packages.lock.json',
+  ],
+  // The packaging proof of the status line executable (issue 537): it publishes the executable and the server on Linux, as
+  // package-release.yml does, and checks that the stamp in the server is the hash of the shipped file. It is slow and needs
+  // the runtime packs, so it runs only for what can change that result: the executable's own source and project files (not
+  // its tests, which the backend job runs), the server's project file that holds the stamp target and its lock file, what
+  // every build reads, and the workflow it mirrors. A change to ci.yml or ci-changes.mjs runs every job, this one included.
+  'statusline-package-proof': [
+    'apps/statusline/src/',
+    'apps/backend/src/Web/SessionInsights.Web.csproj',
+    'apps/backend/src/Web/packages.lock.json',
+    'Directory.Build.props',
+    'Directory.Packages.props',
+    'global.json',
+    '.github/workflows/package-release.yml',
   ],
   automation: [
     'scripts/**/*.mjs',

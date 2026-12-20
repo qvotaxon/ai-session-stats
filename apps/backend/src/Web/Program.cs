@@ -62,9 +62,10 @@ builder.Host.UseSerilog((context, services, logger) => logger
 builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, bootstrap.Port));
 
 builder.AddServiceDefaults();
+var stamps = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToList();
 builder.Services.AddSingleton(new StatusLineExpectation(
-    typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-        .Single(a => a.Key == "StatusLineScriptSha256").Value ?? string.Empty));
+    stamps.Single(a => a.Key == "StatusLineScriptSha256").Value ?? string.Empty,
+    stamps.Single(a => a.Key == "StatusLineExeSha256").Value ?? string.Empty));
 builder.Services.AddSingleton<IInstalledVersion>(new SessionInsights.Web.AssemblyInstalledVersion(typeof(Program).Assembly));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();

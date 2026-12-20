@@ -29,4 +29,28 @@
       </AssemblyAttribute>
     </ItemGroup>
   </Target>
+  <!-- The server also compares the installed SessionInsights.StatusLine.exe with the one that shipped (#537). Its hash comes from
+       the exact file the caller publishes first and then copies into the app folder, passed as -p:StatusLineExePath=<file>:
+       packaging (package-release.yml) and a source install (install-task.ps1) do that. A build without the property (every
+       test and CI build) stamps an empty value, which never matches an installed file. -->
+  <Target Name="StampStatusLineExeHash" BeforeTargets="GetAssemblyAttributes">
+    <GetFileHash Condition="'$(StatusLineExePath)' != '' And Exists('$(StatusLineExePath)')" Files="$(StatusLineExePath)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="StatusLineExeHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_StatusLineExeSha256>@(StatusLineExeHash->'%(FileHash)')</_StatusLineExeSha256>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>StatusLineExeSha256</_Parameter1>
+        <_Parameter2>$(_StatusLineExeSha256)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+  <!-- A release publish without the executable would ship a server that can never report its status line as installed, so it fails
+       here, on the publish only: PrepareForPublish does not run in `dotnet build`, so every build and test stays unaffected. -->
+  <Target Name="RequireStatusLineExeForReleasePublish" BeforeTargets="PrepareForPublish" Condition="'$(Configuration)' == 'Release'">
+    <Error Condition="'$(StatusLineExePath)' == ''" Text="A Release publish of the server needs -p:StatusLineExePath=&lt;the published SessionInsights.StatusLine.exe&gt;, so that its SHA-256 is stamped. Packaging (package-release.yml) and a source install (install-task.ps1) publish the executable first and pass it." />
+    <Error Condition="'$(StatusLineExePath)' != '' And !Exists('$(StatusLineExePath)')" Text="StatusLineExePath '$(StatusLineExePath)' is not an existing file; publish SessionInsights.StatusLine.exe first." />
+  </Target>
 </Project>

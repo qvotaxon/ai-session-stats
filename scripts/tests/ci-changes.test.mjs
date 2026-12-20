@@ -16,7 +16,7 @@ const needed = (files, options) => {
 };
 
 test('the groups are the four gated jobs', () => {
-  assert.deepEqual([...GROUPS], ['backend', 'frontend', 'scripts', 'automation']);
+  assert.deepEqual([...GROUPS], ['backend', 'frontend', 'scripts', 'automation', 'statusline-package-proof']);
 });
 
 // [label, files, expected groups]
@@ -29,8 +29,8 @@ const decideRows = [
   ['the shared desktop library is part of the solution', ['apps/desktop/src/Native.cs'], ['backend']],
   ['the shared desktop library tests', ['apps/desktop/tests/DllSearchPathTests.cs'], ['backend']],
   ['the solution file', ['SessionInsights.slnx'], ['backend']],
-  ['Directory.Build.props', ['Directory.Build.props'], ['backend']],
-  ['Directory.Packages.props', ['Directory.Packages.props'], ['backend']],
+  ['Directory.Build.props is read by every build, so by the packaging proof too', ['Directory.Build.props'], ['backend', 'statusline-package-proof']],
+  ['Directory.Packages.props is read by every build, so by the packaging proof too', ['Directory.Packages.props'], ['backend', 'statusline-package-proof']],
   ['the test summary script', ['scripts/write-test-summary.ps1'], ['backend', 'scripts']],
   ['the backend reads the update vectors', ['scripts/tests/update-version-vectors.json'], ['backend', 'scripts']],
   ['the launcher tests read the launcher vectors', ['scripts/tests/fixtures/launcher-vectors.json'], ['backend', 'scripts']],
@@ -43,11 +43,18 @@ const decideRows = [
   ['the bill-of-materials guard reads the shared library project file', ['apps/desktop/src/SessionInsights.Desktop.csproj'], ['backend', 'scripts']],
   ['the bill-of-materials guard reads the shared library lock file', ['apps/desktop/src/packages.lock.json'], ['backend', 'scripts']],
   ['the bill-of-materials guard reads the app executable lock file', ['apps/app/src/packages.lock.json'], ['backend', 'scripts']],
-  ['the status line executable is part of the solution', ['apps/statusline/src/HookHost.cs'], ['backend']],
-  ['the status line executable tests', ['apps/statusline/tests/VectorTests.cs'], ['backend']],
-  ['the release packaging test reads the status line project file', ['apps/statusline/src/SessionInsights.StatusLine.csproj'], ['backend', 'scripts']],
-  ['the bill-of-materials guard reads the status line executable lock file', ['apps/statusline/src/packages.lock.json'], ['backend', 'scripts']],
+  ['the status line executable source is part of the solution and of the packaging proof', ['apps/statusline/src/HookHost.cs'], ['backend', 'statusline-package-proof']],
+  ['the status line executable tests are a backend file only: the packaging proof publishes the source', ['apps/statusline/tests/VectorTests.cs'], ['backend']],
+  ['the release packaging test reads the status line project file', ['apps/statusline/src/SessionInsights.StatusLine.csproj'], ['backend', 'scripts', 'statusline-package-proof']],
+  ['the bill-of-materials guard reads the status line executable lock file', ['apps/statusline/src/packages.lock.json'], ['backend', 'scripts', 'statusline-package-proof']],
   ['the status line executable test lock file is a backend file only', ['apps/statusline/tests/packages.lock.json'], ['backend']],
+  ['the server project file holds the stamp target, so the packaging proof runs', ['apps/backend/src/Web/SessionInsights.Web.csproj'], ['backend', 'statusline-package-proof']],
+  ['the server lock file is restored by the packaging proof', ['apps/backend/src/Web/packages.lock.json'], ['backend', 'statusline-package-proof']],
+  ['a backend file the stamp does not depend on does not run the packaging proof', ['apps/backend/src/Application/Common/ClaudeAllowance.cs', 'apps/backend/src/Infrastructure/Claude/ClaudeProtection.cs', 'apps/backend/tests/Web.Tests/SecurityMiddlewareTests.cs'], ['backend']],
+  ['another server file does not run the packaging proof', ['apps/backend/src/Web/Program.cs'], ['backend', 'automation']],
+  ['a frontend-only change does not run the packaging proof', ['apps/frontend/src/App.tsx', 'apps/frontend/package.json'], ['frontend']],
+  ['a docs-only change does not run the packaging proof', ['docs/metrics-notes.md', 'docs/adr/0030-x.md'], []],
+  ['the launcher and the app executable do not run the packaging proof', ['apps/launcher/src/Program.cs', 'apps/app/src/Verbs.cs'], ['backend']],
   ['the start script is a forwarder only the PowerShell tests read; no backend test reads it now', ['scripts/start-session-insights.ps1'], ['scripts']],
   ['a frontend source file', ['apps/frontend/src/App.tsx'], ['frontend']],
   ['the startup page is read by the startup page test, which runs in frontend', ['apps/frontend/public/starting.html'], ['frontend']],
@@ -66,14 +73,14 @@ const decideRows = [
   ['a Node test', ['scripts/tests/issue-triage.test.mjs'], ['automation']],
   ['a workflow that only Node tests read', ['.github/workflows/issue-planning.yml'], ['automation']],
   ['release.yml is read by a PowerShell test and by a Node test', ['.github/workflows/release.yml'], ['scripts', 'automation']],
-  ['package-release.yml is read by PowerShell tests and by .github/', ['.github/workflows/package-release.yml'], ['scripts', 'automation']],
+  ['package-release.yml is read by PowerShell tests and by .github/, and the packaging proof mirrors it', ['.github/workflows/package-release.yml'], ['scripts', 'automation', 'statusline-package-proof']],
   ['dependabot configuration', ['.github/dependabot.yml'], ['automation']],
   ['the README', ['README.md'], ['automation']],
   ['release-please configuration', ['release-please-config.json'], ['automation']],
   ['AGENTS.md is read by a Node test', ['AGENTS.md'], ['automation']],
   ['CONTRIBUTING.md is read by a Node test', ['CONTRIBUTING.md'], ['automation']],
   ['the third-party notices are read by release-readiness', ['THIRD-PARTY-NOTICES.md'], ['scripts']],
-  ['global.json is read by the backend build and by release-readiness', ['global.json'], ['backend', 'scripts']],
+  ['global.json is read by the backend build, by release-readiness and by the packaging proof', ['global.json'], ['backend', 'scripts', 'statusline-package-proof']],
   ['the statusline script is read by a scripts test', ['apps/backend/src/Web/claude-statusline.ps1'], ['backend', 'scripts']],
   ['the installer script is read by PowerShell tests and by readme-facts', ['scripts/installer/SessionInsights.iss'], ['scripts', 'automation']],
   ['the pinned gh tools are read by PowerShell tests', ['scripts/tools/gh-pin.json'], ['scripts']],

@@ -13,8 +13,8 @@ public interface IInstallLayout
     string ToolsPath { get; }
 }
 
-/// <summary>The SHA-256 (hex) of the claude-statusline.ps1 that shipped with this build, computed at build time from the bytes that ship.</summary>
-public sealed record StatusLineExpectation(string ScriptSha256);
+/// <summary>The SHA-256 (hex) of the claude-statusline.ps1 and of the SessionInsights.StatusLine.exe that shipped with this build, computed at build time from the bytes that ship. The exe hash is empty in a build that was not given the executable (every test and CI build).</summary>
+public sealed record StatusLineExpectation(string ScriptSha256, string ExeSha256);
 
 public static class StatusLineStatus
 {

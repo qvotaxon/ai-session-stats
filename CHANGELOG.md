@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.11.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.11.0...v1.11.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* count a permission denial once when its row is in two transcript files ([#606](https://github.com/qvotaxon/ai-session-stats/pull/606)) ([f966192](https://github.com/qvotaxon/ai-session-stats/commit/f9661927526407800a5c643f8d40ef4d9a57db60))
+
+
+### Performance Improvements
+
+* start Session Insights from the Start Menu through SessionInsights.exe ([#584](https://github.com/qvotaxon/ai-session-stats/pull/584)) ([f8b58ea](https://github.com/qvotaxon/ai-session-stats/commit/f8b58ea7f11227fe05c8fe0e34fb73b7f1770cd5))
+
+
+### Dependencies
+
+* bump the npm-minor-patch group with 6 updates ([#565](https://github.com/qvotaxon/ai-session-stats/pull/565)) ([1a9b74e](https://github.com/qvotaxon/ai-session-stats/commit/1a9b74e37de9b65f18453b5cd45d76c9359e1440))
+* Bump the nuget-minor-patch group with 4 updates ([#566](https://github.com/qvotaxon/ai-session-stats/pull/566)) ([2acb8e6](https://github.com/qvotaxon/ai-session-stats/commit/2acb8e6074d370c47c60afd9bca6cb121cb8bd57))
+* Bump xunit.runner.visualstudio from 3.1.5 to 4.0.2 ([#568](https://github.com/qvotaxon/ai-session-stats/pull/568)) ([a3181e2](https://github.com/qvotaxon/ai-session-stats/commit/a3181e2518fc9c908f6bf4a315bb0bbc9c7daac4))
+
 ## [1.11.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.10.0...v1.11.0) (2026-12-19)
 
 

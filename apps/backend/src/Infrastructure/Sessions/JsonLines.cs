@@ -35,8 +35,9 @@ internal static class JsonExtensions
 internal static class JsonLines
 {
     /// <summary>Streams a JSONL file line by line. Malformed or truncated lines are skipped. Lines whose "type" is rejected by
-    /// <paramref name="wantsLine"/> (inspected on the raw text, before parsing) are never parsed.</summary>
-    public static IEnumerable<JsonDocument> Read(Stream stream, Func<string, bool>? wantsLine = null)
+    /// <paramref name="wantsLine"/> (inspected on the raw text, before parsing) are never parsed. <paramref name="onMalformed"/>
+    /// is called once for each line that was parsed and skipped.</summary>
+    public static IEnumerable<JsonDocument> Read(Stream stream, Func<string, bool>? wantsLine = null, Action? onMalformed = null)
     {
         using var reader = new StreamReader(stream);
         while (reader.ReadLine() is { } line)
@@ -53,6 +54,7 @@ internal static class JsonLines
             }
             catch (JsonException)
             {
+                onMalformed?.Invoke();
                 continue;
             }
 

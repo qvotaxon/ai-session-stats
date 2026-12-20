@@ -121,7 +121,7 @@ public sealed class ForkExclusionTests
         var index = new SessionIndex(
             [
                 new ClaudeSessionReader(fs, options, NullLogger<ClaudeSessionReader>.Instance),
-                new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance),
+                new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System),
             ],
             Substitute.For<IExcludedSessions>(),
             Substitute.For<IReportActivity>(),
@@ -161,7 +161,7 @@ public sealed class ForkExclusionTests
         var kept = NewId();
         WriteCopilotSession(options, kept, folder + "-other");
         var index = new SessionIndex(
-            [new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance)],
+            [new CopilotSessionReader(fs, options, NullLogger<CopilotSessionReader>.Instance, TimeProvider.System)],
             Substitute.For<IExcludedSessions>(),
             Substitute.For<IReportActivity>(),
             Substitute.For<ISkillAnalysisActivity>(),

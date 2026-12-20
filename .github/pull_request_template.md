@@ -53,5 +53,6 @@ Not applicable (no UI change) / <screenshots, or which are pending and why>
 ## Scope notes
 
 - [ ] Privacy (ADR-0017): a change that touches session data reads, stores, exports or sends only the running user's own session data. If it touches personal data, this text says how the GDPR is met: data minimisation, purpose limitation, lawful basis, storage limitation, transparency, data subject rights. Tick this box as not applicable when the change touches no session data.
+- [ ] Help, never evaluate (ADR-0029): the change adds no score, grade, rank, target, streak, badge or comparison with other people or a norm, no aggregated view of when or how long the developer works and no trend of their reply or decision time across sessions, frames no figure as good or bad behaviour of the developer, and adds no feature that prints, shares or sends a report. Tick this box as not applicable when the change touches nothing the developer sees or reads.
 
 Owner follow-up: <none, or the action only the owner can take>

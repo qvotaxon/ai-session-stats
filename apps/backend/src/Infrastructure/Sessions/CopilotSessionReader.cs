@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Domain.Sessions;
 using YamlDotNet.Serialization;
@@ -16,7 +17,8 @@ namespace SessionInsights.Infrastructure.Sessions;
 internal sealed class CopilotSessionReader(
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
-    ILogger<CopilotSessionReader> logger) : ISessionSourceReader
+    ILogger<CopilotSessionReader> logger,
+    TimeProvider clock) : ISessionSourceReader
 {
     private static readonly HashSet<string> WantedTypes =
     [
@@ -84,8 +86,7 @@ internal sealed class CopilotSessionReader(
     {
         try
         {
-            // Extraction of the rows is #548; until then a requested list is empty, never filled with a guess.
-            return new ParseResult(ParseCore(group, now), options.Contributions ? [] : null, options.Names ? [] : null);
+            return ParseCore(group, now, options);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -94,8 +95,12 @@ internal sealed class CopilotSessionReader(
         }
     }
 
-    private Session ParseCore(SessionFileGroup group, DateTimeOffset now)
+    private ParseResult ParseCore(SessionFileGroup group, DateTimeOffset now, ParseOptions parse)
     {
+        var contributions = parse.Contributions || parse.Names
+            ? new CopilotContributions(group.SessionId, parse.Contributions, parse.Names, clock)
+            : null;
+        var malformedLines = false;
         var eventsPath = group.Files[0];
         var workspace = ReadWorkspace(group.Files.Skip(1).FirstOrDefault());
         var acc = new SessionAccumulator();
@@ -115,6 +120,8 @@ internal sealed class CopilotSessionReader(
         var hasReportTurn = false;
         var shutdownCount = 0;
         double premium = 0, nanoAiu = 0, pendingPremium = 0, checkpointNano = 0;
+        var shutdownReportedPremium = false;
+        var shutdownReportedNano = false;
         long apiDuration = 0, pendingApiDuration = 0, pendingRequests = 0;
         long added = 0, removed = 0, files = 0;
         string? firstUserMessage = null;
@@ -125,7 +132,7 @@ internal sealed class CopilotSessionReader(
         string? cliVersion = null;
 
         using var stream = fs.File.OpenRead(eventsPath);
-        foreach (var doc in JsonLines.Read(stream, WantsLine))
+        foreach (var doc in JsonLines.Read(stream, WantsLine, () => malformedLines = true))
         {
             using (doc)
             {
@@ -164,6 +171,7 @@ internal sealed class CopilotSessionReader(
                             inWindow = false;
                             firstUserMessage ??= content;
                             acc.UserTurns++;
+                            contributions?.Count(at, at, true, new CopilotCounters { UserTurns = 1 });
                             if (!string.IsNullOrWhiteSpace(content))
                             {
                                 skillPrompts.Add(new SkillPrompt(content, at));
@@ -192,10 +200,12 @@ internal sealed class CopilotSessionReader(
                         if (string.IsNullOrEmpty(root.Str("agentId")))
                         {
                             acc.AssistantTurns++;
+                            contributions?.Count(at, at, true, new CopilotCounters { AssistantTurns = 1 });
                         }
                         else
                         {
                             acc.SubagentAssistantTurns++;
+                            contributions?.Count(at, at, false, new CopilotCounters { SubagentAssistantTurns = 1 });
                         }
 
                         break;
@@ -216,6 +226,12 @@ internal sealed class CopilotSessionReader(
                         var succeeded = data.Bool("success") ?? true;
                         var toolDuration = start.At is { } s && at is { } e ? (long)(e - s).TotalMilliseconds : 0;
                         acc.Tool(start.Name, succeeded, toolDuration, at, !start.Child, start.At);
+                        contributions?.Count(at, start.At, !start.Child, new CopilotCounters
+                        {
+                            ToolCalls = 1,
+                            ToolFailures = succeeded ? 0 : 1,
+                            PermissionDenials = denied ? 1 : 0,
+                        });
                         if (denied)
                         {
                             acc.Guard(GuardKind.PermissionDenial, start.Name, at);
@@ -252,10 +268,18 @@ internal sealed class CopilotSessionReader(
                         var failed = data.Bool("success") == false;
                         var hookDuration = hs.At is { } hStart && at is { } hEnd ? (long)(hEnd - hStart).TotalMilliseconds : 0;
                         acc.Hook(hookType, failed, hookDuration, at, data.Str("parentToolCallId") is null);
-                        if (HarnessEvidence.CopilotSessionStart(data, at, cliVersion, options.Value.HarnessPluginName) is { } startObservation)
+                        var startObservation = HarnessEvidence.CopilotSessionStart(data, at, cliVersion, options.Value.HarnessPluginName);
+                        if (startObservation is not null)
                         {
                             acc.HarnessObservations.Add(startObservation);
                         }
+
+                        contributions?.Count(
+                            at,
+                            at is { } hookEnd ? hookEnd - TimeSpan.FromMilliseconds(hookDuration) : null,
+                            data.Str("parentToolCallId") is null,
+                            new CopilotCounters { Hooks = 1, HookFailures = failed ? 1 : 0 },
+                            startObservation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Activation);
 
                         if (failed)
                         {
@@ -270,13 +294,28 @@ internal sealed class CopilotSessionReader(
 
                     case "subagent.started" when !inWindow:
                         acc.Subagent(data.Str("agentName") ?? "unknown");
+                        contributions?.Count(at, at, string.IsNullOrEmpty(root.Str("agentId")), new CopilotCounters { SubagentInvocations = 1 });
+                        contributions?.Name(at, NameKinds.Subagent, data.Str("agentName") is { Length: > 0 } subagentName ? subagentName : "unknown");
                         break;
 
                     case "skill.invoked" or "skill.invoked_ref" when !inWindow:
                         acc.Skill(data.Str("name") ?? "unknown");
-                        if (HarnessEvidence.Copilot(data, at, cliVersion, options.Value.HarnessPluginName, options.Value.HarnessMarketplace) is { } observation)
+                        var observation = HarnessEvidence.Copilot(data, at, cliVersion, options.Value.HarnessPluginName, options.Value.HarnessMarketplace);
+                        if (observation is not null)
                         {
                             acc.HarnessObservations.Add(observation);
+                        }
+
+                        contributions?.Count(
+                            at,
+                            at,
+                            string.IsNullOrEmpty(root.Str("agentId")),
+                            new CopilotCounters { SkillInvocations = 1 },
+                            observation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Invocation);
+                        contributions?.Name(at, NameKinds.Skill, data.Str("name") is { Length: > 0 } skillName ? skillName : "unknown");
+                        if (data.Str("pluginName") is { Length: > 0 } pluginName)
+                        {
+                            contributions?.Name(at, NameKinds.Plugin, pluginName);
                         }
 
                         break;
@@ -297,6 +336,13 @@ internal sealed class CopilotSessionReader(
                             pendingApiDuration += usage.Num("duration");
                             pendingRequests++;
                             acc.TokenEvent(at, tokens.Total);
+                            // An event that names no model is counted on the modelless slice, not on a model of our own naming.
+                            contributions?.CountUsage(
+                                at,
+                                string.IsNullOrEmpty(root.Str("agentId")),
+                                string.IsNullOrEmpty(usage.Str("model")) ? null : model,
+                                tokens,
+                                usage.Get("cost") is { ValueKind: JsonValueKind.Number } ? usage.Dbl("cost") : null);
                         }
 
                         break;
@@ -310,6 +356,8 @@ internal sealed class CopilotSessionReader(
                         // Shutdown totals are CUMULATIVE across resumes (and sometimes repeated verbatim), so keep the maximum, never the sum.
                         premium = Math.Max(premium, data.Dbl("totalPremiumRequests"));
                         nanoAiu = Math.Max(nanoAiu, data.Dbl("totalNanoAiu"));
+                        shutdownReportedPremium |= data.Get("totalPremiumRequests") is { ValueKind: JsonValueKind.Number };
+                        shutdownReportedNano |= data.Get("totalNanoAiu") is { ValueKind: JsonValueKind.Number };
                         apiDuration = Math.Max(apiDuration, data.Num("totalApiDurationMs"));
                         if (data.Get("modelMetrics") is { ValueKind: JsonValueKind.Object } metrics)
                         {
@@ -373,7 +421,7 @@ internal sealed class CopilotSessionReader(
         }
 
         var title = Session.TruncateTitle(FirstNonEmpty(workspace.Name, workspace.Summary, firstUserMessage));
-        return new Session
+        var session = new Session
         {
             Id = group.SessionId,
             Source = SessionSource.Copilot,
@@ -414,6 +462,21 @@ internal sealed class CopilotSessionReader(
             Notes = notes,
             LooksLikeReportFork = string.Equals(firstHumanMessage, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase),
         };
+
+        if (contributions is null)
+        {
+            return new ParseResult(session, null, null);
+        }
+
+        // A row of a file that was still being written or had a skipped line never lowers a stored value (ADR-0008, "Revisions").
+        var readKind = malformedLines || isActive ? ReadKind.Incomplete : ReadKind.Complete;
+        var totals = shutdownCount > 0
+            ? new CopilotShutdownTotals(
+                shutdownReportedPremium ? premium : null,
+                shutdownReportedNano ? nanoAiu : null,
+                [.. shutdown.Entries])
+            : null;
+        return contributions.Build(session, started, cliVersion, readKind, acc.HarnessObservations, totals);
     }
 
     private static string? OverviewOf(string? summary)

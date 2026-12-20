@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-20). Becomes Accepted when the owner accepts it.
+Accepted (2026-12-20)
 
 ## Prologue (Summary)
 
@@ -64,7 +64,7 @@ Options considered for a dismissed recommendation (#262):
 
 Options considered for the colour of the developer's own rating "Hard going":
 
-- It keeps its destructive (red) colour as the developer's own word about a session, and a figure derived from ratings gets no colour. Chosen: it needs no change to the design system.
+- It keeps its destructive (red) colour as the developer's own word about a session, and a figure derived from ratings gets no colour (except the repository friction label, item 4). Chosen: it needs no change to the design system.
 - Ratings move to the warning colour at most. Lost: it would change the design system (`patterns.md`, `components.md`, `foundations.md` and `components/ui`), and the rating is the developer's own word, not a figure about the person.
 
 Options considered for later measures over git changes (item 8):

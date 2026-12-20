@@ -11,15 +11,21 @@ export const InProgressLine = ({
   state,
   sampleUnit,
   today,
+  compares,
 }: {
   state: InProgress;
   sampleUnit: string;
   today: Date;
+  /** Whether the card compares at all. Only then does the line say the week is not compared. */
+  compares: boolean;
 }) => (
   <p className="text-xs text-muted-foreground" data-slot="in-progress">
     <span className="font-semibold text-subtle-foreground">{`This week so far, ${formatWeekSpan(state.weekId, today)}: `}</span>
     {state.kind === "value"
-      ? `${formatWithUnit(state.value, state.unit)}, ${formatSample(state.sample, sampleUnit)}. Not compared: the week is not complete.`
+      ? `${formatWithUnit(state.value, state.unit)}, ${formatSample(state.sample, sampleUnit)}.`
       : formatTooLittleData(state)}
+    {state.kind === "value" && compares && (
+      <span data-slot="not-compared"> Not compared: the week is not complete.</span>
+    )}
   </p>
 );

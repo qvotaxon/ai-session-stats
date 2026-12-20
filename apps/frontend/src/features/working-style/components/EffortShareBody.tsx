@@ -1,4 +1,5 @@
 import { Hourglass } from "lucide-react";
+import { CompositionBar } from "@/components/ui/composition-bar";
 import { formatPercent } from "@/lib/format";
 import { formatTooLittleData, type Rating, type SingleWeekState } from "../comparison";
 import { formatWeekOf } from "../weeks";
@@ -22,24 +23,15 @@ export const EffortShareBody = ({ state }: { state: ShareWeek }) => {
   return (
     <div className="space-y-2" data-slot="effort-share">
       <p className="text-xs text-muted-foreground">{formatWeekOf(state.weekId)}</p>
-      <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-sm" data-slot="effort-share-bar">
-        {segments.map(({ rating, count }) => (
-          <div
-            key={rating}
-            data-segment={rating}
-            className={RATINGS[rating].className}
-            style={{ flexGrow: count, flexBasis: 0 }}
-          />
-        ))}
-      </div>
-      <ul className="space-y-1 text-sm">
-        {segments.map(({ rating, count }) => (
-          <li key={rating} className="flex justify-between gap-2">
-            <span>{RATINGS[rating].label}</span>
-            <span className="tabular-nums">{`${count} (${formatPercent(count / ratedSessions)})`}</span>
-          </li>
-        ))}
-      </ul>
+      <CompositionBar
+        segments={segments.map(({ rating, count }) => ({
+          id: rating,
+          label: RATINGS[rating].label,
+          value: count,
+          valueText: `${count} (${formatPercent(count / ratedSessions)})`,
+          className: RATINGS[rating].className,
+        }))}
+      />
       <p className="text-xs text-muted-foreground">{`${ratedSessions} of ${sessions} sessions rated`}</p>
     </div>
   );

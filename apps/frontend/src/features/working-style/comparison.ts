@@ -5,6 +5,8 @@
  * colour, a score or a target, and the week in progress is never compared.
  */
 
+import { METRICS } from "./metrics";
+
 /** The earlier weeks with data a comparison needs. */
 export const MIN_EARLIER_WEEKS = 4;
 
@@ -22,6 +24,7 @@ export type WeekPoint = {
 };
 
 export type SeriesInput = {
+  /** Every complete week of the range, from the API; `buildSeriesState` assumes none is missing. */
   weeks: WeekPoint[];
   range: Range;
   unit: string;
@@ -169,8 +172,14 @@ export const buildSeriesState = (input: SeriesInput): SeriesState => {
   };
 };
 
-export const MIN_RATED_SESSIONS = 5;
-export const MIN_RUNS_FOR_RATE = 100;
+/** The registry holds each minimum once (and a test pins it to docs/metrics.md); these two read it from there. */
+const minimumOf = (id: string): number => {
+  const entry = METRICS.find((m) => m.id === id);
+  if (!entry) throw new Error(`no registry entry ${id}`);
+  return entry.minimum;
+};
+export const MIN_RATED_SESSIONS = minimumOf("effort-rating-share");
+export const MIN_RUNS_FOR_RATE = minimumOf("build-test-failures");
 
 export type Rating = "smooth" | "someFriction" | "hardGoing";
 export const RATINGS: readonly Rating[] = ["smooth", "someFriction", "hardGoing"];

@@ -56,8 +56,15 @@ const ComparedLine = ({ compared, metric }: { compared: Compared; metric: Metric
 export const SeriesBody = ({ metric, state, today }: { metric: MetricEntry; state: SeriesState; today: Date }) => (
   <div className="space-y-2">
     <ComparedLine compared={state.compared} metric={metric} />
-    {state.chart.points.length > 0 && <SeriesChart chart={state.chart} />}
-    {state.inProgress && <InProgressLine state={state.inProgress} sampleUnit={metric.sampleUnit} today={today} />}
+    {state.chart.points.length > 0 && <SeriesChart chart={state.chart} unit={metric.unit} />}
+    {state.inProgress && (
+      <InProgressLine
+        state={state.inProgress}
+        sampleUnit={metric.sampleUnit}
+        today={today}
+        compares={metric.comparison}
+      />
+    )}
     <WeekTable
       caption={`${metric.title}, by week`}
       unit={metric.unit}

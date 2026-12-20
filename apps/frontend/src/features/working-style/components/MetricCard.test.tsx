@@ -125,7 +125,7 @@ describe("MetricCard states of a series card", () => {
     expect(slot(container, "empty-line")).toHaveTextContent("No complete week yet.");
     expect(slot(container, "series-chart")).toBeNull();
     expect(slot(container, "in-progress")).toHaveTextContent(
-      "This week so far, 14 to 16 Dec: 18,400 tokens, 23 prompts. Not compared: the week is not complete.",
+      "This week so far, 14 to 16 Dec: 18.4K tokens, 23 prompts. Not compared: the week is not complete.",
     );
   });
 
@@ -298,6 +298,17 @@ describe('"This week so far"', () => {
     ["below its minimum", current(null, 3, false)],
   ];
 
+  it("says the week is not compared only on a card that compares", () => {
+    const comparing = METRICS.filter((m) => m.kind === "series" && m.showInProgress);
+    expect(comparing.some((m) => !m.comparison)).toBe(true);
+    for (const entry of comparing) {
+      const { container, unmount } = renderCard(entry, seriesView(entry, [...fiveWeeks, current(18400, 40, true)]));
+      expect(slot(container, "in-progress"), entry.id).not.toBeNull();
+      expect(slot(container, "not-compared") !== null, entry.id).toBe(entry.comparison);
+      unmount();
+    }
+  });
+
   it.each(states)("%s: shows no difference, arrow, median or colour", (_name, inProgress) => {
     const { container } = renderCard(contextSize, seriesView(contextSize, [...fiveWeeks, inProgress]));
     const line = slot(container, "in-progress");
@@ -463,5 +474,29 @@ describe("the cards that need a line of their own", () => {
     const { container } = renderCard(contextSize, seriesView(contextSize, fiveWeeks));
     expect(lineCount(container)).toBeLessThanOrEqual(2);
     expect(container.textContent).not.toMatch(/p90|percentile/i);
+  });
+});
+
+/** The text drawn in the chart's SVG, without its style element. */
+const chartText = (chart: HTMLElement) => [...chart.querySelectorAll("text")].map((t) => t.textContent).join(" ");
+
+describe("the chart and the empty state", () => {
+  it("puts the unit on the axis and labels the median line on the line", () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, fiveWeeks));
+    const chart = slot(container, "series-chart") as HTMLElement;
+    expect(chartText(chart)).toContain(contextSize.unit);
+    expect(chartText(chart)).toContain("Your median of earlier weeks");
+  });
+
+  it("labels no median on a card that does not compare", () => {
+    const entry = metric("permission-waits");
+    const { container } = renderCard(entry, seriesView(entry, fiveWeeks));
+    expect(chartText(slot(container, "series-chart") as HTMLElement)).not.toContain("median");
+  });
+
+  it("centres the empty state in the card", () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, [current(18400, 23, true)]));
+    const empty = slot(container, "empty-line") as HTMLElement;
+    expect(empty).toHaveClass("items-center", "text-center");
   });
 });

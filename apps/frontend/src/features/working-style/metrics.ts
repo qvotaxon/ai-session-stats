@@ -24,7 +24,7 @@ export type MetricEntry = {
   /** The minimum sample of a week, and what it counts. */
   minimum: number;
   sampleUnit: string;
-  /** Exact substrings of the Unit and Minimum lines of that section that the card follows. */
+  /** One whole item of the Unit line of that section, and the text of its Minimum line the card follows. */
   metricsMdUnit: string;
   metricsMdMinimum: string;
   /** The part of a two-part metric the card shows, or `null`. */
@@ -95,7 +95,7 @@ export const METRICS: readonly MetricEntry[] = [
     unit: "permission waits per 10 prompts",
     minimum: 30,
     sampleUnit: "prompts",
-    metricsMdUnit: "per 10 prompts from the session up",
+    metricsMdUnit: "permission waits (a count per prompt; per 10 prompts from the session up)",
     metricsMdMinimum: "for the count, 30 prompts in sessions that write permission events",
     part: "count",
     comparison: false,

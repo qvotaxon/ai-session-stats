@@ -18,6 +18,30 @@ const field = (heading: string, label: string): string => {
   return line.slice(`- **${label}:** `.length);
 };
 
+/** The items of a Unit field: split at commas and semicolons outside parentheses, without the final period. */
+const unitItems = (text: string): string[] => {
+  const items: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of text.replace(/\.$/, "")) {
+    if (char === "(") depth++;
+    if (char === ")") depth--;
+    if (depth === 0 && (char === "," || char === ";")) {
+      items.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  items.push(current.trim());
+  return items;
+};
+
+/** The sample number of a Minimum field: the one after "(b)" for part b, else the first number in the field. */
+const minimumNumber = (text: string, part: MetricEntry["part"]): number => {
+  const match = part === "b" ? /\(b\)\s*(\d+)/.exec(text) : /\d+/.exec(text);
+  if (!match) throw new Error(`no minimum number in "${text}"`);
+  return Number(match[1] ?? match[0]);
+};
+
 const dropParentheticals = (text: string) => text.replace(/\([^()]*\)/g, "");
 
 /**
@@ -47,8 +71,9 @@ const byId = (id: string) => {
 describe("the registry agrees with docs/metrics.md", () => {
   it.each(METRICS.map((m) => [m.id, m] as const))("%s: heading, unit, minimum and privacy source", (_id, entry) => {
     expect(lines).toContain(`### ${entry.heading}`);
-    expect(field(entry.heading, "Unit")).toContain(entry.metricsMdUnit);
+    expect(unitItems(field(entry.heading, "Unit"))).toContain(entry.metricsMdUnit);
     expect(field(entry.heading, "Minimum")).toContain(entry.metricsMdMinimum);
+    expect(minimumNumber(field(entry.heading, "Minimum"), entry.part)).toBe(entry.minimum);
     expect(field(entry.heading, "Privacy source")).toBe(entry.privacySource.line);
     expect(entry.privacySource.line).toContain(`\`${entry.privacySource.shown}\``);
     expect(entry.metricsMdMinimum).toContain(String(entry.minimum));
@@ -56,7 +81,7 @@ describe("the registry agrees with docs/metrics.md", () => {
 
   it("reads a two-part metric through its part, not the other part", () => {
     expect(byId("permission-waits").part).toBe("count");
-    expect(field("Blocked time per prompt", "Unit")).toContain(byId("permission-waits").metricsMdUnit);
+    expect(unitItems(field("Blocked time per prompt", "Unit"))).toContain(byId("permission-waits").metricsMdUnit);
     expect(byId("permission-waits").metricsMdUnit).not.toContain("seconds");
     expect(byId("parallel-tasks").part).toBe("b");
     expect(byId("parallel-tasks").metricsMdMinimum).toBe("(b) 5 sessions");

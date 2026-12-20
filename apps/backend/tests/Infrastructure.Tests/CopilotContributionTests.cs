@@ -295,6 +295,38 @@ public sealed class CopilotContributionTests
     }
 
     [Fact]
+    public void Copilot_ModelTotal_ModelEqualsItsModelAndOnlyModelTotalsCarryRequests()
+    {
+        var (result, _) = Read(
+            Json("session.shutdown", Ts(3), """{"totalPremiumRequests":3,"totalNanoAiu":42,"modelMetrics":{"m1":{"requests":{"count":2},"usage":{"inputTokens":200}}}}"""));
+
+        foreach (var total in result.Contributions!.Where(c => c.IsSessionTotal))
+        {
+            total.Model.ShouldBe(total.SessionTotalKind == SessionTotalKinds.Model("m1") ? "m1" : null);
+            (total.Requests is not null).ShouldBe(total.SessionTotalKind == SessionTotalKinds.Model("m1"));
+        }
+    }
+
+    [Fact]
+    public void NotBefore_CopilotEventsBeforeWatermark_Excluded()
+    {
+        var options = new ParseOptions { Contributions = true, Names = true, NotBefore = DateTimeOffset.Parse(Ts(3), System.Globalization.CultureInfo.InvariantCulture) };
+        var (result, session) = Read(
+            options, null,
+            SessionStart(Ts(0)), User(Ts(1)), Json("skill.invoked", Ts(2), """{"name":"early-skill"}"""),
+            User(Ts(3)), User(Ts(5)), Json("skill.invoked", Ts(6), """{"name":"late-skill"}"""), """{"type":"user.message","data":{"content":"no time"}}""",
+            Json("session.shutdown", Ts(7), """{"totalPremiumRequests":1,"totalNanoAiu":2,"modelMetrics":{"m1":{"requests":{"count":1},"usage":{"inputTokens":1}}}}"""));
+
+        var modelless = result.Contributions!.Single(c => !c.IsSessionTotal);
+        modelless.UserTurns.ShouldBe(2);
+        modelless.SkillInvocations.ShouldBe(1);
+        result.Names!.Select(n => n.Name).ShouldBe(["late-skill"]);
+        // The session started before the watermark: its cumulative totals are not written (ADR-0008, amendment of #544).
+        result.Contributions!.ShouldNotContain(c => c.IsSessionTotal);
+        session.UserTurns.ShouldBe(4);
+    }
+
+    [Fact]
     public void Copilot_SessionTotal_PerModel_DistinctIds()
     {
         var (result, session) = Read(

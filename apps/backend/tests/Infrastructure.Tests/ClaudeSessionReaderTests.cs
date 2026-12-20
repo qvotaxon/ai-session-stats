@@ -14,7 +14,7 @@ public sealed class ClaudeSessionReaderTests
 {
     private readonly MockFileSystem fs = new();
 
-    private ClaudeSessionReader Reader() => new(fs, Options(), NullLogger<ClaudeSessionReader>.Instance);
+    private ClaudeSessionReader Reader() => new(fs, Options(), NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
     private static string User(int minute, string text, string kind = "human", string extra = "") =>
         $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","cwd":"C:\\work\\demo","origin":{"kind":"{{{kind}}}"}{{{extra}}},"message":{"role":"user","content":"{{{text}}}"}}""";

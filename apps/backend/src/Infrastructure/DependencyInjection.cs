@@ -31,6 +31,7 @@ public static class DependencyInjection
 
         services.TryAddSingleton<IConsentGate, NoConsentGate>();
         services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
+        services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();

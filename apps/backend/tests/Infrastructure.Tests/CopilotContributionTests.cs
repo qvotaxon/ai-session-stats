@@ -16,6 +16,8 @@ namespace SessionInsights.Infrastructure.Tests;
 /// <summary>The Copilot rows of the snapshot store, over made-up events. The real event format is not verified against a Copilot CLI.</summary>
 public sealed class CopilotContributionTests
 {
+    private static readonly ContributionIdBuilder Ids = new();
+
     private const string Contract = "msdc-harness-version: msdc-harness@0.34.1";
     private const string OtherContract = "msdc-harness-version: msdc-harness@0.35.0";
 
@@ -58,7 +60,7 @@ public sealed class CopilotContributionTests
         var path = Path.Combine(CopilotRoot, id, "events.jsonl");
         WriteLines(_fs, path, lines.SelectMany(l => l.Split('\n')));
         _fs.File.SetLastWriteTimeUtc(path, Now.AddHours(-1).UtcDateTime);
-        var reader = new CopilotSessionReader(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, new FixedZone(zone ?? TimeZoneInfo.Utc));
+        var reader = new CopilotSessionReader(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, new FixedZone(zone ?? TimeZoneInfo.Utc), new ContributionIdBuilder());
         var result = reader.ParseWithContributions(reader.Discover().Single(), Now, options).ShouldNotBeNull();
         return (result, result.Session);
     }
@@ -303,7 +305,7 @@ public sealed class CopilotContributionTests
         totals.Select(t => t.ContributionId).Distinct().Count().ShouldBe(4);
         foreach (var total in totals)
         {
-            total.ContributionId.ShouldBe(ContributionId.ForSessionTotal("copilot", session.Id, total.SessionTotalKind!));
+            total.ContributionId.ShouldBe(Ids.ForSessionTotal("copilot", session.Id, total.SessionTotalKind!));
         }
     }
 
@@ -401,7 +403,7 @@ public sealed class CopilotContributionTests
         var (result, session) = Read(User(Ts(1)));
 
         var slice = Slice(result, null);
-        slice.ContributionId.ShouldBe(ContributionId.ForSlice("copilot", session.Id, ContributionId.MainFileKey, new DateOnly(2026, 1, 10), null));
+        slice.ContributionId.ShouldBe(Ids.ForSlice("copilot", session.Id, ContributionId.MainFileKey, new DateOnly(2026, 1, 10), null));
         (slice.Source, slice.SessionId).ShouldBe(("copilot", session.Id));
     }
 
@@ -455,7 +457,7 @@ public sealed class CopilotContributionTests
         var path = Path.Combine(CopilotRoot, id, "events.jsonl");
         WriteLines(_fs, path, [User(Ts(1))]);
         _fs.File.SetLastWriteTimeUtc(path, Now.AddMinutes(-1).UtcDateTime);
-        var reader = new CopilotSessionReader(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, new FixedZone(TimeZoneInfo.Utc));
+        var reader = new CopilotSessionReader(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, new FixedZone(TimeZoneInfo.Utc), new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
         var result = reader.ParseWithContributions(reader.Discover().Single(), Now, s_all).ShouldNotBeNull();
 

@@ -57,7 +57,7 @@ internal sealed record CopilotShutdownTotals(
 /// totals of <c>session.shutdown</c> are <c>session-total</c> rows that are never added to a slice. Holds counts, names and
 /// dates only: no prompt, tool input, path or file name.
 /// </summary>
-internal sealed class CopilotContributions(string sessionId, bool contributions, bool names, TimeProvider clock)
+internal sealed class CopilotContributions(string sessionId, bool contributions, bool names, TimeProvider clock, IContributionIdBuilder ids)
 {
     private const string Source = "copilot";
 
@@ -250,9 +250,9 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
 
     // The only two calls into the contributionId builder, so that the builder can become injectable in one place (#547).
     private string SliceId(DateOnly day, string? model) =>
-        ContributionId.ForSlice(Source, sessionId, ContributionId.MainFileKey, day, model);
+        ids.ForSlice(Source, sessionId, ContributionId.MainFileKey, day, model);
 
-    private string TotalId(string kind) => ContributionId.ForSessionTotal(Source, sessionId, kind);
+    private string TotalId(string kind) => ids.ForSessionTotal(Source, sessionId, kind);
 
     private DateOnly LocalDay(DateTimeOffset instant) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, clock.LocalTimeZone).DateTime);

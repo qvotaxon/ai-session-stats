@@ -14,9 +14,9 @@ public sealed class ParseWithContributionsTests
 
     private readonly MockFileSystem _fs = new();
 
-    private ClaudeSessionReader ClaudeReader() => new(_fs, Options(), NullLogger<ClaudeSessionReader>.Instance);
+    private ClaudeSessionReader ClaudeReader() => new(_fs, Options(), NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
-    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, System.TimeProvider.System);
+    private CopilotSessionReader CopilotReader() => new(_fs, Options(), NullLogger<CopilotSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
     private SessionFileGroup ClaudeGroup()
     {

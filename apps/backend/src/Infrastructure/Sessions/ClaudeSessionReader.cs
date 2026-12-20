@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Domain.Sessions;
 
@@ -15,7 +16,9 @@ namespace SessionInsights.Infrastructure.Sessions;
 internal sealed class ClaudeSessionReader(
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
-    ILogger<ClaudeSessionReader> logger) : ISessionSourceReader
+    ILogger<ClaudeSessionReader> logger,
+    TimeProvider clock,
+    IContributionIdBuilder ids) : ISessionSourceReader
 {
     private static readonly string[] IgnoredLinePrefixes =
     [

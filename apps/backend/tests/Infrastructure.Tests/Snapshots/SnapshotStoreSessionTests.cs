@@ -163,6 +163,39 @@ public sealed class SnapshotStoreSessionTests
         (row.InputTokens, row.OutputTokens).ShouldBe((10, 500));
     }
 
+    public static TheoryData<string> MeasureFields()
+    {
+        var data = new TheoryData<string>();
+        foreach (var property in typeof(ContributionRecord).GetProperties())
+        {
+            if (property.PropertyType == typeof(long?) || property.PropertyType == typeof(decimal?) || property.PropertyType == typeof(double?))
+            {
+                data.Add(property.Name);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(MeasureFields))]
+    public async Task Upsert_IncompleteAnyMeasureFieldLower_HeldIncompleteWouldLower(string field)
+    {
+        await ReadyAsync();
+        var property = typeof(ContributionRecord).GetProperty(field)!;
+        var stored = fx.Slice("a", Day(12, 20)) with { InputTokens = null };
+        var withField = stored with { };
+        property.SetValue(withField, Convert.ChangeType(10, Nullable.GetUnderlyingType(property.PropertyType)!, System.Globalization.CultureInfo.InvariantCulture));
+        await fx.UpsertAsync(withField);
+
+        // Every measure field of the record is compared: the read gives a lower value for this one only.
+        var lower = stored with { ReadKind = ReadKind.Incomplete };
+        property.SetValue(lower, Convert.ChangeType(9, Nullable.GetUnderlyingType(property.PropertyType)!, System.Globalization.CultureInfo.InvariantCulture));
+        var result = await fx.UpsertSessionsAsync([lower], [Read("s1", ReadKind.Incomplete, false, "a")]);
+
+        result.Held.ShouldBe([Held("s1", HoldReason.IncompleteWouldLower)]);
+    }
+
     [Fact]
     public async Task Upsert_IncompleteStoredValueReadNull_HeldIncompleteWouldLower()
     {

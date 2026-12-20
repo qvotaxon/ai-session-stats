@@ -6,9 +6,10 @@ using System.Threading.Tasks;
 namespace SessionInsights.Application.Snapshots;
 
 /// <summary>
-/// What a write or a Clear of the store did. Any value other than <see cref="Written"/> from <c>UpsertAsync</c> wrote no row and
-/// deleted no row, month file or name file; it may still remove leftover temp files or drop a stale <c>writing</c>-phase marker,
-/// or a marker that cannot be read or has an unknown phase, before it stops. <see cref="ClearedWithoutAccessRule"/> is the one value that comes with deletes.
+/// What a write, a recovery or a Clear of the store did. Any value other than <see cref="Written"/> from <c>UpsertAsync</c> or
+/// <c>RecoverAsync</c> wrote no row and deleted no row, month file, name file or journal; it may still remove leftover temp files
+/// before it stops. <see cref="Written"/> does not mean that every session was written: the sessions that were held are in the
+/// result of <c>UpsertAsync</c>. <see cref="ClearedWithoutAccessRule"/> is the one value that comes with deletes.
 /// </summary>
 public enum SnapshotStoreResult
 {

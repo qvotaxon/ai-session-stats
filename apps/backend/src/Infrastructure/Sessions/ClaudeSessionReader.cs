@@ -160,7 +160,7 @@ internal sealed class ClaudeSessionReader(
                     // A row without a timestamp takes the time of the row before it in the same file.
                     var rowAt = at ?? fileLastAt;
                     fileLastAt = rowAt;
-                    var row = new ClaudeRow(fileIndex, at, rowAt);
+                    var row = new ClaudeRow(fileIndex, at, rowAt, HarnessEvidence.Version(root.Str("version")));
                     var inReportTurn = reportTurns.Contains(isMainFile, rowAt);
 
                     // Any row other than a SessionStart attachment ends the run of rows that make up one session start.
@@ -624,7 +624,8 @@ internal sealed class ClaudeSessionReader(
                 messages[id] = (model, tokens, at, isMainFile);
             }
 
-            collector?.Message(row, id, model, tokens, isMainFile);
+            // Reasoning is stored only where the row carries the detail; an absent field reads as 0 in the live figures.
+            collector?.Message(row, id, model, tokens, isMainFile, usage.Get("output_tokens_details").Get("thinking_tokens") is not null);
         }
 
         if (message.Get("content") is not { ValueKind: JsonValueKind.Array } blocks)

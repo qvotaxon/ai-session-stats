@@ -35,8 +35,13 @@ public sealed class ClaudeContributionTests
 
     private static string At(string? ts) => ts is null ? "" : $"\"timestamp\":\"{ts}\",";
 
-    private static string Asst(string? ts, string id, string model = "claude-x", int input = 5, int output = 10, int cacheRead = 0, string tools = "", string extra = "") =>
-        $$$"""{"type":"assistant",{{{At(ts)}}}{{{extra}}}"message":{"id":"{{{id}}}","model":"{{{model}}}","usage":{"input_tokens":{{{input}}},"output_tokens":{{{output}}},"cache_read_input_tokens":{{{cacheRead}}}},"content":[{{{tools}}}]}}""";
+    private static string Asst(string? ts, string id, string model = "claude-x", int input = 5, int output = 10, int cacheRead = 0, string tools = "", string extra = "", int? thinking = null) =>
+        $$$"""{"type":"assistant",{{{At(ts)}}}{{{extra}}}"message":{"id":"{{{id}}}","model":"{{{model}}}","usage":{"input_tokens":{{{input}}},"output_tokens":{{{output}}},"cache_read_input_tokens":{{{cacheRead}}}{{{Details(thinking)}}}},"content":[{{{tools}}}]}}""";
+
+    // A row's own Claude Code version field, written with single quotes to keep the literal short.
+    private static string Ver(string version) => $"'version':'{version}',".Replace("'", """);
+
+    private static string Details(int? thinking) => thinking is null ? "" : $",\"output_tokens_details\":{{\"thinking_tokens\":{thinking}}}";
 
     private static string Usr(string? ts, string text = "hello") =>
         $$$"""{"type":"user",{{{At(ts)}}}"origin":{"kind":"human"},"message":{"role":"user","content":"{{{text}}}"}}""";
@@ -233,6 +238,20 @@ public sealed class ClaudeContributionTests
         (modelless.InputTokens, modelless.OutputTokens, modelless.AssistantTurns, modelless.SubagentAssistantTurns).ShouldBe((null, null, null, null));
         Rows(result).ShouldAllBe(c => c.CostUsd == null && c.CostNanoAiu == null && c.CostPremiumRequests == null && c.CostLabel == "tokens-only");
         Slice(result, Main_, "claude-x").Hooks.ShouldBeNull();
+        Slice(result, Main_, "claude-x").ReasoningTokens.ShouldBeNull();
+        result.Session.Tokens.Reasoning.ShouldBe(0, "the live figure keeps reading an absent detail as 0");
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(0)]
+    public void Contributions_ReasoningDetailPresent_IsStoredIncludingARealZero(int thinking)
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1", thinking: thinking), Asst(Ts(2), "m2"));
+
+        var slice = Slice(Read(), Main_, "claude-x");
+
+        slice.ReasoningTokens.ShouldBe(thinking);
     }
 
     // ---- names ------------------------------------------------------------------------------------------------------
@@ -288,6 +307,43 @@ public sealed class ClaudeContributionTests
         text.ShouldNotContain("made-up-skill-name");
         text.ShouldNotContain("made-up-agent-name");
         Sum(result, c => c.SkillInvocations).ShouldBe(1);
+    }
+
+    // ---- CLI version -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void CliVersion_RowsAgree_IsSet_AndIsNotTheHarnessVersion()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1", extra: Ver("9.8.7")), Asst(Ts(2), "m2", extra: Ver("9.8.7")));
+
+        var slice = Slice(Read(), Main_, "claude-x");
+
+        slice.CliVersion.ShouldBe("9.8.7");
+        slice.HarnessVersion.ShouldBeNull();
+    }
+
+    [Fact]
+    public void CliVersion_RowsDisagree_IsNull()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1", extra: Ver("9.8.7")), Asst(Ts(2), "m2", extra: Ver("9.8.8")));
+
+        Slice(Read(), Main_, "claude-x").CliVersion.ShouldBeNull();
+    }
+
+    [Fact]
+    public void CliVersion_NoRowRecordsOne_IsNull()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1"));
+
+        Rows(Read()).ShouldAllBe(c => c.CliVersion == null);
+    }
+
+    [Fact]
+    public void CliVersion_RowWithoutVersionDoesNotCountAgainstTheOthers()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1", extra: Ver("9.8.7")), Asst(Ts(2), "m2"));
+
+        Slice(Read(), Main_, "claude-x").CliVersion.ShouldBe("9.8.7");
     }
 
     // ---- harness ----------------------------------------------------------------------------------------------------

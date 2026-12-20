@@ -11,7 +11,7 @@ namespace SessionInsights.Infrastructure.Sessions;
 /// (<see cref="Own"/>, null when it records none or an unreadable one) and the time the live reader gives it
 /// (<see cref="Inherited"/>: its own, else that of the row before it in the file).
 /// </summary>
-internal readonly record struct ClaudeRow(int File, DateTimeOffset? Own, DateTimeOffset? Inherited);
+internal readonly record struct ClaudeRow(int File, DateTimeOffset? Own, DateTimeOffset? Inherited, string? CliVersion = null);
 
 /// <summary>
 /// Collects what a Claude Code session counts, at the lines where <see cref="ClaudeSessionReader"/> counts it, and turns it into
@@ -52,6 +52,9 @@ internal sealed class ClaudeContributions(
         public TokenUsage Tokens { get; set; } = TokenUsage.Empty;
 
         public bool Main { get; set; }
+
+        /// <summary>Whether the kept revision carried the reasoning detail (<c>thinking_tokens</c>); without it reasoning is not available, not 0.</summary>
+        public bool HasReasoning { get; set; }
 
         public List<ClaudeRow> Rows { get; } = [];
     }
@@ -96,7 +99,7 @@ internal sealed class ClaudeContributions(
     }
 
     /// <summary>A counted row of a message (the live reader's conditions are the caller's); the kept revision is the largest total, a tie goes to the later row.</summary>
-    public void Message(ClaudeRow row, string id, string model, TokenUsage tokens, bool main)
+    public void Message(ClaudeRow row, string id, string model, TokenUsage tokens, bool main, bool hasReasoning)
     {
         if (!messages.TryGetValue(id, out var message))
         {
@@ -105,13 +108,14 @@ internal sealed class ClaudeContributions(
             message.Kept = row;
             message.Model = model;
             message.Main = main;
+            message.HasReasoning = hasReasoning;
             return;
         }
 
         message.Rows.Add(row);
         if (message.Tokens.Total <= tokens.Total)
         {
-            (message.Kept, message.Model, message.Tokens, message.Main) = (row, model, tokens, main);
+            (message.Kept, message.Model, message.Tokens, message.Main, message.HasReasoning) = (row, model, tokens, main, hasReasoning);
         }
     }
 
@@ -161,6 +165,32 @@ internal sealed class ClaudeContributions(
     private sealed class Slice
     {
         public TokenUsage? Tokens { get; set; }
+
+        public bool HasReasoning { get; set; }
+
+        private string? cliVersion;
+        private bool cliMixed;
+
+        /// <summary>
+        /// The Claude Code version the counted rows of the slice record: set only when every row that records one agrees, null when none
+        /// does or two differ (never one picked). A row that records none does not count against it. Not the harness version.
+        /// </summary>
+        public string? CliVersion => cliMixed ? null : cliVersion;
+
+        public void SeenCli(string? version)
+        {
+            if (version is null)
+            {
+                return;
+            }
+
+            if (cliVersion is not null && !string.Equals(cliVersion, version, StringComparison.Ordinal))
+            {
+                cliMixed = true;
+            }
+
+            cliVersion ??= version;
+        }
 
         public long ToolCalls { get; set; }
 
@@ -232,8 +262,9 @@ internal sealed class ClaudeContributions(
 
         // The version of an event is the one the harness attribution gives it (ADR-0026). Claude has one kind of harness evidence, the
         // SessionStart activation: the activation row itself, and every event whose version window it opened, carry it.
-        void Event(Slice slice, DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, bool isActivationRow = false)
+        void Event(Slice slice, DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, string? cliVersion, bool isActivationRow = false)
         {
+            slice.SeenCli(cliVersion);
             var version = windows.Of(at, startedAt, eligible).Version;
             slice.Harness.Add(version, isActivationRow || version is not null ? HarnessEvidenceLevel.Activation : HarnessEvidenceLevel.None);
         }
@@ -243,6 +274,7 @@ internal sealed class ClaudeContributions(
             var day = DayOf(message.Rows.Min(Effective));
             var slice = SliceOf(message.Kept.File, day, message.Model);
             slice.Tokens = (slice.Tokens ?? TokenUsage.Empty).Plus(message.Tokens);
+            slice.HasReasoning |= message.HasReasoning;
             if (message.Main)
             {
                 slice.AssistantTurns++;
@@ -252,7 +284,7 @@ internal sealed class ClaudeContributions(
                 slice.SubagentAssistantTurns++;
             }
 
-            Event(slice, message.Kept.Own, message.Kept.Own, message.Main);
+            Event(slice, message.Kept.Own, message.Kept.Own, message.Main, message.Kept.CliVersion);
         }
 
         foreach (var call in calls.Values.Where(c => Keep(c.Rows)))
@@ -260,7 +292,7 @@ internal sealed class ClaudeContributions(
             var slice = SliceOf(call.Row.File, Day(call.Row), call.Model);
             slice.ToolCalls++;
             slice.ToolFailures += call.Failed ? 1 : 0;
-            Event(slice, call.Row.Own, call.StartedAt, call.Main);
+            Event(slice, call.Row.Own, call.StartedAt, call.Main, call.Row.CliVersion);
         }
 
         foreach (var invocation in invocations.Values.Where(i => Keep(i.Rows)))
@@ -276,7 +308,7 @@ internal sealed class ClaudeContributions(
             }
 
             slice.Names[(invocation.Kind, invocation.Name)] = slice.Names.GetValueOrDefault((invocation.Kind, invocation.Name)) + 1;
-            Event(slice, invocation.Row.Own, invocation.Row.Own, invocation.Main);
+            Event(slice, invocation.Row.Own, invocation.Row.Own, invocation.Main, invocation.Row.CliVersion);
         }
 
         foreach (var hook in hooks.Where(h => Keep([h.Row])))
@@ -285,21 +317,21 @@ internal sealed class ClaudeContributions(
             slice.Hooks++;
             slice.HookFailures += hook.Failed ? 1 : 0;
             var activation = hook.IsSessionStart && hook.Main && hook.Row.Own is { } time && activations.Contains(time);
-            Event(slice, hook.Row.Own, hook.StartedAt, hook.Main, activation);
+            Event(slice, hook.Row.Own, hook.StartedAt, hook.Main, hook.Row.CliVersion, activation);
         }
 
         foreach (var turn in userTurns.Where(t => Keep([t.Row])))
         {
             var slice = SliceOf(turn.Row.File, Day(turn.Row), null);
             slice.UserTurns++;
-            Event(slice, turn.Row.Own, turn.Row.Own, turn.Main);
+            Event(slice, turn.Row.Own, turn.Row.Own, turn.Main, turn.Row.CliVersion);
         }
 
         foreach (var denial in denials.Where(t => Keep([t.Row])))
         {
             var slice = SliceOf(denial.Row.File, Day(denial.Row), null);
             slice.Denials++;
-            Event(slice, denial.Row.Own, denial.Row.Own, denial.Main);
+            Event(slice, denial.Row.Own, denial.Row.Own, denial.Main, denial.Row.CliVersion);
         }
 
         // The count of subagent transcripts that no call matches cannot be split by file: it goes on the modelless slice of the
@@ -311,7 +343,7 @@ internal sealed class ClaudeContributions(
             var slice = SliceOf(mainIndex, DayOf(mainFirstDay ?? sessionFirst.Value), null);
             slice.Subagents += paddedSubagents;
             slice.Names[(NameKinds.Subagent, "unknown")] = slice.Names.GetValueOrDefault((NameKinds.Subagent, "unknown")) + paddedSubagents;
-            Event(slice, null, null, false);
+            Event(slice, null, null, false, null);
         }
 
         var rows = new List<ContributionRecord>();
@@ -354,7 +386,7 @@ internal sealed class ClaudeContributions(
             OutputTokens = t?.Output,
             CacheReadTokens = t?.CacheRead,
             CacheWriteTokens = t?.CacheWrite,
-            ReasoningTokens = t?.Reasoning,
+            ReasoningTokens = slice.HasReasoning ? t?.Reasoning : null,
 
             // Claude Code reports no cost: the fields are null (not available), labelled as tokens only.
             CostLabel = "tokens-only",
@@ -374,6 +406,7 @@ internal sealed class ClaudeContributions(
             SaltId = StampedByWriter,
             HarnessEvidence = slice.Harness.Evidence,
             HarnessVersion = slice.Harness.Version,
+            CliVersion = slice.CliVersion,
             ReadKind = readKind,
             SchemaVersion = SchemaVersion,
         };

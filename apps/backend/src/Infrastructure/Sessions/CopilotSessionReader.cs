@@ -293,15 +293,13 @@ internal sealed class CopilotSessionReader(
                         break;
 
                     case "subagent.started" when !inWindow:
-                        var subagentName = data.Str("agentName") ?? "unknown";
-                        acc.Subagent(subagentName);
+                        acc.Subagent(data.Str("agentName") ?? "unknown");
                         contributions?.Count(at, at, string.IsNullOrEmpty(root.Str("agentId")), new CopilotCounters { SubagentInvocations = 1 });
-                        contributions?.Name(at, NameKinds.Subagent, subagentName);
+                        contributions?.Name(at, NameKinds.Subagent, data.Str("agentName") is { Length: > 0 } subagentName ? subagentName : "unknown");
                         break;
 
                     case "skill.invoked" or "skill.invoked_ref" when !inWindow:
-                        var skillName = data.Str("name") ?? "unknown";
-                        acc.Skill(skillName);
+                        acc.Skill(data.Str("name") ?? "unknown");
                         var observation = HarnessEvidence.Copilot(data, at, cliVersion, options.Value.HarnessPluginName, options.Value.HarnessMarketplace);
                         if (observation is not null)
                         {
@@ -314,7 +312,7 @@ internal sealed class CopilotSessionReader(
                             string.IsNullOrEmpty(root.Str("agentId")),
                             new CopilotCounters { SkillInvocations = 1 },
                             observation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Invocation);
-                        contributions?.Name(at, NameKinds.Skill, skillName);
+                        contributions?.Name(at, NameKinds.Skill, data.Str("name") is { Length: > 0 } skillName ? skillName : "unknown");
                         if (data.Str("pluginName") is { Length: > 0 } pluginName)
                         {
                             contributions?.Name(at, NameKinds.Plugin, pluginName);
@@ -338,8 +336,13 @@ internal sealed class CopilotSessionReader(
                             pendingApiDuration += usage.Num("duration");
                             pendingRequests++;
                             acc.TokenEvent(at, tokens.Total);
+                            // An event that names no model is counted on the modelless slice, not on a model of our own naming.
                             contributions?.CountUsage(
-                                at, string.IsNullOrEmpty(root.Str("agentId")), model, tokens, usage.Get("cost") is { ValueKind: JsonValueKind.Number } ? usage.Dbl("cost") : null);
+                                at,
+                                string.IsNullOrEmpty(root.Str("agentId")),
+                                string.IsNullOrEmpty(usage.Str("model")) ? null : model,
+                                tokens,
+                                usage.Get("cost") is { ValueKind: JsonValueKind.Number } ? usage.Dbl("cost") : null);
                         }
 
                         break;

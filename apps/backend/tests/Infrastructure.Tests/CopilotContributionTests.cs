@@ -434,4 +434,74 @@ public sealed class CopilotContributionTests
 
         result.Contributions!.ShouldAllBe(c => c.ReadKind == ReadKind.Incomplete);
     }
+
+    [Theory]
+    [InlineData("""{"usage":{"inputTokens":5,"outputTokens":1,"cost":2}}""")]
+    [InlineData("""{"usage":{"model":"","inputTokens":5,"outputTokens":1,"cost":2}}""")]
+    public void Copilot_UsageRecordWithoutModel_OnModellessSlice(string data)
+    {
+        var (result, session) = Read(Json("session.usage_record", Ts(1), data));
+
+        // ADR-0008, "The modelless slice": no count is attributed to a model that its event does not name.
+        result.Contributions!.Any(c => c.Model is not null).ShouldBeFalse();
+        var modelless = Slice(result, null);
+        modelless.InputTokens.ShouldBe(5);
+        modelless.OutputTokens.ShouldBe(1);
+        modelless.CostPremiumRequests.ShouldBe(2.0);
+        modelless.ToolCalls.ShouldBe(0);
+        session.TokensByModel.Count.ShouldBe(1);
+        session.Tokens.Input.ShouldBe(5);
+    }
+
+    [Fact]
+    public void Copilot_InvocationWithEmptyOrMissingName_CountedUnderUnknown()
+    {
+        var (result, _) = Read(
+            Json("skill.invoked", Ts(1), """{"name":""}"""), Json("skill.invoked", Ts(2), "{}"),
+            Json("subagent.started", Ts(3), """{"agentName":""}"""), Json("subagent.started", Ts(4), "{}"));
+
+        var names = result.Names!;
+        names.Single(n => n.Kind == NameKinds.Skill).ShouldBe(new NameRecord(Slice(result, null).ContributionId, NameKinds.Skill, "unknown", 2));
+        names.Single(n => n.Kind == NameKinds.Subagent).ShouldBe(new NameRecord(Slice(result, null).ContributionId, NameKinds.Subagent, "unknown", 2));
+        names.Any(n => n.Name.Length == 0).ShouldBeFalse();
+    }
+
+    private static DateTimeOffset At(int minute) => new(2026, 1, 10, 10, minute, 0, TimeSpan.Zero);
+
+    private static HarnessEvidence.Windows TwoWindows() => new(
+    [
+        new HarnessObservation(At(1), "activation", "0.34.1", "contract", null),
+        new HarnessObservation(At(10), "activation", "0.35.0", "contract", null),
+    ]);
+
+    [Fact]
+    public void Windows_EventAfterActivation_BelongsToItsWindow()
+    {
+        TwoWindows().Of(At(5), At(5), true).Version.ShouldBe("0.34.1");
+        TwoWindows().Of(At(12), At(12), true).Version.ShouldBe("0.35.0");
+    }
+
+    [Fact]
+    public void Windows_EventWithTheTimestampOfAnActivation_IsUnattributed()
+    {
+        // The event is at the second activation's instant and started inside the first window: still not attributable.
+        TwoWindows().Of(At(10), At(9), true).Version.ShouldBeNull();
+        TwoWindows().Of(At(1), At(1), true).Version.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Windows_EventThatStartedAtTheActivation_IsUnattributed()
+    {
+        // The start must be strictly after the activation.
+        TwoWindows().Of(At(5), At(1), true).Version.ShouldBeNull();
+        TwoWindows().Of(At(5), At(2), true).Version.ShouldBe("0.34.1");
+    }
+
+    [Fact]
+    public void Windows_IneligibleEventOrEventBeforeEveryWindow_IsUnattributed()
+    {
+        TwoWindows().Of(At(5), At(5), false).Version.ShouldBeNull();
+        TwoWindows().Of(At(0), At(0), true).Version.ShouldBeNull();
+        TwoWindows().Of(null, null, true).Version.ShouldBeNull();
+    }
 }

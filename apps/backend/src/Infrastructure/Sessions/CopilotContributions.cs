@@ -85,8 +85,8 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
         DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, CopilotCounters counters, HarnessEvidenceLevel evidence = HarnessEvidenceLevel.None) =>
         events.Add(new Counted(at, startedAt, eligible, null, counters, null, null, evidence));
 
-    /// <summary>A <c>session.usage_record</c>: tokens and its own cost on the slice of its model.</summary>
-    public void CountUsage(DateTimeOffset? at, bool eligible, string model, TokenUsage tokens, double? premiumRequests) =>
+    /// <summary>A <c>session.usage_record</c>: tokens and its own cost on the slice of its model, or on the modelless slice when it names none.</summary>
+    public void CountUsage(DateTimeOffset? at, bool eligible, string? model, TokenUsage tokens, double? premiumRequests) =>
         events.Add(new Counted(at, at, eligible, model, default, tokens, premiumRequests, HarnessEvidenceLevel.None));
 
     /// <summary>The name of a counted invocation. Ignored when the names are not asked for.</summary>

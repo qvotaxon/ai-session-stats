@@ -39,6 +39,10 @@ public static class ContributionId
     public static string ForSessionTotal(string source, string sessionId, string kind) =>
         Hash(string.Join('|', IdVersion, source, sessionId, SessionTotalPrefix + kind));
 
+    /// <summary>The file group key of the month index: the lowercase hex SHA-256 of <c>source|sessionId|fileKey</c> (ADR-0008, amendment of 2026-12-20).</summary>
+    public static string FileGroupKey(string source, string sessionId, string fileKey) =>
+        Hash(string.Join('|', source, sessionId, fileKey));
+
     private static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

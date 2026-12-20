@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace SessionInsights.Application.Snapshots;
 
@@ -42,8 +43,20 @@ public sealed record ContributionRecord
     /// </summary>
     public string? SessionTotalKind { get; init; }
 
-    /// <summary>A session total is never added to the values of the slices of the same session (ADR-0008, "Session totals").</summary>
+    /// <summary>
+    /// A session total is never added to the values of the slices of the same session (ADR-0008, "Session totals"). It is
+    /// derived from <see cref="SessionTotalKind"/> and is not stored: a second stored copy could disagree with the kind.
+    /// </summary>
+    [JsonIgnore]
     public bool IsSessionTotal => SessionTotalKind is not null;
+
+    /// <summary>
+    /// The opaque file key of the transcript file this slice was built from (<see cref="ContributionId.FileKey"/>); null on a
+    /// session total. The store hashes it with the source and session into the file group key of its month index
+    /// (<see cref="ContributionId.FileGroupKey"/>). Never stored on its own: it is not written to any file.
+    /// </summary>
+    [JsonIgnore]
+    public string? FileKey { get; init; }
 
     public long? InputTokens { get; init; }
 

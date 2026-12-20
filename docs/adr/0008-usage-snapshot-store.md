@@ -450,26 +450,25 @@ A slice holds the counts of one transcript file, and a slice of a file that is n
   - tool calls and tool failures: the file and the day of the first tool result for the tool use, on the model of the assistant message that holds the tool use, or on the modelless slice when that use was not seen earlier in the read;
   - invocations and their names: the file and the day of the first tool use;
   - user turns, hooks, hook failures and permission denials: their row. The double count of a denial row that is in two files is fixed in #579.
-- The day of a message is the local date of the earliest instant among its counted rows in the read. This changes "For a Claude `message.id` with several rows, it is the time of its first row in the read" (`day`, amendment of #562).
+- The counted rows of a message are the rows with its `message.id` that the application's session figures count: a model other than `<synthetic>`, not an API error message, with token usage, and not in a report turn. The day of a message is the local date of the earliest instant among its counted rows in the read. This changes "For a Claude `message.id` with several rows, it is the time of its first row in the read" (`day`, amendment of #562).
 - For its day only, a row without a time takes the time of the row before it in its file. With none before it, it takes the first timestamped row of its file, then of the main transcript. A session with no timestamped row writes nothing. A time taken this way places a row on a day; it never shows that the row came after a Clear (below).
-- Subagent transcripts with no matching `Agent` or `Task` call are counted by number on the modelless slice of the main transcript, on its first day. This changes "on the local day of that subagent transcript's first timestamped row" (amendment of #562).
+- Subagent transcripts with no matching `Agent` or `Task` call are counted by number on the modelless slice of the main transcript, on the main transcript's first day: the day of the earliest time recorded in the main transcript, or, when it records none, of the earliest time recorded in the session. This changes "on the local day of that subagent transcript's first timestamped row" (amendment of #562).
 - The file key of a transcript file other than the main one is the lowercase hexadecimal SHA-256 of the UTF-8 text of its name relative to the session's folder. Before hashing, the name is written with `/` as separator and lowercased (invariant). This changes the `fileKey` bullet of "Identity of a row" (amendment of #562), which hashes the name as it is given. Nothing has been written in production yet, so no stored key changes. A later change of the key needs a new key version and a migration of the month index.
 
 ### After a Clear
 
-- Rows are de-duplicated first, then filtered: the watermark is applied to counted units, never to rows before de-duplication. A unit is a message, a tool call, an invocation, or the row of a user turn, hook or permission denial.
-- The check instant of a unit is the earliest time recorded on any of its rows:
-  - for a message, its counted revisions;
-  - for a tool call, its result rows;
-  - for an invocation, its use rows;
-  - otherwise, its own row.
-- A unit with a check instant is kept only when that instant is at or after the watermark.
-- A unit with no row that records a time is dropped when the day it takes is on or before the watermark's day, as before. It is also dropped when it took its time from a later row or from another file. It is kept only when it took its time from an earlier row of its own file and its day is after the watermark's day. A file only grows at its end, so such a row cannot come from before the Clear.
-- So no unit that holds a row from before the Clear is written, and nothing is kept that the earlier rules dropped.
+- Rows are de-duplicated first, then filtered: the watermark is applied to counted units, never to rows before de-duplication. The units and their rows are:
+  - a message: its counted rows;
+  - a tool call: every tool result row for its tool use;
+  - an invocation: every row with its tool use;
+  - a user turn, hook or permission denial: its own row;
+  - for Copilot CLI, every event is its own unit.
+- A unit is kept only when every one of its rows records its own time, and the earliest of those times is at or after the watermark. A unit with a row that records no time is dropped, whatever time that row takes for its day.
+- The count of subagent transcripts without a matching call cannot be split by file, because the application cannot tell which file is unmatched. It is kept only when the session started at or after the watermark, where the session start is the earliest time recorded in the main transcript; when the main transcript records no time, the count is dropped. Its name rows follow it. A subagent transcript is started from its session's main transcript, so a session that started after the Clear holds no subagent work from before it. This is the same test as for `session-total` rows.
+- So after a Clear nothing is written unless each of its rows records a time at or after the watermark. The one exception is the count of unmatched subagents, which is written only for a session that started at or after the watermark. Nothing is kept that the earlier rules dropped.
 - This changes two passages:
-  - "After a Clear every event before the watermark is dropped when slices are built; an event without a time on the watermark's day is dropped" ("The Clear", amendment of #562). The watermark now applies per unit, and a timeless unit is dropped in more cases.
-  - "Slices (Claude and Copilot): rebuilt only from the events at or after the watermark. If the events of a slice cannot be separated by time, no slice is written for a day that straddles the watermark" ("What may be written after a Clear, per kind", amendment of #544). A slice is now rebuilt from the units kept under this rule. A unit that cannot be shown to come after the watermark is dropped, so no slice holds anything from before it.
-- For Copilot CLI every event is its own unit.
+  - "After a Clear every event before the watermark is dropped when slices are built; an event without a time on the watermark's day is dropped" ("The Clear", amendment of #562). The watermark now applies per unit, and a unit with a row that records no time is dropped on every day.
+  - "Slices (Claude and Copilot): rebuilt only from the events at or after the watermark. If the events of a slice cannot be separated by time, no slice is written for a day that straddles the watermark" ("What may be written after a Clear, per kind", amendment of #544). A slice is now rebuilt from the units kept under this rule, so no slice holds anything from before the watermark.
 - The rules for `session-total` rows and name rows in that passage are unchanged.
 
 ### What the store is told, and what it keeps
@@ -487,7 +486,7 @@ A slice holds the counts of one transcript file, and a slice of a file that is n
 
 ### When a session is held
 
-A held session gets nothing written, and its stored rows are kept as they are. A session is held:
+A held session gets nothing written, and its stored rows are kept as they are. A session is held in these cases. A held session has one reason: the first case that applies, in this order:
 1. **Held for good:** when the index keeps a file of the session that the read did not list, for example a pruned transcript file. This is the owner's decision of 2026-12-20. It applies the fallback of the text above ("leave previously stored values intact") to pruning within a session.
 2. **Held until a complete read:** when the read is incomplete and would do any of these:
    - drop a stored slice;
@@ -507,7 +506,7 @@ So:
 - "A transcript that is read incompletely, or pruned, keeps the last values stored" (Consequences of the amendment of #544) now applies to the whole session of a pruned file.
 - The invariant that the name counts of a slice add up to its invocations holds for slices written while `agent-names` was given.
 
-### Durable writes and the start order
+### Durable writes, pauses and the start order
 
 - Every write of the store does these, in this order:
   1. writes the month index with the old and the new entries;
@@ -522,38 +521,53 @@ So:
   While `agent-names` is not given, the journal has no name part, and a journal without a name part never deletes a name row.
 
   This replaces the protocol of `replace-pending.json` in the amendment of #562, including "a marker in phase `writing` is dropped with the stale slices kept", "A crash during this protocol causes at worst a double count until the next complete read" and the Consequences bullet "a crash causes at most a temporary double count".
+- The store is paused, and writes and deletes nothing, while any of these holds:
+  - `salt.json` is missing or unreadable while `usage-history` is given, at any time other than the grant that creates it (the salt passage of the amendment of #562);
+  - a month file exists and the month index is missing or cannot be read;
+  - a journal is present and cannot be read.
+
+  For the last two, the Settings card says, in a neutral line, that the history cannot be updated because one of its files cannot be read and that nothing was deleted. No trend figures are shown. The storage summary, the export, Clear and withdraw stay available. This is the owner's decision of 2026-12-20.
+- Recovery is two steps: a present journal is completed from its after-images, with its name parts applied only while `agent-names` is given; then every index entry that has no row in the month files is removed, because it is not a stored slice. Recovery runs inside the store lock, and only while `usage-history` is given and the store is not paused.
 - At start, inside the store lock, before anything else is read or written:
   1. the consent state is read;
   2. a recorded withdrawal of `usage-history` is finished, which deletes the journal with the folder; a journal is never completed after a withdrawal;
   3. a pending Clear is finished, which deletes the journal;
-  4. only while `usage-history` is given, a present journal is completed from its after-images. Its name parts are applied only while `agent-names` is given;
-  5. only while `usage-history` is given and writing is not paused (below), an index entry that has no row in the month files is removed: it is not a stored slice. In every other state it is kept.
+  4. and 5. recovery, under its conditions above.
 
-  Nothing else is deleted at start.
+  Nothing else is deleted at start. In every other state the journal and the index entries are kept.
+- When the store becomes writable later (`usage-history` is given, or a pause ends), recovery runs before its first write.
 - A present journal blocks every write until it is completed.
-- Readers of the store lay a present journal over the month files in memory, so no state shows a partial write.
+- Readers of the store lay a present journal that can be read over the month files in memory, so no state shows a partial write, also during a pause.
 - The journal is part of the delete sets:
   - a withdrawal of `agent-names` removes its name parts;
   - a Clear and a withdrawal of `usage-history` delete it.
-- While any month file exists and the month index is missing or cannot be read, or a journal cannot be read, writing pauses and nothing is deleted, as for a lost salt. The Settings card then says, in a neutral line, that the history cannot be updated because one of its files cannot be read and that nothing was deleted. No trend figures are shown. The storage summary, the export, Clear and withdraw stay available. This is the owner's decision of 2026-12-20.
 
 ### What the user sees about held sessions (the owner's decision of 2026-12-20)
 
-- One count of held sessions, in the storage summary of the Settings card and in the trends response: the sessions whose latest store result since the application started is a hold under case 1 or case 3.
-- A session leaves the count when a later write of it succeeds, or when it is excluded or no longer found.
+- One count of held sessions, in the storage summary of the Settings card and in the trends response.
+- Only the latest store result of a session since the application started decides whether it is in the count:
+  - a hold under case 1 or case 3 puts it in the count;
+  - a write, or a hold under case 2 or case 4, takes it out;
+  - an exclusion of the session, or no longer finding it, takes it out too.
 - The writer's first pass after start reads every session, so the count is complete from the end of that pass. Before that it is absent.
 - It is shown only when it is above zero, and it is kept in memory, never stored.
 - It is neutral text in the sense of "Honest metrics": no per-session list, no error styling, no button.
-- Holds of an active session (case 2), the names hold (case 4) and the paused state are not counted.
+- The paused state is not counted.
 
 ### ADR-0021
 
-This amendment needs no amendment of ADR-0021. Its amendment of #543 already decides that writing happens only while a consent is given, that a decline never deletes, and that withdrawing `agent-names` deletes the names. The journal's roll-forward, its name parts, the removal of index entries at start and the comparisons while names are not given all follow those decisions.
+This amendment needs no amendment of ADR-0021. Its amendment of #543 already decides that writing happens only while a consent is given, that a decline never deletes, and that withdrawing `agent-names` deletes the names. These all follow those decisions:
+- the journal's roll-forward and its name parts;
+- recovery and the pauses;
+- the comparisons while names are not given.
 
 ### Consequences of this amendment
 
 - No message, tool call or tool result is counted twice within one session. A resumed or forked session under a new session id still counts its copied rows again (the amendment of #562).
-- After a Clear, a message that was in progress at the moment of the Clear is dropped as a whole, and so is a unit whose rows record no time and that cannot be placed after the Clear. Nothing from before the Clear is kept.
+- After a Clear, the following are dropped. Nothing from before the Clear is kept.
+  - a message that was in progress at the moment of the Clear, as a whole;
+  - a unit with a row that records no time;
+  - the count of unmatched subagents of a session that started before the Clear.
 - A session that loses a transcript file is no longer updated. Claude Code deletes whole files, and a resumed session gets a new session id, so this is not expected. Partial pruning within a session was not measured. > TODO: confirm with a real pruned folder. Owner: the repository owner. Trigger: a user report of a held count above zero.
-- A session found in more than one project folder is written only when a read reproduces or exceeds what is stored (case 3). Until then its figures stay as stored and it is in the held count.
-- `docs/metrics.md` states the held count and the known limit in the first release (#555).
+- A session found in more than one project folder is written only when a complete read reproduces or exceeds what is stored (case 3). Until then its figures stay as stored and it is in the held count.
+- `docs/metrics.md` states the held count, the known limit and what a Clear drops in the first release (#555).

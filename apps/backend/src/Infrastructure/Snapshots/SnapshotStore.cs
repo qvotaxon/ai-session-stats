@@ -19,7 +19,9 @@ namespace SessionInsights.Infrastructure.Snapshots;
 /// The store of ADR-0008 under <c>DataRoot\snapshots\</c>: month files <c>YYYY-MM.jsonl</c>, name files <c>names\YYYY-MM.jsonl</c>,
 /// the month index <c>index.json</c>, <c>salt.json</c>, <c>cleared.json</c> and <c>replace-pending.json</c>; beside the folder
 /// <c>snapshots.lock</c>. Every write is temp, flush and replace, and every <c>.tmp</c> lives inside the folder it belongs to, so a
-/// Clear or a withdrawal deletes it with the rest. Nothing is created without consent, and the constructor touches no file.
+/// Clear or a withdrawal deletes it with the rest. A write creates nothing without consent, and the constructor touches no file. A Clear on an existing folder may
+/// write <c>cleared.json</c> and take the lock, because ADR-0008 does not make the Clear depend on consent; on a root without the
+/// folder it creates nothing.
 /// </summary>
 /// <remarks>
 /// Write order inside one upsert: the index first with the new entries added (an entry without a row is harmless, a row without an

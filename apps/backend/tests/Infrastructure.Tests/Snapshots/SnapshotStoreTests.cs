@@ -796,6 +796,57 @@ public sealed class SnapshotStoreTests
         fx.Stored("2026-12").Single().ReadKind.ShouldBe(ReadKind.Complete);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Clear_FirstDataDeleteFails_BatchBuiltBeforeClearStillRefused(bool ruleWorks)
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+        var beforeClear = fx.Slice("b", Day(12, 20));
+        fx.Fake.Succeeds = ruleWorks;
+        fx.NewStore();
+        fx.Hooked!.BeforeDelete = path =>
+        {
+            if (!path.EndsWith(".tmp", StringComparison.Ordinal))
+            {
+                throw new IOException("The process was killed at the first delete.");
+            }
+        };
+
+        await Should.ThrowAsync<IOException>(() => fx.Store.ClearAsync(Built, CancellationToken.None));
+
+        // The watermark was durable before the first delete.
+        fx.Hooked.BeforeDelete = null;
+        fx.Fake.Succeeds = true;
+        fx.NewStore();
+        (await fx.UpsertAsync([beforeClear], [], Built.AddMinutes(-1))).ShouldBe(SnapshotStoreResult.BatchBuiltBeforeClear);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Clear_MoveToClearedJsonFails_RowAndIndexStillThere(bool ruleWorks)
+    {
+        await ReadyAsync();
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)));
+        fx.Fake.Succeeds = ruleWorks;
+        fx.NewStore();
+        fx.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination == fx.Fs.Path.Combine(fx.Folder, "cleared.json"))
+            {
+                throw new IOException("The process was killed while the watermark was written.");
+            }
+        };
+
+        await Should.ThrowAsync<IOException>(() => fx.Store.ClearAsync(Built, CancellationToken.None));
+
+        // Nothing is deleted before the watermark is durable.
+        fx.Stored("2026-12").Count.ShouldBe(1);
+        fx.Fs.File.Exists(fx.Fs.Path.Combine(fx.Folder, "index.json")).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Store_BatchBuiltBeforeClear_NotWrittenAfterClear()
     {

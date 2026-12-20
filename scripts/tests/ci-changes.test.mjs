@@ -67,6 +67,7 @@ const decideRows = [
   ['the metric definitions are read by the frontend tests', ['docs/metrics.md'], ['frontend']],
   ['the release manifest is read by the frontend and by readme-facts', ['.release-please-manifest.json'], ['frontend', 'automation']],
   ['a PowerShell script', ['scripts/update.ps1'], ['scripts']],
+  ['the status line publish script of a source install is a PowerShell script', ['scripts/publish-statusline-exe.ps1'], ['scripts']],
   ['the release pin test reads its data file', ['scripts/tests/fixtures/release-pin.json'], ['scripts']],
   ['a PowerShell test', ['scripts/tests/tray-poll.tests.ps1'], ['scripts']],
   ['a Node script', ['scripts/issue-planning.mjs'], ['automation']],

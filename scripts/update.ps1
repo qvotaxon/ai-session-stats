@@ -28,12 +28,23 @@ if (-not $SkipFrontend) {
 
 $trayInstalled = [bool](Get-ScheduledTask -TaskName 'SessionInsightsTray' -ErrorAction SilentlyContinue)
 
-# Uninstall first: the running server locks the published DLLs.
-Write-Host '==> Uninstall task' -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot 'uninstall-task.ps1') -InstallPath $InstallPath -KeepClaudeProtection
+# The status line executable is published before anything is uninstalled, like the frontend build: a failure here leaves the
+# running install untouched. install-task.ps1 stamps this file into the server and copies it into the app folder.
+$statusLineTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('si-statusline-' + [guid]::NewGuid().ToString('N'))
+try {
+    Write-Host '==> Publish status line executable' -ForegroundColor Cyan
+    $statusLineExe = & (Join-Path $PSScriptRoot 'publish-statusline-exe.ps1') -Output $statusLineTemp
 
-Write-Host '==> Install task' -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot 'install-task.ps1') -InstallPath $InstallPath
+    # Uninstall first: the running server locks the published DLLs.
+    Write-Host '==> Uninstall task' -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot 'uninstall-task.ps1') -InstallPath $InstallPath -KeepClaudeProtection
+
+    Write-Host '==> Install task' -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot 'install-task.ps1') -InstallPath $InstallPath -StatusLineExe $statusLineExe
+}
+finally {
+    Remove-Item -LiteralPath $statusLineTemp -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 if ($Tray -or $trayInstalled) {
     Write-Host '==> Install tray icon' -ForegroundColor Cyan

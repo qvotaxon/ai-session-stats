@@ -9,7 +9,10 @@ param(
     [string] $InstallPath = (Join-Path $env:LOCALAPPDATA 'SessionInsights\app'),
     [switch] $SkipFrontend,
     [switch] $PublishedApp,
-    [switch] $SkipUpdaterCopy
+    [switch] $SkipUpdaterCopy,
+    # A source install only: an already published SessionInsights.StatusLine.exe (update.ps1 publishes it before it uninstalls).
+    # Without it this script publishes the executable itself, before it touches the install folder.
+    [string] $StatusLineExe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,9 +69,25 @@ if ($PublishedApp) {
 
 }
 else {
-    Write-Host "Publishing to $InstallPath ..."
-    dotnet publish $project --configuration Release --output $InstallPath --no-self-contained
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+    # The hook executable comes first: its publish is the step most likely to fail on a machine without the packs or a lock
+    # file match, and it changes nothing in $InstallPath. Its path is stamped into the server below (ADR-0028).
+    $statusLineTemp = $null
+    try {
+        if (-not $StatusLineExe) {
+            $statusLineTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('si-statusline-' + [guid]::NewGuid().ToString('N'))
+            Write-Host 'Publishing the status line executable ...'
+            $StatusLineExe = & (Join-Path $PSScriptRoot 'publish-statusline-exe.ps1') -Output $statusLineTemp
+        }
+        if (-not (Test-Path -LiteralPath $StatusLineExe -PathType Leaf)) { throw "The status line executable was not found at $StatusLineExe." }
+
+        Write-Host "Publishing to $InstallPath ..."
+        dotnet publish $project --configuration Release --output $InstallPath --no-self-contained "-p:StatusLineExePath=$StatusLineExe"
+        if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+        Copy-Item -LiteralPath $StatusLineExe -Destination (Join-Path $InstallPath 'SessionInsights.StatusLine.exe') -Force
+    }
+    finally {
+        if ($statusLineTemp) { Remove-Item -LiteralPath $statusLineTemp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     Set-SourceInstallMarker $InstallPath
 
     if (-not $SkipFrontend) {

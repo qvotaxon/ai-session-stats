@@ -105,11 +105,24 @@ jobs:
           else
             [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           fi
+          # The status line hook executable (ADR-0028): one trimmed, self-contained file, published first and to its own
+          # folder so its .pdb stays out of the package. The server is published with that file's path, which stamps its
+          # SHA-256 (a Release publish without it fails), and the same file is copied into release/app below.
+          dotnet publish apps/statusline/src/SessionInsights.StatusLine.csproj \
+            --configuration Release \
+            --runtime win-x64 \
+            --self-contained true \
+            --output "$RUNNER_TEMP/statusline" \
+            -p:Version="$version" \
+            -p:PackageVersion=1.0.0 \
+            -p:IncludeSourceRevisionInInformationalVersion=false
+          test -s "$RUNNER_TEMP/statusline/SessionInsights.StatusLine.exe"
           dotnet publish apps/backend/src/Web/SessionInsights.Web.csproj \
             --configuration Release \
             --runtime win-x64 \
             --self-contained true \
             --output release/app \
+            -p:StatusLineExePath="$RUNNER_TEMP/statusline/SessionInsights.StatusLine.exe" \
             -p:Version="$version" \
             -p:PackageVersion=1.0.0 \
             -p:IncludeSourceRevisionInInformationalVersion=false
@@ -124,6 +137,7 @@ jobs:
             -p:PackageVersion=1.0.0 \
             -p:IncludeSourceRevisionInInformationalVersion=false
           cp "$RUNNER_TEMP/launcher/SessionInsights.Open.exe" release/app/SessionInsights.Open.exe
+          cp "$RUNNER_TEMP/statusline/SessionInsights.StatusLine.exe" release/app/SessionInsights.StatusLine.exe
           mkdir -p release/app/wwwroot
           cp -R apps/frontend/dist/. release/app/wwwroot/
           cp scripts/tray.ps1 release/app/tray.ps1
@@ -141,6 +155,13 @@ jobs:
         run: |
           test -s "$RUNNER_TEMP/app-exe/SessionInsights.exe"
           cp "$RUNNER_TEMP/app-exe/SessionInsights.exe" release/app/SessionInsights.exe
+      - name: Verify the stamped status line hash is the hash of the executable in the archive
+        run: |
+          # The hash of the bytes that will be zipped, not of a rebuild. The stamp is an AssemblyMetadata attribute: its key,
+          # one length byte and its value, in the published server assembly.
+          expected="$(sha256sum release/app/SessionInsights.StatusLine.exe | cut -d' ' -f1 | tr 'a-f' 'A-F')"
+          [[ "$expected" =~ ^[0-9A-F]{64}$ ]]
+          LC_ALL=C grep -a -q -E "StatusLineExeSha256.?${expected}" release/app/SessionInsights.Web.dll
       - name: Fetch the pinned verifier tools
         run: |
           # The updater verifies each download with this gh. The pin (version and SHA-256) is the one

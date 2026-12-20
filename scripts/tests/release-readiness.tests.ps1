@@ -449,7 +449,95 @@ try {
     Remove-Item -LiteralPath $markerFolder -Recurse -Force -ErrorAction SilentlyContinue
 }
 Assert ($installTaskText -match '(?s)if \(\$PublishedApp\) \{\s*Remove-SourceInstallMarker \$InstallPath') 'The published-app path (Setup, updater) does not remove the source-install marker.'
-Assert ($installTaskText -match '(?s)\}\s*else \{\s*Write-Host "Publishing to.*dotnet publish.*Set-SourceInstallMarker \$InstallPath') 'The source publish does not write the marker after dotnet publish.'
+Assert ($installTaskText -match '(?s)\}\s*else \{.*Write-Host "Publishing to.*dotnet publish.*Set-SourceInstallMarker \$InstallPath') 'The source publish does not write the marker after dotnet publish.'
+
+# The status line executable in a source install (#537, ADR-0028, owner decision Q7). install-task.ps1 runs for real here, with
+# `dotnet`, the scheduled-task cmdlets and Get-Service shadowed by functions (a function wins over a cmdlet and an executable,
+# and a script called with & sees the caller's functions), so nothing is published, registered or removed. update.ps1 is
+# pinned by text only: a real run would call the real uninstall-task.ps1, which must never run from a test.
+# The stubs run in the scope of whichever script calls them, so the state they share is global, not $script:.
+$sourceTest = Join-Path ([System.IO.Path]::GetTempPath()) ('si-source-' + [guid]::NewGuid().ToString('N'))
+$global:dotnetCalls = New-Object System.Collections.Generic.List[string]
+$global:statusLineFails = $false
+$global:webSawExe = $null
+$global:registered = 0
+function dotnet {
+    $line = $args -join ' '
+    $global:dotnetCalls.Add($line)
+    $global:LASTEXITCODE = 0
+    $out = $args[[Array]::IndexOf($args, '--output') + 1]
+    if ($line -match 'SessionInsights\.StatusLine\.csproj') {
+        if ($global:statusLineFails) { $global:LASTEXITCODE = 1; return }
+        New-Item -ItemType Directory -Force -Path $out | Out-Null
+        Set-Content -LiteralPath (Join-Path $out 'SessionInsights.StatusLine.exe') -Value 'statusline-bytes' -NoNewline
+    }
+    elseif ($line -match 'SessionInsights\.Web\.csproj') {
+        $given = @($args | Where-Object { "$_" -like '-p:StatusLineExePath=*' })
+        $global:webSawExe = $given.Count -eq 1 -and (Test-Path -LiteralPath ("$($given[0])" -replace '^-p:StatusLineExePath=', '') -PathType Leaf)
+        New-Item -ItemType Directory -Force -Path $out | Out-Null
+        Set-Content -LiteralPath (Join-Path $out 'SessionInsights.Web.exe') -Value 'server' -NoNewline
+    }
+}
+function Get-ScheduledTask { $null }
+function Get-Service { $null }
+function New-ScheduledTaskAction { $null }
+function New-ScheduledTaskTrigger { $null }
+function New-ScheduledTaskPrincipal { $null }
+function New-ScheduledTaskSettingsSet { $null }
+function Register-ScheduledTask { $global:registered++ }
+function Start-ScheduledTask { }
+try {
+    $installTask = Join-Path $root 'scripts/install-task.ps1'
+    $before = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'si-statusline-*' -ErrorAction SilentlyContinue).Count
+
+    # 1. A source install publishes the executable first, stamps that file into the server and puts the same bytes in the app folder.
+    $app = Join-Path $sourceTest 'ok'
+    & $installTask -InstallPath $app -SkipFrontend -SkipUpdaterCopy | Out-Null
+    $order = @($global:dotnetCalls | ForEach-Object { if ($_ -match 'StatusLine\.csproj') { 'statusline' } elseif ($_ -match 'Web\.csproj') { 'web' } })
+    Assert (($order -join ',') -eq 'statusline,web') "A source install did not publish the status line executable before the server: $($order -join ',')."
+    Assert ($global:dotnetCalls[0] -match '--runtime win-x64' -and $global:dotnetCalls[0] -match '--self-contained false' -and $global:dotnetCalls[0] -match '-p:PublishTrimmed=false') 'The source install does not publish the executable framework-dependent and untrimmed (owner decision Q7).'
+    Assert ($global:webSawExe -eq $true) 'The server was published without -p:StatusLineExePath naming an existing file.'
+    Assert ((Get-Content -LiteralPath (Join-Path $app 'SessionInsights.StatusLine.exe') -Raw) -eq 'statusline-bytes') 'The status line executable was not copied into the app folder.'
+    Assert ($global:registered -eq 1) 'A successful source install did not register the task.'
+    Assert (@(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Directory -Filter 'si-statusline-*' -ErrorAction SilentlyContinue).Count -eq $before) 'The temporary status line publish folder was not removed.'
+
+    # 2. A failed executable publish stops the install before the app folder is touched and before the task is registered.
+    $global:dotnetCalls.Clear(); $global:statusLineFails = $true; $global:registered = 0
+    $app = Join-Path $sourceTest 'failed'
+    $threw = $false
+    try { & $installTask -InstallPath $app -SkipFrontend -SkipUpdaterCopy | Out-Null } catch { $threw = $true }
+    Assert $threw 'A failed status line executable publish did not stop the source install.'
+    Assert (-not ($global:dotnetCalls | Where-Object { $_ -match 'Web\.csproj' })) 'The server was published after the status line executable failed to publish.'
+    Assert ((-not (Test-Path -LiteralPath $app)) -and $global:registered -eq 0) 'A failed status line executable publish touched the app folder or registered the task.'
+    $global:statusLineFails = $false
+
+    # 3. update.ps1 hands install-task.ps1 a file it published, so nothing is published twice; a missing file stops the install.
+    $global:dotnetCalls.Clear(); $global:registered = 0
+    $given = Join-Path $sourceTest 'given.exe'
+    New-Item -ItemType Directory -Force -Path $sourceTest | Out-Null
+    Set-Content -LiteralPath $given -Value 'given-bytes' -NoNewline
+    $app = Join-Path $sourceTest 'given'
+    & $installTask -InstallPath $app -SkipFrontend -SkipUpdaterCopy -StatusLineExe $given | Out-Null
+    Assert (-not ($global:dotnetCalls | Where-Object { $_ -match 'StatusLine\.csproj' })) 'install-task.ps1 published the executable again although it was given one.'
+    Assert ((Get-Content -LiteralPath (Join-Path $app 'SessionInsights.StatusLine.exe') -Raw) -eq 'given-bytes') 'The given status line executable was not the file copied into the app folder.'
+    $threw = $false
+    try { & $installTask -InstallPath (Join-Path $sourceTest 'missing') -SkipFrontend -SkipUpdaterCopy -StatusLineExe (Join-Path $sourceTest 'nope.exe') | Out-Null } catch { $threw = $true }
+    Assert $threw 'A given status line executable that does not exist did not stop the source install.'
+}
+finally {
+    foreach ($stub in 'dotnet', 'Get-ScheduledTask', 'Get-Service', 'New-ScheduledTaskAction', 'New-ScheduledTaskTrigger', 'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Register-ScheduledTask', 'Start-ScheduledTask') {
+        Remove-Item -LiteralPath "function:$stub" -ErrorAction SilentlyContinue
+    }
+    Remove-Variable -Name dotnetCalls, statusLineFails, webSawExe, registered -Scope Global -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $sourceTest -Recurse -Force -ErrorAction SilentlyContinue
+}
+$updateText = Get-Content (Join-Path $root 'scripts/update.ps1') -Raw
+$publishAt = $updateText.IndexOf('publish-statusline-exe.ps1')
+$uninstallAt = $updateText.IndexOf('uninstall-task.ps1')
+Assert ($publishAt -gt 0 -and $uninstallAt -gt 0 -and $publishAt -lt $uninstallAt) 'update.ps1 does not publish the status line executable before it uninstalls the task: a failed publish would leave no installation.'
+Assert ($updateText -match 'install-task\.ps1''\) -InstallPath \$InstallPath -StatusLineExe \$statusLineExe') 'update.ps1 does not hand the published executable to install-task.ps1.'
+$publishScript = Get-Content (Join-Path $root 'scripts/publish-statusline-exe.ps1') -Raw
+Assert ($publishScript -match '--self-contained false "-p:PublishTrimmed=false" --output') 'publish-statusline-exe.ps1 is not the framework-dependent, untrimmed command the owner approved (Q7).'
 $uninstallText = Get-Content (Join-Path $root 'scripts/uninstall-task.ps1') -Raw
 Assert ($uninstallText -match 'source-install\.marker') 'The uninstall script does not remove the source-install marker.'
 $iss = Get-Content (Join-Path $root 'scripts/installer/SessionInsights.iss') -Raw

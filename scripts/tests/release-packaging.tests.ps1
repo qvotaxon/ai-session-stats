@@ -58,7 +58,29 @@ Assert-That ($buildApp -notmatch 'attest|sbom|zip ') 'build-app must not attest,
 Assert-That ($workflow -match '(?ms)^  build:\r?\n    needs: build-app\s*$') 'The build job does not need build-app.'
 Assert-That ($workflow -match '(?m)^[ \t]*cp "\$RUNNER_TEMP/app-exe/SessionInsights\.exe" release/app/SessionInsights\.exe[ \t]*\r?$') 'The release workflow does not copy the Windows-built SessionInsights.exe into release/app/.'
 Assert-That ($workflow.IndexOf('release/app/SessionInsights.exe') -lt $workflow.IndexOf('zip -qr ../SessionInsights-win-x64.zip') -and $workflow.IndexOf('release/app/SessionInsights.exe') -lt $workflow.IndexOf('cp -R release/app sbom-source/app')) 'The exe is copied into release/app after the zip and the SBOM staging: it would be missing from both.'
-$knownActions = 'actions/checkout', 'actions/setup-node', 'pnpm/action-setup', 'actions/setup-dotnet', 'anchore/sbom-action', 'actions/upload-artifact', 'actions/download-artifact', 'actions/attest-build-provenance', 'actions/attest-sbom'
+# --- SessionInsights.StatusLine.exe: published first, stamped into the server, copied into the archive, verified (#537, ADR-0028) ---
+# One trimmed, self-contained win-x64 publish into its own folder (its .pdb stays out of the package). The server is published
+# with that file's path, which stamps its SHA-256 (a Release publish without it fails), and the SAME file is copied into
+# release/app before the zip and the SBOM staging. A step then compares the stamp in the shipped server with the hash of the
+# shipped file. The attestation is on the zip (attest-archive), so it covers all of this. The literals that release-pin reads stay.
+$statusLinePublish = [regex]::Match($workflow, 'dotnet publish apps/statusline/src/SessionInsights\.StatusLine\.csproj(?:[^\r\n]*\\\r?\n)+[^\r\n]*').Value
+Assert-That ($statusLinePublish.Length -gt 0) 'The release workflow does not publish apps/statusline/src/SessionInsights.StatusLine.csproj.'
+Assert-That ($statusLinePublish -match '--runtime win-x64' -and $statusLinePublish -match '--self-contained true') 'The status line executable publish is not a self-contained win-x64 publish.'
+Assert-That ($statusLinePublish -match '--output "\$RUNNER_TEMP/statusline"') 'The status line executable publish must write to its own folder, not release/app (its .pdb would end up in the package).'
+$webPublish = [regex]::Match($workflow, 'dotnet publish apps/backend/src/Web/SessionInsights\.Web\.csproj(?:[^\r\n]*\\\r?\n)+[^\r\n]*').Value
+Assert-That ($webPublish -match '--output release/app') 'The server publish no longer writes to release/app (the release pin reads this).'
+Assert-That ($webPublish -match '-p:StatusLineExePath="\$RUNNER_TEMP/statusline/SessionInsights\.StatusLine\.exe"') 'The server publish does not pass the published status line executable as -p:StatusLineExePath, so its hash would not be stamped.'
+Assert-That ($workflow.IndexOf('dotnet publish apps/statusline/src') -lt $workflow.IndexOf('dotnet publish apps/backend/src/Web')) 'The status line executable must be published before the server, whose publish stamps its hash.'
+Assert-That ($workflow -match '(?m)^[ \t]*cp "\$RUNNER_TEMP/statusline/SessionInsights\.StatusLine\.exe" release/app/SessionInsights\.StatusLine\.exe[ \t]*\r?$') 'The release workflow does not copy the stamped SessionInsights.StatusLine.exe into release/app/.'
+$statusLineCopyAt = $workflow.IndexOf('release/app/SessionInsights.StatusLine.exe')
+Assert-That ($statusLineCopyAt -gt 0 -and $statusLineCopyAt -lt $workflow.IndexOf('zip -qr ../SessionInsights-win-x64.zip') -and $statusLineCopyAt -lt $workflow.IndexOf('cp -R release/app sbom-source/app')) 'The status line executable is copied into release/app after the zip and the SBOM staging: it would be missing from both.'
+$verify = [regex]::Match($workflow, '(?ms)^      - name: Verify the stamped status line hash.*?(?=^      - name: )').Value
+Assert-That ($verify.Length -gt 0) 'The release workflow has no step that verifies the stamped status line hash.'
+Assert-That ($verify -match 'sha256sum release/app/SessionInsights\.StatusLine\.exe' -and $verify -match 'grep -a -q -E "StatusLineExeSha256\.\?\$\{expected\}" release/app/SessionInsights\.Web\.dll') 'The verify step does not compare the hash of the shipped release/app executable with the stamp in the shipped server assembly.'
+Assert-That ($workflow.IndexOf('Verify the stamped status line hash') -gt $statusLineCopyAt -and $workflow.IndexOf('Verify the stamped status line hash') -lt $workflow.IndexOf('zip -qr ../SessionInsights-win-x64.zip')) 'The verify step must run after the executable is in release/app and before the zip.'
+$statusLineProject = Get-Content -LiteralPath (Join-Path $root 'apps/statusline/src/SessionInsights.StatusLine.csproj') -Raw
+Assert-That ($statusLineProject -notmatch 'PackageReference') 'SessionInsights.StatusLine.csproj has a PackageReference: the bill of materials scan cannot see what a single-file executable embeds.'
+$knownActions ='actions/checkout', 'actions/setup-node', 'pnpm/action-setup', 'actions/setup-dotnet', 'anchore/sbom-action', 'actions/upload-artifact', 'actions/download-artifact', 'actions/attest-build-provenance', 'actions/attest-sbom'
 $newActions = @([regex]::Matches($workflow, 'uses: ([^@\s]+)@') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin $knownActions })
 Assert-That ($newActions.Count -eq 0) "The release workflow uses an Action that was not there before: $($newActions -join ', ')."
 $appProject = Get-Content -LiteralPath (Join-Path $root 'apps/app/src/SessionInsights.App.csproj') -Raw
@@ -72,7 +94,7 @@ Assert-That ($appProject -match '<OutputType>WinExe</OutputType>' -and $appProje
 Assert-That ($appProject -notmatch 'PackageReference') 'SessionInsights.App.csproj has a PackageReference: the bill of materials scan cannot see what a single-file executable embeds. Add an SPDX check first.'
 $desktopProject = Get-Content -LiteralPath (Join-Path $root 'apps/desktop/src/SessionInsights.Desktop.csproj') -Raw
 Assert-That ($desktopProject -notmatch 'PackageReference') 'SessionInsights.Desktop.csproj has a PackageReference that SessionInsights.exe would embed.'
-foreach ($lockFolder in 'apps/app/src', 'apps/desktop/src') {
+foreach ($lockFolder in 'apps/app/src', 'apps/desktop/src', 'apps/statusline/src') {
     $lock = Get-Content -LiteralPath (Join-Path $root "$lockFolder/packages.lock.json") -Raw | ConvertFrom-Json
     foreach ($target in $lock.dependencies.PSObject.Properties) {
         $packages = @($target.Value.PSObject.Properties | Where-Object { $_.Value.type -ne 'Project' -and $_.Name -ne 'Microsoft.NET.ILLink.Tasks' })
@@ -96,6 +118,7 @@ if ($guards.Count -eq 1) {
     Assert-That ($condition -notmatch 'open-session-insights') 'The updater completeness check still requires open-session-insights.ps1: the launcher executable replaced it.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'SessionInsights\.Open\.exe'\)\)") 'The updater completeness check does not require SessionInsights.Open.exe in the new app folder.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'SessionInsights\.exe'\)\)") 'The updater completeness check does not require SessionInsights.exe in the new app folder.'
+    Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'SessionInsights\.StatusLine\.exe'\)\)") 'The updater completeness check does not require SessionInsights.StatusLine.exe in the new app folder.'
     Assert-That ($condition -match "-not \(Test-Path \(Join-Path \`$newAppPath 'update-release\.ps1'\)\)") 'The updater completeness check no longer lists update-release.ps1 (the pattern used here is out of date).'
 }
 

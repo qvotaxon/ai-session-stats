@@ -10,7 +10,7 @@ public static class LinkRule
     public const string Prefix = "session-insights:open?page=";
     public const int MaxLength = 100;
 
-    // The same text as the -cmatch in scripts/tray.ps1 and scripts/start-session-insights.ps1 (a test compares them).
+    // The same text as the -cmatch in scripts/tray.ps1 (a test compares them).
     // Names are case-sensitive; the id is a GUID in canonical D form, hex in either case.
     public const string PagePattern =
         @"^(sessions|settings|changelog|session/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\z";

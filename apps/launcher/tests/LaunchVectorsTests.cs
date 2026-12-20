@@ -7,7 +7,7 @@ using Xunit;
 
 namespace SessionInsights.Open.Tests;
 
-// The rows of the shared vectors file, run through the C# rules, and the parity checks against the PowerShell launcher scripts.
+// The rows of the shared vectors file, run through the C# rules, and the parity checks against the tray script.
 public sealed class LaunchVectorsTests
 {
     public static IEnumerable<object[]> AcceptedLinks => LauncherVectors.Accepted.Select(link => new object[] { link });
@@ -116,12 +116,12 @@ public sealed class LaunchVectorsTests
 
     // Parity with the PowerShell launchers until they move to .NET: the grammar text and the link prefix are the same in
     // both languages, and every route the shared file lists is one the tray's own function produces.
-    [Theory]
-    [InlineData("tray.ps1")]
-    [InlineData("start-session-insights.ps1")]
-    public void The_page_grammar_text_is_the_same_in_the_launcher_script(string script)
+    [Fact]
+    public void The_page_grammar_text_is_the_same_in_the_tray_script()
     {
-        var text = File.ReadAllText(Path.Combine(LinkRuleTests.RepositoryRoot(), "scripts", script));
+        // The Start Menu launcher is SessionInsights.exe now and shares LinkRule itself (issue 531), so only the tray script
+        // keeps a second copy of the grammar.
+        var text = File.ReadAllText(Path.Combine(LinkRuleTests.RepositoryRoot(), "scripts", "tray.ps1"));
 
         text.ShouldContain($"$Page -cmatch '{LinkRule.PagePattern}'");
     }

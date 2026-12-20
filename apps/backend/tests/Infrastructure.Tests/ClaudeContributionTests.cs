@@ -39,7 +39,7 @@ public sealed class ClaudeContributionTests
         $$$"""{"type":"assistant",{{{At(ts)}}}{{{extra}}}"message":{"id":"{{{id}}}","model":"{{{model}}}","usage":{"input_tokens":{{{input}}},"output_tokens":{{{output}}},"cache_read_input_tokens":{{{cacheRead}}}{{{Details(thinking)}}}},"content":[{{{tools}}}]}}""";
 
     // A row's own Claude Code version field, written with single quotes to keep the literal short.
-    private static string Ver(string version) => $"'version':'{version}',".Replace("'", """);
+    private static string Ver(string version) => $"'version':'{version}',".Replace("'", ((char)34).ToString());
 
     private static string Details(int? thinking) => thinking is null ? "" : $",\"output_tokens_details\":{{\"thinking_tokens\":{thinking}}}";
 

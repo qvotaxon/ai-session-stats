@@ -35,6 +35,16 @@ public sealed record ContributionRecord
 
     public string? Model { get; init; }
 
+    /// <summary>
+    /// Null on a slice. On a <c>session-total:&lt;kind&gt;</c> row, that kind (<see cref="SessionTotalKinds"/>), the same text
+    /// that went into the <c>contributionId</c>. Without it a premium-requests or nano-AIU total looks like a modelless slice
+    /// and a per-model total like a model slice, and a reader of the store could add a total to the slices of its session.
+    /// </summary>
+    public string? SessionTotalKind { get; init; }
+
+    /// <summary>A session total is never added to the values of the slices of the same session (ADR-0008, "Session totals").</summary>
+    public bool IsSessionTotal => SessionTotalKind is not null;
+
     public long? InputTokens { get; init; }
 
     public long? OutputTokens { get; init; }

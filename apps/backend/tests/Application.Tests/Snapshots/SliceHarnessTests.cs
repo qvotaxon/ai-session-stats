@@ -52,6 +52,18 @@ public sealed class SliceHarnessTests
     }
 
     [Fact]
+    public void HarnessFields_EvidenceNone_VersionNull()
+    {
+        // ADR-0008 record schema: `none` always carries null, even when every event has the same attributed version.
+        var harness = new SliceHarness();
+        harness.Add("1.0.0", HarnessEvidenceLevel.None);
+        harness.Add("1.0.0", HarnessEvidenceLevel.None);
+
+        harness.Evidence.ShouldBe(HarnessEvidenceLevel.None);
+        harness.Version.ShouldBeNull();
+    }
+
+    [Fact]
     public void HarnessFields_NoEvents_VersionNullEvidenceNone()
     {
         var harness = new SliceHarness();

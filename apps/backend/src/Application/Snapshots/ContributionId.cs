@@ -24,15 +24,20 @@ public static class ContributionId
 {
     public const string MainFileKey = "main";
 
+    /// <summary>The version of the derivation; a change of the text that is hashed is a new version.</summary>
+    private const string IdVersion = "v1";
+
+    private const string SessionTotalPrefix = "session-total:";
+
     /// <summary>The file key of a transcript: <c>main</c> for the main one, else the SHA-256 of its name relative to the session folder.</summary>
     public static string FileKey(string? relativeFileName) =>
         relativeFileName is null ? MainFileKey : Hash(relativeFileName);
 
     public static string ForSlice(string source, string sessionId, string fileKey, DateOnly day, string? model) =>
-        Hash(string.Join('|', "v1", source, sessionId, fileKey, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), model ?? string.Empty));
+        Hash(string.Join('|', IdVersion, source, sessionId, fileKey, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), model ?? string.Empty));
 
     public static string ForSessionTotal(string source, string sessionId, string kind) =>
-        Hash(string.Join('|', "v1", source, sessionId, $"session-total:{kind}"));
+        Hash(string.Join('|', IdVersion, source, sessionId, SessionTotalPrefix + kind));
 
     private static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

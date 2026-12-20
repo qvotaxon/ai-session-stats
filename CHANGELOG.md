@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.11.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.10.0...v1.11.0) (2026-12-19)
+
+
+### Features
+
+* explain Harness version usage with info dialogs ([#525](https://github.com/qvotaxon/ai-session-stats/pull/525)) ([7573d2a](https://github.com/qvotaxon/ai-session-stats/commit/7573d2a1958c299b61430df55e728cbe663d9d40))
+* show Windows toast notifications from the tray ([#427](https://github.com/qvotaxon/ai-session-stats/pull/427)) ([3b5c638](https://github.com/qvotaxon/ai-session-stats/commit/3b5c6387e3433684637d10b4e768e675aec22fbf))
+* split Copilot permission denials by who decided ([#498](https://github.com/qvotaxon/ai-session-stats/pull/498)) ([18f76d2](https://github.com/qvotaxon/ai-session-stats/commit/18f76d2e497719189d9145fe641c865011eefc44))
+
+
+### Bug Fixes
+
+* correct the Harness page text on what resets version attribution ([#522](https://github.com/qvotaxon/ai-session-stats/pull/522)) ([8c34c7f](https://github.com/qvotaxon/ai-session-stats/commit/8c34c7f3fdb72cdb665d48a29ab2dfbd6e552c51))
+* count one harness activation per session start ([#519](https://github.com/qvotaxon/ai-session-stats/pull/519)) ([5d79004](https://github.com/qvotaxon/ai-session-stats/commit/5d7900484f56e0328d4abb9ac541cc39d6df4ad7))
+* sort Harness version rows by semantic version, newest first ([#529](https://github.com/qvotaxon/ai-session-stats/pull/529)) ([481f160](https://github.com/qvotaxon/ai-session-stats/commit/481f160ffe35b24a8f8e676ac2891d40da93c551))
+
+
+### Dependencies
+
+* Bump the nuget-minor-patch group with 1 update ([#465](https://github.com/qvotaxon/ai-session-stats/pull/465)) ([1bc7564](https://github.com/qvotaxon/ai-session-stats/commit/1bc756467ea0f8d8c91d1434d74da44fffba4440))
+
 ## [1.10.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.9.0...v1.10.0) (2026-12-17)
 
 

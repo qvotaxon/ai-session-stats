@@ -7,8 +7,8 @@ using Xunit;
 
 namespace SessionInsights.Open.Tests;
 
-// The real listener table on Windows, with sockets bound to loopback only. No socket binds the any address, which would
-// raise a firewall prompt on a developer machine; the synthetic table tests cover that row.
+// The real listener table on Windows, with sockets bound to loopback. The tests that bind the any address would raise a
+// firewall prompt on a developer machine, so they run only where CI=true; the synthetic table tests cover those rows too.
 public sealed class ListenerRealSocketTests
 {
     private static IReadOnlyList<uint> ProcessIdsListeningOn(int port)
@@ -91,5 +91,82 @@ public sealed class ListenerRealSocketTests
 
         new ListenerReader(Native.GetTcpTable, Native.TryGetImagePath, Native.OwnImagePath).Read((ushort)port)
             .ShouldBe(ListenerState.None);
+    }
+
+    private static ListenerState ReadBothTables(int port) =>
+        new ListenerReader(Native.GetTcpTable, Native.GetTcp6Table, Native.TryGetImagePath, Native.OwnImagePath).Read((ushort)port);
+
+    // Binding the any address raises a firewall prompt on a developer machine, so those tests run only where CI=true.
+    private static void SkipUnlessCi() =>
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("CI") == "true", "Binds the any address: runs only where CI=true.");
+
+    [Fact]
+    public void A_listener_on_the_ipv6_loopback_reads_as_other()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        Assert.SkipUnless(Socket.OSSupportsIPv6, "No IPv6 on this machine.");
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        listener.Start();
+
+        ReadBothTables(((IPEndPoint)listener.LocalEndpoint).Port).ShouldBe(ListenerState.Other);
+    }
+
+    [Fact]
+    public void The_reader_the_click_path_uses_reads_a_listener_on_the_ipv6_loopback_as_other()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        Assert.SkipUnless(Socket.OSSupportsIPv6, "No IPv6 on this machine.");
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        listener.Start();
+
+        ClickHost.CreateReader().Read((ushort)((IPEndPoint)listener.LocalEndpoint).Port).ShouldBe(ListenerState.Other);
+    }
+
+    [Fact]
+    public void A_listener_on_the_ipv6_loopback_next_to_one_on_127_0_0_1_reads_as_other()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        Assert.SkipUnless(Socket.OSSupportsIPv6, "No IPv6 on this machine.");
+        using var v4 = new TcpListener(IPAddress.Loopback, 0);
+        v4.Start();
+        var port = ((IPEndPoint)v4.LocalEndpoint).Port;
+        using var v6 = new TcpListener(IPAddress.IPv6Loopback, port);
+        v6.Start();
+
+        ReadBothTables(port).ShouldBe(ListenerState.Other);
+    }
+
+    [Fact]
+    public void A_listener_on_the_ipv4_any_address_reads_as_other()
+    {
+        SkipUnlessCi();
+        using var listener = new TcpListener(IPAddress.Any, 0);
+        listener.Start();
+
+        ReadBothTables(((IPEndPoint)listener.LocalEndpoint).Port).ShouldBe(ListenerState.Other);
+    }
+
+    [Fact]
+    public void An_ipv6_only_listener_on_the_any_address_reads_as_other()
+    {
+        SkipUnlessCi();
+        Assert.SkipUnless(Socket.OSSupportsIPv6, "No IPv6 on this machine.");
+        using var listener = new TcpListener(IPAddress.IPv6Any, 0);
+        listener.Server.DualMode = false;
+        listener.Start();
+
+        ReadBothTables(((IPEndPoint)listener.LocalEndpoint).Port).ShouldBe(ListenerState.Other);
+    }
+
+    [Fact]
+    public void A_dual_mode_listener_on_the_any_address_reads_as_other()
+    {
+        SkipUnlessCi();
+        Assert.SkipUnless(Socket.OSSupportsIPv6, "No IPv6 on this machine.");
+        using var listener = new TcpListener(IPAddress.IPv6Any, 0);
+        listener.Server.DualMode = true;
+        listener.Start();
+
+        ReadBothTables(((IPEndPoint)listener.LocalEndpoint).Port).ShouldBe(ListenerState.Other);
     }
 }

@@ -872,7 +872,7 @@ try {
     $visibilityAssigns = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$script:testNotification.Visible' })
     $visibilityFromRule = @($visibilityAssigns | Where-Object { $_.Right.Extent.Text -cmatch 'Get-TestItemVisibility -Version \$result\.CurrentVersion -SourceInstall \(Test-SourceInstallMarker -AppFolder \$PSScriptRoot\)' })
     Assert-That ($visibilityAssigns.Count -eq 1 -and $visibilityFromRule.Count -eq 1) 'the test item visibility is set once, from the rule, when the version and install state are read'
-    Assert-That (@(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Open-Dashboard' }).Count -eq 3) 'Open-Dashboard is still called exactly three times'
+    Assert-That (@(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Open-Dashboard' }).Count -eq 4) 'Open-Dashboard is called exactly four times (the three clicks and the pending open)'
 
     # --- Part 13: the tick ---
     $tickCalls = @(Find-Nodes $trayAst { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -ceq 'add_Tick' -and $n.Expression.Extent.Text -ceq '$pollTimer' })

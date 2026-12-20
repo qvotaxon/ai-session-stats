@@ -14,6 +14,14 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $startingPageUri = ([System.Uri](Join-Path $PSScriptRoot 'wwwroot\starting.html')).AbsoluteUri
 # The last probe result; the open actions use it to choose between the dashboard and the startup page.
 $script:serverUp = $false
+# A click that finds the server down arms one pending open: {Path, Deadline}. It ends after this many seconds, which is
+# earlier than the startup page gives up.
+$script:pendingOpen = $null
+$script:pendingOpenSeconds = 180
+# While another program listens on the port next to the installed server, notifications and update notices pause. The tray
+# says so once per appearance, checking at most every 5 minutes after a probe that answered.
+$script:foreignCheckDue = [DateTime]::MinValue
+$script:foreignNoticeShown = $false
 
 # Reads the token from the user's token file; $null when it is missing or not a token.
 function Read-ApiToken {
@@ -28,13 +36,15 @@ function Read-ApiToken {
     return $null
 }
 
-# True only when every process listening on 127.0.0.1:<Port> is the installed server executable.
-# Anything else (no listener, another path, a path that cannot be read, a failed lookup) is false.
+# True only when every listener on <Port>, on any address and in either address family, is the installed server
+# executable on 127.0.0.1. Anything else (no listener, a listener on another address, another path, a path that cannot
+# be read, a failed lookup) is false.
 function Test-InstalledServerListening([int] $Port, [string] $ServerExe) {
     try {
-        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+        $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
         if ($listeners.Count -eq 0) { return $false }
         foreach ($listener in $listeners) {
+            if ($listener.LocalAddress -cne '127.0.0.1') { return $false }
             $path = (Get-Process -Id $listener.OwningProcess -ErrorAction Stop).Path
             if (-not $path -or $path -ine $ServerExe) { return $false }
         }
@@ -57,11 +67,11 @@ function ConvertTo-DashboardRoute([string] $Page) {
     return $null
 }
 
-# None when nothing listens on 127.0.0.1:<Port>, Installed when only the installed server does, Other otherwise.
-# Every failed lookup is Other, never Installed.
+# None when nothing listens on <Port> at any address, Installed when only the installed server does (on 127.0.0.1), Other
+# otherwise. Every failed lookup is Other, never Installed.
 function Get-ListenerState([int] $Port, [string] $ServerExe) {
     try {
-        $listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction Stop)
+        $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Stop)
     } catch {
         if ($_.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) { return 'None' }
         return 'Other'
@@ -73,13 +83,15 @@ function Get-ListenerState([int] $Port, [string] $ServerExe) {
 
 # The address to open: the dashboard with the token when the installed server is up and listening; the token-free startup
 # page when nothing listens or the server is not up. While another process listens on the port it opens nothing: it
-# throws SessionInsights.AnotherListener.
-function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page) {
+# throws SessionInsights.AnotherListener. With -NoStartupPage it raises SessionInsights.NotReady (its error id
+# starts with that name) where it would return the startup page, so a caller that is already waiting never opens a second one.
+function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $StartingPageUri, [string] $Page, [switch] $NoStartupPage) {
     $suffix = if ($Path -eq 'changelog') { 'changelog' } else { '' }
     # A -Page decides the route alone: a page outside the shared grammar gives the dashboard root.
     if ($Page) { $suffix = [string] (ConvertTo-DashboardRoute -Page $Page) }
     if (-not $ServerUp -or -not (Test-InstalledServerListening -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe'))) {
         if ((Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) -ceq 'Other') { throw 'SessionInsights.AnotherListener' }
+        if ($NoStartupPage) { Write-Error -Message 'The server is not ready.' -ErrorId 'SessionInsights.NotReady' -ErrorAction Stop }
         $fallback = "$StartingPageUri#port=$Port"
         if ($suffix -ceq 'changelog') { $fallback += '&path=changelog' }
         return $fallback
@@ -90,17 +102,58 @@ function Get-LaunchUrl([int] $Port, [string] $Path, [bool] $ServerUp, [string] $
     return $url
 }
 
+# What the tray does with the listener state after an answered probe: show (another program is listening and the notice is
+# not shown yet), reset (the port is clean again, so the next appearance shows it again) or none.
+function Get-ForeignListenerNotice([string] $State, [bool] $Shown) {
+    if ($State -ceq 'Other' -and -not $Shown) { return 'show' }
+    if ($State -ceq 'Installed' -or $State -ceq 'None') { return 'reset' }
+    return 'none'
+}
+
+# What the tick does with a pending open: none (nothing pending), wait (the server has not answered), try (it answered:
+# open now) or expire (the deadline passed, also when the server answers).
+# Another program on the port pauses notifications and update notices: say so once per appearance, checked at most every 5 minutes.
+function Update-ForeignListenerNotice([DateTime] $Now) {
+    if ($Now -lt $script:foreignCheckDue) { return }
+    $script:foreignCheckDue = $Now.AddMinutes(5)
+    $foreignNotice = Get-ForeignListenerNotice -State (Get-ListenerState -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) -Shown $script:foreignNoticeShown
+    if ($foreignNotice -ceq 'show') {
+        $script:foreignNoticeShown = $true
+        $notify.ShowBalloonTip(5000, 'Session Insights', "Notifications and update notices paused. Another program is using port $Port, or Session Insights cannot check which program it is. They resume when this clears.", [System.Windows.Forms.ToolTipIcon]::Warning)
+    } elseif ($foreignNotice -ceq 'reset') {
+        $script:foreignNoticeShown = $false
+    }
+}
+
+function Get-PendingOpenStep([DateTime] $Now, [DateTime] $Deadline, [bool] $Up, [bool] $HasPending) {
+    if (-not $HasPending) { return 'none' }
+    if ($Now -ge $Deadline) { return 'expire' }
+    if ($Up) { return 'try' }
+    return 'wait'
+}
+
 # Opens the dashboard (or its changelog). The address goes from Get-LaunchUrl's return value straight into the process
-# API, never through a command parameter.
-function Open-Dashboard([string] $Path) {
+# API, never through a command parameter. A click while the server is down opens the startup page and arms a pending
+# open; the tick then calls this with -Pending once the server answers, and that call never opens a startup page.
+function Open-Dashboard([string] $Path, [switch] $Pending) {
+    $wasUp = $script:serverUp
     try {
         $psi = [System.Diagnostics.ProcessStartInfo]::new()
-        $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri
+        $psi.FileName = Get-LaunchUrl -Port $Port -Path $Path -ServerUp $script:serverUp -StartingPageUri $startingPageUri -NoStartupPage:$Pending
         $psi.UseShellExecute = $true
         [void][System.Diagnostics.Process]::Start($psi)
+        $script:pendingOpen = $null
+        if (-not $Pending -and -not $wasUp) {
+            $script:pendingOpen = @{ Path = $Path; Deadline = (Get-Date).AddSeconds($script:pendingOpenSeconds) }
+            $timer.Interval = 2000
+        }
     } catch {
         if ($_.FullyQualifiedErrorId -ceq 'SessionInsights.AnotherListener') {
+            $script:pendingOpen = $null
             $notify.ShowBalloonTip(5000, 'Session Insights', "Dashboard not opened. Another program is using port $Port, or Session Insights cannot check which program it is. Close that program and try again.", [System.Windows.Forms.ToolTipIcon]::Warning)
+        } elseif ($_.FullyQualifiedErrorId -clike 'SessionInsights.NotReady,*') {
+            # The server answered but nothing listens yet: keep waiting.
+            $script:pendingOpen = $script:pendingOpen
         } else {
             throw
         }
@@ -826,6 +879,14 @@ $pollTimer.add_Tick({
             $notify.Icon = if ($up) { $upIcon } else { $downIcon }
             $notify.Text = if ($up) { 'Session Insights: running' } else { 'Session Insights: not running' }
         }
+        # A pending open: after $script:serverUp is set from this probe, so the open sees the answer that triggered it.
+        $pendingDeadline = if ($script:pendingOpen) { $script:pendingOpen.Deadline } else { [DateTime]::MinValue }
+        $pendingStep = Get-PendingOpenStep -Now (Get-Date) -Deadline $pendingDeadline -Up $up -HasPending ([bool] $script:pendingOpen)
+        if ($pendingStep -ceq 'try') { Open-Dashboard -Path $script:pendingOpen.Path -Pending }
+        elseif ($pendingStep -ceq 'expire') { $script:pendingOpen = $null }
+        # A pending open polls fast; the 15 s interval comes back only after the Restart grace window.
+        if ($script:pendingOpen) { $timer.Interval = 2000 } elseif ($up -and (Get-Date) -ge $script:graceUntil) { $timer.Interval = 15000 }
+        if ($up) { Update-ForeignListenerNotice -Now (Get-Date) }
         # A healthy probe starts the notification poll (it skips itself while one is running).
         if ($up) { [void] (Start-NotificationPoll -Port $Port -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')) }
         # The status file for the dashboard: written when the state changed and again before the server stops trusting it.

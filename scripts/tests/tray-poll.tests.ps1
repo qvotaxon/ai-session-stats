@@ -114,13 +114,14 @@ function Get-RequestParts([string] $Raw) {
 # Runs one poll through New-PollPowerShell against a fresh stand-in server. $Reply is the byte array the server sends;
 # 'hang' keeps the connection open without answering, 'close' closes it without a word, $null sends nothing.
 # $Listen false leaves the port with no listener. Returns what the server saw and what the runspace returned.
-function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $Listen = $true, [int] $LimitSeconds = 20, $SecondListener = $null) {
+function Invoke-PollCase($Reply, [string] $ServerExe = $script:ownExe, [bool] $Listen = $true, [int] $LimitSeconds = 20, $SecondListener = $null, [switch] $V6Decoy) {
     $server = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
     $server.Start()
     $port = $server.LocalEndpoint.Port
     $v6 = $null
+    # $V6Decoy also binds the IPv6 loopback with the poll's port. The strict listener rule reads that as another listener.
     if ($Listen) {
-        try { $v6 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Loopback, $port); $v6.Start() } catch { $v6 = $null }
+        if ($V6Decoy) { try { $v6 = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Loopback, $port); $v6.Start() } catch { $v6 = $null } }
     } else {
         $server.Stop()
     }
@@ -241,8 +242,26 @@ try {
 
     # --- The poll never leaves the loopback address ---
     Assert-That ($case.Remotes.Count -eq 1 -and $case.Remotes[0] -ceq '127.0.0.1>127.0.0.1') 'the request came from 127.0.0.1 to 127.0.0.1'
-    Assert-That ($case.V6Listening -and -not $case.V6Seen) 'a stand-in on the IPv6 loopback with the same port saw no connection, so the poll does not resolve a name'
     Assert-That (-not $case.Stray) 'no second connection reached the stand-in server'
+
+    # --- The poll does not resolve a name (B1) ---
+    # A stand-in on the IPv6 loopback with the same port. The real listener check reads that as another listener, so here
+    # it is stubbed to Installed: the question is only where the request goes. The real rule is tested further down.
+    function Get-ListenerState([int] $Port, [string] $ServerExe) { return 'Installed' }
+    $script:pollSessionState = $null
+    $case = Invoke-PollCase (New-HttpReply '200 OK' $mixed) -V6Decoy
+    $outcome = if ($case.Output.Count -eq 1) { $case.Output[0] } else { $null }
+    Assert-That ($case.Finished -and $case.Errors -eq 0 -and $case.Requests.Count -eq 1 -and $outcome -is [pscustomobject] -and $outcome.Enabled -eq $true -and @($outcome.Incidents).Count -eq 2) 'with a stand-in on the IPv6 loopback the poll still gets its answer, one request'
+    if ($case.Requests.Count -eq 1) {
+        Assert-That ((Get-RequestParts $case.Requests[0]).TokenValues.Count -eq 1 -and (Get-RequestParts $case.Requests[0]).TokenValues[0] -ceq $token) 'with a stand-in on the IPv6 loopback the request carries the token in one header'
+    }
+    Assert-That ($case.Remotes.Count -eq 1 -and $case.Remotes[0] -ceq '127.0.0.1>127.0.0.1') 'with a stand-in on the IPv6 loopback the request still came from 127.0.0.1 to 127.0.0.1'
+    Assert-That ($case.V6Listening -and -not $case.V6Seen) 'a stand-in on the IPv6 loopback with the same port saw no connection, so the poll does not resolve a name'
+    Assert-That (-not $case.Stray) 'with a stand-in on the IPv6 loopback no second connection reached the stand-in server'
+    # Put the real listener check back, so no later case runs under the stub.
+    . $script:importRealFunctions
+    $script:pollSessionState = $null
+    Assert-That ((Get-Command Get-ListenerState -CommandType Function).Definition.Contains('Get-NetTCPConnection')) 'test setup: the real Get-ListenerState is back after the IPv6 loopback case'
 
     # --- enabled false is a known answer, not an unknown one ---
     $case = Invoke-PollCase (New-HttpReply '200 OK' '{"enabled":false,"incidents":[]}')
@@ -403,6 +422,13 @@ try {
     Assert-That ((Test-Unknown $case) -and $env:PollTestTokenReads -ceq '0') 'no listener: zero token reads (stub Read-ApiToken in the runspace)'
     $case = Invoke-PollCase (New-HttpReply '200 OK' $mixed)
     Assert-That ($env:PollTestTokenReads -ceq '1' -and $case.Requests.Count -eq 1) 'an installed listener: one token read and one request (stub Read-ApiToken in the runspace)'
+
+    # The real rule: a listener on the IPv6 loopback next to the stand-in server is another listener, so the poll is unknown,
+    # nothing reaches either stand-in and the token is not read.
+    $env:PollTestTokenReads = '0'
+    $case = Invoke-PollCase (New-HttpReply '200 OK' $mixed) -V6Decoy
+    Assert-That ((Test-Unknown $case) -and $case.Requests.Count -eq 0 -and -not $case.Stray -and $case.V6Listening -and -not $case.V6Seen) 'a listener on the IPv6 loopback next to the server: the poll is unknown and nothing reaches either stand-in'
+    Assert-That ($env:PollTestTokenReads -ceq '0') 'a listener on the IPv6 loopback next to the server: the token is not read'
 
     # The runspace stops on an error, so a missing function ends the poll as unknown before anything is sent. The session
     # state comes from the real New-PollPowerShell; the Get-ListenerState entry is then removed from that state object.

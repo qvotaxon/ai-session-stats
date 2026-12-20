@@ -29,6 +29,7 @@ const RULES = {
     'apps/launcher/',
     'apps/desktop/',
     'apps/app/',
+    'apps/statusline/',
     'SessionInsights.slnx',
     'Directory.Build.props',
     'Directory.Packages.props',
@@ -80,6 +81,10 @@ const RULES = {
     'apps/desktop/src/SessionInsights.Desktop.csproj',
     'apps/desktop/src/packages.lock.json',
     'apps/app/src/packages.lock.json',
+    // The status line executable (issue 537): the release packaging test reads its project file, and the bill-of-materials
+    // guard its lock file, from step 3b.
+    'apps/statusline/src/SessionInsights.StatusLine.csproj',
+    'apps/statusline/src/packages.lock.json',
   ],
   automation: [
     'scripts/**/*.mjs',

@@ -8,6 +8,7 @@
     <Project Path="apps/backend/src/Web/SessionInsights.Web.csproj" />
     <Project Path="apps/desktop/src/SessionInsights.Desktop.csproj" />
     <Project Path="apps/launcher/src/SessionInsights.Open.csproj" />
+    <Project Path="apps/statusline/src/SessionInsights.StatusLine.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="apps/app/tests/SessionInsights.App.Tests.csproj" />
@@ -16,5 +17,6 @@
     <Project Path="apps/backend/tests/Web.Tests/SessionInsights.Web.Tests.csproj" />
     <Project Path="apps/desktop/tests/SessionInsights.Desktop.Tests.csproj" />
     <Project Path="apps/launcher/tests/SessionInsights.Open.Tests.csproj" />
+    <Project Path="apps/statusline/tests/SessionInsights.StatusLine.Tests.csproj" />
   </Folder>
 </Solution>

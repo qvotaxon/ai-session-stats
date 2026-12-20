@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SessionInsights.StatusLine.exe, the Claude Code status line hook (#537, ADR-0028). A console executable that
+       prints nothing: it reads the hook's JSON on stdin and writes the two rate limits to claude-allowance.json. The
+       release build publishes it self-contained, as one trimmed file, on the Linux packaging job (see package-release.yml).
+       It references nothing else (no Desktop library, no package), so it starts fast and its file stays small. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Single-file and trimmed make the SDK add the build machine's runtime identifier to RuntimeIdentifiers, which no
+         lock file written on Windows carries (NU1004 in a locked-mode restore on Linux). The identifiers stay the ones
+         Directory.Build.props sets (win-x64); the release publish names the win-x64 runtime itself. -->
+    <UseDefaultPublishRuntimeIdentifier>false</UseDefaultPublishRuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SessionInsights.StatusLine.Tests" />
+  </ItemGroup>
+</Project>

@@ -64,11 +64,17 @@ internal sealed class ClaudeSessionReader(
         return [.. byId.Values];
     }
 
-    public Session? Parse(SessionFileGroup group, DateTimeOffset now)
+    public Session? Parse(SessionFileGroup group, DateTimeOffset now) =>
+        ParseWithContributions(group, now, ParseOptions.Default)?.Session;
+
+    public ParseResult? ParseWithContributions(SessionFileGroup group, DateTimeOffset now, ParseOptions options)
     {
         try
         {
-            return ParseCore(group, now);
+            // Extraction of the rows is #547; until then a requested list is empty, never filled with a guess.
+            return ParseCore(group, now) is { } session
+                ? new ParseResult(session, options.Contributions ? [] : null, options.Names ? [] : null)
+                : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

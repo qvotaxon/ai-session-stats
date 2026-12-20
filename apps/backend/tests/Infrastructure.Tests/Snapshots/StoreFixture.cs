@@ -46,6 +46,14 @@ internal sealed class HookedFile(MockFileSystem fileSystem) : MockFile(fileSyste
 
     public Action<string>? BeforeDelete { get; set; }
 
+    public Action<string>? BeforeReadAllText { get; set; }
+
+    public override string ReadAllText(string path)
+    {
+        BeforeReadAllText?.Invoke(path);
+        return base.ReadAllText(path);
+    }
+
     public override void Delete(string path)
     {
         BeforeDelete?.Invoke(path);

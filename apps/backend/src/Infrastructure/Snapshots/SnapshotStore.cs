@@ -218,11 +218,22 @@ internal sealed class SnapshotStore : ISnapshotStore
                     fs.Directory.Delete(NamesFolder, recursive: true);
                 }
 
-                // The name parts of a present journal go too, so a roll-forward can never bring a name row back. A journal that cannot be
-                // read is left as it is: nothing is deleted from it.
-                if (ReadFile<JournalFile>(JournalPath, out var journal) == FileState.Ok && journal!.Names is not null)
+                // The name parts of a present journal go too, so a roll-forward can never bring a name row back. ReadFile has already
+                // tried a failed read a second time, so a transient failure is read and stripped like any other journal. A journal that
+                // is still unreadable may hold name parts that cannot be separated from the rest, so it is deleted whole (the owner's
+                // decision of 2026-12-20, privacy): the loss is the metric after-images of a write in flight, which a later pass
+                // derives again from the session files while they exist. A failed delete throws, so the withdrawal never reports done
+                // while a name part is left.
+                switch (ReadFile<JournalFile>(JournalPath, out var journal))
                 {
-                    WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
+                    case FileState.Ok when journal!.Names is not null:
+                        WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
+                        break;
+                    case FileState.Unreadable:
+                        fs.File.Delete(JournalPath);
+                        break;
+                    default:
+                        break;
                 }
 
                 return true;
@@ -981,13 +992,22 @@ internal sealed class SnapshotStore : ISnapshotStore
             return FileState.Missing;
         }
 
-        try
+        // A read that fails with an IOException is tried once more, so a transient failure (a scanner holding the file) is not taken for
+        // a file that cannot be read; text that does not parse is not retried.
+        for (var attempt = 1; ; attempt++)
         {
-            return SnapshotJson.TryRead(fs.File.ReadAllText(path), out value) ? FileState.Ok : FileState.Unreadable;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return FileState.Unreadable;
+            try
+            {
+                return SnapshotJson.TryRead(fs.File.ReadAllText(path), out value) ? FileState.Ok : FileState.Unreadable;
+            }
+            catch (IOException) when (attempt == 1)
+            {
+                logger.LogDebug("A store file could not be read; trying once more");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return FileState.Unreadable;
+            }
         }
     }
 

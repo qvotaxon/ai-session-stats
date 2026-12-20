@@ -798,6 +798,82 @@ public sealed class SnapshotStoreSessionTests
         read.Names.ShouldBeEmpty();
     }
 
+    /// <summary>A write with a name part, stopped after its journal: the journal holds a metric part and a name part.</summary>
+    private async Task<ContributionRecord> CrashWithNamePartAsync()
+    {
+        var slice = fx.Slice("a", Day(12, 20));
+        fx.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination.EndsWith(".jsonl", StringComparison.Ordinal))
+            {
+                throw new IOException("The process was killed before a month file was written.");
+            }
+        };
+        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync([slice], [Skill(slice, 4)]));
+        fx.Hooked.BeforeMove = null;
+        return slice;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteNames_JournalStillUnreadable_JournalDeletedNoNameRowReadable(bool ioFailure)
+    {
+        await ReadyAsync(names: true);
+        var stored = fx.Slice("b", Day(12, 19), session: "s2");
+        await fx.UpsertAsync([stored], [Skill(stored, 2)]);
+        await CrashWithNamePartAsync();
+        var path = fx.JournalPath;
+        if (ioFailure)
+        {
+            fx.Hooked!.BeforeReadAllText = p =>
+            {
+                if (p == path)
+                {
+                    throw new IOException("The journal is locked by another process.");
+                }
+            };
+        }
+        else
+        {
+            fx.Fs.File.WriteAllText(path, "not json");
+        }
+
+        fx.Gate.Given.Remove(ConsentKinds.AgentNames);
+        await fx.Store.DeleteNamesAsync(Ct);
+        fx.Hooked!.BeforeReadAllText = null;
+
+        fx.Fs.File.Exists(path).ShouldBeFalse();
+        fx.Fs.Directory.Exists(fx.NamesFolder).ShouldBeFalse();
+        var read = await fx.Store.ReadAsync(Ct);
+        read.Names.ShouldBeEmpty();
+        read.Rows.Select(r => r.SessionId).ShouldBe(["s2"]);
+    }
+
+    [Fact]
+    public async Task DeleteNames_TransientReadFailureClearsOnRetry_OnlyNamePartsStripped()
+    {
+        await ReadyAsync(names: true);
+        var slice = await CrashWithNamePartAsync();
+        var failures = 0;
+        fx.Hooked!.BeforeReadAllText = p =>
+        {
+            if (p == fx.JournalPath && failures++ == 0)
+            {
+                throw new IOException("The journal is locked by another process for a moment.");
+            }
+        };
+
+        fx.Gate.Given.Remove(ConsentKinds.AgentNames);
+        await fx.Store.DeleteNamesAsync(Ct);
+        fx.Hooked.BeforeReadAllText = null;
+
+        var journal = fx.Fs.File.ReadAllText(fx.JournalPath);
+        journal.ShouldNotContain("\"names\"");
+        journal.ShouldContain(slice.ContributionId);
+        (await fx.Store.ReadAsync(Ct)).Rows.Single().ContributionId.ShouldBe(slice.ContributionId);
+    }
+
     [Fact]
     public async Task Upsert_Written_LeavesNoJournalAndNoReplaceMarker()
     {

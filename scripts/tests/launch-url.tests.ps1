@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-  Tests how the launchers (tray.ps1 and start-session-insights.ps1) build the dashboard URL and when they open it.
+  Tests how the tray (tray.ps1) builds the dashboard URL and when it opens it. The Start Menu launcher is
+  SessionInsights.exe (apps/app, tested in C#), and start-session-insights.ps1 only forwards to it.
 .DESCRIPTION
-  Plain script with a local Assert, like the other PowerShell tests here. It parses both launchers (AST), runs the
+  Plain script with a local Assert, like the other PowerShell tests here. It parses the tray (AST), runs the
   URL builder against a temporary data root with made-up tokens, and checks the wiring structurally. Assertion
   messages never carry a URL or a token.
 #>

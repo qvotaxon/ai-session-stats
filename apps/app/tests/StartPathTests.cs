@@ -158,6 +158,29 @@ public sealed class StartPathTests
     }
 
     [Fact]
+    public void A_server_that_answers_after_the_wait_but_is_gone_at_the_second_check_gets_the_startup_page_twice_and_no_token_read()
+    {
+        var world = new World();
+        var answers = 0;
+        world.Healthy = _ =>
+        {
+            var ok = world.Now >= 1_000;
+            if (ok)
+            {
+                answers++;
+            }
+
+            return ok;
+        };
+        world.Listener = _ => answers >= 2 ? ListenerState.None : ListenerState.Installed;
+
+        world.Build().Run().ShouldBe(0);
+
+        world.Opened.ShouldBe([StartupAddress(), StartupAddress()]);
+        world.TokenReads.ShouldBe(0);
+    }
+
+    [Fact]
     public void Another_process_taking_the_port_during_the_wait_ends_it_without_a_probe_or_a_second_page()
     {
         var world = new World();

@@ -72,6 +72,10 @@ const RULES = {
     'apps/launcher/src/SessionInsights.Open.csproj',
     // Read by the release packaging test: how the executable is built and published.
     'apps/app/src/SessionInsights.App.csproj',
+    // ... and the bill-of-materials guard reads what the executable and the shared library depend on.
+    'apps/desktop/src/SessionInsights.Desktop.csproj',
+    'apps/desktop/src/packages.lock.json',
+    'apps/app/src/packages.lock.json',
   ],
   automation: [
     'scripts/**/*.mjs',

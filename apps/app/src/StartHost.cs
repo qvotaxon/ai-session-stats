@@ -21,7 +21,7 @@ internal static class StartHost
         {
             // The shortcut's working directory is the app folder, and a process whose working directory is inside a folder
             // keeps the updater from moving it, for the whole wait.
-            Environment.CurrentDirectory = Path.GetTempPath();
+            LeaveAppFolder();
 
             var ownPath = Environment.ProcessPath;
             var appFolder = string.IsNullOrEmpty(ownPath) ? null : Path.GetDirectoryName(ownPath);
@@ -30,19 +30,7 @@ internal static class StartHost
                 return Verbs.Failed;
             }
 
-            var reader = new ListenerReader(Native.GetTcpTable, Native.GetTcp6Table, Native.TryGetImagePath, Native.OwnImagePath);
-            var lockPath = UpdateLock.PathFor(appFolder);
-            var clock = Stopwatch.StartNew();
-            var seams = new StartSeams(
-                () => UpdateLock.IsHeld(lockPath),
-                StartTask,
-                () => reader.Read(DashboardRoute.Port),
-                IsHealthy,
-                ReadTokenFile,
-                OpenAddress,
-                () => clock.ElapsedMilliseconds,
-                Thread.Sleep);
-            return new StartPath(seams, appFolder).Run();
+            return new StartPath(CreateSeams(appFolder), appFolder).Run();
         }
         catch (Exception)
         {
@@ -50,6 +38,30 @@ internal static class StartHost
             // Application event log.
             return Verbs.Failed;
         }
+    }
+
+    // The working directory moves to the temp folder. The update must stay free to move the app folder.
+    internal static void LeaveAppFolder() => Environment.CurrentDirectory = Path.GetTempPath();
+
+    // The listener reader the start path uses. The tests read real sockets through it.
+    internal static ListenerReader CreateReader() =>
+        new ListenerReader(Native.GetTcpTable, Native.GetTcp6Table, Native.TryGetImagePath, Native.OwnImagePath);
+
+    // The real seams. The update lock is the one the updater holds, found from the app folder.
+    internal static StartSeams CreateSeams(string appFolder)
+    {
+        var reader = CreateReader();
+        var lockPath = UpdateLock.PathFor(appFolder);
+        var clock = Stopwatch.StartNew();
+        return new StartSeams(
+            () => UpdateLock.IsHeld(lockPath),
+            StartTask,
+            () => reader.Read(DashboardRoute.Port),
+            IsHealthy,
+            ReadTokenFile,
+            OpenAddress,
+            () => clock.ElapsedMilliseconds,
+            Thread.Sleep);
     }
 
     // One synchronous request; only a 200 counts. A short timeout keeps the wait loop responsive to the update lock.

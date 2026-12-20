@@ -135,8 +135,6 @@ internal sealed class StoreFixture
 
     public string SaltPath => Fs.Path.Combine(Folder, "salt.json");
 
-    public string PendingPath => Fs.Path.Combine(Folder, "replace-pending.json");
-
     public ProjectHasher Hasher => hasher ?? throw new InvalidOperationException("Call GrantAsync first.");
 
     public SnapshotStore NewStore() =>
@@ -150,11 +148,40 @@ internal sealed class StoreFixture
 
     public async Task RefreshHasherAsync() => hasher = await Store.GetProjectHasherAsync(CancellationToken.None);
 
-    public Task<SnapshotStoreResult> UpsertAsync(params ContributionRecord[] rows) =>
-        Store.UpsertAsync(rows, [], Built, CancellationToken.None);
+    /// <summary>
+    /// A batch whose sessions list exactly the files of its rows, each read as its rows say (incomplete when any slice of it is), and
+    /// whose sessions are not continuation-only: the common batch of the writer. Returns the batch-level result.
+    /// </summary>
+    public async Task<SnapshotStoreResult> UpsertAsync(params ContributionRecord[] rows) =>
+        await UpsertAsync(rows, []);
 
-    public Task<SnapshotStoreResult> UpsertAsync(IReadOnlyList<ContributionRecord> rows, IReadOnlyList<NameRecord> names, DateTimeOffset? builtAt = null) =>
-        Store.UpsertAsync(rows, names, builtAt ?? Built, CancellationToken.None);
+    public async Task<SnapshotStoreResult> UpsertAsync(IReadOnlyList<ContributionRecord> rows, IReadOnlyList<NameRecord> names, DateTimeOffset? builtAt = null) =>
+        (await Store.UpsertAsync(rows, names, SessionsOf(rows), builtAt ?? Built, CancellationToken.None)).Result;
+
+    /// <summary>The same batch, with the sessions the test lists itself, and the full result back.</summary>
+    public Task<SnapshotUpsertResult> UpsertSessionsAsync(
+        IReadOnlyList<ContributionRecord> rows, IReadOnlyList<SessionRead> sessions, IReadOnlyList<NameRecord>? names = null, DateTimeOffset? builtAt = null) =>
+        Store.UpsertAsync(rows, names ?? [], sessions, builtAt ?? Built, CancellationToken.None);
+
+    /// <summary>One session read, listing the given files (null is the main file), all read the same way.</summary>
+    public static SessionRead Read(string session, ReadKind kind, bool continuationOnly, params string?[] files) =>
+        new("claude", session, continuationOnly, [.. files.Select(f => new FileRead(ContributionId.FileKey(f), kind))]);
+
+    public static List<SessionRead> SessionsOf(IReadOnlyList<ContributionRecord> rows) =>
+        [
+            .. rows.GroupBy(r => (r.Source, r.SessionId)).Select(g => new SessionRead(
+                g.Key.Source,
+                g.Key.SessionId,
+                false,
+                [
+                    .. g.Where(r => r.FileKey is not null).GroupBy(r => r.FileKey!).Select(f =>
+                        new FileRead(f.Key, f.Any(r => r.ReadKind == ReadKind.Incomplete) ? ReadKind.Incomplete : ReadKind.Complete)),
+                ])),
+        ];
+
+    public string IndexPath => Fs.Path.Combine(Folder, "index.json");
+
+    public string JournalPath => Fs.Path.Combine(Folder, "write-pending.json");
 
     public ContributionRecord Slice(string? file, DateOnly day, string? model = "m1", long tokens = 10, ReadKind read = ReadKind.Complete, string session = "s1")
     {

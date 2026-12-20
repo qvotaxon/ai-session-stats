@@ -85,7 +85,19 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private string PendingPath => fs.Path.Combine(Folder, PendingFileName);
 
-    public async Task<SnapshotStoreResult> UpsertAsync(
+    public Task<SnapshotStoreResult> RecoverAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+
+    public Task<SnapshotRead> ReadAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
+
+    public async Task<SnapshotUpsertResult> UpsertAsync(
+        IReadOnlyList<ContributionRecord> contributions,
+        IReadOnlyList<NameRecord> names,
+        IReadOnlyList<SessionRead> sessionsRead,
+        DateTimeOffset builtAt,
+        CancellationToken cancellationToken) =>
+        new(await UpsertOldAsync(contributions, names, builtAt, cancellationToken).ConfigureAwait(false), []);
+
+    private async Task<SnapshotStoreResult> UpsertOldAsync(
         IReadOnlyList<ContributionRecord> contributions,
         IReadOnlyList<NameRecord> names,
         DateTimeOffset builtAt,

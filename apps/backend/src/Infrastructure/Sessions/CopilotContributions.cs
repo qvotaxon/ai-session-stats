@@ -159,7 +159,11 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             ];
         }
 
-        return new ParseResult(session, contributions ? rows : null, nameRows);
+        // events.jsonl is the one file that is read for slices; workspace.yaml counts nothing and is not listed.
+        return new ParseResult(session, contributions ? rows : null, nameRows)
+        {
+            FilesRead = [new FileRead(ContributionId.MainFileKey, readKind)],
+        };
     }
 
     private ContributionRecord SliceRow(DateOnly day, string? model, Slice slice, string? cliVersion, ReadKind readKind)

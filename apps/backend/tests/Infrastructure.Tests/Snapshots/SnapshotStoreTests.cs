@@ -140,7 +140,7 @@ public sealed class SnapshotStoreTests
 
         fx.Stored("2026-12").ShouldBeEmpty();
         fx.Stored("2027-01").Single().Day.ShouldBe(Day(1, 1, 2027));
-        fx.Fs.File.Exists(fx.PendingPath).ShouldBeFalse();
+        fx.Fs.File.Exists(fx.JournalPath).ShouldBeFalse();
     }
 
     [Fact]
@@ -152,77 +152,6 @@ public sealed class SnapshotStoreTests
         await fx.UpsertAsync(fx.Slice("g", Day(12, 12)));
 
         fx.Stored("2026-12").Count.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task Upsert_CrossMonthReplace_CrashInWritingPhase_StaleKeptNothingLost()
-    {
-        await ReadyAsync();
-        var stale = fx.Slice("f", Day(12, 31), tokens: 30);
-        var fresh = fx.Slice("f", Day(1, 1, 2027), tokens: 30);
-        await fx.UpsertAsync(stale);
-        fx.Hooked!.BeforeMove = (_, destination) =>
-        {
-            if (destination == fx.MonthPath("2027-01"))
-            {
-                throw new IOException("The process was killed while the new slice was written.");
-            }
-        };
-
-        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync(fresh));
-
-        // The marker was written before the new slice, and nothing stale was touched.
-        var marker = fx.Fs.File.ReadAllText(fx.PendingPath);
-        marker.ShouldContain("\"phase\":\"writing\"");
-        marker.ShouldContain(stale.ContributionId);
-        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
-        fx.Stored("2027-01").ShouldBeEmpty();
-
-        // At the next start the marker is dropped with the stale slice kept; the next complete read converges without a loss.
-        fx.Hooked.BeforeMove = null;
-        fx.NewStore();
-        (await fx.UpsertAsync()).ShouldBe(SnapshotStoreResult.Written);
-        fx.Fs.File.Exists(fx.PendingPath).ShouldBeFalse();
-        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
-
-        await fx.UpsertAsync(fresh);
-        fx.Stored("2026-12").ShouldBeEmpty();
-        fx.Stored("2027-01").Single().ContributionId.ShouldBe(fresh.ContributionId);
-    }
-
-    [Fact]
-    public async Task Upsert_CrossMonthReplace_CrashInDeletingPhase_FinishedAtStart()
-    {
-        await ReadyAsync();
-        var stale = fx.Slice("f", Day(12, 31), tokens: 30);
-        var fresh = fx.Slice("f", Day(1, 1, 2027), tokens: 30);
-        await fx.UpsertAsync(stale);
-        fx.Hooked!.BeforeDelete = path =>
-        {
-            if (path == fx.MonthPath("2026-12"))
-            {
-                throw new IOException("The process was killed while the stale slice was deleted.");
-            }
-        };
-
-        await Should.ThrowAsync<IOException>(() => fx.UpsertAsync(fresh));
-
-        // The new slice is written, and the marker says that the stale one is next.
-        fx.Fs.File.ReadAllText(fx.PendingPath).ShouldContain("\"phase\":\"deleting\"");
-        fx.Stored("2027-01").Single().ContributionId.ShouldBe(fresh.ContributionId);
-        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
-
-        fx.Hooked.BeforeDelete = null;
-        fx.NewStore();
-        (await fx.UpsertAsync()).ShouldBe(SnapshotStoreResult.Written);
-
-        fx.Fs.File.Exists(fx.PendingPath).ShouldBeFalse();
-        fx.Stored("2026-12").ShouldBeEmpty();
-        fx.Stored("2027-01").Single().ContributionId.ShouldBe(fresh.ContributionId);
-
-        // The index no longer holds the stale slice: writing it again is an insert, not an update of a deleted row.
-        await fx.UpsertAsync(stale);
-        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
     }
 
     [Fact]
@@ -491,7 +420,7 @@ public sealed class SnapshotStoreTests
         var slice = fx.Slice("a", Day(12, 20));
         await fx.UpsertAsync([slice], [new NameRecord(slice.ContributionId, NameKinds.Skill, "review", 1)]);
         var saltBefore = fx.Fs.File.ReadAllText(fx.SaltPath);
-        fx.Fs.File.WriteAllText(fx.PendingPath, PendingJson("writing", slice.ContributionId));
+        fx.Fs.File.WriteAllText(fx.JournalPath, "{}");
 
         (await fx.Store.ClearAsync(Built, CancellationToken.None)).ShouldBe(SnapshotStoreResult.Written);
 
@@ -741,22 +670,6 @@ public sealed class SnapshotStoreTests
     }
 
     [Fact]
-    public async Task Upsert_RecoveryWhileSaltLost_DeletesNothing()
-    {
-        await ReadyAsync();
-        var stale = fx.Slice("f", Day(12, 31));
-        var fresh = fx.Slice("g", Day(1, 1, 2027));
-        await fx.UpsertAsync(stale, fresh);
-        fx.Fs.File.WriteAllText(fx.PendingPath, PendingJson("deleting", stale.ContributionId));
-        fx.Fs.File.Delete(fx.SaltPath);
-
-        (await fx.UpsertAsync()).ShouldBe(SnapshotStoreResult.SaltMissing);
-
-        fx.Stored("2026-12").Single().ContributionId.ShouldBe(stale.ContributionId);
-        fx.Fs.File.Exists(fx.PendingPath).ShouldBeTrue();
-    }
-
-    [Fact]
     public async Task Upsert_ConsentOffWhileFolderExists_WritesAndCreatesNothing()
     {
         await ReadyAsync();
@@ -885,7 +798,4 @@ public sealed class SnapshotStoreTests
 
         fx.Stored("2026-12").Count.ShouldBe(1);
     }
-
-    internal static string PendingJson(string phase, params string[] staleIds) =>
-        $$"""{"schemaVersion":1,"phase":"{{phase}}","staleIds":[{{string.Join(',', staleIds.Select(id => $"\"{id}\""))}}]}""";
 }

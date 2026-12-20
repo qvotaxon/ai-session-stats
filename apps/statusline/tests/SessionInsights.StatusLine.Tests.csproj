@@ -13,5 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\src\SessionInsights.StatusLine.csproj" />
+    <!-- Test only: ReaderRoundTripTests read what the exe writes with the server's own reader. -->
+    <ProjectReference Include="..\..\backend\src\Infrastructure\SessionInsights.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

@@ -54,6 +54,15 @@ public sealed class HookHostTests
     }
 
     [Fact]
+    public void Times_are_written_as_the_script_writes_them_with_a_plus_sign_and_not_as_an_escape()
+    {
+        var (_, files) = Hook.Run("{\"rate_limits\":{\"five_hour\":{\"used_percentage\":10,\"resets_at\":1795000000}}}");
+
+        files.Files[Hook.AllowancePath].ShouldBe(
+            "{\"updatedAt\":\"2026-12-20T12:00:00.0000000+00:00\",\"fiveHour\":{\"usedPercentage\":10,\"resetsAt\":\"2026-11-18T11:06:40.0000000+00:00\"},\"sevenDay\":null}");
+    }
+
+    [Fact]
     public void A_failing_file_operation_gives_a_quiet_non_zero_exit()
     {
         var files = new RecordingFiles { FailOn = "CreateDirectory" };

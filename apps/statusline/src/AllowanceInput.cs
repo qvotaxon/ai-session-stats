@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace SessionInsights.StatusLine;
@@ -114,7 +115,8 @@ internal static class AllowanceInput
     private static string Serialise(DateTimeOffset now, Limit? fiveHour, Limit? sevenDay)
     {
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        // The only strings are ISO times, whose plus sign the default encoder would write as +; the script writes it as is.
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             writer.WriteStartObject();
             writer.WriteString("updatedAt", now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));

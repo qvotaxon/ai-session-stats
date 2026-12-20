@@ -202,3 +202,49 @@ Before the pull request of the first release of #69 (the one that lets users giv
 ## Amendment 2026-12-20: the consent record keeps an answer list per kind (#562)
 
 This amendment changes the form of decision 5 of the amendment of 2026-12-19 (#543), "Per consent kind it keeps `givenAt`, `withdrawnAt` and `textVersion`", answers for #69 the open point "Retention of `consents.json`, and whether Delete all in Settings removes it" as far as #69 goes, and records the owner's answers of 2026-12-20 on the two open points of decision 7: "What happens when the salt file itself is lost or unreadable is not decided" (writing pauses, nothing is deleted, and the user can start a new project key, with a labelled break per project) and "Whether a new `usage-history` text version that is granted after a Clear brings back anything from before the Clear is not decided" (it brings back nothing). `consents.json` holds, per consent kind name, an append-only list of answers (`give`, `decline` or `withdraw`, each with its `textVersion` and its time in UTC); for `usage-history` it also holds the Clear time as `clearedAt`. `givenAt`, `withdrawnAt` and `textVersion` are the latest give, the latest withdrawal and the text version of the latest give, so they are kept as decision 5 asks, earlier dates are not overwritten, and a decline is recorded. A kind with no answer is "not asked"; `agent-names` is also "not asked" when it has no answer after the latest withdrawal of `usage-history`. The application writes only the kinds it asks for and keeps the entries of other kinds unchanged. In #69 the application never deletes `consents.json` (the owner's decision of 2026-12-20). The uninstaller removes the default data folder, and with it `consents.json`; a data root that the user configured (decision 9) is not removed by the uninstaller, so `consents.json` stays there until the user deletes it. > TODO: confirm (the configured-root case). Whether a later Delete all removes it is decided with that issue's design. > TODO: confirm. Whether this record is enough to show consent (Art. 7(1) GDPR) stays an open point for the AI-assisted privacy review. > TODO: confirm. Who the controller is stays open as well. > TODO: confirm. Where the amendment of 2026-12-19 and this one differ, this one decides; the older text is not rewritten. The decisions marked as the owner's are choices on scope, not legal conclusions.
+
+## Amendment 2026-12-20: controller position and the owner's decisions on the AI-assisted privacy review (#596)
+
+This amendment records the owner's decisions of 2026-12-20 on the AI-assisted privacy review of the usage history design, which the compliance gate of the amendment of 2026-12-19 (#543) asks for. The review is in `docs/privacy/privacy-review.md` and `docs/privacy/privacy-review-findings.md` (version 2), with an independent second review in `docs/privacy/second-review.md` (#588). **It is an AI-assisted review, not a review by a privacy officer or a lawyer.** The decisions below are the owner's choices on scope, made in a session with an AI assistant. They rest on that review and are not legal conclusions. Nothing here says that consent is a sufficient basis or that the app is compliant. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it.
+
+### Controller position (the open point "Who the controller is")
+
+The owner records this position. It answers the open point "Who the controller is. > TODO: confirm" of the amendment of 2026-12-19 and item 8's "Who the controller is has not been assessed", as far as a position can, without a legal determination:
+
+1. The author of Session Insights receives none of the data, has no access to it and pursues no purpose of its own with it (the app sends no usage history anywhere; ADR-0017). The author does not act as its controller.
+2. For private use, the household exemption (GDPR Art. 2(2)(c)) most likely applies.
+3. For work use, the user can be the controller, or an employer or customer that directs the use (for example by deploying the app, telling staff to use it, collecting exports, or reading the files on a managed machine). The app gives them tools (local storage, export, Clear, withdraw) but takes no role in their processing.
+4. Whether a person who processes only their own personal data outside a household context has GDPR duties towards themselves stays open. > TODO: confirm
+
+So the consent texts and the docs name no controller with contact details. They say that Session Insights sends the data nowhere and that its makers do not receive it, and they point to the user guide for use at work.
+
+### DPIA screening
+
+The review's screening under Art. 35 is recorded: for voluntary individual use a DPIA is not indicated on that screening. An employer that uses the app to monitor staff does its own processing, which likely needs a DPIA under the list of the Autoriteit Persoonsgegevens (category 11, "Controle werknemers"); that duty is the employer's. The user guide says so (#555).
+
+### The owner's decisions on the findings
+
+- **F3, whose sessions the folders hold, and #511.** The four folder options (`ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir`, `CopilotHome`) are limited in code to the running user's own data (#511, option 2). Where a folder flag of #549 is still raised, the consent prompt shows the warning and asks for an unticked confirmation that the folders hold only the user's own sessions, not bundled with "Keep"; a `give` of `usage-history` is refused without it; writing pauses when a flag appears after the grant, until it is confirmed.
+- **F5, the consent record.** Each answer in `consents.json` also records the text variant shown (default folder, configured folder, synchronised folder, flag with confirmation) and the surface (prompt or Settings). This extends the answer list of the amendment of #562.
+- **F6, a declined new text.** After a decline of a new text version, data is kept and trends stay shown, as decision 6 of the amendment of 2026-12-19 and the amendment of #562 already say. The review recommended hiding the trends; the owner did not follow that. It stays a named gap in the GDPR checklist of #555.
+- **F7 and F22, a lost record and a decline.** After a missing or unreadable `consents.json` and a decline in the re-ask, data and names stay until the user clears or withdraws, as decision 5 of the amendment of 2026-12-19 already says. The review recommended offering deletion as an equal choice; the owner did not follow that. It stays a named gap.
+- **F9, a configured data root at uninstall.** The uninstaller also removes the files that Session Insights created in a data root the user configured, never the folder itself or other files in it (#597). This answers "> TODO: confirm (the configured-root case)" of the amendment of #562.
+- **F12, a synchronised data root.** The consent prompt uses a text variant that says the folder is synchronised and that the sync client copies the files to its cloud; Session Insights itself sends nothing. This extends decision 9 of the amendment of 2026-12-19, which had only a warning.
+- **F13, names.** No allowlist and no hashing of names (decision 3 of the amendment of 2026-12-19 stays). The `agent-names` text says that names are stored exactly as written, including the user's own custom agents and skills, and advises against names with personal or customer names, or health, religious or similar terms.
+- **F14, the export.** The export includes the user's own consent answers from `consents.json` and excludes the salt. This specifies decision 8 of the amendment of 2026-12-19.
+- **F20, no network.** A test proves that the store, the writer and the consent layer use no network types. It backs the text claim "your usage history is not sent anywhere" (decision 4 of the amendment of 2026-12-19).
+- **F28, the salt and a Clear.** A Clear keeps the salt, as decision 7 of the amendment of 2026-12-19 says. The docs explain that rows after a Clear can be linked to copies made before it.
+- **Docs (F4, F21, F23).** The README and the user guide say that the app is for the developer's own voluntary use; that on a managed machine administrators and backup tools can usually read the files, and that Clear and withdraw do not reach backups; and they contain no wording that the app is compliant or lawful.
+
+### What stays open
+
+- Whether consent is sufficient as the basis for these metrics and for the other kinds of decision 11 of the amendment of 2026-12-19. > TODO: confirm
+- Whether the answer list is enough to show consent (Art. 7(1) GDPR), including for data kept while no record can be shown. > TODO: confirm
+- One withdrawal reaching another kind (the open point of the amendment of 2026-12-19). > TODO: confirm
+- The review of the final consent texts of `usage-history` and `agent-names` (finding F1). The compliance gate of the amendment of 2026-12-19 still requires it before the first-release pull request of #69 (#555) merges. Owner: the repository owner. Trigger: #549 has written the texts.
+
+### Consequences of the amendment
+
+- The texts, the README and the user guide can be written against a recorded position. Owner: whoever implements #549 and #555. Trigger: those pull requests.
+- F6 and F7/F22 are accepted gaps, listed in the GDPR checklist of the #555 pull request with this amendment as the decision. Owner: the repository owner. Trigger: a later change of mind, or a review by a privacy officer or lawyer.
+- The position rests on an AI-assisted review. If a privacy officer or lawyer reviews the design later, their outcome replaces this position by a new amendment. Owner: the repository owner. Trigger: such a review.

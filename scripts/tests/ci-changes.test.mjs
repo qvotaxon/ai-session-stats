@@ -26,6 +26,8 @@ const decideRows = [
   ['a backend source file that no Node test reads', ['apps/backend/src/Web/Startup.cs'], ['backend']],
   ['a backend test file', ['apps/backend/tests/Web.Tests/SecurityMiddlewareTests.cs'], ['backend']],
   ['the launcher is part of the solution', ['apps/launcher/src/Program.cs'], ['backend']],
+  ['the shared desktop library is part of the solution', ['apps/desktop/src/Native.cs'], ['backend']],
+  ['the shared desktop library tests', ['apps/desktop/tests/DllSearchPathTests.cs'], ['backend']],
   ['the solution file', ['SessionInsights.slnx'], ['backend']],
   ['Directory.Build.props', ['Directory.Build.props'], ['backend']],
   ['Directory.Packages.props', ['Directory.Packages.props'], ['backend']],

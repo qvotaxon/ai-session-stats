@@ -3,14 +3,14 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
 // A listening row on the port: its owning process, and whether it is bound to 127.0.0.1.
-internal readonly record struct ListenerRow(uint ProcessId, bool OnLoopback);
+public readonly record struct ListenerRow(uint ProcessId, bool OnLoopback);
 
 // Reads a MIB_TCPTABLE_OWNER_PID buffer (GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER): a DWORD row count, then
 // 24-byte MIB_TCPROW_OWNER_PID rows (state, local address, local port, remote address, remote port, owning process id).
-internal static class ListenerTable
+public static class ListenerTable
 {
     private const int HeaderSize = 4;
     private const int RowSize = 24;

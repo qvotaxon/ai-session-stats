@@ -2,12 +2,12 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 
-namespace SessionInsights.Open;
+namespace SessionInsights.Desktop;
 
 // Reads a MIB_TCP6TABLE_OWNER_PID buffer (GetExtendedTcpTable with AF_INET6, TCP_TABLE_OWNER_PID_LISTENER): a DWORD row
 // count, then 56-byte MIB_TCP6ROW_OWNER_PID rows. Offsets: local address 0 (16 bytes), local scope 16, local port 20,
 // remote address 24, remote scope 40, remote port 44, state 48, owning process id 52.
-internal static class ListenerTable6
+public static class ListenerTable6
 {
     private const int HeaderSize = 4;
     private const int RowSize = 56;

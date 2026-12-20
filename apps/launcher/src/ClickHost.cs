@@ -3,8 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Threading;
+using SessionInsights.Desktop;
 
 namespace SessionInsights.Open;
 
@@ -39,9 +39,8 @@ internal static class ClickHost
         }
     }
 
-    // The raw line the process was created with. Environment.CommandLine is rebuilt from the parsed arguments (no
-    // quotes, and the dll path for an apphost), so it is read from Windows itself.
-    public static string ReadRawCommandLine() => Marshal.PtrToStringUni(GetCommandLineW()) ?? string.Empty;
+    // The raw line the process was created with, read from Windows itself (see Native).
+    public static string ReadRawCommandLine() => Native.ReadRawCommandLine();
 
     // One synchronous request on the thread that holds the lock; only a 200 counts.
     private static bool IsHealthy() => Probe(HealthAddress);
@@ -72,8 +71,4 @@ internal static class ClickHost
 
     // The handle is released at once and never waited for.
     private static void StartBrowser(ProcessStartInfo startInfo) => Process.Start(startInfo)?.Dispose();
-
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern IntPtr GetCommandLineW();
 }

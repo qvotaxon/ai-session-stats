@@ -14,6 +14,7 @@ using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
 using SessionInsights.Infrastructure.Security;
 using SessionInsights.Infrastructure.Sessions;
+using SessionInsights.Infrastructure.Snapshots;
 using SessionInsights.Infrastructure.Terminals;
 using SessionInsights.Infrastructure.Updates;
 
@@ -29,6 +30,8 @@ public static class DependencyInjection
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 
         services.TryAddSingleton<IConsentGate, NoConsentGate>();
+        services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
+        services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();
         services.AddSingleton<SkillAnalysisActivity>();

@@ -18,7 +18,7 @@ internal sealed class ConsentStartup(IConsentService consent, ILogger<ConsentSta
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "The consent start-up could not finish; nothing more is written or deleted until the next start");
+            logger.LogWarning("The consent start-up could not finish ({ExceptionType}); nothing more is written or deleted until the next start", ex.GetType().Name);
         }
     }
 

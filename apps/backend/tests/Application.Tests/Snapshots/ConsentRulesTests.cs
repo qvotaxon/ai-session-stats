@@ -154,17 +154,31 @@ public sealed class ConsentRulesTests
     [InlineData(ConsentKinds.AgentNames)]
     public void ConsentTexts_EachVariant_PinsItsClaims(string kind)
     {
-        var sync = ConsentTexts.Get(kind, 1, ConsentTextVariant.SynchronisedFolder)!.Full;
+        foreach (var syncVariant in new[] { ConsentTextVariant.SynchronisedFolder, ConsentTextVariant.SynchronisedDefaultFolder })
+        {
+        var sync = ConsentTexts.Get(kind, 1, syncVariant)!.Full;
         sync.ShouldContain("copies the files in it to its cloud");
         sync.ShouldContain("Session Insights itself sends nothing");
         sync.ShouldNotContain("not sent anywhere");
         sync.ShouldNotContain("not shared");
+        }
+
         foreach (var variant in new[] { ConsentTextVariant.DefaultFolder, ConsentTextVariant.ConfiguredFolder })
         {
             var text = ConsentTexts.Get(kind, 1, variant)!.Full;
             text.ShouldContain("not sent anywhere and not shared");
             text.ShouldNotContain("cloud");
         }
+    }
+
+    [Fact]
+    public void ConsentTexts_SynchronisedDefaultRoot_DoesNotSayConfigured()
+    {
+        var flags = new FolderFlags(false, true, false, false);
+        ConsentTexts.VariantFor(flags).ShouldBe(ConsentTextVariant.SynchronisedDefaultFolder);
+        var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.SynchronisedDefaultFolder)!.Full;
+        text.ShouldNotContain("configured");
+        text.ShouldContain("in your own user folder");
     }
 
     [Fact]

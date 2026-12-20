@@ -362,12 +362,26 @@ public sealed class ConsentServiceTests
     [Fact]
     public async Task Startup_Order_ConsentThenWithdrawalThenClearThenRollForwardThenIndexCleanup()
     {
-        // Given: a journal exists and is completed first (rolled forward), then the orphan index entry is removed.
+        // Given: a journal that changes the index is rolled forward first (the first index write still holds the orphan entry),
+        // then the orphan index entry is removed (the last index write does not).
         var f = new ConsentFixture();
         await f.GiveHistoryAsync();
         f.WriteFolder("index.json", "{\"schemaVersion\":1,\"entries\":{\"orphan\":{\"month\":\"2026-12\"}},\"sessions\":{}}");
-        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{}}");
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{\"k\":[\"g\"]}}");
+        var indexWrites = new System.Collections.Generic.List<string>();
+        f.Rows.Hooked!.BeforeMove = (src, dest) =>
+        {
+            if (dest.EndsWith("index.json", StringComparison.Ordinal))
+            {
+                indexWrites.Add(f.Fs.File.ReadAllText(src));
+            }
+        };
         await f.Service.StartAsync(Ct);
+        indexWrites.Count.ShouldBe(2);
+        indexWrites[0].ShouldContain("orphan");
+        indexWrites[0].ShouldContain("\"k\"");
+        indexWrites[1].ShouldNotContain("orphan");
+        indexWrites[1].ShouldContain("\"k\"");
         f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
         f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "index.json")).ShouldNotContain("orphan");
 
@@ -478,6 +492,66 @@ public sealed class ConsentServiceTests
         actions.ShouldContain("withdraw");
         f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(actions[^1] == "give" ? ConsentState.Given : ConsentState.Withdrawn);
         f.Fs.Directory.Exists(f.Folder).ShouldBe(actions[^1] == "give");
+    }
+}
+
+public sealed class ConsentServiceOrderTests
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+
+    [Fact]
+    public async Task ConsentsJson_WriteOrder_EmptyTempThenAclThenContentThenReplace()
+    {
+        var f = new ConsentFixture();
+        long? lengthAtAcl = null;
+        f.Files.OnRestrict = file => lengthAtAcl = f.Fs.FileInfo.New(file).Length;
+        long? lengthAtReplace = null;
+        f.Rows.Hooked!.BeforeMove = (src, dest) =>
+        {
+            if (dest.EndsWith("consents.json", StringComparison.Ordinal))
+            {
+                lengthAtReplace = f.Fs.FileInfo.New(src).Length;
+            }
+        };
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        lengthAtAcl.ShouldBe(0);
+        (lengthAtReplace ?? 0).ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Startup_UnreadableFile_RenamedOnlyWhileTheStoreLockIsHeld()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("consents.json", "{ not json");
+        var lockExistedAtRename = false;
+        f.Rows.Hooked!.BeforeMove = (src, dest) =>
+        {
+            if (src.EndsWith("consents.json", StringComparison.Ordinal))
+            {
+                lockExistedAtRename = f.Fs.File.Exists(f.LockPathOf());
+            }
+        };
+        await f.Service.StartAsync(Ct);
+        lockExistedAtRename.ShouldBeTrue();
+        f.AsideFiles().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ConsentStore_TransientReadFailure_IsRetriedAndFileNotRenamedAside()
+    {
+        var f = new ConsentFixture();
+        f.Seed(ConsentFixture.Kind(ConsentKinds.UsageHistory, ConsentFixture.Answer("give", 1, 1)));
+        var failures = 0;
+        f.Rows.Hooked!.BeforeReadAllText = path =>
+        {
+            if (path.EndsWith("consents.json", StringComparison.Ordinal) && failures++ == 0)
+            {
+                throw new IOException("sharing violation");
+            }
+        };
+        await f.Service.StartAsync(Ct);
+        f.AsideFiles().ShouldBeEmpty();
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.Given);
     }
 }
 

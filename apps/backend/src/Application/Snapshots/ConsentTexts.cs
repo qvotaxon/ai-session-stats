@@ -15,6 +15,9 @@ public enum ConsentTextVariant
 
     /// <summary>A configured data root that looks synchronised by a sync client.</summary>
     SynchronisedFolder,
+
+    /// <summary>The default data folder, which looks synchronised (for example a redirected profile folder).</summary>
+    SynchronisedDefaultFolder,
 }
 
 /// <summary>One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543).</summary>
@@ -56,13 +59,14 @@ public static class ConsentTexts
     private const string NotSent = " Your usage history is not sent anywhere and not shared.";
     private const string DefaultWhere = "on your computer, in your own user folder." + NotSent;
     private const string ConfiguredWhere = "on your computer, in the folder you configured." + NotSent;
-    private const string SynchronisedWhere =
-        "on your computer, in the folder you configured. That folder looks synchronised: the sync client you use copies the files in it to its cloud. "
-        + "Session Insights itself sends nothing.";
+    private const string SynchronisedTail =
+        " That folder looks synchronised: the sync client you use copies the files in it to its cloud. Session Insights itself sends nothing.";
+    private const string SynchronisedWhere = "on your computer, in the folder you configured." + SynchronisedTail;
+    private const string SynchronisedDefaultWhere = "on your computer, in your own user folder." + SynchronisedTail;
 
     /// <summary>The variant for a data root: a synchronised-looking root, else a configured one, else the default.</summary>
     public static ConsentTextVariant VariantFor(FolderFlags flags) =>
-        flags.DataRootSynchronised ? ConsentTextVariant.SynchronisedFolder
+        flags.DataRootSynchronised ? (flags.DataRootConfigured ? ConsentTextVariant.SynchronisedFolder : ConsentTextVariant.SynchronisedDefaultFolder)
         : flags.DataRootConfigured ? ConsentTextVariant.ConfiguredFolder
         : ConsentTextVariant.DefaultFolder;
 
@@ -82,6 +86,7 @@ public static class ConsentTexts
         {
             ConsentTextVariant.ConfiguredFolder => ConfiguredWhere,
             ConsentTextVariant.SynchronisedFolder => SynchronisedWhere,
+            ConsentTextVariant.SynchronisedDefaultFolder => SynchronisedDefaultWhere,
             _ => DefaultWhere,
         };
 

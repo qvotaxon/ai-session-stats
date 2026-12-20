@@ -25,7 +25,13 @@ internal sealed class FakeFileAccess : IConsentFileAccess
 {
     public bool Succeeds { get; set; } = true;
 
-    public bool TryRestrictToCurrentUser(string file) => Succeeds;
+    public Action<string>? OnRestrict { get; set; }
+
+    public bool TryRestrictToCurrentUser(string file)
+    {
+        OnRestrict?.Invoke(file);
+        return Succeeds;
+    }
 }
 
 /// <summary>The real consent layer and the real store over a mock file system (or a real one), with the row builders of the store tests.</summary>

@@ -107,13 +107,8 @@ internal sealed class ConsentService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (store.Load().Health == ConsentFileHealth.Unreadable)
-        {
-            store.RenameAside(clock.GetUtcNow());
-        }
-
-        // A fresh install has nothing to act on: no lock file and no folder are created.
-        if (!reader.HasStartupWork())
+        // A fresh install has nothing to read or act on: no lock file and no folder are created.
+        if (!store.Exists && !reader.HasStartupWork())
         {
             return;
         }
@@ -121,9 +116,10 @@ internal sealed class ConsentService(
         await snapshots.RunExclusiveAsync(
             steps =>
             {
-                // (1) read the consent state; (2) finish a recorded withdrawal; (3) a pending Clear is finished here, by #552;
-                // (4) and (5) recovery, only while usage-history is given. Nothing else is deleted.
-                var latest = store.Load().Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
+                // The lock comes first. (1) read the consent state, and rename an unreadable file aside; (2) finish a recorded
+                // withdrawal; (3) a pending Clear is finished here, by #552; (4) and (5) recovery, only while usage-history is given.
+                // Nothing else is deleted.
+                var latest = LoadForWrite().Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
                 if (latest?.Action == ConsentAction.Withdraw)
                 {
                     steps.DeleteHistory();

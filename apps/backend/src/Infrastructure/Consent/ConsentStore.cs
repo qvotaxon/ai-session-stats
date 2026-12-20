@@ -26,6 +26,8 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
 
     public string Root => options.Value.ResolveDataRoot();
 
+    public bool Exists => fs.File.Exists(Path);
+
     public string Path => fs.Path.Combine(Root, "consents.json");
 
     /// <summary>Reads the file. A file that cannot be read, or whose schema version is not this one, is <see cref="ConsentFileHealth.Unreadable"/>.</summary>
@@ -38,11 +40,24 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
 
         try
         {
-            return ConsentRecord.Parse(JsonNode.Parse(fs.File.ReadAllText(Path)));
+            return ConsentRecord.Parse(JsonNode.Parse(ReadText()));
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or InvalidCastException or IOException or UnauthorizedAccessException or NullReferenceException)
         {
             return new ConsentRecord(ConsentFileHealth.Unreadable, null);
+        }
+    }
+
+    /// <summary>A read that fails with an IOException is tried once more, so a transient sharing violation does not make a valid file unreadable.</summary>
+    private string ReadText()
+    {
+        try
+        {
+            return fs.File.ReadAllText(Path);
+        }
+        catch (IOException)
+        {
+            return fs.File.ReadAllText(Path);
         }
     }
 
@@ -72,7 +87,7 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
     public void RenameAside(DateTimeOffset now)
     {
         var stamp = now.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
-        fs.File.Move(Path, fs.Path.Combine(Root, "consents.unreadable-" + stamp + ".json"));
+        fs.File.Move(Path, fs.Path.Combine(Root, "consents.unreadable-" + stamp + ".json"), overwrite: false);
     }
 
     public IReadOnlyList<string> AsideFiles() =>

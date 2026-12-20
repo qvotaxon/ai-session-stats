@@ -73,6 +73,25 @@ function Get-ScriptParameter([string] $RepoPath) {
     return $script:parameterCache[$RepoPath]
 }
 
+# The parameters a script requires: [Parameter(Mandatory)] or [Parameter(Mandatory = $true)] (not Mandatory = $false).
+function Get-MandatoryParameter([string] $RepoPath) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $RepoPath), [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw ($errors | Out-String) }
+    if (-not $ast.ParamBlock) { return @() }
+    $required = foreach ($parameter in $ast.ParamBlock.Parameters) {
+        foreach ($attribute in $parameter.Attributes) {
+            if ($attribute.TypeName.Name -ne 'Parameter') { continue }
+            foreach ($argument in $attribute.NamedArguments) {
+                if ($argument.ArgumentName -ne 'Mandatory') { continue }
+                if ($argument.ExpressionOmitted -or $argument.Argument.Extent.Text -eq '$true') { $parameter.Name.VariablePath.UserPath }
+            }
+        }
+    }
+    return @($required)
+}
+
 function Test-SideEffect([string] $RepoPath, $Effect) {
     $text = Get-Content -LiteralPath (Join-Path $root $RepoPath) -Raw
     $name = [regex]::Escape($Effect.name)
@@ -98,6 +117,9 @@ function Assert-ScriptAccepts([string] $Context, [string] $RepoPath, $Parameters
     $accepted = @(Get-ScriptParameter $RepoPath)
     foreach ($parameter in @($Parameters)) {
         Assert-That ($accepted -contains $parameter) "$Context passes -$parameter to $RepoPath, which no longer has that parameter."
+    }
+    foreach ($required in @(Get-MandatoryParameter $RepoPath)) {
+        Assert-That (@($Parameters) -contains $required) "$Context does not pass -$required to $RepoPath, which now requires it."
     }
 }
 

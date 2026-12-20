@@ -2,8 +2,8 @@
  "description": "What each released updater, Setup and the source-checkout update script rely on in a new release. Read by scripts/tests/release-pin.tests.ps1 (issue 530, ADR-0028).",
  "method": "One entry per release returned by the GitHub releases API (gh api --paginate repos/<owner>/<repo>/releases). Facts were read from the tag itself (git show <tag>:<path>): scripts/update-release.ps1, scripts/update.ps1, scripts/installer/SessionInsights.iss and the scripts the updater calls. The Setup asset comes from the release assets. Identical facts share one profile; an entry names its profiles.",
  "releases": {
-  "count": 69,
-  "readable": 69,
+  "count": 71,
+  "readable": 71,
   "unreadable": 0
  },
  "profiles": {
@@ -73,7 +73,7 @@
      },
      {
       "script": "scripts/install-task.ps1",
-      "context": "Restore-PreviousInstall",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "PublishedApp"
@@ -96,7 +96,7 @@
      },
      {
       "script": "scripts/install-tray.ps1",
-      "context": "Restore-PreviousInstall",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "Port"
@@ -188,7 +188,7 @@
      },
      {
       "script": "scripts/install-task.ps1",
-      "context": "Get-ReleaseAssets",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "PublishedApp"
@@ -211,7 +211,7 @@
      },
      {
       "script": "scripts/install-tray.ps1",
-      "context": "Get-ReleaseAssets",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "Port"
@@ -303,7 +303,7 @@
      },
      {
       "script": "scripts/install-task.ps1",
-      "context": "Test-ReleaseProvenance",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "PublishedApp"
@@ -326,7 +326,7 @@
      },
      {
       "script": "scripts/install-tray.ps1",
-      "context": "Test-ReleaseProvenance",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "Port"
@@ -422,7 +422,7 @@
      },
      {
       "script": "scripts/install-task.ps1",
-      "context": "Test-ReleaseProvenance",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "PublishedApp"
@@ -449,7 +449,7 @@
      },
      {
       "script": "scripts/install-tray.ps1",
-      "context": "Test-ReleaseProvenance",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "Port"
@@ -546,7 +546,7 @@
      },
      {
       "script": "scripts/install-task.ps1",
-      "context": "Assert-ArchiveVersion",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "PublishedApp"
@@ -573,7 +573,7 @@
      },
      {
       "script": "scripts/install-tray.ps1",
-      "context": "Assert-ArchiveVersion",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "Port"
@@ -671,7 +671,7 @@
      },
      {
       "script": "scripts/install-task.ps1",
-      "context": "Assert-ArchiveVersion",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "PublishedApp"
@@ -698,7 +698,7 @@
      },
      {
       "script": "scripts/install-tray.ps1",
-      "context": "Assert-ArchiveVersion",
+      "context": "the main block of update-release.ps1",
       "parameters": [
        "InstallPath",
        "Port"
@@ -1807,6 +1807,34 @@
     "SessionInsights-win-x64.zip",
     "SessionInsights-win-x64.zip.sha256",
     "SessionInsights-win-x64.zip.sigstore.json"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.1-preview.1135",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
+   ],
+   "readable": true,
+   "updater": "U6",
+   "sourceUpdate": "P2",
+   "setup": "S4"
+  },
+  {
+   "tag": "v1.11.1-preview.1139",
+   "prerelease": true,
+   "assets": [
+    "SessionInsights-Setup.exe",
+    "SessionInsights-Setup.exe.sha256",
+    "SessionInsights-win-x64.zip",
+    "SessionInsights-win-x64.zip.sha256"
    ],
    "readable": true,
    "updater": "U6",

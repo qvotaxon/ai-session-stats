@@ -87,3 +87,14 @@ Follow-ups:
 - The negative consequence "no lasting notice" and the #453 follow-up are therefore resolved.
 - A silent uninstall still shows the box afterwards.
 - A real uninstall with a failing removal was not run. > TODO: confirm
+
+## Amendment 2026-12-20: the real uninstall with a failing removal was run (#530)
+
+- This answers the two TODO lines that say a real uninstall with a failing removal was not run (one in Consequences, one in the amendment of 2026-12-12). They stay as written.
+- The owner ran the real uninstall with the removal of the deny rules forced to fail, in interactive mode and silent mode (`/VERYSILENT /SUPPRESSMSGBOXES`), on a real per-user install.
+- `uninstall-task.ps1` ran once per uninstall, in both modes.
+- The warning appeared once in both modes, including with `/SUPPRESSMSGBOXES`.
+- The uninstaller did not wait for the warning. It ended with a success message that does not mention the failed removal.
+- The warning was visible with `runhidden`: it appeared on top of other windows, and in the interactive mode before the progress bar.
+- The deny rules stayed in place when the removal failed.
+- The order in one uninstall was `usUninstall`, then the `[UninstallRun]` entries, then the file deletion.

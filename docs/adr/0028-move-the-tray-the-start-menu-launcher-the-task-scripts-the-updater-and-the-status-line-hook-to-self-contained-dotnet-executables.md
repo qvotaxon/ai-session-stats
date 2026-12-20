@@ -207,3 +207,4 @@ Follow-ups, each with an owner or a trigger:
 - The record for the tray's "running" state, and for the listener scope if the separate change has not recorded it. Trigger: the step for the tray's "running" state starts.
 - The amendment that records the uninstall warning mechanism, within point 12. Trigger: the maintenance step's plan; its issue asks for the amendment.
 - Signing the executables. Trigger: an antivirus or SmartScreen problem, or the owner's decision. Owner: the owner.
+- The release pin file (`scripts/tests/fixtures/release-pin.json`). Trigger: every release that changes a file the pin names, or adds a released version, adds its entry to the pin file in the same pull request or release step. The owner of that step is S6 (#534), whose first checklist item already covers the release path. The pin test only checks the file against the current tree, and CI has no tags to compare it with, so this is a process follow-up, not a test.

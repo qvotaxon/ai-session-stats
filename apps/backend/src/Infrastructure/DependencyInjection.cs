@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddSingleton<IConsentGate, ConsentGate>();
         services.AddSingleton<ConsentService>();
         services.AddSingleton<IConsentService>(sp => sp.GetRequiredService<ConsentService>());
+        services.AddSingleton<ConsentStartupState>();
         services.AddHostedService<ConsentStartup>();
         services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
@@ -71,6 +72,10 @@ public static class DependencyInjection
         services.AddHostedService<StatusLineStartupCheck>();
         services.AddSingleton<IClaudeProtection, ClaudeProtection>();
         services.AddHostedService<SessionIndexWarmer>();
+        services.AddSingleton<HeldSessionTracker>();
+        services.AddSingleton<IHeldSessionCount>(sp => sp.GetRequiredService<HeldSessionTracker>());
+        services.AddSingleton<UsageHistoryPass>();
+        services.AddHostedService<UsageHistoryWriter>();
 
         services.AddSingleton<ReportActivityTracker>();
         services.AddSingleton<IReportActivity>(sp => sp.GetRequiredService<ReportActivityTracker>());

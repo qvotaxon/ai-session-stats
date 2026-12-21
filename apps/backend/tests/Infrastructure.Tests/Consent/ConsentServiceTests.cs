@@ -481,6 +481,20 @@ public sealed class ConsentServiceTests
         Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw,give");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5000)]
+    public async Task Grant_Names_UnreadableJournalAtTheWithdrawTime_IsDeleted(long extraTicks)
+    {
+        // The withdraw answer is stored to the millisecond (10:03:00.000); a journal written in that same millisecond, even with
+        // sub-millisecond ticks, counts as older.
+        var f = NamesWithdrawnAt("{ unreadable", journalNewerThanWithdraw: false);
+        var withdrawn = new DateTime(2026, 12, 1, 10, 3, 0, DateTimeKind.Utc);
+        f.Fs.File.SetLastWriteTimeUtc(f.Fs.Path.Combine(f.Folder, "write-pending.json"), withdrawn.AddTicks(extraTicks));
+        (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Grant_Names_UnreadableJournalNewerThanWithdraw_IsKept()
     {

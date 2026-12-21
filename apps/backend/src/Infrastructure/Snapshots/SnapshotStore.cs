@@ -222,7 +222,12 @@ internal sealed class SnapshotStore : ISnapshotStore
     private bool UnreadableJournalWrittenBeforeLocked(DateTimeOffset instant) =>
         fs.File.Exists(JournalPath)
         && ReadFile<JournalFile>(JournalPath, out _) == FileState.Unreadable
-        && new DateTimeOffset(fs.File.GetLastWriteTimeUtc(JournalPath), TimeSpan.Zero) < instant;
+        && TruncateToMilliseconds(fs.File.GetLastWriteTimeUtc(JournalPath)) <= instant;
+
+    // The consent record keeps its times to the millisecond, so the journal time is compared at the same resolution: a journal written in
+    // the same millisecond as the answer counts as older (the owner decision on F605-14: equal is older, no extra margin).
+    private static DateTimeOffset TruncateToMilliseconds(DateTime utc) =>
+        new(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerMillisecond), TimeSpan.Zero);
 
     private bool DeleteNamesLocked(bool deleteUnreadableJournal)
     {

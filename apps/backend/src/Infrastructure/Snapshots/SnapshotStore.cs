@@ -211,7 +211,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public async Task DeleteNamesAsync(CancellationToken cancellationToken) =>
         await LockedAsync(
-            () => DeleteNamesLocked(),
+            () => DeleteNamesLocked(deleteUnreadableJournal: true),
             cancellationToken,
             guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
 
@@ -224,7 +224,7 @@ internal sealed class SnapshotStore : ISnapshotStore
         && ReadFile<JournalFile>(JournalPath, out _) == FileState.Unreadable
         && new DateTimeOffset(fs.File.GetLastWriteTimeUtc(JournalPath), TimeSpan.Zero) < instant;
 
-    private bool DeleteNamesLocked(bool deleteUnreadableJournal = true)
+    private bool DeleteNamesLocked(bool deleteUnreadableJournal)
     {
         if (fs.Directory.Exists(NamesFolder))
         {
@@ -281,7 +281,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public async Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken)
     {
-        // A call that creates the lock file and writes nothing else into the data root (a refused answer, a start-up with nothing to
+        // A call that creates the lock file and writes nothing else into the data root (the body says so through MarkWritten when it
+        // writes the consent record; an entry comparison is a second check for anything else added to the root) (a refused answer, a start-up with nothing to
         // do) must not leave it behind, whatever else the root holds (the token, the logs). The lock file is removed while it is still
         // held, as a withdrawal does, so no other process holds a lock that this removal made stale. A data root that this call
         // created and that is empty afterwards goes too, with a non-recursive delete that fails when anything was put in it meanwhile.
@@ -295,8 +296,9 @@ internal sealed class SnapshotStore : ISnapshotStore
         {
             using (var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false))
             {
-                body(new ExclusiveSteps(this));
-                if (!lockExisted)
+                var steps = new ExclusiveSteps(this);
+                body(steps);
+                if (!lockExisted && !steps.Written)
                 {
                     TryCleanup(() =>
                     {
@@ -390,7 +392,11 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         public bool HasUnreadableJournalWrittenBefore(DateTimeOffset instant) => store.UnreadableJournalWrittenBeforeLocked(instant);
 
-        public void DeleteNames(bool deleteUnreadableJournal = true) => store.DeleteNamesLocked(deleteUnreadableJournal);
+        public bool Written { get; private set; }
+
+        public void MarkWritten() => Written = true;
+
+        public void DeleteNames(bool deleteUnreadableJournal) => store.DeleteNamesLocked(deleteUnreadableJournal);
     }
 
     private static SnapshotUpsertResult Refused(SnapshotStoreResult result) => new(result, []);

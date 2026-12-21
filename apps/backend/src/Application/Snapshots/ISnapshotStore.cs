@@ -161,5 +161,8 @@ public interface IExclusiveSteps
     /// Deletes the names (see <see cref="ISnapshotStore.DeleteNamesAsync"/>), without taking the lock again. A journal that cannot be read is
     /// deleted whole only when <paramref name="deleteUnreadableJournal"/> is true; a withdrawal always passes true.
     /// </summary>
-    void DeleteNames(bool deleteUnreadableJournal = true);
+    void DeleteNames(bool deleteUnreadableJournal);
+
+    /// <summary>The body reports that it wrote into the data root (the consent record): the lock file of this call is then kept.</summary>
+    void MarkWritten();
 }

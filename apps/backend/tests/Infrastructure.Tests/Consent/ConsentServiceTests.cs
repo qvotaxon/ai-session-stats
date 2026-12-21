@@ -518,6 +518,41 @@ public sealed class ConsentServiceTests
     }
 
     [Fact]
+    public async Task ConsentsJson_AnswerRewritingExistingRecord_KeepsLockFile()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("token", "x");
+        await f.GiveHistoryAsync();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        f.AllFiles().ShouldBe(["consents.json", "token"]);
+        (await f.Service.DeclineAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.AllFiles().ShouldBe(["consents.json", "snapshots.lock", "token"]);
+    }
+
+    [Fact]
+    public async Task Withdraw_Names_UnreadableJournalAndTemp_DeletedWhole()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        f.WriteFolder("write-pending.json", "{ unreadable");
+        f.WriteFolder("write-pending.json.tmp", "names");
+        await f.Service.WithdrawAsync(ConsentKinds.AgentNames, Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json.tmp")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Grant_Names_DeclineAfterWithdraw_StillFinishesTheWithdrawal()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3), Answer("decline", 1, 4)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "old name");
+        (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.Fs.Directory.Exists(f.Fs.Path.Combine(f.Folder, "names")).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Grant_Names_UnfinishedWithdrawal_ReadableJournalWithNames_IsFinished()
     {
         var f = new ConsentFixture();

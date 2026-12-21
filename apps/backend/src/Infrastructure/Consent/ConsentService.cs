@@ -51,7 +51,7 @@ internal sealed class ConsentService(
                         return ConsentChangeResult.FolderNotRestricted;
                     }
                 }
-                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault() is { Action: ConsentAction.Withdraw } withdrawn)
+                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault(a => a.Action != ConsentAction.Decline) is { Action: ConsentAction.Withdraw } withdrawn)
                 {
                     // A names withdrawal that did not finish is finished first. A journal that cannot be read is deleted only when it was
                     // last written before that withdrawal answer: it then belongs to the unfinished withdrawal and may hold names. One
@@ -64,12 +64,12 @@ internal sealed class ConsentService(
                     }
                 }
 
-                return Append(record, consentKind, ConsentAction.Give);
+                return Append(record, consentKind, ConsentAction.Give, steps);
             },
             cancellationToken);
 
     public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) =>
-        MutateAsync(consentKind, _ => Append(LoadForWrite(), consentKind, ConsentAction.Decline), cancellationToken);
+        MutateAsync(consentKind, steps => Append(LoadForWrite(), consentKind, ConsentAction.Decline, steps), cancellationToken);
 
     public Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken) =>
         MutateAsync(
@@ -79,7 +79,7 @@ internal sealed class ConsentService(
                 // Step 1 is one durable write; nothing is deleted before it. Step 2 deletes; for usage-history it removes the folder,
                 // the marker, the lock and every consent file renamed aside. consents.json itself is kept until uninstall.
                 var history = consentKind == ConsentKinds.UsageHistory;
-                var outcome = Withdraw(LoadForWrite(), consentKind, history);
+                var outcome = Withdraw(LoadForWrite(), consentKind, history, steps);
                 if (outcome == ConsentChangeResult.Done)
                 {
                     if (history)
@@ -89,7 +89,7 @@ internal sealed class ConsentService(
                     }
                     else
                     {
-                        steps.DeleteNames();
+                        steps.DeleteNames(deleteUnreadableJournal: true);
                     }
                 }
 
@@ -154,13 +154,24 @@ internal sealed class ConsentService(
         return store.Load();
     }
 
-    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action)
+    private ConsentChangeResult Write(ConsentRecord record, IExclusiveSteps steps)
     {
-        record.Append(kind, new ConsentAnswer(action, catalogue.CurrentVersion(kind), clock.GetUtcNow()));
-        return store.Write(record) ? ConsentChangeResult.Done : ConsentChangeResult.FileNotRestricted;
+        if (!store.Write(record))
+        {
+            return ConsentChangeResult.FileNotRestricted;
+        }
+
+        steps.MarkWritten();
+        return ConsentChangeResult.Done;
     }
 
-    private ConsentChangeResult Withdraw(ConsentRecord record, string kind, bool history)
+    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action, IExclusiveSteps steps)
+    {
+        record.Append(kind, new ConsentAnswer(action, catalogue.CurrentVersion(kind), clock.GetUtcNow()));
+        return Write(record, steps);
+    }
+
+    private ConsentChangeResult Withdraw(ConsentRecord record, string kind, bool history, IExclusiveSteps steps)
     {
         var now = clock.GetUtcNow();
         if (record.Answers(kind).LastOrDefault()?.Action != ConsentAction.Withdraw)
@@ -178,6 +189,6 @@ internal sealed class ConsentService(
             record.RemoveClearedAt();
         }
 
-        return store.Write(record) ? ConsentChangeResult.Done : ConsentChangeResult.FileNotRestricted;
+        return Write(record, steps);
     }
 }

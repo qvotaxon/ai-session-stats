@@ -96,11 +96,16 @@ internal sealed class WriterScenario
 
     public UsageHistoryPass Pass { get; private set; }
 
+    public ListLogger<UsageHistoryPass> Logger { get; private set; } = new();
+
     public ISessionIndex Index { get; } = Substitute.For<ISessionIndex>();
 
     public ConsentStartupState Startup { get; } = new();
 
     public string MainPath => $@"{ClaudeRoot}\proj\{Id}.jsonl";
+
+    /// <summary>The same session id as a main transcript in another project folder, as when a session is copied or resumed from another working folder.</summary>
+    public string CopyPath(string folder) => $@"{ClaudeRoot}\{folder}\{Id}.jsonl";
 
     public string SubPath(string name) => $@"{ClaudeRoot}\proj\{Id}\subagents\agent-{name}.jsonl";
 
@@ -110,6 +115,8 @@ internal sealed class WriterScenario
 
     /// <summary>Writes the transcript and stamps it with a last write <paramref name="age"/> before the clock; under five minutes is "still being written".</summary>
     public void Main(TimeSpan age, params string[] lines) => Put(MainPath, age, lines);
+
+    public void Copy(string folder, TimeSpan age, params string[] lines) => Put(CopyPath(folder), age, lines);
 
     public void Sub(string name, TimeSpan age, params string[] lines) => Put(SubPath(name), age, lines);
 
@@ -184,6 +191,9 @@ internal sealed class WriterScenario
         Touch(path, age);
     }
 
-    private UsageHistoryPass NewPass() =>
-        new(Startup, Fx.Gate, Store, Fx.Store, Index, [Reader], Fx.Fs, Tracker, Clock, new ListLogger<UsageHistoryPass>());
+    private UsageHistoryPass NewPass()
+    {
+        Logger = new ListLogger<UsageHistoryPass>();
+        return new(Startup, Fx.Gate, Store, Fx.Store, Index, [Reader], Fx.Fs, Tracker, Clock, Logger);
+    }
 }

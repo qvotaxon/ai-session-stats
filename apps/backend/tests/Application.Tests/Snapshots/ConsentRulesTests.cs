@@ -143,7 +143,7 @@ public sealed class ConsentRulesTests
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.SynchronisedFolder)!.Full;
         text.ShouldContain("synchronised");
         text.ShouldContain("sync client");
-        text.ShouldContain("Session Insights itself sends nothing");
+        text.ShouldContain("Session Insights sends none of these files");
         ConsentTexts.VariantFor(new FolderFlags(true, true, false, false)).ShouldBe(ConsentTextVariant.SynchronisedFolder);
         ConsentTexts.VariantFor(new FolderFlags(true, false, false, false)).ShouldBe(ConsentTextVariant.ConfiguredFolder);
         ConsentTexts.VariantFor(new FolderFlags(false, false, false, false)).ShouldBe(ConsentTextVariant.DefaultFolder);
@@ -156,11 +156,12 @@ public sealed class ConsentRulesTests
     {
         foreach (var syncVariant in new[] { ConsentTextVariant.SynchronisedFolder, ConsentTextVariant.SynchronisedDefaultFolder })
         {
-        var sync = ConsentTexts.Get(kind, 1, syncVariant)!.Full;
-        sync.ShouldContain("copies the files in it to its cloud");
-        sync.ShouldContain("Session Insights itself sends nothing");
-        sync.ShouldNotContain("not sent anywhere");
-        sync.ShouldNotContain("not shared");
+            var sync = ConsentTexts.Get(kind, 1, syncVariant)!.Full;
+            sync.ShouldContain("copies the files in it to its cloud");
+            sync.ShouldContain("Session Insights sends none of these files");
+            sync.ShouldNotContain("itself sends nothing");
+            sync.ShouldNotContain("not sent anywhere");
+            sync.ShouldNotContain("not shared");
         }
 
         foreach (var variant in new[] { ConsentTextVariant.DefaultFolder, ConsentTextVariant.ConfiguredFolder })
@@ -185,7 +186,7 @@ public sealed class ConsentRulesTests
     public void ConsentTexts_History_SaysWhatIsStoredAtTheTrueGranularity()
     {
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.DefaultFolder)!.Full;
-        foreach (var part in new[] { "per day, session, project and model", "tokens", "costs", "permission denials", "versions", "session is stored with its id", "never holds prompts" })
+        foreach (var part in new[] { "per day, session, project and model", "tokens", "costs", "permission denials", "whether a harness plugin was in use in a slice and its version", "the version of the CLI", "session is stored with its id", "never holds prompts" })
         {
             text.ShouldContain(part);
         }
@@ -203,7 +204,7 @@ public sealed class ConsentRulesTests
 
     [Fact]
     public void ConsentTexts_Names_SaysPerSessionAndDay() =>
-        ConsentTexts.Get(ConsentKinds.AgentNames, 1, ConsentTextVariant.DefaultFolder)!.Covers.ShouldContain("per session and day");
+        ConsentTexts.Get(ConsentKinds.AgentNames, 1, ConsentTextVariant.DefaultFolder)!.Covers.ShouldContain("for each session, transcript file, day and model");
 
     private static FolderFlags Flags(SessionInsightsOptions options, string? oneDrive = null, string? owner = null, string? user = "me") =>
         FolderFlags.Evaluate(options, name => name == "OneDrive" ? oneDrive : null, _ => owner, user);

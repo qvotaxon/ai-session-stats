@@ -151,6 +151,9 @@ public interface IExclusiveSteps
     /// <summary>The salt step of a grant (see <see cref="ISnapshotStore.CreateSaltForGrantAsync"/>), without taking the lock again.</summary>
     GrantSaltResult CreateSaltForGrant(GrantFacts facts);
 
+    /// <summary>True when names are left to delete: a names folder, or name parts in a readable journal. An unreadable journal does not count.</summary>
+    bool HasNameData();
+
     /// <summary>Deletes the names (see <see cref="ISnapshotStore.DeleteNamesAsync"/>), without taking the lock again.</summary>
     void DeleteNames();
 }

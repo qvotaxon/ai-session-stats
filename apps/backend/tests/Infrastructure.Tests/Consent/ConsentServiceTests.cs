@@ -423,8 +423,18 @@ public sealed class ConsentServiceTests
         var f = new ConsentFixture();
         f.Files.Succeeds = false;
         (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBe(ConsentChangeResult.FileNotRestricted);
-        f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse();
-        f.Fs.File.Exists(f.ConsentsPath + ".tmp").ShouldBeFalse();
+        f.AllFiles().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Grant_Names_AfterFinishedWithdrawal_UnreadableJournalIsNotDeleted()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder("write-pending.json", "{ unreadable");
+        (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBe("{ unreadable");
     }
 
     [Fact]

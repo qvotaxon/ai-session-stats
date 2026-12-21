@@ -51,7 +51,7 @@ internal sealed class ConsentService(
                         return ConsentChangeResult.FolderNotRestricted;
                     }
                 }
-                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault()?.Action == ConsentAction.Withdraw)
+                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault()?.Action == ConsentAction.Withdraw && steps.HasNameData())
                 {
                     steps.DeleteNames();
                 }

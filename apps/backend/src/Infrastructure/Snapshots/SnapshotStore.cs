@@ -215,6 +215,10 @@ internal sealed class SnapshotStore : ISnapshotStore
             cancellationToken,
             guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
 
+    /// <summary>True when there is a names folder, or a journal that can be read and holds name parts: what a finished names withdrawal would still have to delete.</summary>
+    private bool HasNameDataLocked() =>
+        fs.Directory.Exists(NamesFolder) || (ReadFile<JournalFile>(JournalPath, out var journal) == FileState.Ok && journal!.Names is not null);
+
     private bool DeleteNamesLocked()
     {
         if (fs.Directory.Exists(NamesFolder))
@@ -272,11 +276,27 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public async Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken)
     {
+        // A call that finds no data root and no lock file must not leave them behind when it changes nothing in them: a refused
+        // answer on a fresh install creates no file. The lock file is removed while it is still held (as a withdrawal does), so no
+        // other process can hold a lock that this removal made stale; an empty data root that this call created goes after the release.
+        var rootExisted = fs.Directory.Exists(root);
+        var lockExisted = fs.File.Exists(LockPath);
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
-            body(new ExclusiveSteps(this));
+            using (var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false))
+            {
+                body(new ExclusiveSteps(this));
+                if (!lockExisted && fs.File.Exists(LockPath) && fs.Directory.GetFileSystemEntries(root).Length == 1)
+                {
+                    fs.File.Delete(LockPath);
+                }
+            }
+
+            if (!rootExisted && fs.Directory.Exists(root) && fs.Directory.GetFileSystemEntries(root).Length == 0)
+            {
+                fs.Directory.Delete(root);
+            }
         }
         finally
         {
@@ -325,6 +345,8 @@ internal sealed class SnapshotStore : ISnapshotStore
         public void DeleteHistory() => store.DeleteHistoryLocked();
 
         public GrantSaltResult CreateSaltForGrant(GrantFacts facts) => store.CreateSaltLocked(facts);
+
+        public bool HasNameData() => store.HasNameDataLocked();
 
         public void DeleteNames() => store.DeleteNamesLocked();
     }

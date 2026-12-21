@@ -60,7 +60,7 @@ public static class ConsentTexts
     private const string DefaultWhere = "on your computer, in your own user folder." + NotSent;
     private const string ConfiguredWhere = "on your computer, in the folder you configured." + NotSent;
     private const string SynchronisedTail =
-        " That folder looks synchronised: the sync client you use copies the files in it to its cloud. Session Insights itself sends nothing.";
+        " That folder looks synchronised: the sync client you use copies the files in it to its cloud. Session Insights sends none of these files.";
     private const string SynchronisedWhere = "on your computer, in the folder you configured." + SynchronisedTail;
     private const string SynchronisedDefaultWhere = "on your computer, in your own user folder." + SynchronisedTail;
 
@@ -94,7 +94,7 @@ public static class ConsentTexts
         {
             ConsentKinds.UsageHistory => new ConsentText(
                 "Keep your usage history",
-                "Numbers per day, session, project and model from your own Claude Code and Copilot CLI transcripts: tokens, costs, turns, tool calls and failures, hooks, permission denials, how often skills and subagents ran, and the versions of the CLI and the plugin. "
+                "Numbers per day, session, project and model from your own Claude Code and Copilot CLI transcripts: tokens, costs, turns, tool calls and failures, hooks, permission denials, how often skills and subagents ran, whether a harness plugin was in use in a slice and its version, and the version of the CLI. "
                     + "A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths.",
                 "To show how your own usage changes over time on the trend pages.",
                 "It is kept " + where,
@@ -104,7 +104,7 @@ public static class ConsentTexts
                 "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names."),
             ConsentKinds.AgentNames => new ConsentText(
                 "Keep the names of agents, skills and plugins",
-                "The names of the agents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored per session and day and exactly as written, "
+                "The names of the agents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model, and exactly as written, "
                     + "including the names of your own custom agents and skills.",
                 "To show which agents, skills and plugins you use, instead of only how many.",
                 "It is kept " + where,

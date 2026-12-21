@@ -50,7 +50,7 @@ After installing a release and registering the tray icon, the server checks GitH
 
 ### Preview releases
 
-To try a preview, open GitHub Releases, select it, and manually download and run `SessionInsights-Setup.exe`. It replaces any existing installation in the same folder (no side-by-side install), preserving your data. Previews are marked **Pre-release** on GitHub, are not attested, and are never offered by **Check for updates**, on either stable or preview installations. An installed preview can update through the tray to the matching stable version or a newer stable version; it will not downgrade to an older stable version. To replace a preview with an older stable version, manually run that stable release's installer.
+Preview builds are internal test builds. They are not published: each one is a draft release that only people with write access to the repository can see, and it is not attested. They are never offered by **Check for updates**, on either stable or preview installations. An installed preview can update through the tray to the matching stable version or a newer stable version; it will not downgrade to an older stable version. To replace a preview with an older stable version, manually run that stable release's installer.
 
 ## Verify a release
 

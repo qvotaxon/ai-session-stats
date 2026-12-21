@@ -30,17 +30,29 @@ public enum ConsentAction
 public sealed record ConsentAnswer(ConsentAction Action, int TextVersion, DateTimeOffset At);
 
 /// <summary>The current text version of each consent kind. A new version of one kind asks again for that kind only.</summary>
-public sealed class ConsentCatalogue(IReadOnlyDictionary<string, int> versions)
+/// <param name="versions">The current version of each kind.</param>
+/// <param name="latestRevisions">The latest revision per kind and version; null, or a missing entry, means revision 1.</param>
+public sealed class ConsentCatalogue(
+    IReadOnlyDictionary<string, int> versions,
+    IReadOnlyDictionary<(string Kind, int Version), int>? latestRevisions = null)
 {
-    public static ConsentCatalogue Default { get; } = new(new Dictionary<string, int>
-    {
-        [ConsentKinds.UsageHistory] = ConsentTexts.CurrentVersion,
-        [ConsentKinds.AgentNames] = ConsentTexts.CurrentVersion,
-    });
+    /// <summary>The newest version of each kind, and the newest revision of each version, from <see cref="ConsentTexts.History"/>.</summary>
+    public static ConsentCatalogue Default { get; } = FromHistory(ConsentTexts.History);
+
+    private static ConsentCatalogue FromHistory(IReadOnlyList<ConsentTextEntry> history) => new(
+        history.GroupBy(entry => entry.Kind).ToDictionary(kind => kind.Key, kind => kind.Max(entry => entry.Version)),
+        history.GroupBy(entry => (entry.Kind, entry.Version)).ToDictionary(version => version.Key, version => version.Max(entry => entry.Revision)));
 
     public bool Knows(string kind) => versions.ContainsKey(kind);
 
     public int CurrentVersion(string kind) => versions[kind];
+
+    /// <summary>The latest revision of a version of a kind; 1 when none is recorded.</summary>
+    public int LatestRevision(string kind, int version) =>
+        latestRevisions is not null && latestRevisions.TryGetValue((kind, version), out var revision) ? revision : 1;
+
+    /// <summary>The latest revision of the current version of a kind.</summary>
+    public int CurrentRevision(string kind) => LatestRevision(kind, CurrentVersion(kind));
 }
 
 /// <summary>The rules of the consent state machine. Pure: answers in, a state out.</summary>

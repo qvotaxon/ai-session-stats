@@ -116,6 +116,9 @@ internal sealed class WriterScenario
     /// <summary>Changes only the last write time, so that the signature differs and the content does not.</summary>
     public void Touch(string path, TimeSpan age) => Fx.Rows.Mock!.File.SetLastWriteTimeUtc(path, (Clock.GetUtcNow() - age).UtcDateTime);
 
+    /// <summary>The CLI deletes a transcript: the file is gone, and so is its place in the group's signature.</summary>
+    public void Prune(string path) => Fx.Rows.Mock!.File.Delete(path);
+
     /// <summary>The process starts again: nothing the writer remembered survives, the store and the files do.</summary>
     public void Restart()
     {

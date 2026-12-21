@@ -26,8 +26,6 @@ internal sealed class ClaudeSessionReader(
         "\"type\":\"mode\"", "\"type\":\"permission-mode\"", "\"type\":\"agent-setting\"", "\"type\":\"atis-latch\"",
     ];
 
-    private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
-
     public SessionSource Source => SessionSource.Claude;
 
     public IReadOnlyList<SessionFileGroup> Discover()
@@ -288,7 +286,7 @@ internal sealed class ClaudeSessionReader(
         var total = byModel.Entries.Aggregate(TokenUsage.Empty, (a, b) => a.Plus(b.Tokens));
         var started = acc.First ?? now;
         var lastWrite = group.Files.Select(f => fs.File.GetLastWriteTimeUtc(f)).Max();
-        var isActive = now - new DateTimeOffset(lastWrite, TimeSpan.Zero) < ActiveWindow;
+        var isActive = now - new DateTimeOffset(lastWrite, TimeSpan.Zero) < SessionActivity.ActiveWindow;
         DateTimeOffset? ended = isActive ? null : acc.Last;
         var effectiveEnd = ended ?? now;
 

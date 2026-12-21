@@ -127,6 +127,17 @@ internal sealed class SnapshotStore : ISnapshotStore
     public Task<SnapshotRead> ReadAsync(CancellationToken cancellationToken) =>
         LockedRefAsync(Read, cancellationToken, guard: () => fs.Directory.Exists(Folder) ? null : new SnapshotRead([], [], SnapshotHealth.Ok));
 
+    public Task<ClearedAtRead> ReadClearedAtAsync(CancellationToken cancellationToken) =>
+        LockedRefAsync(
+            () => ReadFile<ClearedFile>(ClearedPath, out var cleared) switch
+            {
+                FileState.Ok => new ClearedAtRead(ClearedAtState.Ok, cleared!.ClearedAt),
+                FileState.Unreadable => new ClearedAtRead(ClearedAtState.Unreadable, null),
+                _ => new ClearedAtRead(ClearedAtState.Missing, null),
+            },
+            cancellationToken,
+            guard: () => fs.Directory.Exists(Folder) ? null : new ClearedAtRead(ClearedAtState.Missing, null));
+
     public async Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);

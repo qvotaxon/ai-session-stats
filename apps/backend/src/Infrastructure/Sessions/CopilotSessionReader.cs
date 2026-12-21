@@ -45,8 +45,6 @@ internal sealed class CopilotSessionReader(
         NotRecorded,
     }
 
-    private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
-
     public SessionSource Source => SessionSource.Copilot;
 
     public IReadOnlyList<SessionFileGroup> Discover()
@@ -391,7 +389,7 @@ internal sealed class CopilotSessionReader(
         var totalTokens = byModel.Entries.Aggregate(TokenUsage.Empty, (a, b) => a.Plus(b.Tokens));
         var started = acc.First is { } f && sessionStart is { } ss ? (f < ss ? f : ss) : acc.First ?? sessionStart ?? workspace.Created ?? now;
         var lastWrite = fs.File.GetLastWriteTimeUtc(eventsPath);
-        var isActive = now - new DateTimeOffset(lastWrite, TimeSpan.Zero) < ActiveWindow;
+        var isActive = now - new DateTimeOffset(lastWrite, TimeSpan.Zero) < SessionActivity.ActiveWindow;
         DateTimeOffset? ended = isActive ? null : acc.Last;
         var effectiveEnd = ended ?? now;
         var duration = Math.Max(0, (long)(effectiveEnd - started).TotalSeconds);

@@ -25,7 +25,7 @@ What exists (at the time of writing):
 - Every released updater runs the new archive's `install-task.ps1` and `install-tray.ps1` after the swap, and again after a rollback, against the restored older app.
 - The server starts the updater through `start-update.ps1` (ADR-0024); the tray has its own copy of that route.
 - The updater runs from a copy in the temporary folder, swaps only the app folder and rolls back on failure (ADR-0005, kept by ADR-0024). The update that delivers a new updater is applied by the updater already installed (ADR-0019).
-- Claude Code runs `claude-statusline.ps1` through a `statusLine` command (`powershell.exe -File`) that each user pastes from the README. The server checks that command and the script's hash (ADR-0023). This record leaves it as it is.
+- Claude Code runs `claude-statusline.ps1` through a `statusLine` command (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<path>\claude-statusline.ps1"`) that each user pastes from the README. The server checks that command and the script's hash (ADR-0023). This record leaves it as it is.
 - No ADR records why these components were written in PowerShell.
 
 Forces:
@@ -72,14 +72,15 @@ Options considered:
   - **Leave the hook in PowerShell.** Chosen (owner's decision on #537, which dropped the earlier plan of a status line executable). Reasons:
     - the hook only writes the allowance to a file, so a few seconds of delay do not matter;
     - an extra unsigned executable in the user's Claude Code settings raises more questions than it answers for people who look at what they run;
-    - no single command line starts an executable in both Git Bash and PowerShell for every user folder (see the next option).
-  - **A status line executable (`SessionInsights.StatusLine.exe`) started by a command form per path.** Lost. Claude Code runs the status line command through Git Bash when it is installed, and through PowerShell otherwise. Measured on a clean Windows 11 machine with Claude Code and the published single-file executable:
-    - an unquoted path with forward slashes works in both shells only when the path has no space or apostrophe; a space splits the command, and an apostrophe is a syntax error;
-    - a quoted path works in Git Bash for every path, but in PowerShell a quoted path alone is only a string, so nothing runs (exit code 0, no file written);
+    - no single command line starts an executable in both Git Bash and PowerShell for every user folder (see the next option);
+    - Smart App Control blocks an unsigned executable on a machine where it is on ("An Application Control policy has blocked this file"), which supports the second reason.
+  - **A status line executable (`SessionInsights.StatusLine.exe`) started by a command form per path.** Lost. Claude Code runs the status line command through Git Bash when it is installed, and through PowerShell otherwise. Measured on a clean Windows 11 machine with Claude Code and the published single-file executable, with three command forms and the `&` form:
+    - an unquoted path with forward slashes works in both shells, but only for a path without a space or apostrophe; a space splits the command, and an apostrophe is a syntax error;
+    - a quoted path (backslashes or forward slashes) works in Git Bash for every path, but in PowerShell a quoted path alone is only a string, so nothing runs (exit code 0, the path is printed, no file written);
     - `& "path"` works in PowerShell for every path, but is a syntax error in Git Bash;
-    - so every command form works in one shell only. Only the existing `powershell.exe -File` command works for every user folder.
-  - **A status line executable, with the server detecting the user's shell.** Lost: a wrong guess fails silently (the hook writes nothing and nothing says so), and the server would have to follow a choice Claude Code makes.
-  - **A status line executable next to the script, keeping both.** Lost: two copies of the hook to keep equal and two commands to check, which is the duplication this record removes elsewhere. It also keeps the unsigned executable and its problems: Smart App Control blocks an unsigned executable on a machine where it is on ("An Application Control policy has blocked this file").
+    - so no single command line starts the executable in both Git Bash and PowerShell for every user folder. Only the existing `powershell.exe` command does.
+  - **A status line executable, with the server detecting the user's shell.** Lost. Analysis for this record, not measured: a wrong guess fails silently (the hook writes nothing and nothing says so), and the server would have to follow a choice Claude Code makes. > TODO: confirm that the owner weighed these reasons.
+  - **A status line executable next to the script, keeping both.** Lost. Analysis for this record, not measured: two copies of the hook to keep equal and two commands to check, which is the duplication this record removes elsewhere. > TODO: confirm that the owner weighed this reason.
   - **The app writes the user's `statusLine`.** Lost: outside ADR-0023's limits.
 
 ## Solution (Decision)
@@ -184,7 +185,7 @@ What this replaces, and nothing else:
 Positive:
 
 - One language and one copy of the launcher rules, the listener check and the version rule.
-- No `-ExecutionPolicy Bypass` and no hidden console on any entry point a new Setup registers. The status line hook is not one of them: it keeps `powershell.exe -File`, as it does today.
+- No `-ExecutionPolicy Bypass` and no hidden console on any entry point a new Setup registers. The status line hook is not one of them: it keeps `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`, as it does today.
 - Typed tests of behaviour instead of structural checks of script text.
 - Faster starts of the Start Menu launcher and the tray (measured per step). The status line hook starts as it does today.
 - No security control gets weaker or covers less. Several get stronger:
@@ -200,7 +201,7 @@ Negative:
 - A larger archive and a larger temporary updater copy.
 - The move takes several releases.
 - Three forwarding scripts stay permanently. Copies set up by an older Setup run them, and so PowerShell, on their Start Menu entry and uninstaller.
-- The status line hook stays on Windows PowerShell: Windows PowerShell stays a requirement for it, it keeps `-File` startup and its delay, and its drift check (ADR-0023, point 8) stays as it is.
+- The status line hook stays on Windows PowerShell: Windows PowerShell stays a requirement for it, it keeps `-ExecutionPolicy Bypass` and its `-File` startup delay, and its drift check (ADR-0023, point 8) stays as it is.
 - The updater that ships the new updater is the old one; the new updater runs from the release after.
 - Every step carries a security mapping in its review: each control it touches, its successor and the test. That makes the steps slower to review.
 - Three steps (the maintenance verbs and both updater steps) each need a release cut by hand, because their change alone makes no release. The owner types the release footer into the squash commit message at merge.

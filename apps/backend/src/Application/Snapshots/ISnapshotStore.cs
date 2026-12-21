@@ -54,6 +54,20 @@ public enum SnapshotStoreResult
     ClearedWithoutAccessRule,
 }
 
+public enum ClearedAtState
+{
+    /// <summary>There is no <c>cleared.json</c>, or no snapshots folder.</summary>
+    Missing,
+
+    Ok,
+
+    /// <summary><c>cleared.json</c> exists and cannot be read.</summary>
+    Unreadable,
+}
+
+/// <summary>The Clear time kept in <c>cleared.json</c>; <paramref name="At"/> is set only when <paramref name="State"/> is <see cref="ClearedAtState.Ok"/>.</summary>
+public sealed record ClearedAtRead(ClearedAtState State, DateTimeOffset? At);
+
 /// <summary>What the consent layer knows about the record of <c>usage-history</c> at a grant (ADR-0008, "The salt").</summary>
 /// <param name="HasGiveOrWithdrawAnswer">The record holds a <c>give</c> or <c>withdraw</c> answer for <c>usage-history</c>; a <c>decline</c> does not count.</param>
 /// <param name="LatestGiveOrWithdrawIsWithdraw">The latest of those answers is a <c>withdraw</c>.</param>
@@ -105,6 +119,9 @@ public interface ISnapshotStore
     /// shows a partial write, also while writing is paused. Every reader uses this. Creates nothing.
     /// </summary>
     Task<SnapshotRead> ReadAsync(CancellationToken cancellationToken);
+
+    /// <summary>The Clear time of <c>cleared.json</c>, read inside the store lock. Creates nothing: without a snapshots folder it answers Missing.</summary>
+    Task<ClearedAtRead> ReadClearedAtAsync(CancellationToken cancellationToken);
 
     /// <summary>The hasher of the stored salt; null when there is no usable salt.</summary>
     Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken);

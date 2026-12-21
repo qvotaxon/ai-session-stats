@@ -10,6 +10,7 @@ using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Sessions;
 using Shouldly;
 using Xunit;
+using static SessionInsights.Infrastructure.Tests.ClaudeTranscriptRows;
 using static SessionInsights.Infrastructure.Tests.TestSupport;
 
 namespace SessionInsights.Infrastructure.Tests;
@@ -28,47 +29,6 @@ public sealed class ClaudeContributionTests
     {
         public override TimeZoneInfo LocalTimeZone => zone;
     }
-
-    // ---- transcript lines -------------------------------------------------------------------------------------------
-
-    private static string D(int day, int hour, int minute, int month = 1) => $"2026-{month:00}-{day:00}T{hour:00}:{minute:00}:00.000Z";
-
-    private static string At(string? ts) => ts is null ? "" : $"\"timestamp\":\"{ts}\",";
-
-    private static string Asst(string? ts, string id, string model = "claude-x", int input = 5, int output = 10, int cacheRead = 0, string tools = "", string extra = "", int? thinking = null) =>
-        $$$"""{"type":"assistant",{{{At(ts)}}}{{{extra}}}"message":{"id":"{{{id}}}","model":"{{{model}}}","usage":{"input_tokens":{{{input}}},"output_tokens":{{{output}}},"cache_read_input_tokens":{{{cacheRead}}}{{{Details(thinking)}}}},"content":[{{{tools}}}]}}""";
-
-    // A row's own Claude Code version field, written with single quotes to keep the literal short.
-    private static string Ver(string version) => $"'version':'{version}',".Replace("'", ((char)34).ToString());
-
-    private static string Details(int? thinking) => thinking is null ? "" : $",\"output_tokens_details\":{{\"thinking_tokens\":{thinking}}}";
-
-    private static string Usr(string? ts, string text = "hello") =>
-        $$$"""{"type":"user",{{{At(ts)}}}"origin":{"kind":"human"},"message":{"role":"user","content":"{{{text}}}"}}""";
-
-    private static string Res(string? ts, string toolId, bool error = false) =>
-        $$$"""{"type":"user",{{{At(ts)}}}"message":{"content":[{"type":"tool_result","tool_use_id":"{{{toolId}}}","is_error":{{{(error ? "true" : "false")}}}}]}}""";
-
-    private static string Use(string toolId, string name, string input = "") =>
-        $$$"""{"type":"tool_use","id":"{{{toolId}}}","name":"{{{name}}}"{{{(input.Length == 0 ? "" : $",\"input\":{{{input}}}")}}}}""";
-
-    private static string SkillUse(string toolId, string? skill = null) => Use(toolId, "Skill", skill is null ? "" : $"\"skill\":\"{skill}\"");
-
-    private static string AgentUse(string toolId, string type, string name = "Agent") => Use(toolId, name, $"\"subagent_type\":\"{type}\"");
-
-    private static string Tools(params string[] uses) => string.Join(',', uses);
-
-    private static string Hook(string? ts, string exit = "0") =>
-        $$$"""{"type":"attachment",{{{At(ts)}}}"attachment":{"type":"hook_success","hookEvent":"Stop","hookName":"Stop","exitCode":"{{{exit}}}","durationMs":12}}""";
-
-    private static string Denial(string? ts, string? uuid = null) =>
-        $$$"""{"type":"user",{{{At(ts)}}}{{{(uuid is null ? "" : $"\"uuid\":\"{uuid}\",")}}}"isMeta":true,"permissionDecision":{"decision":"reject"},"message":{"content":"x"}}""";
-
-    private const string Contract = "msdc-harness-version: msdc-harness@0.34.1";
-    private const string OtherContract = "msdc-harness-version: msdc-harness@0.35.0";
-
-    private static string Activation(string ts, string content = Contract) =>
-        JsonSerializer.Serialize(new { type = "attachment", timestamp = ts, version = "2.1.302", attachment = new { type = "hook_additional_context", hookEvent = "SessionStart", hookName = "SessionStart:startup", content } });
 
     // ---- files ------------------------------------------------------------------------------------------------------
 

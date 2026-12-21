@@ -121,7 +121,7 @@ Two risks for `new-text-declined`:
 
 **What the design says.** In #69 the application never deletes `consents.json`; it is kept until uninstall; the uninstaller removes the default data folder; a configured data root is not removed, so `consents.json` and the aside copies stay until the user deletes them (> TODO: confirm) (ADR-0021 amendment of 2026-12-20; ADR-0008 amendment of #562).
 
-**Assessment.** Keeping the record after a withdrawal serves proof (EDPB 05/2020 para. 107 allows keeping proof as long as needed after processing ends) and avoids asking again a user who said no (ADR-0021 decision 4). The file is small: no blocking issue found for the default folder.
+**Assessment.** Keeping the record after a withdrawal serves proof (EDPB 05/2020 para. 107 allows keeping proof of consent after processing ends, but no longer than strictly necessary for compliance with a legal obligation or for the establishment, exercise or defence of legal claims, Art. 17(3)(b) and (e)) and avoids asking again a user who said no (ADR-0021 decision 4). The file is small: no blocking issue found for the default folder.
 
 The configured-root case is wider than `consents.json`. The ADR-0008 amendment of #562 says a configured data root "is not removed by the uninstaller". The data root also holds `snapshots/`. Unless the uninstaller deletes `snapshots/` separately (no document says so), **the usage history itself survives uninstall** in a configured root, while README says "Uninstalling deletes the whole folder" and "uninstall and it's all gone". That would be untrue for these users (Art. 12(1); Art. 5(1)(a)). The design is ambiguous here; this review does not guess which way the implementation goes.
 

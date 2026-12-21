@@ -427,6 +427,15 @@ public sealed class ConsentServiceTests
     }
 
     [Fact]
+    public async Task ConsentsJson_AclCannotBeSet_FreshInstallLeavesNoDataRoot()
+    {
+        var f = new ConsentFixture();
+        f.Files.Succeeds = false;
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        f.Fs.Directory.Exists(f.Root).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Grant_Names_AfterFinishedWithdrawal_UnreadableJournalIsNotDeleted()
     {
         var f = new ConsentFixture();

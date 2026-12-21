@@ -146,6 +146,52 @@ public sealed class UsageHistoryHeldTests
     }
 
     [Fact]
+    public async Task Writer_HeldSessions_LeavesCountWhenWritten()
+    {
+        var s = new WriterScenario();
+        await s.GiveHistoryAsync();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m1", extra: OldCwd), Asst(T(2), "m2"));
+        await s.StepAsync();
+
+        s.Copy("proj2", Settled, Usr(T(0), new string('x', 2000)), Asst(T(1), "m1", extra: OldCwd));
+        await s.StepAsync();
+        s.LastHold.ShouldBe(HoldReason.NotContinuation);
+        s.Tracker.Count.ShouldBe(1);
+
+        // The held copy is replaced by one that holds everything stored and more: a continuation, so it is written and leaves the count.
+        s.Copy("proj2", Settled, Usr(T(0), new string('x', 2000)), Asst(T(1), "m1", extra: OldCwd), Asst(T(2), "m2"), Asst(T(3), "m3"));
+        await s.StepAsync();
+        s.LastHold.ShouldBeNull();
+        s.StoredTurns().ShouldBe(3);
+        s.Tracker.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Writer_HeldSessions_LatestResultDecidesMembership()
+    {
+        var s = new WriterScenario();
+        await s.GiveHistoryAsync();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m1", extra: OldCwd), Asst(T(2), "m2"));
+        await s.StepAsync();
+        s.Copy("proj2", Settled, Usr(T(0), new string('x', 2000)), Asst(T(1), "m1", extra: OldCwd));
+        await s.StepAsync();
+        s.LastHold.ShouldBe(HoldReason.NotContinuation);
+        s.Tracker.Count.ShouldBe(1);
+
+        // The copy changes and is being written again: the latest result is a hold that does not count, so the session leaves the count.
+        s.Copy("proj2", Active, Usr(T(0), new string('x', 2001)), Asst(T(1), "m1", extra: OldCwd));
+        await s.StepAsync();
+        s.LastHold.ShouldBe(HoldReason.IncompleteWouldLower);
+        s.Tracker.Count.ShouldBe(0);
+
+        // It rests: the latest result is a counted reason again, so it returns to the count.
+        s.Clock.Advance(TimeSpan.FromMinutes(10));
+        await s.StepAsync();
+        s.LastHold.ShouldBe(HoldReason.NotContinuation);
+        s.Tracker.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Writer_HeldSessions_IncompleteWouldLowerHold_NotCounted()
     {
         var s = new WriterScenario();

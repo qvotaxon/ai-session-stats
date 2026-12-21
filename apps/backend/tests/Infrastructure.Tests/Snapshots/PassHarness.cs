@@ -36,6 +36,9 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
 {
     public List<UpsertCall> Upserts { get; } = [];
 
+    /// <summary>What the store answered to each call in <see cref="Upserts"/>, in the same order.</summary>
+    public List<SnapshotUpsertResult> Results { get; } = [];
+
     public int WatermarkReads { get; private set; }
 
     public Func<SnapshotUpsertResult?>? UpsertOverride { get; set; }
@@ -48,7 +51,9 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
         IReadOnlyList<ContributionRecord> contributions, IReadOnlyList<NameRecord> names, IReadOnlyList<SessionRead> sessionsRead, DateTimeOffset builtAt, CancellationToken cancellationToken)
     {
         Upserts.Add(new UpsertCall(contributions, names, sessionsRead, builtAt));
-        return UpsertOverride?.Invoke() ?? await inner.UpsertAsync(contributions, names, sessionsRead, builtAt, cancellationToken);
+        var result = UpsertOverride?.Invoke() ?? await inner.UpsertAsync(contributions, names, sessionsRead, builtAt, cancellationToken);
+        Results.Add(result);
+        return result;
     }
 
     public async Task<ClearedAtRead> ReadClearedAtAsync(CancellationToken cancellationToken)

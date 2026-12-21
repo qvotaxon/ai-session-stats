@@ -254,3 +254,63 @@ The review's screening under Art. 35 is recorded: for voluntary individual use a
 - Not followed, and listed as named gaps in the GDPR checklist of the #555 pull request with this amendment as the decision: no trends until a new permission after a material text change (F6), and deletion offered as an equal choice (F6 after a declined material change, and F7/F22). Owner: the repository owner. Trigger: a later change of mind, or a review by a privacy officer or lawyer.
 - The adopted requirements go into #549 and #555: the plain decline message with withdraw in the same place (Art. 7(3) GDPR), the split of text changes into editorial and material, and the neutral, muted Settings-card line shown only when history is held without a consent record. Owner: the repository owner. Trigger: when #549 writes the texts, and when the GDPR checklist of #555 is made.
 - The position rests on an AI-assisted review. If a privacy officer or lawyer reviews the design later, their outcome replaces this position by a new amendment. Owner: the repository owner. Trigger: such a review.
+
+## Amendment 2026-12-21: classification of consent text changes, editorial or material (#611)
+
+This amendment records the owner's decisions of 2026-12-21 on how a change to a consent text is classified, who classifies it and how that is recorded. They answer the open point of the amendment of 2026-12-20 (#596), section "The owner's decisions on the findings", F6, second "Adopted" bullet: "Who classifies a change, and how that is recorded per release, stays open. > TODO: confirm (trigger: #549 writes the texts; owner: the repository owner)". The decisions are the owner's choices on scope, made in a session with an AI assistant. They are not legal conclusions, and nothing here says that consent is a sufficient basis or that the app is compliant. The review that the texts get is an AI-assisted review, not a review by a privacy officer or a lawyer. The owner confirmed the criteria below on 2026-12-21. The owner decided to record them as an appended amendment, which this is. The original text, status and decisions above, and the earlier amendments, stay as they are.
+
+**What this refines.** Decision 6 of the amendment of 2026-12-19 (#543) says that a change to a consent text shows the new text, asks again and stores a new `textVersion`, and the last paragraph of decision 11 says "A text change needs a new `textVersion` and asks again for that kind (decision 6)". This amendment refines both to material changes. It does not edit them. For an editorial change, this amendment decides, as the amendment of #562 did where it differed from an earlier one.
+
+It also refines decision 5 of the amendment of 2026-12-19 (#543), "Every `textVersion` has an immutable text": decisions 1 and 8 below scope it, so that the immutability holds per kind, version, revision and variant, and starts at the first shipped non-preview release. This is a refinement, not a reversal. Decision 5 itself is not edited.
+
+### Criteria
+
+The owner confirmed these criteria on 2026-12-21.
+
+A change to a consent text is **editorial** only if the person who classifies it can state in one sentence that a user who agreed to the old text agreed to everything the new text says, and that the old text was true and complete for what the app did while it was shown. A change is **material** when it does any of the following:
+
+- **M1, purpose:** a new or wider use of the data, a new page or feature that depends on the kind, or a purpose put differently in substance.
+- **M2, categories, granularity or sources of data:** a new data item, a finer granularity (for example per prompt instead of per session), a new source (another CLI), or a wider back-fill depth.
+- **M3, recipients and location:** any flow off the computer, a new storage place, a change to "not sent anywhere" or to the synchronised-folder statement.
+- **M4, retention:** any change in how long data is kept or what ends it.
+- **M5, who is responsible:** any change to the controller position as stated (for example "its makers do not receive it", the pointer for use at work).
+- **M6, rights and how they work:** what withdraw, Clear, delete or export do; the dependency of `agent-names` on `usage-history`; what withdrawing one kind does to another.
+- **M7, consequences:** the consequence of granting or of not granting, or what the app does when the user declines.
+- **M8, a correction:** any change made because the earlier text, in any variant, was untrue, incomplete or misleading, however small the edit.
+- **M9, scope between kinds:** merging, splitting or re-bundling kinds, or moving data from one kind to another.
+- **M10, a factual claim:** a new or changed factual claim about the processing that the earlier text did not make, also a reassuring one.
+
+A change is **editorial** only in these cases, and only when the one-sentence test above holds:
+
+- **E1:** spelling, punctuation, grammar, capitalisation.
+- **E2:** layout and formatting: line breaks, order of sentences within one part, headings. Nothing is added or removed.
+- **E3:** replacing a word with a plain-language equivalent of the same scope.
+- **E4:** aligning one variant's wording with a meaning the other variants of the same version already state truly, where the old wording of that variant was true (if it was untrue, incomplete or misleading, that is M8).
+- **E5:** renaming a page or a control the text refers to, when its content and use stay the same.
+- **E6:** a visible version marker, or changing how it is shown.
+
+### Decisions
+
+1. **Representation.** `textVersion` is bumped only for a material change. An editorial change becomes an immutable revision of the text, recorded per consent answer next to the `textVariant` and `surface` that the amendment of #596 (F5) added. The state machine and the API stay as they are. How the revision reaches the server is not decided. > TODO: confirm (owner: the repository owner; trigger: #549 and #555 design the answer record and the consent request). Not chosen: editing a text in place, because it breaks the immutability of decision 5 of the amendment of 2026-12-19 (which decisions 1 and 8 scope, see "What this refines") and the proof of what a user saw (Art. 7(1) GDPR); and a new version marked as editorial, because the state rules and the PUT/409 handling would change.
+2. **Who classifies.** The author of the change proposes the class, editorial or material, with a one-line reason. The owner confirms it in their own message. Not chosen: the owner alone, and the author with only the reviewer checking.
+3. **In doubt.** A change is material, unless the owner confirms it as editorial. Not chosen: deciding case by case.
+4. **Narrowing.** A change that narrows the text (less data, less text) is editorial only if the narrowing of what the app collects ships in the same release, with a test that proves the code collects no more than the text says. Otherwise it is material. Not chosen: always material, and always editorial.
+5. **Review of a material change.** Every material change goes through the AI-assisted text review again, like the first texts (compliance gate of the amendment of 2026-12-19, as the amendment of #596 applied it to the texts of `usage-history` and `agent-names`). This settles that the gate covers a material change to an existing kind, which the gate's wording ("each later kind") did not say. It is an AI-assisted review, not a review by a privacy officer or a lawyer. Not chosen: confirmation by the owner alone, and a repeated review only for a change of responsibility, of rights or of an untrue text.
+6. **Where the class is recorded.** The class, the reason and the owner's confirmation are recorded in the text source, next to each text and revision, and a test fails when a shipped text changes without them. Users see the history in a section "Consent text history" of the user guide. It is a list of text changes, not a report of the developer's work. Not chosen: recording only in the pull request body, which can be edited after the merge, and recording in both places.
+7. **Written down now.** The rule is recorded now, in this amendment. The revision field and the guard test go to #549, the history in the user guide to #555. Not chosen: only the ADR rule and a hash guard now, with the record built at the first text change.
+8. **From when a text is immutable.** A text is immutable from the first non-preview release. The premise is that preview builds are not public, because the owner will make them drafts. > TODO: confirm (owner: the repository owner; trigger: the owner sets the previews to draft). Not chosen: immutable from the first published pre-release, and from every merge to main.
+9. **Translations.** There is no rule now. It is decided when a translation is planned. Owner: the repository owner. Not chosen: a translation is always material, and always editorial with the language recorded.
+
+### What stays open
+
+- Whether the shared version number that the kinds of the consent catalogue (decision 11 of the amendment of 2026-12-19) have in the draft pull request #605 is intended, since decision 11 gives each kind its own `textVersion`. > TODO: confirm (owner: the repository owner; trigger: the #549 review).
+- What the EDPB guidelines 05/2020 on consent and the Article 29 Working Party transparency guidelines (WP260 rev.01) say about editorial changes to a consent request. The documents of the review cite these paragraphs. `docs/privacy/privacy-review-findings.md` cites EDPB 05/2020 para. 90 (new consent when purposes change; pausing writes until a new text is answered), para. 123 (a controller cannot retrospectively fall back on another basis where consent proved invalid; cited in Point 4 for a text change that fixes a defective earlier text, the case M8 covers) and WP260 paras. 29 to 31 (changes must be communicated actively, separately from other content, before they take effect). `docs/privacy/privacy-review.md` lists EDPB 05/2020 paras. 42, 60, 64, 90 and 113 to 114, and WP260 paras. 13, 29 to 31 and 35 to 36, among the sources of the check of the final texts. `docs/privacy/second-review.md` lists EDPB 05/2020 paras. 21, 22, 42, 60, 64, 90, 104, 107, 108, 113, 114, 117, 119 and 123 and WP260 paras. 13, 29 to 31 (changes) and 35 to 36. None of the three says what those paragraphs say about editorial changes. `privacy-review.md` says the sources were read through a fetch tool that returns a model-made rendering of each page, "not always its raw text", and sometimes a stored copy from an earlier date; `second-review.md` says the paragraph numbers were checked against those renderings, not raw PDFs. The criteria above rest on the GDPR articles and on those citations, not on a reading of the guidelines. > TODO: confirm (owner: the repository owner; trigger: the privacy review of the final texts, #555).
+- The questions already open in the amendments of #543, #562 and #596 stay open, among them whether consent is sufficient as the basis. > TODO: confirm (owner: the repository owner; trigger: the recorded outcome of the AI-assisted review before the first-release pull request of #69 is merged, as the compliance gate of #543 says, or a later review by a privacy officer or lawyer, as the amendment of #596 says).
+
+### Consequences of the amendment
+
+- The texts, the answer record and the guard test can be written against a recorded rule. Owner: whoever implements #549. Trigger: the #549 pull request (the pull request #605 is a draft, and its answer record has no revision field).
+- #549 adds the revision to the answer record, the class, reason and confirmation per text and revision in the text source, and the test that fails when a shipped text changes without them. Owner: whoever implements #549. Trigger: the #549 pull request.
+- #555 adds the "Consent text history" section to the user guide, a line to its GDPR checklist for the split of text changes, and how the prompt tells the server which revision it showed. Owner: whoever implements #555. Trigger: the #555 pull request.
+- A text is never edited in place after the first non-preview release. A material change needs a new `textVersion`, a new prompt and a new AI-assisted review. Owner: the repository owner. Trigger: each change of a shipped text.
+- The rule rests on an AI-assisted review. If a privacy officer or lawyer reviews the design later, their outcome replaces it by a new amendment. Owner: the repository owner. Trigger: such a review.

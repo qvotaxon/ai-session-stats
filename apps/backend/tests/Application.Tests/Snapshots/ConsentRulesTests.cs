@@ -186,7 +186,7 @@ public sealed class ConsentRulesTests
     public void ConsentTexts_History_SaysWhatIsStoredAtTheTrueGranularity()
     {
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.DefaultFolder)!.Full;
-        foreach (var part in new[] { "per day, session, project and model", "tokens", "costs", "permission denials", "whether a harness plugin was in use in a slice and its version", "the version of the CLI", "session is stored with its id", "never holds prompts" })
+        foreach (var part in new[] { "for each session, transcript file, day and model", "tokens", "costs", "permission denials", "whether a harness plugin was in use on that day for that model and its version", "the version of the CLI", "session is stored with its id", "never holds prompts" })
         {
             text.ShouldContain(part);
         }
@@ -200,6 +200,13 @@ public sealed class ConsentRulesTests
         ConsentTexts.Get(kind, 1, ConsentTextVariant.DefaultFolder)!.ConsequenceOfNotGranting.ShouldNotContain("already stored");
         ConsentTexts.Get(kind, 1, ConsentTextVariant.DefaultFolder, storedDataExists: true)!.ConsequenceOfNotGranting
             .ShouldContain("What is already stored stays on your computer");
+    }
+
+    [Fact]
+    public void ConsentTexts_HistoryAndNames_SayTheSameUnit()
+    {
+        ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.DefaultFolder)!.Covers.ShouldContain("for each session, transcript file, day and model");
+        ConsentTexts.Get(ConsentKinds.AgentNames, 1, ConsentTextVariant.DefaultFolder)!.Covers.ShouldContain("for each session, transcript file, day and model");
     }
 
     [Fact]

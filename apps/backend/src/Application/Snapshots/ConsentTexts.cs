@@ -94,7 +94,7 @@ public static class ConsentTexts
         {
             ConsentKinds.UsageHistory => new ConsentText(
                 "Keep your usage history",
-                "Numbers per day, session, project and model from your own Claude Code and Copilot CLI transcripts: tokens, costs, turns, tool calls and failures, hooks, permission denials, how often skills and subagents ran, whether a harness plugin was in use in a slice and its version, and the version of the CLI. "
+                "Numbers for each session, transcript file, day and model from your own Claude Code and Copilot CLI transcripts: tokens, costs, turns, tool calls and failures, hooks, permission denials, how often skills and subagents ran, whether a harness plugin was in use on that day for that model and its version, and the version of the CLI. "
                     + "A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths.",
                 "To show how your own usage changes over time on the trend pages.",
                 "It is kept " + where,

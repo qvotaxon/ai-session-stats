@@ -276,31 +276,66 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public async Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken)
     {
-        // A call that finds no data root and no lock file must not leave them behind when it changes nothing in them: a refused
-        // answer on a fresh install creates no file. The lock file is removed while it is still held (as a withdrawal does), so no
-        // other process can hold a lock that this removal made stale; an empty data root that this call created goes after the release.
+        // A call that creates the lock file and writes nothing else into the data root (a refused answer, a start-up with nothing to
+        // do) must not leave it behind, whatever else the root holds (the token, the logs). The lock file is removed while it is still
+        // held, as a withdrawal does, so no other process holds a lock that this removal made stale. A data root that this call
+        // created and that is empty afterwards goes too, with a non-recursive delete that fails when anything was put in it meanwhile.
+        // A cleanup that fails never replaces the result of the body: the answer is already durable and an empty lock file is
+        // harmless, so the failure is logged by type only (never a path) and the lock is left.
         var rootExisted = fs.Directory.Exists(root);
         var lockExisted = fs.File.Exists(LockPath);
+        var before = rootExisted ? EntryNames() : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using (var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false))
             {
                 body(new ExclusiveSteps(this));
-                if (!lockExisted && fs.File.Exists(LockPath) && fs.Directory.GetFileSystemEntries(root).Length == 1)
+                if (!lockExisted)
                 {
-                    fs.File.Delete(LockPath);
+                    TryCleanup(() =>
+                    {
+                        var after = EntryNames();
+                        after.Remove(LockFileName);
+                        if (after.SetEquals(before))
+                        {
+                            fs.File.Delete(LockPath);
+                        }
+                    });
                 }
             }
 
-            if (!rootExisted && fs.Directory.Exists(root) && fs.Directory.GetFileSystemEntries(root).Length == 0)
+            if (!rootExisted)
             {
-                fs.Directory.Delete(root);
+                TryCleanup(() =>
+                {
+                    if (fs.Directory.Exists(root) && fs.Directory.GetFileSystemEntries(root).Length == 0)
+                    {
+                        fs.Directory.Delete(root);
+                    }
+                });
             }
         }
         finally
         {
             gate.Release();
+        }
+    }
+
+    private HashSet<string> EntryNames() =>
+        fs.Directory.Exists(root)
+            ? new HashSet<string>(fs.Directory.GetFileSystemEntries(root).Select(e => fs.Path.GetFileName(e)), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    private void TryCleanup(Action cleanup)
+    {
+        try
+        {
+            cleanup();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogDebug("A leftover lock file or data folder could not be removed ({ExceptionType})", ex.GetType().Name);
         }
     }
 
@@ -1040,12 +1075,17 @@ internal sealed class SnapshotStore : ISnapshotStore
     /// </summary>
     private async Task<Stream> AcquireFileLockAsync(CancellationToken cancellationToken)
     {
-        fs.Directory.CreateDirectory(root);
         for (var attempt = 1; ; attempt++)
         {
             try
             {
+                // The folder is created inside the loop: another process may delete an empty data root it created between our two calls.
+                fs.Directory.CreateDirectory(root);
                 return fs.FileStream.New(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Delete);
+            }
+            catch (DirectoryNotFoundException) when (attempt < LockAttempts)
+            {
+                logger.LogDebug("The data folder was removed while taking the store lock; trying again");
             }
             catch (IOException) when (attempt < LockAttempts)
             {

@@ -427,6 +427,52 @@ public sealed class ConsentServiceTests
     }
 
     [Fact]
+    public async Task ConsentsJson_AclCannotBeSet_RootWithTokenAndLogs_LeavesOnlyThose()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("token", "x");
+        f.WriteRoot(Path.Combine("logs", "a.log"), "y");
+        f.Files.Succeeds = false;
+        await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct);
+        f.AllFiles().ShouldBe([Path.Combine("logs", "a.log"), "token"]);
+    }
+
+    [Fact]
+    public async Task ConsentsJson_LockCleanupFails_ResultOfTheAnswerIsKept()
+    {
+        var f = new ConsentFixture();
+        f.Files.Succeeds = false;
+        f.Rows.Hooked!.BeforeDelete = path =>
+        {
+            if (path.EndsWith("snapshots.lock", StringComparison.Ordinal))
+            {
+                throw new IOException("locked");
+            }
+        };
+        (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBe(ConsentChangeResult.FileNotRestricted);
+    }
+
+    [Fact]
+    public async Task ConsentsJson_SuccessfulAnswer_KeepsLockFileAndRecord()
+    {
+        var f = new ConsentFixture();
+        f.WriteRoot("token", "x");
+        (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.AllFiles().ShouldBe(["consents.json", "snapshots.lock", "token"]);
+    }
+
+    [Fact]
+    public async Task Grant_Names_UnfinishedWithdrawal_ReadableJournalWithNames_IsFinished()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder("write-pending.json", "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{},\"names\":[{\"month\":\"2026-12\",\"sliceId\":\"s\",\"names\":[]}]}");
+        (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldNotContain("sliceId");
+    }
+
+    [Fact]
     public async Task ConsentsJson_AclCannotBeSet_FreshInstallLeavesNoDataRoot()
     {
         var f = new ConsentFixture();

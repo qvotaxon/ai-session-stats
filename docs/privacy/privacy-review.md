@@ -6,7 +6,7 @@
 > This is **not legal advice** and not a review by a data protection officer, privacy officer or lawyer. It does not say that the lawful basis is sufficient or that the app is GDPR-compliant.
 > **Version 2** incorporates the findings of an independent second AI review, done by another Claude Opus 5.5 agent in a clean context ([`second-review.md`](second-review.md)). Both reviews were done by AI.
 
-## Revision history
+## 1. Revision history
 
 - **v1 (2026-12-20):** first AI-assisted review of the design, at commit `a3c24ec`.
 - **v2 (2026-12-20):** revised after the independent AI second review ([`second-review.md`](second-review.md)). Changes:

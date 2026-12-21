@@ -21,7 +21,7 @@ public sealed class InsightsContractTests
         ["allowlistVersion", "commandCategory", "day", "failures", "projectHash", "runs", "saltId", "sessionId", "source"];
 
     private static string[] Names(object record) =>
-        [.. JsonSerializer.SerializeToNode(record, record.GetType(), JsonSerializerOptions.Web)!.AsObject().Select(p => p.Key).Order(StringComparer.Ordinal)];
+        [.. JsonSerializer.SerializeToNode(record, record.GetType(), JsonSerializerOptions.Web).ShouldNotBeNull().AsObject().Select(p => p.Key).Order(StringComparer.Ordinal)];
 
     private static readonly PromptRecord Prompt = new()
     {
@@ -64,7 +64,7 @@ public sealed class InsightsContractTests
         var refused = InsightsRead<PromptRecord>.Refused(InsightsRefusal.WithdrawPending);
 
         refused.IsRefused.ShouldBeTrue();
-        refused.Refusal!.Reason.ShouldBe("withdraw_pending");
+        refused.Refusal.ShouldBe(InsightsRefusal.WithdrawPending);
         refused.Rows.ShouldBeEmpty();
         empty.IsRefused.ShouldBeFalse();
         empty.ShouldNotBe(refused);

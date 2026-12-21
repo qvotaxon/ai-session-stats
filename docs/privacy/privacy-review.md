@@ -168,7 +168,7 @@ Run this on the final wording of `usage-history` v1 and `agent-names` v1, in eve
 - [ ] Any claim that the files are encrypted, "secure", or that "only you can read" them.
 - [ ] "Anonymous" or "anonymised" for the project id (it is pseudonymous).
 - [ ] Internal terms: "salt", "project key" (unexplained), "watermark", "text version", "consent kind", "held sessions" (F27).
-- [ ] Vague words: "may", "might", "some", "often", "possibly", "for example" where a full list is possible (WP260 para. 13).
+- [ ] Vague words: "may", "might", "some", "often", "possible" (the qualifiers WP260 para. 13 names), and also "for example" where a full list is possible.
 - [ ] "Risk" for the consequence of declining; any wording that pressures (no "recommended", no badge, no colour on Keep).
 - [ ] Bundling with "what is new", terms, or other questions (Art. 7(2)); the F3 confirmation must not be bundled with "Keep".
 - [ ] Naming a controller with contact details unless the owner decides so in F2.

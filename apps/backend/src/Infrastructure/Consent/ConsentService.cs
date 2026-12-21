@@ -51,9 +51,17 @@ internal sealed class ConsentService(
                         return ConsentChangeResult.FolderNotRestricted;
                     }
                 }
-                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault()?.Action == ConsentAction.Withdraw && steps.HasNameData())
+                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault() is { Action: ConsentAction.Withdraw } withdrawn)
                 {
-                    steps.DeleteNames();
+                    // A names withdrawal that did not finish is finished first. A journal that cannot be read is deleted only when it was
+                    // last written before that withdrawal answer: it then belongs to the unfinished withdrawal and may hold names. One
+                    // written after it holds metric data of the new period and is kept (it only pauses the store). A failed delete throws,
+                    // so no give is recorded over leftover names.
+                    var staleJournal = steps.HasUnreadableJournalWrittenBefore(withdrawn.At);
+                    if (steps.HasNameData() || staleJournal)
+                    {
+                        steps.DeleteNames(deleteUnreadableJournal: staleJournal);
+                    }
                 }
 
                 return Append(record, consentKind, ConsentAction.Give);

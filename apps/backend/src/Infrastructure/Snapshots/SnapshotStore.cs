@@ -211,7 +211,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public async Task DeleteNamesAsync(CancellationToken cancellationToken) =>
         await LockedAsync(
-            DeleteNamesLocked,
+            () => DeleteNamesLocked(),
             cancellationToken,
             guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
 
@@ -219,7 +219,12 @@ internal sealed class SnapshotStore : ISnapshotStore
     private bool HasNameDataLocked() =>
         fs.Directory.Exists(NamesFolder) || (ReadFile<JournalFile>(JournalPath, out var journal) == FileState.Ok && journal!.Names is not null);
 
-    private bool DeleteNamesLocked()
+    private bool UnreadableJournalWrittenBeforeLocked(DateTimeOffset instant) =>
+        fs.File.Exists(JournalPath)
+        && ReadFile<JournalFile>(JournalPath, out _) == FileState.Unreadable
+        && new DateTimeOffset(fs.File.GetLastWriteTimeUtc(JournalPath), TimeSpan.Zero) < instant;
+
+    private bool DeleteNamesLocked(bool deleteUnreadableJournal = true)
     {
         if (fs.Directory.Exists(NamesFolder))
         {
@@ -245,7 +250,7 @@ internal sealed class SnapshotStore : ISnapshotStore
             case FileState.Ok when journal!.Names is not null:
                 WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
                 break;
-            case FileState.Unreadable:
+            case FileState.Unreadable when deleteUnreadableJournal:
                 fs.File.Delete(JournalPath);
                 break;
             default:
@@ -383,7 +388,9 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         public bool HasNameData() => store.HasNameDataLocked();
 
-        public void DeleteNames() => store.DeleteNamesLocked();
+        public bool HasUnreadableJournalWrittenBefore(DateTimeOffset instant) => store.UnreadableJournalWrittenBeforeLocked(instant);
+
+        public void DeleteNames(bool deleteUnreadableJournal = true) => store.DeleteNamesLocked(deleteUnreadableJournal);
     }
 
     private static SnapshotUpsertResult Refused(SnapshotStoreResult result) => new(result, []);

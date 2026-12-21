@@ -154,6 +154,12 @@ public interface IExclusiveSteps
     /// <summary>True when names are left to delete: a names folder, or name parts in a readable journal. An unreadable journal does not count.</summary>
     bool HasNameData();
 
-    /// <summary>Deletes the names (see <see cref="ISnapshotStore.DeleteNamesAsync"/>), without taking the lock again.</summary>
-    void DeleteNames();
+    /// <summary>True when a journal that cannot be read was last written before <paramref name="instant"/>: it belongs to a withdrawal recorded at that instant and not finished.</summary>
+    bool HasUnreadableJournalWrittenBefore(DateTimeOffset instant);
+
+    /// <summary>
+    /// Deletes the names (see <see cref="ISnapshotStore.DeleteNamesAsync"/>), without taking the lock again. A journal that cannot be read is
+    /// deleted whole only when <paramref name="deleteUnreadableJournal"/> is true; a withdrawal always passes true.
+    /// </summary>
+    void DeleteNames(bool deleteUnreadableJournal = true);
 }

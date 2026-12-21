@@ -137,6 +137,13 @@ internal sealed class WriterScenario
 
     public long StoredToolCalls() => Stored().Sum(r => r.ToolCalls ?? 0);
 
+    /// <summary>
+    /// Runs one pass without asserting the two invariants. After a Clear the invariants cannot hold as written: they count every message id
+    /// the files hold, and a Clear deliberately drops the units before the watermark, so the tests of a Clear assert the stored values
+    /// themselves.
+    /// </summary>
+    public Task PassOnlyAsync() => Pass.RunAsync(CancellationToken.None);
+
     /// <summary>Runs one pass, takes note of what it read and whether the store accepted it, and asserts the two invariants.</summary>
     public async Task StepAsync()
     {

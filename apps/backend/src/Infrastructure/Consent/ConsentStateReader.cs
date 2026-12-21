@@ -1,0 +1,56 @@
+using System;
+using System.IO;
+using System.IO.Abstractions;
+using System.Linq;
+using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Snapshots;
+
+namespace SessionInsights.Infrastructure.Consent;
+
+/// <summary>Reads the state of a kind from <c>consents.json</c>. It touches no store, so the store's own gate can use it.</summary>
+internal sealed class ConsentStateReader(ConsentStore store, IFileSystem fs, ConsentCatalogue catalogue)
+{
+    public ConsentState StateOf(string kind)
+    {
+        if (!catalogue.Knows(kind))
+        {
+            return ConsentState.NotAsked;
+        }
+
+        var record = store.Load();
+        return record.Health switch
+        {
+            ConsentFileHealth.Unreadable => ConsentState.RecordUnreadable,
+            ConsentFileHealth.Missing => HoldsGrantTestFiles() ? ConsentState.RecordMissing : ConsentState.NotAsked,
+            _ => ConsentRules.StateOf(kind, record.Answers(kind), catalogue.CurrentVersion(kind), record.Answers(ConsentKinds.UsageHistory)),
+        };
+    }
+
+    /// <summary>True when any file of the first-grant test exists, or a consent file was renamed aside.</summary>
+    public bool HoldsGrantTestFiles() => DataHeld() || store.AsideFiles().Count > 0;
+
+    /// <summary>True when stored data is held (a file of the first-grant test).</summary>
+    public bool DataHeld() => SnapshotFiles.HoldsFirstGrantTestFiles(fs, store.Root);
+
+    /// <summary>True when there is a snapshots folder, a Clear marker or an aside consent file: the only things start-up may have to act on.</summary>
+    public bool HasStartupWork() =>
+        fs.Directory.Exists(fs.Path.Combine(store.Root, SnapshotFiles.FolderName))
+        || fs.File.Exists(fs.Path.Combine(store.Root, SnapshotFiles.ClearMarkerFileName))
+        || store.AsideFiles().Count > 0;
+}
+
+/// <summary>The real gate: a kind is given only in the state <see cref="ConsentState.Given"/>. Any failure to read means not given.</summary>
+internal sealed class ConsentGate(ConsentStateReader reader) : IConsentGate
+{
+    public bool IsGiven(string consentKind)
+    {
+        try
+        {
+            return reader.StateOf(consentKind) == ConsentState.Given;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}

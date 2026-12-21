@@ -102,6 +102,64 @@ public sealed class UsageHistoryHeldTests
     }
 
     [Fact]
+    public async Task Writer_HeldSessions_UnknownBeforeFirstPass()
+    {
+        var s = new WriterScenario();
+        await s.GiveHistoryAsync();
+        s.Tracker.Count.ShouldBeNull("the count is unknown before the first pass has ended");
+
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m1"));
+        await s.StepAsync();
+        s.Tracker.Count.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(HoldReason.FileMissing)]
+    [InlineData(HoldReason.NotContinuation)]
+    public async Task Writer_HeldSessions_SessionNotReparsedInLaterPass_StaysCounted(HoldReason reason)
+    {
+        var s = new WriterScenario();
+        await s.GiveHistoryAsync();
+        if (reason == HoldReason.FileMissing)
+        {
+            s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+            s.Sub("1", Settled, Asst(T(2), "m1"));
+            await s.StepAsync();
+            s.Prune(s.SubPath("1"));
+        }
+        else
+        {
+            s.Main(Settled, Usr(T(0)), Asst(T(1), "m1", extra: OldCwd), Asst(T(2), "m2"));
+            await s.StepAsync();
+            s.Copy("proj2", Settled, Usr(T(0), new string('x', 2000)), Asst(T(1), "m1", extra: OldCwd));
+        }
+
+        await s.StepAsync();
+        s.LastHold.ShouldBe(reason);
+        s.Tracker.Count.ShouldBe(1);
+        var parsed = s.ParseCount;
+
+        // The files are unchanged, so the re-parse policy skips the session; it is still discovered, so it is still held.
+        await s.StepAsync();
+        s.ParseCount.ShouldBe(parsed, "the session was not read again");
+        s.Tracker.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Writer_HeldSessions_IncompleteWouldLowerHold_NotCounted()
+    {
+        var s = new WriterScenario();
+        await s.GiveHistoryAsync();
+        s.Main(Active, Usr(T(0)), Asst(T(1), "m1"), Asst(T(2), "m2"));
+        await s.PassOnlyAsync();
+        s.Main(Active, Usr(T(0)), Asst(T(1), "m1"));
+        await s.PassOnlyAsync();
+
+        s.LastHold.ShouldBe(HoldReason.IncompleteWouldLower);
+        s.Tracker.Count.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Writer_HeldIncompleteWouldLower_ReparsedOnFirstPassAfterWindowWithSameSignature()
     {
         var s = new WriterScenario();

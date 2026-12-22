@@ -483,11 +483,44 @@ internal sealed class SnapshotStore : ISnapshotStore
             }
 
             using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
-            return alongside(new SnapshotExportRead(Read(), [], []));
+            return alongside(new SnapshotExportRead(Read(), UnreadableFiles(), []));
         }
         finally
         {
             gate.Release();
+        }
+    }
+
+    /// <summary>The index and the journal, each when it exists and the store cannot read it, with the text it holds. Both can be listed at once.</summary>
+    private List<StoreFileText> UnreadableFiles()
+    {
+        List<StoreFileText> files = [];
+        if (fs.File.Exists(IndexPath) && !TryReadIndex(out _))
+        {
+            files.Add(new StoreFileText(IndexFileName, TextOf(IndexPath)));
+        }
+
+        if (ReadFile<JournalFile>(JournalPath, out _) == FileState.Unreadable)
+        {
+            files.Add(new StoreFileText(JournalFileName, TextOf(JournalPath)));
+        }
+
+        return files;
+    }
+
+    /// <summary>The file as UTF-8 text with replacement characters and no byte order mark; null when its bytes cannot be read.</summary>
+    private string? TextOf(string path)
+    {
+        try
+        {
+            var bytes = fs.File.ReadAllBytes(path);
+            var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            return Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogDebug("A store file could not be read as text ({ExceptionType})", ex.GetType().Name);
+            return null;
         }
     }
 

@@ -45,7 +45,7 @@ internal sealed class UsageHistoryExport(ISnapshotStore snapshots, ConsentStore 
             ["asideConsentFiles"] = Files(consent.Aside),
             ["rows"] = new JsonArray(rows.ToArray()),
             ["nameRows"] = new JsonArray(names.ToArray()),
-            ["unreadableStoreFiles"] = new JsonArray(),
+            ["unreadableStoreFiles"] = Files(store.UnreadableFiles.OrderBy(file => file.Name, StringComparer.Ordinal)),
             ["otherStoreFiles"] = Files(consent.Other),
         };
     }

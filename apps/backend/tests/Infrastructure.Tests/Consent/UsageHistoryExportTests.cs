@@ -424,4 +424,128 @@ public sealed class UsageHistoryExportTests
         f.AsideFiles().ShouldBeEmpty("the export renames nothing aside");
         f.Fs.File.ReadAllText(f.ConsentsPath).ShouldBe(damaged, "the record stays where it was");
     }
+
+    [Theory]
+    [InlineData("index-garbage", SnapshotHealth.IndexUnreadable)]
+    [InlineData("journal-garbage", SnapshotHealth.JournalUnreadable)]
+    [InlineData("both-garbage", SnapshotHealth.IndexUnreadable)]
+    [InlineData("index-missing", SnapshotHealth.IndexUnreadable)]
+    [InlineData("healthy", SnapshotHealth.Ok)]
+    public async Task Export_StoreUnreadable_HoldsRowsAndUnreadableFileText(string state, SnapshotHealth health)
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        const string garbageIndex = "{ index garbage";
+        const string garbageJournal = "{ journal garbage";
+        var expected = new Dictionary<string, string>();
+        switch (state)
+        {
+            case "index-garbage" or "both-garbage":
+                f.Fs.File.WriteAllText(f.Rows.IndexPath, garbageIndex);
+                expected["index.json"] = garbageIndex;
+                break;
+            case "index-missing":
+                f.Fs.File.Delete(f.Rows.IndexPath);
+                break;
+            default:
+                break;
+        }
+
+        if (state is "journal-garbage" or "both-garbage")
+        {
+            f.Fs.File.WriteAllText(f.Rows.JournalPath, garbageJournal);
+            expected["write-pending.json"] = garbageJournal;
+        }
+
+        var read = await f.Snapshots.ReadAsync(Ct);
+        read.Health.ShouldBe(health, "the store's health is the one this row is about");
+        read.Rows.Count.ShouldBe(7, "the rows are still read in this state");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        Items(export, "rows").Count.ShouldBe(read.Rows.Count, "the rows ReadAsync returns");
+        Items(export, "nameRows").Count.ShouldBe(read.Names.Count, "the name rows ReadAsync returns");
+        var listed = Items(export, "unreadableStoreFiles");
+        listed.Select(i => (string)i["name"]!).Order(StringComparer.Ordinal).ShouldBe(expected.Keys.Order(StringComparer.Ordinal));
+        foreach (var (name, text) in expected)
+        {
+            ((string)FileEntry(export, "unreadableStoreFiles", name)["text"]!).ShouldBe(text);
+        }
+    }
+
+    [Fact]
+    public async Task Export_ClearPending_HoldsEverythingStillOnDisk()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        var onDiskRows = LinesOf(f, f.Folder);
+        var onDiskNames = LinesOf(f, f.Rows.NamesFolder);
+        f.Rows.Hooked!.BeforeDelete = path =>
+        {
+            if (path.StartsWith(f.Folder, StringComparison.Ordinal))
+            {
+                throw new IOException("delete failed");
+            }
+        };
+        (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Failed);
+        f.Rows.Hooked.BeforeDelete = null;
+        f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeTrue("the Clear left its marker");
+        LinesOf(f, f.Folder).Count.ShouldBe(onDiskRows.Count, "the month files are still there");
+        (Parsed(f.ReadConsents())["kinds"]!["usage-history"]!["clearedAt"] is not null).ShouldBeTrue("the record holds clearedAt");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        ShouldHoldSameObjects(Items(export, "rows"), onDiskRows, "rows");
+        ShouldHoldSameObjects(Items(export, "nameRows"), onDiskNames, "name rows");
+        (export["consents"]!["kinds"]!["usage-history"]!["clearedAt"] is not null).ShouldBeTrue("the exported record holds clearedAt");
+    }
+
+    [Theory]
+    [InlineData("clear")]
+    [InlineData("withdrawal")]
+    public async Task Export_DuringClearOrWithdrawal_SeesOneStateNeverAMix(string operation)
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        LinesOf(f, f.Folder).Count.ShouldBe(7, "the rows are stored before the operation starts");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocked = false;
+        f.Rows.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination == f.ConsentsPath && !blocked)
+            {
+                blocked = true;
+                entered.SetResult();
+                release.Task.GetAwaiter().GetResult();
+            }
+        };
+
+        // The operation runs on a host thread: its exclusive body completes synchronously and would block the test thread in the hook.
+        var running = operation == "clear"
+            ? Task.Run(async () => (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Done))
+            : Task.Run(async () => (await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDone());
+        await entered.Task;
+        var exporting = f.NewExport().BuildAsync(Ct);
+        release.SetResult();
+        await running;
+        var export = await exporting;
+
+        Items(export, "rows").ShouldBeEmpty("the export shows the state after the operation, whole");
+        Items(export, "nameRows").ShouldBeEmpty();
+        var usage = export["consents"]!["kinds"]!["usage-history"]!;
+        if (operation == "clear")
+        {
+            (usage["clearedAt"] is not null).ShouldBeTrue("the Clear's time is in the record the rows were removed with");
+        }
+        else
+        {
+            ((string)usage["answers"]!.AsArray().Last()!["action"]!).ShouldBe("withdraw");
+        }
+
+        Items(export, "asideConsentFiles").ShouldBeEmpty();
+    }
 }

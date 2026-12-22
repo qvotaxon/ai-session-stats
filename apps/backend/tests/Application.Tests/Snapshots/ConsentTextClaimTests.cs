@@ -377,7 +377,7 @@ public sealed class ConsentTextClaimTests
             [nameof(ContributionRecord.UserTurns)] = "turns (yours",
             [nameof(ContributionRecord.AssistantTurns)] = "the assistant's",
             [nameof(ContributionRecord.SubagentAssistantTurns)] = "those of subagents",
-            [nameof(ContributionRecord.Requests)] = "tokens, requests,",
+            [nameof(ContributionRecord.Requests)] = "tokens and requests for each model",
             [nameof(ContributionRecord.ProjectHash)] = "the project as a code, the day",
             [nameof(ContributionRecord.SaltId)] = "which key made the project's code",
             [nameof(ContributionRecord.HarnessEvidence)] = "whether the harness plugin was in use",
@@ -417,7 +417,7 @@ public sealed class ConsentTextClaimTests
         Says(listed, "tool calls and failures, skill and subagent runs, hook runs and failures,");
         Says(listed, " permission denials,");
         Says(listed, "permission denials, premium requests, whether");
-        Says(listed, "For each Copilot CLI session: the totals of tokens, requests, premium requests and usage units that Copilot CLI reports.");
+        Says(listed, "For each Copilot CLI session: the totals of tokens and requests for each model, and of premium requests and usage units, that Copilot CLI reports.");
         Says(listed, "If you use Clear, the time of that Clear is kept.");
     }
 

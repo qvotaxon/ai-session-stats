@@ -12,7 +12,7 @@ public static class UsageHistoryMessages
     /// <summary>A flag is raised and a folder cannot be confirmed, in any state. No confirmation box is shown.</summary>
     public const string CannotCheck =
         "Session Insights could not check a session folder that it reads, so you cannot confirm that it holds only your own sessions. "
-        + "It can check a folder that exists, is on a local drive and can be opened. "
+        + "It can check a folder that exists, is on a built-in (fixed) drive, not a removable or network one, and can be opened. "
         + "CLAUDE_CONFIG_DIR, COPILOT_HOME and the configuration of Session Insights decide which folders it reads; without those, it reads the standard folders in your user folder. "
         + "After a change, start Session Insights again. "
         + "If your folders are already like that, changing them does not help: Session Insights then could not find your Windows user folder or could not finish the check.";

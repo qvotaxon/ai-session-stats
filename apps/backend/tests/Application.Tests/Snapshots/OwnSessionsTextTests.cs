@@ -109,6 +109,8 @@ public sealed class OwnSessionsTextTests
     {
         UsageHistoryMessages.CannotCheck.ShouldContain("If your folders are already like that, changing them does not help");
         UsageHistoryMessages.CannotCheck.ShouldContain("you cannot confirm that it holds only your own sessions");
+        UsageHistoryMessages.CannotCheck.ShouldContain(
+            "It can check a folder that exists, is on a built-in (fixed) drive, not a removable or network one, and can be opened. CLAUDE_CONFIG_DIR", Case.Sensitive);
     }
 
     [Fact]

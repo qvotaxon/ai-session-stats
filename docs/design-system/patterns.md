@@ -147,6 +147,19 @@ Use Recharts through `components/ui/chart.tsx`.
 - **Annotations:** mark events that explain a change (a compaction, a harness version, the date a recommendation was applied) with a thin vertical line and a short label.
 - **Loading:** a skeleton in the chart's shape; draw-in animation once, off under reduced motion.
 
+## Chart with a figures table
+
+For a series over time whose every value must be reachable, such as the trend cards (`features/trends`, #70). The reason: a chart alone puts values in a tooltip only, and `ChartCard` puts `role="img"` around its content, which hides a table from assistive technology (#505).
+
+- The chart is `aria-hidden`, so it holds no focus stop: set `accessibilityLayer={false}` on the Recharts chart, which otherwise gives the svg `tabindex="0"`.
+- Under it a [Collapsible](components.md#collapsible--collapsibletsx) "Figures per week" holds a real table with a caption and header cells, closed until asked for. The card is a plain `Card`, not `ChartCard`.
+- Every value a tooltip can show is also in the table, a percentage or a summed line included. An axis of counts has whole numbers only.
+- A week without a value is a gap, never a point at 0, and the table row says why. The week in progress is in the table only.
+- Each series differs by its dash as well as its colour, and the legend draws a piece of each line. A chart with one series has no legend. No animation.
+- When a chart would have no point at all, one line says why instead of an empty chart, and the table stays.
+- One chart never mixes Claude and Copilot: each provider gets its own chart and axis, under its name.
+- No median, trend line or change between periods, unless `docs/metrics.md` defines one for the figure.
+
 ## Keyboard
 
 Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only while its component has focus, or the user can turn it off.

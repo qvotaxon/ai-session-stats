@@ -182,6 +182,24 @@ public sealed class ConsentTextGuardTests
         ShouldFailWith(Check([Confirmed(released: released)]), "G7");
     }
 
+    [Theory]
+    [InlineData("1.12.0\n")]
+    [InlineData("1.12.\u0660")]
+    [InlineData("\u0661.12.0")]
+    public void ConsentTextGuard_ReleasedWithNewlineOrNonAsciiDigit_Fails(string released)
+    {
+        ShouldFailWith(Check([Confirmed(released: released)]), "G7");
+    }
+
+    [Theory]
+    [InlineData("#615 2026-12-21\n")]
+    [InlineData("#\u0666\u0661\u0665 2026-12-21")]
+    [InlineData("#615 2026-12-2\u0661")]
+    public void ConsentTextGuard_ConfirmationWithNewlineOrNonAsciiDigit_Fails(string confirmation)
+    {
+        ShouldFailWith(Check([Entry(confirmation: confirmation)]), "G7");
+    }
+
     [Fact]
     public void ConsentTextGuard_ReleasedAfterUnreleasedPredecessor_Fails()
     {

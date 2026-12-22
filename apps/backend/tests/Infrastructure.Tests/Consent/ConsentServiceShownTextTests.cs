@@ -142,6 +142,44 @@ public sealed class ConsentServiceShownTextTests
         f.Service.StateOf(History).ShouldBe(ConsentState.Given);
     }
 
+    public static TheoryData<string, string> UndefinedValues() => new()
+    {
+        { History, "variant" },
+        { History, "form" },
+        { History, "surface" },
+        { Names, "variant" },
+        { Names, "form" },
+        { Names, "surface" },
+    };
+
+    private static ConsentShown WithUndefined(string which) => which switch
+    {
+        "variant" => Shown(variant: (ConsentTextVariant)99),
+        "form" => Shown(form: (ConsentTextForm)99),
+        _ => Shown(surface: (ConsentSurface)99),
+    };
+
+    [Theory]
+    [MemberData(nameof(UndefinedValues))]
+    public async Task ConsentStore_UndefinedEnumValue_ThrowsAndWritesNothing(string kind, string which)
+    {
+        var f = new ConsentFixture();
+        var shown = WithUndefined(which);
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await f.Service.GiveAsync(kind, shown, Ct));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await f.Service.DeclineAsync(kind, shown, Ct));
+        f.AllFiles().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(History)]
+    [InlineData(Names)]
+    public async Task ConsentStore_UndefinedWithdrawSurface_ThrowsAndWritesNothingMore(string kind)
+    {
+        var f = new ConsentFixture();
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await f.Service.WithdrawAsync(kind, (ConsentSurface)99, Ct));
+        f.AllFiles().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ConsentStore_UnknownKind_ReturnsUnknownKindWithoutThrowing()
     {

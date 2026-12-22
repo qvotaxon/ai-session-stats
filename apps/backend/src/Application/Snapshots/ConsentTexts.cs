@@ -74,9 +74,9 @@ public static class ConsentTexts
     /// <summary>Every text of every consent kind, oldest first. A kind has its own versions; a revision is an editorial wording of a version.</summary>
     public static IReadOnlyList<ConsentTextEntry> History { get; } =
     [
-        new(ConsentKinds.UsageHistory, 1, 1, ConsentTextClass.Initial, "Initial", null, null,
+        new(ConsentKinds.UsageHistory, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
             (variant, form) => BuildV1(ConsentKinds.UsageHistory, variant, form == ConsentTextForm.StoredData)),
-        new(ConsentKinds.AgentNames, 1, 1, ConsentTextClass.Initial, "Initial", null, null,
+        new(ConsentKinds.AgentNames, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
             (variant, form) => BuildV1(ConsentKinds.AgentNames, variant, form == ConsentTextForm.StoredData)),
     ];
 

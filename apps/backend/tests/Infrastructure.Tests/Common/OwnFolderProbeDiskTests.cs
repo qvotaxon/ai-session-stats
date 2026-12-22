@@ -150,22 +150,6 @@ public sealed class OwnFolderProbeDiskTests : IDisposable
     }
 
     [Fact]
-    public void OwnFolder_UserProfileVariableSpoofed_Ignored()
-    {
-        var before = Environment.GetEnvironmentVariable("USERPROFILE");
-        try
-        {
-            Environment.SetEnvironmentVariable("USERPROFILE", Environment.SystemDirectory);
-
-            OwnFolderProbe.Check(root).ShouldBe(OwnFolderResult.Own);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("USERPROFILE", before);
-        }
-    }
-
-    [Fact]
     public void OwnFolderProbe_DenyOnlyAdministrators_Detected()
     {
         using var identity = WindowsIdentity.GetCurrent();

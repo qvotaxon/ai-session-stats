@@ -87,7 +87,8 @@ const decideRows = [
   ['a backslash path is normalised', ['apps\\frontend\\src\\App.tsx'], ['frontend']],
   ['a ./ prefix is normalised', ['./apps/frontend/src/App.tsx'], ['frontend']],
   ['a lookalike path is not a match', ['apps/frontend-notes/readme.txt', 'docs/apps/backend/x.md'], []],
-  ['two groups together', ['apps/frontend/src/App.tsx', 'apps/launcher/src/Program.cs'], ['backend', 'frontend']],
+  ['a backend test compares the consent texts appendix with the code', ['docs/privacy/consent-texts-v1.md'], ['backend']],
+  ['two groups together',['apps/frontend/src/App.tsx', 'apps/launcher/src/Program.cs'], ['backend', 'frontend']],
 ];
 
 for (const [label, files, expected] of decideRows) {

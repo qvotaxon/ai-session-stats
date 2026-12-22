@@ -13,4 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Application\SessionInsights.Application.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\..\..\docs\privacy\consent-texts-v1.md" Link="consent-texts-v1.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

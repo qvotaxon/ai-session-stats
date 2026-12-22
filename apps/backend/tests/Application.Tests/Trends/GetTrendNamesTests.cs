@@ -124,7 +124,9 @@ public sealed class GetTrendNamesTests
         new GetTrendNamesQuery("2026-12-02", "2026-12-01").Validate().ShouldNotBeNull();
         new GetTrendNamesQuery(Source: "cursor").Validate().ShouldNotBeNull();
         new GetTrendNamesQuery(Project: "app").Validate().ShouldNotBeNull();
-        new GetTrendNamesQuery("2026-12-01", "2026-12-01", "Claude", new string('A', 64)).Validate().ShouldBeNull();
+        new GetTrendNamesQuery("2026-12-01").Validate().ShouldNotBeNull();
+        new GetTrendNamesQuery(To: "2026-12-05").Validate().ShouldNotBeNull();
+        new GetTrendNamesQuery("2026-11-30", "2026-12-06", "Claude", new string('A', 64)).Validate().ShouldBeNull();
     }
 
     private static SnapshotRead Read(SnapshotHealth health) => new(

@@ -164,8 +164,29 @@ public sealed class GetTrendsTests
     [Fact]
     public void Validate_GoodInput_Passes()
     {
-        new GetTrendsQuery("2026-12-01", "2026-12-01", "Claude", new string('A', 64)).Validate().ShouldBeNull();
+        new GetTrendsQuery("2026-11-30", "2026-12-06", "Claude", new string('A', 64)).Validate().ShouldBeNull();
         new GetTrendsQuery().Validate().ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("2026-12-01", "2026-12-01", "from must be a Monday.")]
+    [InlineData("2026-12-01", "2026-12-06", "from must be a Monday.")]
+    [InlineData("2026-12-06", null, "from must be a Monday.")]
+    [InlineData("2026-11-30", "2026-12-05", "to must be a Sunday.")]
+    [InlineData(null, "2026-12-07", "to must be a Sunday.")]
+    public void Validate_NotAWholeWeek_NamesTheBound(string? from, string? to, string message)
+    {
+        new GetTrendsQuery(from, to).Validate().ShouldBe(message);
+    }
+
+    [Theory]
+    [InlineData("2026-11-30", "2026-12-06")]
+    [InlineData("2026-11-30", "2026-12-20")]
+    [InlineData("2026-11-30", null)]
+    [InlineData(null, "2026-12-06")]
+    public void Validate_WholeWeeksOrNoBound_Passes(string? from, string? to)
+    {
+        new GetTrendsQuery(from, to).Validate().ShouldBeNull();
     }
 
     private static void ShouldHaveNoSeries(TrendsDto trends)

@@ -33,8 +33,8 @@ internal static class ConsentTextGuard
         Sha256Hex($"{entry.Class}|{entry.Reason}|{entry.Confirmation ?? string.Empty}|{entry.Released ?? string.Empty}");
 
     private static readonly Regex ReasonCode = new(@"^(Initial|E[1-6]|M10|M[1-9])(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
-    private static readonly Regex ConfirmationFormat = new(@"^#\d+ \d{4}-\d{2}-\d{2}$", RegexOptions.CultureInvariant);
-    private static readonly Regex ReleasedFormat = new(@"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
+    private static readonly Regex ConfirmationFormat = new(@"\A#[0-9]+ [0-9]{4}-[0-9]{2}-[0-9]{2}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex ReleasedFormat = new(@"\A[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant);
 
     public static List<string> Violations(
         IReadOnlyList<ConsentTextEntry> history,

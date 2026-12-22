@@ -82,7 +82,13 @@ internal sealed class ConsentService(
             },
             cancellationToken);
 
-    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken) =>
+    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken)
+    {
+        ValidateSurface(surface);
+        return WithdrawCoreAsync(consentKind, surface, cancellationToken);
+    }
+
+    private Task<ConsentChangeResult> WithdrawCoreAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>
@@ -182,6 +188,25 @@ internal sealed class ConsentService(
     /// checked here; it gets <see cref="ConsentChangeResult.UnknownKind"/>.
     /// </summary>
     private void Validate(string consentKind, ConsentShown shown)
+    {
+        if (!Enum.IsDefined(shown.Variant) || !Enum.IsDefined(shown.Form))
+        {
+            throw new ArgumentOutOfRangeException(nameof(shown), "The shown text variant or form is not a defined value.");
+        }
+
+        ValidateSurface(shown.Surface);
+        ValidateText(consentKind, shown);
+    }
+
+    private static void ValidateSurface(ConsentSurface surface)
+    {
+        if (!Enum.IsDefined(surface))
+        {
+            throw new ArgumentOutOfRangeException(nameof(surface), "The surface is not a defined value.");
+        }
+    }
+
+    private void ValidateText(string consentKind, ConsentShown shown)
     {
         if (!catalogue.Knows(consentKind))
         {

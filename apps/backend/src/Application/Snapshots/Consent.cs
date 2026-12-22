@@ -183,13 +183,13 @@ public enum ConsentChangeResult
     FileNotRestricted,
 }
 
-/// <summary>The consent layer that every screen and sub-issue uses.</summary>
 /// <summary>
 /// The text a screen showed when the user answered: the version and revision, the location variant, the form and the screen itself. The
 /// caller passes what it showed, not what the server would show now, so the record names the text the user saw.
 /// </summary>
 public sealed record ConsentShown(int Version, int Revision, ConsentTextVariant Variant, ConsentTextForm Form, ConsentSurface Surface);
 
+/// <summary>The consent layer that every screen and sub-issue uses.</summary>
 public interface IConsentService
 {
     ConsentState StateOf(string consentKind);

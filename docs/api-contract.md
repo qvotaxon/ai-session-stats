@@ -480,7 +480,40 @@ The consent states:
 - `harnessSessions` counts the sessions in which the harness was seen (activation or invocation). No harness version is returned.
 - `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`. Both session counts are lists per source (`source`, `sessions`), with only the sources that have one; there is no count over both.
 - With `project`, `otherProjectKeys` lists per source the day ranges stored under another project key, where the app cannot tell whether rows belong to this project. Without `project` it is empty.
-- No agent, skill, subagent or plugin name, session id, cost or version is returned.
+- No agent, skill, subagent or plugin name, session id, cost or version is returned. Names have their own endpoint.
+
+### GET /api/v1/trends/names
+
+Usage by name of skills, subagents and plugins over the selected range, from the stored usage history ([ADR-0008](adr/0008-usage-snapshot-store.md)); the definitions are under "Usage by name" in [metrics.md](metrics.md#usage-by-name). Read-only. Every response, errors included, carries `Cache-Control: no-store`.
+
+The query and its `400` rules are those of `GET /api/v1/trends`. The range is one total per name, not a series: the days from `from` (or the first stored day) to the earlier of `to` and today, both inclusive. With the Monday that a week starts on as `from`, these are the rows of the weeks of `/api/v1/trends`.
+
+```json
+{
+  "usageHistory": "given",
+  "agentNames": "given",
+  "clearPending": false,
+  "storeUnreadable": false,
+  "sources": [{
+    "source": "claude",
+    "sessions": 41,
+    "kinds": [
+      { "kind": "skill", "invocations": 37, "names": [{ "name": "release-notes", "invocations": 12, "sessions": 6 }] },
+      { "kind": "subagent", "invocations": null, "names": [] },
+      { "kind": "plugin", "invocations": null, "names": null }
+    ]
+  }]
+}
+```
+
+- Names are returned only when both `usageHistory` and `agentNames` (the consent state of `agent-names`, with the same values) are `given`, `new-text-pending` or `new-text-declined`, the store is readable and no Clear is unfinished. Otherwise `sources` is empty.
+- In any other pair of states, and while `clearPending` is true, the rows are not read, so `storeUnreadable` is `false`. When they are read, a stored file that cannot be read for another reason gives `500` ProblemDetails without a path.
+- Claude and Copilot are separate entries in `sources` and are never added up; only sources with a stored row in the range are listed. `sessions` counts the sessions of that source with any stored row in the range.
+- Every source has the kinds `skill`, `subagent` and `plugin`, and the kinds are never added up: a plugin's invocations are skill invocations too.
+- `names: []` means the source records the kind and the range holds no name. `names: null` means the source does not record the kind, so it is "not available" and not "none used": this is `plugin` for Claude.
+- `invocations` of a kind is the stored counter over the rows in range, so the names can add up to less (names were not kept for part of the history). It is `null` for plugins, which have no counter, and when no row holds a value.
+- A name's `invocations` is the sum of its name rows whose contribution row is in the range, and its `sessions` counts the distinct sessions of those rows. `name: null` stands for invocations the CLI recorded no name for.
+- Names are listed most used first, then A to Z.
 
 ## Ownership
 - Backend agent owns: `apps/backend/**`, `Directory.*.props`, solution file, `docs/adr/**`, `scripts/**`, `.editorconfig`.

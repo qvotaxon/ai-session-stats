@@ -314,7 +314,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            logger.LogError(ex, "Report run {RunId} failed unexpectedly", runId);
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogError("Report run {RunId} failed unexpectedly ({ExceptionType})", runId, ex.GetType().Name);
             Finish(state, ReportStatus.Failed, clock.GetElapsedTime(started), null, "The report run failed unexpectedly.");
         }
     }
@@ -472,7 +473,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
             }
             catch (Exception ex) when (ex is JsonException or IOException)
             {
-                logger.LogWarning(ex, "Skipping unreadable report run file {FileName}", fs.Path.GetFileName(file));
+                // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+                logger.LogWarning("Skipping unreadable report run file {FileName} ({ExceptionType})", fs.Path.GetFileName(file), ex.GetType().Name);
             }
         }
     }

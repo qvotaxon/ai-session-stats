@@ -29,8 +29,8 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
 
   return (
     <div aria-hidden="true" data-slot="week-chart">
-      <ChartContainer config={config} className="aspect-auto h-32 w-full">
-        <LineChart data={data} margin={{ left: 4, right: 8, top: 4 }}>
+      <ChartContainer config={config} className="aspect-auto h-40 w-full">
+        <LineChart data={data} margin={{ left: 4, right: 24, top: 4 }}>
           <CartesianGrid vertical={false} />
           <XAxis
             dataKey="weekId"
@@ -48,6 +48,7 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
               value: chart.unit,
               angle: -90,
               position: "insideLeft",
+              style: { textAnchor: "middle" },
               className: "fill-muted-foreground text-[11px]",
             }}
           />
@@ -85,7 +86,7 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
               stroke={color}
               strokeWidth={2}
               strokeDasharray={dash}
-              dot
+              dot={{ strokeDasharray: "0" }}
               isAnimationActive={false}
             />
           ))}

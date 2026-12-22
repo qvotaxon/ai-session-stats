@@ -526,8 +526,8 @@ public sealed class UsageHistoryExportTests
 
         // The operation runs on a host thread: its exclusive body completes synchronously and would block the test thread in the hook.
         var running = operation == "clear"
-            ? Task.Run(async () => (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Done))
-            : Task.Run(async () => (await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDone());
+            ? Task.Run(async () => (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Done), TestContext.Current.CancellationToken)
+            : Task.Run(async () => (await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDone(), TestContext.Current.CancellationToken);
         await entered.Task;
         var exporting = f.NewExport().BuildAsync(Ct);
         release.SetResult();

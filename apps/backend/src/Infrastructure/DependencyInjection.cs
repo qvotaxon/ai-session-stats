@@ -10,6 +10,7 @@ using SessionInsights.Infrastructure.Claude;
 using SessionInsights.Infrastructure.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Application.UsageHistory;
 using SessionInsights.Infrastructure.Logs;
 using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
@@ -85,6 +86,7 @@ public static class DependencyInjection
         services.AddHostedService<SessionIndexWarmer>();
         services.AddSingleton<HeldSessionTracker>();
         services.AddSingleton<IHeldSessionCount>(sp => sp.GetRequiredService<HeldSessionTracker>());
+        services.AddSingleton<IUsageHistoryFiles, UsageHistoryFiles>();
         services.AddSingleton<UsageHistoryPass>();
         services.AddHostedService<UsageHistoryWriter>();
 

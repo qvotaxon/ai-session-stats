@@ -23,7 +23,15 @@ public static class ClaudeProtectionCommand
     /// <summary>The one sentence the uninstaller prints when a folder setting is not an own folder (issue #511); it names no option, path or user.</summary>
     public const string RefusedText = "Claude Code settings: not changed. A folder setting of Session Insights is not a folder in your own user profile, on a local drive, owned by your Windows account, so it is not used.";
 
-    public static int Refused(TextWriter output) => Done;
+    /// <summary>
+    /// The refusal when a folder setting is not an own folder (issue #511). It runs before <see cref="InstallLayout"/>, touches no file
+    /// and prints one fixed sentence that covers every reason, so no option name, path or user name can reach the uninstaller log.
+    /// </summary>
+    public static int Refused(TextWriter output)
+    {
+        output.WriteLine(RefusedText);
+        return NotRemoved;
+    }
 
     public static int Run(IFileSystem fs, SessionInsightsOptions options, string baseDirectory, TextWriter output)
     {

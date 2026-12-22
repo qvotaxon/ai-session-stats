@@ -63,7 +63,9 @@ internal sealed class ConsentFixture
 
     public Dictionary<string, int> Versions { get; } = new() { [ConsentKinds.UsageHistory] = 1, [ConsentKinds.AgentNames] = 1 };
 
-    public ConsentCatalogue Catalogue => new(Versions);
+    public Dictionary<(string, int), int> Revisions { get; } = new();
+
+    public ConsentCatalogue Catalogue => new(Versions, Revisions);
 
     public ConsentStore Store { get; }
 
@@ -94,6 +96,10 @@ internal sealed class ConsentFixture
 
     public static string Answer(string action, int version, int minute) =>
         "{\"action\":\"" + action + "\",\"textVersion\":" + version + ",\"at\":\"2026-12-01T10:" + minute.ToString("00") + ":00Z\"}";
+
+    /// <summary>An answer with extra raw JSON members, for example <c>"revision":1</c>.</summary>
+    public static string AnswerWith(string action, int version, int minute, params string[] members) =>
+        Answer(action, version, minute)[..^1] + string.Concat(members.Select(member => "," + member)) + "}";
 
     public void WriteRoot(string name, string text)
     {

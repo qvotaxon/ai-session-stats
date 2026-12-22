@@ -26,21 +26,83 @@ public enum ConsentAction
     Withdraw,
 }
 
-/// <summary>One entry of the append-only answer list of a kind in <c>consents.json</c>.</summary>
-public sealed record ConsentAnswer(ConsentAction Action, int TextVersion, DateTimeOffset At);
+/// <summary>The screen on which an answer was given.</summary>
+public enum ConsentSurface
+{
+    Prompt,
+    Settings,
+}
+
+/// <summary>
+/// The strings that <c>consents.json</c> stores for the text variant, the form and the surface. An explicit map, never <c>ToString()</c>:
+/// renaming an enum value must not change stored data.
+/// </summary>
+public static class ConsentLabels
+{
+    public static string Of(ConsentTextVariant variant) => variant switch
+    {
+        ConsentTextVariant.DefaultFolder => "default-folder",
+        ConsentTextVariant.ConfiguredFolder => "configured-folder",
+        ConsentTextVariant.SynchronisedFolder => "synchronised-folder",
+        ConsentTextVariant.SynchronisedDefaultFolder => "synchronised-default-folder",
+        _ => throw new ArgumentOutOfRangeException(nameof(variant)),
+    };
+
+    public static string Of(ConsentTextForm form) => form switch
+    {
+        ConsentTextForm.Normal => "normal",
+        ConsentTextForm.StoredData => "stored-data",
+        _ => throw new ArgumentOutOfRangeException(nameof(form)),
+    };
+
+    public static string Of(ConsentSurface surface) => surface switch
+    {
+        ConsentSurface.Prompt => "prompt",
+        ConsentSurface.Settings => "settings",
+        _ => throw new ArgumentOutOfRangeException(nameof(surface)),
+    };
+}
+
+/// <summary>
+/// One entry of the append-only answer list of a kind in <c>consents.json</c>. The last four fields say which text was shown and where;
+/// null means "not recorded" (an answer from a build before they existed). On a withdrawal no text is shown: <c>Revision</c> is then the
+/// current revision of the current version at that time (the same meaning <c>TextVersion</c> has there), <c>TextVariant</c> and
+/// <c>Form</c> are null, and <c>Surface</c> is where the withdrawal was made. The values are labels, read as written: a value from a
+/// newer build is kept, not rejected.
+/// </summary>
+public sealed record ConsentAnswer(
+    ConsentAction Action,
+    int TextVersion,
+    DateTimeOffset At,
+    int? Revision = null,
+    string? TextVariant = null,
+    string? Surface = null,
+    string? Form = null);
 
 /// <summary>The current text version of each consent kind. A new version of one kind asks again for that kind only.</summary>
-public sealed class ConsentCatalogue(IReadOnlyDictionary<string, int> versions)
+/// <param name="versions">The current version of each kind.</param>
+/// <param name="latestRevisions">The latest revision per kind and version; null, or a missing entry, means revision 1.</param>
+public sealed class ConsentCatalogue(
+    IReadOnlyDictionary<string, int> versions,
+    IReadOnlyDictionary<(string Kind, int Version), int>? latestRevisions = null)
 {
-    public static ConsentCatalogue Default { get; } = new(new Dictionary<string, int>
-    {
-        [ConsentKinds.UsageHistory] = ConsentTexts.CurrentVersion,
-        [ConsentKinds.AgentNames] = ConsentTexts.CurrentVersion,
-    });
+    /// <summary>The newest version of each kind, and the newest revision of each version, from <see cref="ConsentTexts.History"/>.</summary>
+    public static ConsentCatalogue Default { get; } = FromHistory(ConsentTexts.History);
+
+    private static ConsentCatalogue FromHistory(IReadOnlyList<ConsentTextEntry> history) => new(
+        history.GroupBy(entry => entry.Kind).ToDictionary(kind => kind.Key, kind => kind.Max(entry => entry.Version)),
+        history.GroupBy(entry => (entry.Kind, entry.Version)).ToDictionary(version => version.Key, version => version.Max(entry => entry.Revision)));
 
     public bool Knows(string kind) => versions.ContainsKey(kind);
 
     public int CurrentVersion(string kind) => versions[kind];
+
+    /// <summary>The latest revision of a version of a kind; 1 when none is recorded.</summary>
+    public int LatestRevision(string kind, int version) =>
+        latestRevisions is not null && latestRevisions.TryGetValue((kind, version), out var revision) ? revision : 1;
+
+    /// <summary>The latest revision of the current version of a kind.</summary>
+    public int CurrentRevision(string kind) => LatestRevision(kind, CurrentVersion(kind));
 }
 
 /// <summary>The rules of the consent state machine. Pure: answers in, a state out.</summary>
@@ -121,6 +183,12 @@ public enum ConsentChangeResult
     FileNotRestricted,
 }
 
+/// <summary>
+/// The text a screen showed when the user answered: the version and revision, the location variant, the form and the screen itself. The
+/// caller passes what it showed, not what the server would show now, so the record names the text the user saw.
+/// </summary>
+public sealed record ConsentShown(int Version, int Revision, ConsentTextVariant Variant, ConsentTextForm Form, ConsentSurface Surface);
+
 /// <summary>The consent layer that every screen and sub-issue uses.</summary>
 public interface IConsentService
 {
@@ -129,13 +197,14 @@ public interface IConsentService
     /// <summary>Whether the consent prompt asks for this kind now.</summary>
     bool PromptAsks(string consentKind);
 
-    Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken);
+    /// <summary>Records a <c>give</c> of the shown text. Throws <see cref="ArgumentOutOfRangeException"/>, and writes nothing, when the version is not the current one or the revision does not exist.</summary>
+    Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken);
 
     /// <summary>Records a <c>decline</c> (the prompt sends it when it is closed). Deletes nothing.</summary>
-    Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken);
+    Task<ConsentChangeResult> DeclineAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken);
 
     /// <summary>The only action that deletes. A withdrawal of <c>usage-history</c> also withdraws <c>agent-names</c>.</summary>
-    Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken);
+    Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken);
 
     /// <summary>The start-up invariant, inside the store lock, before anything else is read or written.</summary>
     Task StartAsync(CancellationToken cancellationToken);

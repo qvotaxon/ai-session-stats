@@ -89,6 +89,17 @@ public sealed class ConsentRulesTests
         }
 
         ConsentTexts.Get(kind, ConsentCatalogue.Default.CurrentVersion(kind) + 1, ConsentTextVariant.DefaultFolder).ShouldBeNull();
+
+        foreach (var entry in ConsentTexts.History.Where(entry => entry.Kind == kind))
+        {
+            foreach (var variant in Enum.GetValues<ConsentTextVariant>())
+            {
+                foreach (var form in Enum.GetValues<ConsentTextForm>())
+                {
+                    ConsentTexts.Get(kind, entry.Version, entry.Revision, variant, form).ShouldNotBeNull();
+                }
+            }
+        }
     }
 
     [Theory]

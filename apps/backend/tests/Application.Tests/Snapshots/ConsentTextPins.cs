@@ -28,4 +28,14 @@ internal static class ConsentTextPins
         ["agent-names|1|1|SynchronisedDefaultFolder|normal"] = "b87373684da328a449a8e363e953ed29417e557b947df76445004fba6cde5922",
         ["agent-names|1|1|SynchronisedDefaultFolder|stored-data"] = "175f47f5fb8c9c6b6e390e55c957d5c3c423d8b13d5f187b97f673766292a6d6",
     };
+
+    /// <summary>
+    /// Key: <c>kind|version|revision</c>. Value: SHA-256 of <c>Class|Reason|Confirmation|Released</c> (an absent value is empty). A record pin
+    /// changes only on purpose, so that a review sees every change of a class, reason, confirmation or release.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> Records = new Dictionary<string, string>
+    {
+        ["usage-history|1|1"] = "",
+        ["agent-names|1|1"] = "",
+    };
 }

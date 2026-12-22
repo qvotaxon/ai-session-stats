@@ -340,7 +340,7 @@ A count of sessions that says nothing about when or how long someone works. It h
 
 - **Formula:** per source and period, share of tokens = the tokens of one `model` divided by the tokens of all models of that source; share of sessions = distinct sessions with at least one row for that `model` divided by distinct sessions with any row. Shares of sessions can add up to more than 100%, because one session can use several models.
 - **Model not recorded:** the tokens of stored rows that hold tokens but no model name (Copilot only). A row without tokens does not count here, and neither does a session-total row. These tokens are part of the tokens of all models, so the token shares add up to 100%, and the sessions of this entry are the sessions with such a row.
-- **Other models:** in the tokens chart of the trend page only, one line with the sum of the tokens of every model outside the four with the most tokens in the range, "Model not recorded" included when it is not one of the four. It has no session count, because one session can use several of those models. The table of figures lists every model.
+- **Other models:** in the tokens chart and the table of figures of the trend page only, one line with the sum of the tokens of every model outside the four with the most tokens in the range, "Model not recorded" included when it is not one of the four. It has no session count, because one session can use several of those models. The table of figures lists every model, and then this sum.
 - **Source:** Claude transcript: `message.model` (the `<synthetic>` placeholder is excluded). Copilot session state: `session.usage_record.usage.model`, and per-model totals in `session.shutdown`.
 - **Granularity:** week.
 - **Unit:** % of tokens, % of sessions.
@@ -540,7 +540,7 @@ Open points for implementation, not blocking this page: the five token fields an
 
 **What the terms mean**
 - **Model not recorded:** tokens of stored rows that hold tokens but no model name (Copilot only).
-- **Other models:** in the tokens chart only, the sum of every model outside the four with the most tokens in the range.
+- **Other models:** the sum of every model outside the four with the most tokens in the range, in the tokens chart and the table.
 - **Share of sessions:** sessions that used a model at least once, out of all sessions of that week.
 
 **About the data**
@@ -649,8 +649,8 @@ Open points for implementation, not blocking this page: the five token fields an
 **Lead:** In how many sessions of each week the MSDC harness was in effect.
 
 **Use it to**
-- Check how much of each week ran with the harness.
-- Notice sessions that ran without it, for example after an install on another profile.
+- Check in how many sessions of each week there is evidence of the harness.
+- Notice weeks in which fewer sessions show evidence of it, for example after an install on another profile.
 
 **What the terms mean**
 - **In effect:** the session holds evidence that the harness was loaded or one of its skills was used.

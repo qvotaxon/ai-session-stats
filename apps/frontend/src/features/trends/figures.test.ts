@@ -48,7 +48,7 @@ describe("models", () => {
     expect(modelInWeek(gap("2026-W49"), "x")).toEqual({ tokens: null, sessions: null });
   });
 
-  it("buildCard_MoreThanFourModels_SumsTheRestAsOtherInTheTokensChartOnly", () => {
+  it("buildCard_MoreThanFourModels_SumsTheRestAsOtherInTheTokensChartAndTable", () => {
     const five = [model("a", 50), model("b", 40), model("c", 30), model("d", 20), model("e", 10), model(null, 7)];
     const card = buildCard("models", source([week({ models: five })]), false);
 
@@ -57,6 +57,7 @@ describe("models", () => {
     expect(tokens.points[0].values.other).toBe(17);
     expect(sessions.series.map((series) => series.label)).toEqual(["a", "b", "c", "d"]);
     expect(card.table.rows.map((row) => row.cells[0])).toContain("Model not recorded");
+    expect(card.table.rows.at(-1)!.cells).toEqual(["Other models", "17", "10.8%", "not added up", "not added up"]);
   });
 
   it.each([
@@ -65,6 +66,7 @@ describe("models", () => {
   ])("buildCard_%s_DrawsNoOtherLine", (_, models) => {
     const card = buildCard("models", source([week({ models })]), false);
     expect(card.charts[0].series.map((series) => series.key)).not.toContain("other");
+    expect(card.table.rows.map((row) => row.cells[0])).not.toContain("Other models");
   });
 });
 
@@ -175,6 +177,6 @@ describe("buildCard figures", () => {
 
   it("buildCard_Harness_ShowsTheShareOfSessionsWithTheHarness", () => {
     expect(card("harness").charts[0].points[0].values).toEqual({ share: 0.5 });
-    expect(cells("harness")).toEqual([["7 of 14 sessions"]]);
+    expect(cells("harness")).toEqual([["7 of 14 sessions", "50%"]]);
   });
 });

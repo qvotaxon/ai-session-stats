@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import { z } from "zod";
 import { apiClient } from "@/infrastructure/api";
 
@@ -90,3 +91,24 @@ export const useTrends = (params: TrendsParams, refetchInterval: (data?: TrendsD
     staleTime: 0,
     refetchInterval: (query) => refetchInterval(query.state.data),
   });
+
+type KeptLists = Pick<TrendsData, "projects" | "sessionsWithoutProjectName">;
+
+const listsKey = [...trendsKey, "lists"] as const;
+
+/**
+ * The project lists of the last answer with figures, so that the filter bar can stay while another choice loads. They
+ * hold folder names and session counts, so they are kept as a query under `trendsKey` and nowhere else: every
+ * `resetQueries` empties them, also when the request after it fails.
+ */
+export const useKeptLists = () => {
+  const queryClient = useQueryClient();
+  const { data } = useQuery<KeptLists | null>({
+    queryKey: listsKey,
+    queryFn: skipToken,
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+  const keep = useCallback((lists: KeptLists | null) => queryClient.setQueryData(listsKey, lists), [queryClient]);
+  return [data ?? null, keep] as const;
+};

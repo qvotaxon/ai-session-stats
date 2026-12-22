@@ -82,6 +82,7 @@ const ofSessions = (part: number | null, sessions: number | null): string =>
 // Models ----------------------------------------------------------------------------------------------------------------
 
 const TOP_MODELS = 4;
+const OTHER_MODELS = "Other models";
 
 type Model = { model: string | null; total: number | null };
 
@@ -208,17 +209,15 @@ const modelSpec = (weeks: readonly TrendWeek[]): CardSpec => {
   const series = top.map(({ model }) => ({ key: keyOf(model), label: modelName(model) }));
   const modelOf = (key: string) => top.find(({ model }) => keyOf(model) === key)!.model;
   const hasOther = rest.some(({ total }) => total !== null);
+  const otherTokens = (week: TrendWeek) => sumOrNull(rest.map(({ model }) => modelInWeek(week, model).tokens));
 
   return {
     charts: [
       {
         id: "model-tokens",
         unit: "tokens",
-        series: hasOther ? [...series, { key: "other", label: "Other models", other: true }] : series,
-        value: (week, key) =>
-          key === "other"
-            ? sumOrNull(rest.map(({ model }) => modelInWeek(week, model).tokens))
-            : modelInWeek(week, modelOf(key)).tokens,
+        series: hasOther ? [...series, { key: "other", label: OTHER_MODELS, other: true }] : series,
+        value: (week, key) => (key === "other" ? otherTokens(week) : modelInWeek(week, modelOf(key)).tokens),
       },
       {
         id: "model-sessions",
@@ -230,7 +229,7 @@ const modelSpec = (weeks: readonly TrendWeek[]): CardSpec => {
     columns: ["Model", "Tokens", "Share of tokens", "Sessions", "Share of sessions"],
     rows: (week) => {
       const total = sumOrNull(week.models.map((entry) => entry.tokens));
-      return ranked.map(({ model }) => {
+      const rows = ranked.map(({ model }) => {
         const { tokens, sessions } = modelInWeek(week, model);
         return [
           modelName(model),
@@ -240,6 +239,10 @@ const modelSpec = (weeks: readonly TrendWeek[]): CardSpec => {
           ofSessions(sessions, week.sessions),
         ];
       });
+      if (!hasOther) return rows;
+      // The line of the tokens chart, so that its tooltip values are in the table too.
+      const tokens = otherTokens(week);
+      return [...rows, [OTHER_MODELS, number(tokens), share(tokens, total), "not added up", "not added up"]];
     },
   };
 };
@@ -318,8 +321,8 @@ const SPECS: Record<TrendCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
           week.harnessSessions === null || !week.sessions ? null : week.harnessSessions / week.sessions,
       },
     ],
-    columns: ["Sessions with the harness in effect"],
-    rows: (week) => [[ofSessions(week.harnessSessions, week.sessions)]],
+    columns: ["Sessions with the harness in effect", "Share of sessions"],
+    rows: (week) => [[ofSessions(week.harnessSessions, week.sessions), share(week.harnessSessions, week.sessions)]],
   }),
 };
 

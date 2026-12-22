@@ -8,12 +8,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyLine } from "@/features/working-style/components/EmptyLine";
 import { cn } from "@/lib/utils";
-import { useTrends, type SourceId, type TrendsData } from "../api";
+import { useKeptLists, useTrends, type SourceId, type TrendsData } from "../api";
 import { crossesYear, formatDay, pageState, parseDay, SOURCE_NAMES, SOURCES } from "../figures";
 import { rangeFrom, type TrendsSearch } from "../searchParams";
 import { TREND_CARD_INFO, type TrendCardId } from "../trendInfo";
 import { TrendCard } from "./TrendCard";
-import { TrendsFilters, type ProjectLists } from "./TrendsFilters";
+import { TrendsFilters } from "./TrendsFilters";
 
 export const WAITING_POLL_MS = 15_000;
 export const WAITING_LIMIT_MS = 600_000;
@@ -123,7 +123,6 @@ export const TrendsView = ({
 }) => {
   const from = rangeFrom(search.range, new Date());
   const params = { ...(from && { from }), ...(search.project && { project: search.project }) };
-  const paramsKey = `${from ?? ""}|${search.project ?? ""}`;
 
   // The first figures can take a while after consent: the page asks again, for a limited time.
   const [gaveUp, setGaveUp] = useState(false);
@@ -139,17 +138,18 @@ export const TrendsView = ({
     return () => clearTimeout(timer);
   }, [waiting]);
 
-  // The filter bar stays while another choice loads, so focus is not lost. The kept lists hold folder names, so an
-  // answer without figures empties them, and a reset of the same request does not show them again.
-  const [kept, setKept] = useState<(ProjectLists & { key: string }) | null>(null);
-  if (data) {
-    if (state !== "figures") {
-      if (kept !== null) setKept(null);
-    } else if (kept?.projects !== data.projects || kept.key !== paramsKey) {
-      setKept({ key: paramsKey, projects: data.projects, sessionsWithoutProjectName: data.sessionsWithoutProjectName });
-    }
-  }
-  const lists = data ? (state === "figures" ? data : null) : kept && (kept.key !== paramsKey || error) ? kept : null;
+  // The filter bar stays while another choice loads, so focus is not lost. An answer without figures empties the kept
+  // lists, and so does a reset (see `useKeptLists`).
+  const [kept, keep] = useKeptLists();
+  useEffect(() => {
+    if (!data) return;
+    keep(
+      pageState(data) === "figures"
+        ? { projects: data.projects, sessionsWithoutProjectName: data.sessionsWithoutProjectName }
+        : null,
+    );
+  }, [data, keep]);
+  const lists = data ? (state === "figures" ? data : null) : kept;
 
   const body = () => {
     // An error replaces the figures, also after an earlier good answer.

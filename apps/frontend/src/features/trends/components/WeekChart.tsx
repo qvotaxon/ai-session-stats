@@ -41,6 +41,8 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
             tickFormatter={(weekId: string) => labels.get(weekId) ?? weekId}
           />
           <YAxis
+            // A count is whole; only a percentage axis has fractions.
+            allowDecimals={chart.format === "percent"}
             width={56}
             tickLine={false}
             axisLine={false}

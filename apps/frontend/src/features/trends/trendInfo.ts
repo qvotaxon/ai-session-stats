@@ -51,7 +51,8 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       },
       {
         term: "Other models",
-        meaning: "in the tokens chart only, the sum of every model outside the four with the most tokens in the range.",
+        meaning:
+          "the sum of every model outside the four with the most tokens in the range, in the tokens chart and the table.",
       },
       {
         term: "Share of sessions",
@@ -157,8 +158,8 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
     lead: "In how many sessions of each week the MSDC harness was in effect.",
     source: "usage-history",
     useItTo: [
-      "Check how much of each week ran with the harness.",
-      "Notice sessions that ran without it, for example after an install on another profile.",
+      "Check in how many sessions of each week there is evidence of the harness.",
+      "Notice weeks in which fewer sessions show evidence of it, for example after an install on another profile.",
     ],
     terms: [
       {

@@ -134,6 +134,16 @@ describe("TrendsView lines and charts", () => {
     ).toBeVisible();
   });
 
+  it("render_SmallCounts_HaveNoFractionOnTheAxis", async () => {
+    respond(answer({ sources: [source([week({ sessions: 1 })])] }));
+    renderTrends();
+
+    const ticks = [...(await card("Sessions")).querySelectorAll(".recharts-cartesian-axis-tick-value")];
+
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks.filter((tick) => tick.textContent!.includes("."))).toHaveLength(0);
+  });
+
   it("render_Charts_HoldNoFocusStop", async () => {
     respond(answer());
     renderTrends();
@@ -259,6 +269,27 @@ describe("TrendsView requests and memory", () => {
     await waitFor(() => expect(document.querySelector('[data-slot="trends-loading"]')).not.toBeNull());
     noFigures();
     expect(screen.queryByText(/checkout-service/)).toBeNull();
+  });
+
+  it.each([
+    ["TheSameFilters", false],
+    ["AFilterChangeThatIsStillLoading", true],
+  ])("resetQueries_Then_AFailedRequest_After%s_ShowsNoEarlierName", async (_, changeFirst) => {
+    const get = respond(answer({ sessionsWithoutProjectName: [{ source: "claude", sessions: 4 }] }));
+    const { queryClient, go } = renderTrends({ project: PROJECT_ID });
+    await card("Sessions");
+    if (changeFirst) {
+      get.mockImplementation(never);
+      go({ range: "4w" });
+      expect(screen.getByRole("combobox", { name: "Project" })).toBeInTheDocument();
+    }
+    get.mockRejectedValue(new Error("The server did not answer."));
+
+    await act(() => queryClient.resetQueries({ queryKey: trendsKey }));
+
+    expect(await screen.findByText("Trends could not load")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Project" })).toBeNull();
+    expect(screen.queryByText(/checkout-service|Claude 4/)).toBeNull();
   });
 
   it("errorAfterAGoodAnswer_ShowsNoFigures", async () => {

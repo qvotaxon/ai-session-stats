@@ -46,7 +46,7 @@ internal sealed class UsageHistoryExport(ISnapshotStore snapshots, ConsentStore 
             ["rows"] = new JsonArray(rows.ToArray()),
             ["nameRows"] = new JsonArray(names.ToArray()),
             ["unreadableStoreFiles"] = Files(store.UnreadableFiles.OrderBy(file => file.Name, StringComparer.Ordinal)),
-            ["otherStoreFiles"] = Files(consent.Other),
+            ["otherStoreFiles"] = Files(store.OtherFiles.Concat(consent.Other).OrderBy(file => file.Name, StringComparer.Ordinal)),
         };
     }
 
@@ -59,6 +59,12 @@ internal sealed class UsageHistoryExport(ISnapshotStore snapshots, ConsentStore 
         {
             // Not renamed aside: an export writes nothing. The damaged text is still stored personal data, so it goes in the copy.
             other.Add(new StoreFileText(fs.Path.GetFileName(consents.Path), TextOf(consents.Path)));
+        }
+
+        // A crash between the temp file and the replace leaves this copy of the record behind.
+        if (fs.File.Exists(consents.Path + ".tmp"))
+        {
+            other.Add(new StoreFileText(fs.Path.GetFileName(consents.Path) + ".tmp", TextOf(consents.Path + ".tmp")));
         }
 
         var aside = consents.AsideFiles()

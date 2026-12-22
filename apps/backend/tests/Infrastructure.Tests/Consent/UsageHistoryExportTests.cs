@@ -549,6 +549,116 @@ public sealed class UsageHistoryExportTests
         Items(export, "asideConsentFiles").ShouldBeEmpty();
     }
 
+    private const string TempText = "{\"left\":\"by a crash\"}";
+
+    [Theory]
+    [InlineData("cleared-json")]
+    [InlineData("marker-no-folder")]
+    [InlineData("marker-with-folder")]
+    [InlineData("month-tmp")]
+    [InlineData("index-tmp")]
+    [InlineData("journal-tmp")]
+    [InlineData("cleared-tmp")]
+    [InlineData("names-tmp")]
+    [InlineData("consents-tmp")]
+    [InlineData("marker-tmp")]
+    [InlineData("control")]
+    public async Task Export_OtherStoredFiles_HoldsTheClearTimeAndTempFiles(string state)
+    {
+        var f = new ConsentFixture();
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+        switch (state)
+        {
+            case "cleared-json":
+                await f.GiveHistoryAsync();
+                await SeededAsync(f);
+                f.Fs.File.Delete(f.ConsentsPath);
+                (await f.Snapshots.ClearAsync(f.Clock.GetUtcNow(), Ct)).ShouldBe(SnapshotStoreResult.Written);
+                f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse("the record is missing, so it holds no clearedAt");
+                expected["cleared.json"] = f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "cleared.json"));
+                break;
+            case "marker-no-folder":
+                f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)));
+                f.Files.Succeeds = false;
+                (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Failed);
+                f.Fs.Directory.Exists(f.Folder).ShouldBeFalse("there is no snapshots folder");
+                f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeTrue("the Clear left its marker");
+                f.WriteRoot("snapshots.clear-pending.tmp", TempText);
+                expected["snapshots.clear-pending"] = f.Fs.File.ReadAllText(f.Rows.MarkerPath);
+                expected["snapshots.clear-pending.tmp"] = TempText;
+                break;
+            case "marker-with-folder":
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                await StopClearAsync(f);
+                f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeTrue("the Clear left its marker");
+                f.Fs.Directory.Exists(f.Folder).ShouldBeTrue();
+                expected["snapshots.clear-pending"] = f.Fs.File.ReadAllText(f.Rows.MarkerPath);
+                break;
+            case "marker-tmp":
+                f.WriteRoot("snapshots.clear-pending.tmp", TempText);
+                expected["snapshots.clear-pending.tmp"] = TempText;
+                break;
+            case "consents-tmp":
+                f.WriteRoot("consents.json.tmp", TempText);
+                expected["consents.json.tmp"] = TempText;
+                break;
+            case "names-tmp":
+                f.WriteFolder("names/2026-12.jsonl.tmp", TempText);
+                expected["names/2026-12.jsonl.tmp"] = TempText;
+                break;
+            case "month-tmp":
+                f.WriteFolder("2026-12.jsonl.tmp", TempText);
+                expected["2026-12.jsonl.tmp"] = TempText;
+                break;
+            case "index-tmp":
+                f.WriteFolder("index.json.tmp", TempText);
+                expected["index.json.tmp"] = TempText;
+                break;
+            case "journal-tmp":
+                f.WriteFolder("write-pending.json.tmp", TempText);
+                expected["write-pending.json.tmp"] = TempText;
+                break;
+            case "cleared-tmp":
+                f.WriteFolder("cleared.json.tmp", TempText);
+                expected["cleared.json.tmp"] = TempText;
+                break;
+            default:
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                break;
+        }
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        var listed = Items(export, "otherStoreFiles").Select(i => (string)i["name"]!).ToList();
+        foreach (var (name, text) in expected)
+        {
+            ((string)FileEntry(export, "otherStoreFiles", name)["text"]!).ShouldBe(text);
+        }
+
+        if (state == "control")
+        {
+            listed.ShouldNotContain("cleared.json");
+            listed.ShouldNotContain(name => name.EndsWith(".tmp", StringComparison.Ordinal) || name.StartsWith("snapshots.clear-pending", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task Export_NeverHoldsSalt_WhenItsTempFileIsLeft()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await SeededAsync(f);
+        var salt = (string)Parsed(f.Fs.File.ReadAllText(f.Rows.SaltPath))["salt"]!;
+        f.WriteFolder("salt.json.tmp", f.Fs.File.ReadAllText(f.Rows.SaltPath));
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        export.ToJsonString().ShouldNotContain(salt, Case.Sensitive, "the export never holds the salt, also not from its temp file");
+        Items(export, "otherStoreFiles").Select(i => (string)i["name"]!).ShouldNotContain("salt.json.tmp");
+    }
+
     /// <summary>Every directory and every file of the mock file system with its bytes, read around the hooks.</summary>
     private static Dictionary<string, string> Image(ConsentFixture f)
     {

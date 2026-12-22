@@ -479,7 +479,7 @@ internal sealed class SnapshotStore : ISnapshotStore
             // Without a snapshots folder nothing is stored under it: no lock file is opened and nothing is created.
             if (!fs.Directory.Exists(Folder))
             {
-                return alongside(new SnapshotExportRead(new SnapshotRead([], [], SnapshotHealth.Ok), [], []));
+                return alongside(new SnapshotExportRead(new SnapshotRead([], [], SnapshotHealth.Ok), [], OtherFiles()));
             }
 
             // A read leaves nothing behind: a lock file that this call creates is deleted again while this call still holds it, also when
@@ -488,7 +488,7 @@ internal sealed class SnapshotStore : ISnapshotStore
             using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                return alongside(new SnapshotExportRead(Read(), UnreadableFiles(), []));
+                return alongside(new SnapshotExportRead(Read(), UnreadableFiles(), OtherFiles()));
             }
             finally
             {
@@ -520,6 +520,42 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         return files;
     }
+
+    /// <summary>
+    /// Other stored files that no other field holds whole: the Clear time, the Clear marker and every crash temp file (never the salt's).
+    /// A name is the leaf name, relative to <c>snapshots/</c> where the file sits under it.
+    /// </summary>
+    private List<StoreFileText> OtherFiles()
+    {
+        List<string> paths = [];
+        AddIfExists(paths, ClearMarkerPath);
+        AddIfExists(paths, ClearMarkerTempPath);
+        if (fs.Directory.Exists(Folder))
+        {
+            AddIfExists(paths, ClearedPath);
+            paths.AddRange(fs.Directory.GetFiles(Folder, "*.tmp"));
+            if (fs.Directory.Exists(NamesFolder))
+            {
+                paths.AddRange(fs.Directory.GetFiles(NamesFolder, "*.tmp"));
+            }
+        }
+
+        return [.. paths
+            .Where(path => fs.Path.GetFileName(path) != SaltFileName + ".tmp")
+            .Select(path => new StoreFileText(NameOf(path), TextOf(path)))
+            .OrderBy(file => file.Name, StringComparer.Ordinal)];
+    }
+
+    private void AddIfExists(List<string> paths, string path)
+    {
+        if (fs.File.Exists(path))
+        {
+            paths.Add(path);
+        }
+    }
+
+    private string NameOf(string path) =>
+        fs.Path.GetDirectoryName(path) == NamesFolder ? NamesFolderName + "/" + fs.Path.GetFileName(path) : fs.Path.GetFileName(path);
 
     /// <summary>The file as UTF-8 text with replacement characters and no byte order mark; null when its bytes cannot be read.</summary>
     private string? TextOf(string path)

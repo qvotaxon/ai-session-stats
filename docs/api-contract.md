@@ -65,6 +65,11 @@ may persist its own session history and may send prompts to the AI provider it i
 `200 {"status":"starting"}` while restoring report history and indexing sessions, then
 `200 {"status":"ready"}`. Initialization failures return `{"status":"failed"}` and are
 logged; initialization retries on the index refresh interval. Responses are not cached.
+When a configured folder option is refused at start (see "The four folder options" below), the answer is
+`200 {"status":"configuration-error","refused":[{"option":"ClaudeRoot","reason":"outside-profile"}]}`. `option` is one of
+`ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir` and `CopilotHome`; `reason` is one of `not-fully-qualified`, `not-local`,
+`outside-profile`, `other-owner` and `owner-unknown`. The body never holds the configured value, a path, a SID or a user name.
+In that state `/health` still answers `200`, every `/api/**` request answers `404`, and there is no token.
 The web server and static frontend are available during initialization. Authenticated
 `/api/**` requests return 503 with `Retry-After: 1` until ready. `/health` remains a
 liveness check, not an initialization check.
@@ -335,6 +340,25 @@ Configured `ClaudeConfigDir`/`CopilotHome` are passed to their CLIs; otherwise i
 `CLAUDE_CONFIG_DIR`/`COPILOT_HOME` apply. Session discovery respects those same homes unless
 `ClaudeRoot`/`CopilotRoot` explicitly overrides the transcript directory.
 
+#### The four folder options are limited to the user's own folders
+Session Insights is built to read only the sessions of the user who runs it ([ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)).
+A configured `ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir` or `CopilotHome` is therefore used only when it is a
+fully qualified path of a local fixed drive (no network path, device path or alternate data stream) that lies inside
+the running user's profile (the profile of the Windows token, not the `USERPROFILE` variable) and is owned by that user, or by the
+Administrators group while the user's token holds that group (enabled or deny-only). Links are followed, and the
+folder they lead to is checked. A folder that does not exist yet is accepted when the nearest existing parent passes and
+is not itself a link. A folder that cannot be opened, or whose owner cannot be read, is refused.
+
+This is checked once, at start. When a configured value fails, the server does not start the dashboard: it starts only a small
+error host that answers `/health`, `/startup` (described above) and the static frontend, so the start-up screen names the option and
+what to change. The uninstaller's `--remove-claude-protection` mode prints one fixed sentence, changes nothing and exits with 1.
+Inherited `CLAUDE_CONFIG_DIR`/`COPILOT_HOME` values and the defaults are not refused by this check.
+
+This limit covers the configured values of the four options only. It does not yet cover an inherited `CLAUDE_CONFIG_DIR` or
+`COPILOT_HOME` that points outside the user's profile, nor a link below an accepted folder (for example a `projects` folder
+under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
+folder are not validated at start. Both are planned follow-up work, not yet filed.
+
 ### Harness updates
 - `GET /api/v1/harness/updates` returns one maintenance state per provider.
 - `POST /api/v1/harness/updates/check` queues a marketplace check.
@@ -407,6 +431,56 @@ Storage: `%LOCALAPPDATA%\SessionInsights\reports\<sessionId>\v<version>.md` and 
 - Returns UTF-8 text from the latest backend log file under the configured data root, oldest-to-newest within that file, capped at its last 256 KiB. When truncated, the partial first line is omitted. No client-supplied paths are accepted.
 - No log file returns `{ "fileName": null, "content": "", "truncated": false }`. Read failures return ProblemDetails, not an empty log. Responses are marked `Cache-Control: no-store` and require the same API token as all other API endpoints.
 - Diagnostic text can contain local paths, session identifiers and exception details, but no raw CLI output is added for report runs. The UI links to this page only from **Options → Application Log**.
+
+### GET /api/v1/trends
+
+The weekly figures of the stored usage history ([ADR-0008](adr/0008-usage-snapshot-store.md)). Read-only. Every response, errors included, carries `Cache-Control: no-store`.
+
+Query, all optional: `from` and `to` (local dates `yyyy-MM-dd`, inclusive), `source` (`claude` or `copilot`), `project` (the 64 hexadecimal characters of a `projects[].id`). `400` ProblemDetails for an invalid date, `from` after `to`, an unknown source or a malformed project. An unknown project is `200` without sources. There is no other grouping than by ISO week.
+
+```json
+{
+  "usageHistory": "given",
+  "clearPending": false,
+  "storeUnreadable": false,
+  "heldSessions": 0,
+  "projects": [{ "id": "<hash>", "name": "checkout-service", "from": "2026-11-24",
+                 "sessions": [{ "source": "claude", "sessions": 12 }, { "source": "copilot", "sessions": 3 }] }],
+  "sessionsWithoutProjectName": [{ "source": "claude", "sessions": 4 }],
+  "sources": [{
+    "source": "claude",
+    "historyFrom": "2026-11-24",
+    "otherProjectKeys": [{ "from": "2026-11-24", "to": "2026-12-03" }],
+    "weeks": [{
+      "week": "2026-W50", "complete": true, "sessions": 14,
+      "inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": null,
+      "models": [{ "model": "example-model", "tokens": 0, "sessions": 9 }],
+      "toolCalls": 0, "toolFailures": 0,
+      "skillInvocations": 0, "sessionsWithSkills": 0,
+      "subagentInvocations": 0, "sessionsWithSubagents": 0,
+      "harnessSessions": 11
+    }]
+  }]
+}
+```
+
+The consent states:
+
+| `usageHistory` | Figures |
+|---|---|
+| `given`, `new-text-pending`, `new-text-declined` | the stored history |
+| `not-asked`, `declined`, `withdrawn`, `record-missing`, `record-unreadable` | none: `projects`, `sessionsWithoutProjectName` and `sources` are empty. The stored rows are not read, so `storeUnreadable` is `false` whatever the state of the files |
+
+- There are also no figures while `storeUnreadable` (the store's index or journal cannot be read) or `clearPending` (a Clear is not finished) is true. While `clearPending` is true the rows are not read and `storeUnreadable` is false. In the three states with history, a stored file that cannot be read for another reason, without a pending Clear, gives `500` ProblemDetails without a path.
+- `heldSessions` is the writer's count of held sessions. It is left out until the first pass that wrote, and in every state but `given`.
+- Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only.
+- Weeks are ISO 8601 weeks of the local day, from the later of `from` and `historyFrom` (the first stored day of the source) to the earlier of `to` and today. `complete` is true when all seven days are inside `from`..`to` and the Sunday is before today.
+- `null` means not known or not available, never 0. A week without stored rows for the filters is listed with every figure null, `sessions` included, and `models: []`.
+- `models[].tokens` is input, output, cache read and cache write tokens of the slices; reasoning is part of output. `models[].sessions` of a named model counts the sessions with any stored row for it, a per-model session total included, so a model can have sessions and `tokens: null`. Tokens stored without a model name are one entry with `model: null`, only when there are any.
+- `harnessSessions` counts the sessions in which the harness was seen (activation or invocation). No harness version is returned.
+- `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`. Both session counts are lists per source (`source`, `sessions`), with only the sources that have one; there is no count over both.
+- With `project`, `otherProjectKeys` lists per source the day ranges stored under another project key, where the app cannot tell whether rows belong to this project. Without `project` it is empty.
+- No agent, skill, subagent or plugin name, session id, cost or version is returned.
 
 ## Ownership
 - Backend agent owns: `apps/backend/**`, `Directory.*.props`, solution file, `docs/adr/**`, `scripts/**`, `.editorconfig`.

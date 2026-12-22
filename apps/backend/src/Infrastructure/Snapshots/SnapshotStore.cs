@@ -140,6 +140,13 @@ internal sealed class SnapshotStore : ISnapshotStore
             cancellationToken,
             guard: () => fs.Directory.Exists(Folder) ? null : new ClearedAtRead(ClearedAtState.Missing, null));
 
+    public Task<ClearMarkerRead> ReadClearMarkerAsync(CancellationToken cancellationToken) =>
+        LockedRefAsync(
+            ReadClearMarkerLocked,
+            cancellationToken,
+            // Not "no snapshots folder": the marker is beside the folder and can exist without it.
+            guard: () => fs.File.Exists(ClearMarkerPath) ? null : new ClearMarkerRead(ClearMarkerState.Missing, null));
+
     public async Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);

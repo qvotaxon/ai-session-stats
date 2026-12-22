@@ -55,6 +55,19 @@ public static class ConsentLabels
         _ => throw new ArgumentOutOfRangeException(nameof(form)),
     };
 
+    public static string Of(ConsentState state) => state switch
+    {
+        ConsentState.RecordMissing => "record-missing",
+        ConsentState.RecordUnreadable => "record-unreadable",
+        ConsentState.NotAsked => "not-asked",
+        ConsentState.Withdrawn => "withdrawn",
+        ConsentState.Given => "given",
+        ConsentState.NewTextPending => "new-text-pending",
+        ConsentState.NewTextDeclined => "new-text-declined",
+        ConsentState.Declined => "declined",
+        _ => throw new ArgumentOutOfRangeException(nameof(state)),
+    };
+
     public static string Of(ConsentSurface surface) => surface switch
     {
         ConsentSurface.Prompt => "prompt",

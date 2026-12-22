@@ -7,6 +7,7 @@ using SessionInsights.Application.Common;
 using SessionInsights.Application.Logs;
 using SessionInsights.Application.Notifications;
 using SessionInsights.Infrastructure.Claude;
+using SessionInsights.Infrastructure.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Infrastructure.Logs;
@@ -28,6 +29,10 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IFileSystem, FileSystem>();
         services.AddSingleton<ApplicationReadiness>();
+        services.AddSingleton<IFolderFlagsReader>(sp => new FolderFlagsReader(
+            sp.GetRequiredService<IOptions<SessionInsightsOptions>>(),
+            OwnFolderProbe.Check,
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FolderFlagsReader>>()));
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 
         services.AddSingleton(ConsentCatalogue.Default);

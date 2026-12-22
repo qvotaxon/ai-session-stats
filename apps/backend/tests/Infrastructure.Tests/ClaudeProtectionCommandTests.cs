@@ -94,4 +94,14 @@ public sealed class ClaudeProtectionCommandTests
         text.ShouldNotContain("C:\\");
         text.ShouldNotContain("//c/");
     }
+
+    [Fact]
+    public void Refused_PrintsFixedTextNoPathAndReturnsNotRemoved()
+    {
+        ClaudeProtectionCommand.Refused(output).ShouldBe(ClaudeProtectionCommand.NotRemoved);
+
+        output.ToString().ShouldBe(ClaudeProtectionCommand.RefusedText + System.Environment.NewLine);
+        output.ToString().ShouldNotContain(@":\");
+        output.ToString().ShouldNotContain("Claude" + "Root");
+    }
 }

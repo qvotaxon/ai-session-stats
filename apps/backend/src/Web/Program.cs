@@ -18,8 +18,10 @@ using SessionInsights.Application;
 using SessionInsights.Application.Common;
 using SessionInsights.Infrastructure;
 using SessionInsights.Infrastructure.Claude;
+using SessionInsights.Infrastructure.Common;
 using SessionInsights.Infrastructure.Security;
 using SessionInsights.ServiceDefaults;
+using SessionInsights.Web;
 using SessionInsights.Web.Middleware;
 
 const string ServiceName = "SessionInsights";
@@ -30,16 +32,34 @@ var builder = WebApplication.CreateBuilder(args);
 var bootstrap = new SessionInsightsOptions();
 builder.Configuration.GetSection(SessionInsightsOptions.SectionName).Bind(bootstrap);
 
+// The limit of issue #511, on the bootstrap copy and before both modes: a configured folder that is not an own folder is never used.
+// The uninstaller refuses with its fixed text; the web host starts the small error host instead of the full one.
+var ownFolderFailures = OwnSourceFolders.Validate(bootstrap);
+
 // One-shot mode for the uninstaller: no web host, no logger, just the removal and an exit code.
 if (args.Contains(ClaudeProtectionCommand.Flag))
 {
+    if (ownFolderFailures.Count > 0)
+    {
+        return ClaudeProtectionCommand.Refused(System.Console.Out);
+    }
+
     return ClaudeProtectionCommand.Run(new FileSystem(), bootstrap, System.AppContext.BaseDirectory, System.Console.Out);
+}
+
+var staticFilesPath = ResolveStaticFilesPath(bootstrap.StaticFilesPath ?? builder.Configuration["Frontend:StaticFilesPath"], builder.Environment);
+
+// A refused folder starts only the small error host, which says which setting to change (the options backstop below stays as the last guard).
+if (ownFolderFailures.Count > 0)
+{
+    return ConfigurationErrorHost.Run(builder, bootstrap, ownFolderFailures, staticFilesPath, ServiceName);
 }
 
 builder.Services.Configure<SessionInsightsOptions>(builder.Configuration.GetSection(SessionInsightsOptions.SectionName));
 builder.Services.AddOptions<SessionInsightsOptions>()
     .Validate(o => o.HasValidHarnessNames(), "HarnessPluginName and HarnessMarketplace must start with a letter or digit and contain only letters, digits, '.', '_' or '-'.")
     .ValidateOnStart();
+builder.Services.AddOwnSourceFoldersBackstop();
 builder.Services.PostConfigure<SessionInsightsOptions>(o =>
     o.StaticFilesPath ??= builder.Configuration["Frontend:StaticFilesPath"]);
 
@@ -71,7 +91,6 @@ builder.Services.AddInfrastructure();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-var staticFilesPath = ResolveStaticFilesPath(bootstrap.StaticFilesPath ?? builder.Configuration["Frontend:StaticFilesPath"], builder.Environment);
 builder.Services.AddSingleton(sp => new SpaIndexService(staticFilesPath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SpaIndexService>>()));
 
 var app = builder.Build();

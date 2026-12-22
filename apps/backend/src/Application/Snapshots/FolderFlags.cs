@@ -8,7 +8,7 @@ namespace SessionInsights.Application.Snapshots;
 
 /// <summary>
 /// What the folders say about the data root and the sources (issue #549). The first two choose a consent text variant; the last two
-/// guard the own-sessions rule of ADR-0017.
+/// guard the own-sessions rule of ADR-0017. The members after the positional ones come from the own-folder check of issue #511.
 /// </summary>
 /// <param name="DataRootConfigured">The data root is configured, not the default user folder.</param>
 /// <param name="DataRootSynchronised">The data root looks synchronised.</param>
@@ -23,25 +23,46 @@ public sealed record FolderFlags(
     private static readonly string[] SyncVariables = ["OneDrive", "OneDriveCommercial", "OneDriveConsumer"];
     private static readonly string[] SyncSegments = ["Dropbox", "Google Drive", "iCloudDrive", "Box"];
 
+    /// <summary>The source folders that are outside the profile but owned by the user (Q-12): informational, raises no flag.</summary>
+    public bool SourceFolderOutsideProfile { get; init; }
+
+    /// <summary>A resolved source folder is not known to be the user's own, so the flag of issue #549 is raised.</summary>
+    public bool NeedsOwnSessionsConfirmation { get; init; }
+
+    /// <summary>The kinds that raised the flag (no path, no name), without repeats; empty when none did.</summary>
+    public IReadOnlyList<OwnFolderResult> RaisedSourceFlags { get; init; } = [];
+
     /// <summary>
-    /// Reads the flags from the options and from two lookups, which are the environment and the owner of a folder; they are
-    /// parameters so that the rules run without a real environment. <paramref name="ownerOf"/> returns null when the owner is not known.
+    /// Reads the flags from the options and from two lookups, which are the environment and the own-folder check of a resolved folder;
+    /// they are parameters so that the rules run without a real environment or disk.
     /// </summary>
     public static FolderFlags Evaluate(
         SessionInsightsOptions options,
         Func<string, string?> environment,
-        Func<string, string?> ownerOf,
-        string? currentUser)
+        Func<string, OwnFolderResult> classify)
     {
         var dataRoot = options.ResolveDataRoot();
         var configuredRoot = !string.IsNullOrWhiteSpace(options.DataRoot);
         var synchronised = IsSynchronised(dataRoot, environment);
         var sourceConfigured = new[] { options.ClaudeRoot, options.CopilotRoot, options.ClaudeConfigDir, options.CopilotHome }
             .Any(value => !string.IsNullOrWhiteSpace(value));
-        var differs = currentUser is not null && new[] { options.ResolveClaudeRoot(), options.ResolveCopilotRoot() }
-            .Select(ownerOf)
-            .Any(owner => owner is not null && !string.Equals(owner, currentUser, StringComparison.OrdinalIgnoreCase));
-        return new FolderFlags(configuredRoot, synchronised, sourceConfigured, differs);
+
+        // The four resolved folders, configured or inherited or default; a folder that is not own raises the flag (the table of issue #511).
+        var results = new[] { options.ResolveClaudeRoot(), options.ResolveCopilotRoot(), options.ResolveClaudeConfigDir(), options.ResolveCopilotHome() }
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(classify)
+            .ToList();
+        var raised = results.Where(OwnFolderRules.RaisesFlag).Distinct().ToList();
+        return new FolderFlags(
+            configuredRoot,
+            synchronised,
+            sourceConfigured,
+            results.Any(r => r is OwnFolderResult.OtherOwner or OwnFolderResult.OwnerUnknown))
+        {
+            SourceFolderOutsideProfile = results.Contains(OwnFolderResult.OutsideProfile),
+            NeedsOwnSessionsConfirmation = raised.Count > 0,
+            RaisedSourceFlags = raised,
+        };
     }
 
     private static bool IsSynchronised(string dataRoot, Func<string, string?> environment)

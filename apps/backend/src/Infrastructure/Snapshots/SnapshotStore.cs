@@ -32,11 +32,11 @@ namespace SessionInsights.Infrastructure.Snapshots;
 internal sealed class SnapshotStore : ISnapshotStore
 {
     private const string FolderName = SnapshotFiles.FolderName;
-    private const string NamesFolderName = "names";
+    private const string NamesFolderName = SnapshotFiles.NamesFolderName;
     private const string SaltFileName = SnapshotFiles.SaltFileName;
     private const string ClearedFileName = SnapshotFiles.ClearedFileName;
     private const string IndexFileName = SnapshotFiles.IndexFileName;
-    private const string JournalFileName = "write-pending.json";
+    private const string JournalFileName = SnapshotFiles.JournalFileName;
     private const string LockFileName = "snapshots.lock";
     private const string ClearMarkerFileName = SnapshotFiles.ClearMarkerFileName;
     private const int CurrentSchemaVersion = 1;

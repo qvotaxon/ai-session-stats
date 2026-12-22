@@ -26,9 +26,8 @@ public sealed class ConsentRecordTests
         Should.Throw<Exception>(() => ConsentRecord.Parse(JsonNode.Parse(Document(answer))));
 
     private static void ShouldBeCaughtByLoad(Exception ex) =>
-        ex.ShouldBeOfType<Exception>().ShouldSatisfyAllConditions(
-            () => (ex is JsonException or FormatException or InvalidOperationException or InvalidCastException or IOException or UnauthorizedAccessException or NullReferenceException)
-                .ShouldBeTrue($"{ex.GetType().Name} is not in the catch list of ConsentStore.Load"));
+        (ex is JsonException or FormatException or InvalidOperationException or InvalidCastException or IOException or UnauthorizedAccessException or NullReferenceException)
+            .ShouldBeTrue($"{ex.GetType().Name} is not in the catch list of ConsentStore.Load");
 
     private static readonly string All = "\"revision\":2,\"textVariant\":\"configured-folder\",\"form\":\"stored-data\",\"surface\":\"settings\"";
 

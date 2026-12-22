@@ -43,4 +43,33 @@ public sealed class FolderFlagsReaderTests
         log.Entries.ShouldAllBe(e => !e.Message.Contains("secret-folder-name") && !e.Message.Contains("someone") && e.Exception == null);
         log.Entries.ShouldContain(e => e.Message.Contains(nameof(InvalidOperationException)));
     }
+
+    public static TheoryData<Exception> Caught => new()
+    {
+        new System.IO.IOException(Secret),
+        new UnauthorizedAccessException(Secret),
+        new InvalidOperationException(Secret),
+        new ArgumentException(Secret),
+        new System.Runtime.InteropServices.ExternalException(Secret),
+        new System.Security.SecurityException(Secret),
+    };
+
+    [Theory]
+    [MemberData(nameof(Caught))]
+    public void FolderFlagsReader_ExpectedProbeFailure_RaisesTheFlagAndLogsTheTypeOnly(Exception failure)
+    {
+        var log = new ListLogger<FolderFlagsReader>();
+
+        Reader(_ => throw failure, log).Read().NeedsOwnSessionsConfirmation.ShouldBeTrue();
+
+        log.Entries.ShouldContain(e => e.Message.Contains(failure.GetType().Name));
+        log.Entries.ShouldAllBe(e => !e.Message.Contains("secret-folder-name"));
+    }
+
+    [Fact]
+    public void FolderFlagsReader_UnexpectedExceptionType_Propagates()
+    {
+        // An exception type the filter does not name is a defect, not a refusal: it crashes at start, which is closed, and is never hidden.
+        Should.Throw<FormatException>(() => Reader(_ => throw new FormatException(Secret), new ListLogger<FolderFlagsReader>()).Read());
+    }
 }

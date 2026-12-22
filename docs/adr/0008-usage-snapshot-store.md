@@ -587,6 +587,8 @@ This amendment is part of #69. It records what the pull request of #552 (the flo
   - the removal of excluded sessions (below).
 - A delete is never paused by the marker: a withdrawal of `usage-history`, a withdrawal of `agent-names`, the Clear itself and its repeat.
 - The reason is that a Clear that fails part-way while the application keeps running must not have new rows written next to old ones, and a journal must not be rolled forward over rows that the Clear deletes. The pause ends when the Clear is finished, by a retried Clear or at the next start.
+- The owner decided on 2026-12-22 that while `snapshots.clear-pending` exists, no screen shows figures or names from the usage history, because the rows from before the Clear are not yet deleted. The readers do not do this yet: after a Clear that returned `Failed` at runtime, they still show the old rows until a retry or the next start finishes the Clear. The requirement is carried by #554 (an owner note on #554 holds it). This amendment records the decision and adds no reader behaviour.
+- The alternative rejected for the pause is to let the writer finish the Clear itself. Deletes belong to the user's action and to start-up, and the writer must never delete, so the writer is refused instead.
 - This adds a fifth item to the list "The store is paused, and writes and deletes nothing, while any of these holds" (amendment of #580). It also qualifies "Recovery runs ... only while `usage-history` is given and the store is not paused" there: a pending Clear is a pause.
 - A batch built at or before the Clear instant is refused too (`builtAt` at or before `clearedAt`): an equal instant cannot tell a batch parsed before the Clear from one parsed after it. The earlier text has no passage on this comparison, so nothing is changed there.
 
@@ -618,11 +620,9 @@ When the application's own filter excludes a session, the store removes its rows
   - "While `agent-names` is not given, the journal has no name part, and a journal without a name part never deletes a name row."
   - "a present journal is completed from its after-images, with its name parts applied only while `agent-names` is given".
 - Removal on exclusion is a third trigger that deletes data, besides the withdrawal and the Clear. A normal write, and a journal without this purge part, keep the three sentences as they are.
-- The alternative rejected in the pull request of #552 is not named in its description. > TODO: confirm which alternative was rejected and why. Owner: the repository owner. Trigger: the review of this amendment.
-
-### Not yet in this amendment
-
-The owner decided on 2026-12-22 that while `snapshots.clear-pending` exists, no figures and no names show. That decision is in a comment on #639, and the issue body does not carry it yet. > TODO: confirm and add it here once the owner extends #639.
+- Two alternatives were rejected for the name deletion:
+  - non-journalled deletes in a safe order, because a reader can see a half-removed session between two deletes;
+  - leaving the name rows while `agent-names` is not given, because they would be orphan names of a session that the user does not want counted.
 
 ### Consequences of this amendment
 

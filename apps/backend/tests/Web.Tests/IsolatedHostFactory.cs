@@ -24,6 +24,8 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
         "SessionInsights__DataRoot",
         "SessionInsights__CopilotRoot",
         "SessionInsights__ClaudeRoot",
+        "SessionInsights__ClaudeConfigDir",
+        "SessionInsights__CopilotHome",
         "SessionInsights__StaticFilesPath",
         "SessionInsights__Port",
     ];
@@ -42,6 +44,8 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
         var staticRoot = Path.Combine(Root, "static");
         Directory.CreateDirectory(Path.Combine(Root, "copilot"));
         Directory.CreateDirectory(Path.Combine(Root, "claude"));
+        Directory.CreateDirectory(Path.Combine(Root, "claude-config"));
+        Directory.CreateDirectory(Path.Combine(Root, "copilot-home"));
         Directory.CreateDirectory(staticRoot);
         File.WriteAllText(Path.Combine(staticRoot, "index.html"), "<html><head></head><body>spa</body></html>");
         File.WriteAllText(Path.Combine(staticRoot, "app.js"), "console.log('asset');");
@@ -55,6 +59,10 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("SessionInsights__DataRoot", DataRoot);
         Environment.SetEnvironmentVariable("SessionInsights__CopilotRoot", Path.Combine(Root, "copilot"));
         Environment.SetEnvironmentVariable("SessionInsights__ClaudeRoot", Path.Combine(Root, "claude"));
+
+        // The two folders the host derives from the profile otherwise; the own-sessions check reads them, and so do the Claude settings and Copilot session cleanup.
+        Environment.SetEnvironmentVariable("SessionInsights__ClaudeConfigDir", Path.Combine(Root, "claude-config"));
+        Environment.SetEnvironmentVariable("SessionInsights__CopilotHome", Path.Combine(Root, "copilot-home"));
         Environment.SetEnvironmentVariable("SessionInsights__StaticFilesPath", staticRoot);
         Environment.SetEnvironmentVariable("SessionInsights__Port", Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }

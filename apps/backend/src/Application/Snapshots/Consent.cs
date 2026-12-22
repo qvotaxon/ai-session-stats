@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using SessionInsights.Application.Common;
 
 namespace SessionInsights.Application.Snapshots;
 
@@ -92,7 +93,26 @@ public sealed record ConsentAnswer(
     int? Revision = null,
     string? TextVariant = null,
     string? Surface = null,
-    string? Form = null);
+    string? Form = null,
+    FolderConfirmation? FolderConfirmation = null);
+
+/// <summary>
+/// One folder the user confirmed on a <c>usage-history</c> <c>give</c> (issue #657): the source and the kind of the raised flag, and the
+/// keyed hash of the folder's final path. Fixed labels and a hash, never a path. The values are labels, read as written: a value from a
+/// newer build, or a hash that is not 64 hex characters, is kept, not rejected (it then never matches).
+/// </summary>
+public sealed record ConfirmedFolder(string Source, string Kind, string Hash)
+{
+    /// <summary>Prints the labels only, never the hash.</summary>
+    public override string ToString() => $"ConfirmedFolder {{ Source = {Source}, Kind = {Kind} }}";
+}
+
+/// <summary>The folders confirmed on one <c>give</c> (issue #657). Absent on an answer from before it existed and on a <c>give</c> while no flag was raised.</summary>
+public sealed record FolderConfirmation(IReadOnlyList<ConfirmedFolder> Folders)
+{
+    /// <summary>Prints the number only.</summary>
+    public override string ToString() => $"FolderConfirmation {{ Folders = {Folders.Count} }}";
+}
 
 /// <summary>The current text version of each consent kind. A new version of one kind asks again for that kind only.</summary>
 /// <param name="versions">The current version of each kind.</param>
@@ -196,13 +216,42 @@ public enum ConsentChangeResult
 
     /// <summary>The user-only access rule of <c>consents.json</c> could not be set: nothing was written.</summary>
     FileNotRestricted,
+
+    /// <summary>
+    /// A <c>usage-history</c> <c>give</c> while a source folder flag is raised, without a confirmation that covers every raised kind per
+    /// source (issue #657). Nothing was written, and no lock or file was created.
+    /// </summary>
+    FolderConfirmationRequired,
+
+    /// <summary>
+    /// A <c>usage-history</c> <c>give</c> while a raised source folder cannot be confirmed (a network location, a folder that cannot be
+    /// opened, a missing folder below a folder owned by someone else, an unresolved user profile, or a reading that failed). Nothing was
+    /// written. A change of the folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below
+    /// another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. It wins over <see cref="FolderConfirmationRequired"/>.
+    /// </summary>
+    FolderNotConfirmable,
 }
+
+/// <summary>The source whose folders a confirmation covers (issue #657).</summary>
+public enum OwnSessionsSource
+{
+    Claude,
+    Copilot,
+}
+
+/// <summary>One raised folder kind the user ticked for one source. The kind is one of the results that raise the flag, never a path.</summary>
+public sealed record ConfirmedKind(OwnSessionsSource Source, OwnFolderResult Kind);
+
+/// <summary>The kinds the user confirmed, per source (issue #657). It is sent on every <c>usage-history</c> <c>give</c> while a flag is raised.</summary>
+public sealed record OwnSessionsConfirmation(IReadOnlyList<ConfirmedKind> Kinds);
 
 /// <summary>
 /// The text a screen showed when the user answered: the version and revision, the location variant, the form and the screen itself. The
 /// caller passes what it showed, not what the server would show now, so the record names the text the user saw.
 /// </summary>
-public sealed record ConsentShown(int Version, int Revision, ConsentTextVariant Variant, ConsentTextForm Form, ConsentSurface Surface);
+/// <param name="Confirmation">The own-sessions confirmation of this <c>give</c>; ignored when no flag is raised and by every other action and kind (issue #657).</param>
+public sealed record ConsentShown(
+    int Version, int Revision, ConsentTextVariant Variant, ConsentTextForm Form, ConsentSurface Surface, OwnSessionsConfirmation? Confirmation = null);
 
 /// <summary>The consent layer that every screen and sub-issue uses.</summary>
 public interface IConsentService

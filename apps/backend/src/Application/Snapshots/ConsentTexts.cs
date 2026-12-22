@@ -18,6 +18,12 @@ public enum ConsentTextVariant
 
     /// <summary>The default data folder, which looks synchronised (for example a redirected profile folder).</summary>
     SynchronisedDefaultFolder,
+
+    /// <summary>A configured data root on a network location.</summary>
+    NetworkFolder,
+
+    /// <summary>The default data folder, which is on a network location (for example a redirected profile folder).</summary>
+    NetworkDefaultFolder,
 }
 
 /// <summary>One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543).</summary>
@@ -61,15 +67,29 @@ public static class ConsentTexts
         " That folder looks synchronised: the sync client you use copies the files in it to its cloud. Session Insights sends none of these files.";
     private const string SynchronisedWhere = "on your computer, in the folder you configured." + SynchronisedTail;
     private const string SynchronisedDefaultWhere = "on your computer, in your own user folder." + SynchronisedTail;
+    private const string NetworkTail =
+        " That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else."
+        + " If another program, such as a sync client, copies files from that folder, they also go where that program sends them.";
+    private const string NetworkWhere = "in the folder you configured." + NetworkTail;
+    private const string NetworkDefaultWhere = "in your own user folder." + NetworkTail;
 
-    /// <summary>The variant for a data root: a synchronised-looking root, else a configured one, else the default.</summary>
+    /// <summary>The variant for a data root: a network one, else a synchronised-looking one, else a configured one, else the default.</summary>
     public static ConsentTextVariant VariantFor(FolderFlags flags) =>
-        flags.DataRootSynchronised ? (flags.DataRootConfigured ? ConsentTextVariant.SynchronisedFolder : ConsentTextVariant.SynchronisedDefaultFolder)
+        flags.DataRootNetwork ? (flags.DataRootConfigured ? ConsentTextVariant.NetworkFolder : ConsentTextVariant.NetworkDefaultFolder)
+        : flags.DataRootSynchronised ? (flags.DataRootConfigured ? ConsentTextVariant.SynchronisedFolder : ConsentTextVariant.SynchronisedDefaultFolder)
         : flags.DataRootConfigured ? ConsentTextVariant.ConfiguredFolder
         : ConsentTextVariant.DefaultFolder;
 
-    private static string NotGranted(string text, bool storedDataExists) =>
-        storedDataExists ? text + " What is already stored stays on your computer until you clear it or switch it off." : text;
+    private static string NotGranted(string text, ConsentTextVariant variant, bool storedDataExists)
+    {
+        if (!storedDataExists)
+        {
+            return text;
+        }
+
+        var place = variant is ConsentTextVariant.NetworkFolder or ConsentTextVariant.NetworkDefaultFolder ? "in that folder" : "on your computer";
+        return $"{text} What is already stored stays {place} until you clear it or switch it off.";
+    }
 
     /// <summary>Every text of every consent kind, oldest first. A kind has its own versions; a revision is an editorial wording of a version.</summary>
     public static IReadOnlyList<ConsentTextEntry> History { get; } =
@@ -97,6 +117,8 @@ public static class ConsentTexts
             ConsentTextVariant.ConfiguredFolder => ConfiguredWhere,
             ConsentTextVariant.SynchronisedFolder => SynchronisedWhere,
             ConsentTextVariant.SynchronisedDefaultFolder => SynchronisedDefaultWhere,
+            ConsentTextVariant.NetworkFolder => NetworkWhere,
+            ConsentTextVariant.NetworkDefaultFolder => NetworkDefaultWhere,
             _ => DefaultWhere,
         };
 
@@ -109,7 +131,7 @@ public static class ConsentTexts
                 "To show how your own usage changes over time on the trend pages.",
                 "It is kept " + where,
                 "The trend pages show figures about your own sessions that go back further than the transcripts that still exist.",
-                NotGranted("The app works fully, and the trend pages show no history. Nothing new is stored.", storedDataExists),
+                NotGranted("The app works fully, and the trend pages show no history. Nothing new is stored.", variant, storedDataExists),
                 "You can switch it off and delete everything it stored in one action.",
                 "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names."),
             ConsentKinds.AgentNames => new ConsentText(
@@ -119,7 +141,7 @@ public static class ConsentTexts
                 "To show which agents, skills and plugins you use, instead of only how many.",
                 "It is kept " + where,
                 "The trend pages can name the agents, skills and plugins. A name you chose yourself is stored as written, so a name that holds a personal or customer name is stored too.",
-                NotGranted("Only counts are stored, without names. No new names are stored.", storedDataExists),
+                NotGranted("Only counts are stored, without names. No new names are stored.", variant, storedDataExists),
                 "You can switch it off and delete the names in one action.",
                 "Do not use personal names, customer names or health, religious or similar terms in the names of your own agents and skills."),
             _ => throw new ArgumentOutOfRangeException(nameof(consentKind)),

@@ -14,7 +14,29 @@ namespace SessionInsights.Application.Tests.Snapshots;
 public sealed class FolderFlagsTests
 {
     private static FolderFlags Eval(SessionInsightsOptions options, Func<string, OwnFolderResult> classify) =>
-        FolderFlags.Evaluate(options, _ => null, classify);
+        FolderFlags.Evaluate(options, _ => null, classify, _ => false);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FolderFlag_DataRootNetwork_FollowsTheLookupAskedForTheDataRootOnly(bool network)
+    {
+        var asked = new System.Collections.Generic.List<string>();
+
+        var flags = FolderFlags.Evaluate(
+            new SessionInsightsOptions { DataRoot = @"D:\data", ClaudeRoot = @"D:\claude" },
+            _ => null,
+            _ => OwnFolderResult.Own,
+            path =>
+            {
+                asked.Add(path);
+                return network;
+            });
+
+        flags.DataRootNetwork.ShouldBe(network);
+        asked.ShouldBe([@"D:\data"]);
+        flags.NeedsOwnSessionsConfirmation.ShouldBeFalse();
+    }
 
     private static Func<string, OwnFolderResult> Only(string path, OwnFolderResult result) =>
         p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? result : OwnFolderResult.Own;
@@ -140,7 +162,7 @@ public sealed class FolderFlagsTests
     {
         var options = new SessionInsightsOptions { ClaudeRoot = @"C:\Users\me\OneDrive\claude" };
 
-        var flags = FolderFlags.Evaluate(options, name => name == "OneDrive" ? @"C:\Users\me\OneDrive" : null, _ => OwnFolderResult.Own);
+        var flags = FolderFlags.Evaluate(options, name => name == "OneDrive" ? @"C:\Users\me\OneDrive" : null, _ => OwnFolderResult.Own, _ => false);
 
         flags.NeedsOwnSessionsConfirmation.ShouldBeFalse();
     }

@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace SessionInsights.Infrastructure.Common;
 
-/// <summary>The Win32 calls of the own-folder probe, declared as in <c>apps/desktop/src/Native.cs</c>: system folder only, exact names.</summary>
+/// <summary>The Win32 calls of the folder probes, declared as in <c>apps/desktop/src/Native.cs</c>: system folder only, exact names.</summary>
 internal static class NativeMethods
 {
     internal const uint ReadControl = 0x00020000;
@@ -16,7 +16,9 @@ internal static class NativeMethods
     internal const uint InvalidFileAttributes = 0xFFFFFFFF;
     internal const uint ReparsePoint = 0x400;
     internal const uint VolumeNameGuid = 0x1;
+    internal const uint FileNameOpened = 0x8; // with no volume flag: the DOS name, \\?\C:\ or \\?\UNC\
     internal const uint DriveFixed = 3;
+    internal const uint DriveRemote = 4;
     internal const uint SeFileObject = 1;
     internal const uint OwnerSecurityInformation = 1;
     internal const int ErrorFileNotFound = 2;

@@ -12,7 +12,7 @@
 | Commit reviewed | `fa74dc1` (`origin/main` at review time; the texts came in with #605) |
 | Text source | `apps/backend/src/Application/Snapshots/ConsentTexts.cs` |
 | Text version | 1 |
-| Document version | 2 |
+| Document version | 2.1 |
 
 ### Revision history
 
@@ -20,8 +20,9 @@
 |---|---|---|
 | 1 | 2026-12-21 | First review: 4 BLOCKING, 13 SHOULD FIX, 4 NOTE. |
 | 2 | 2026-12-21 | Revised after [`consent-text-second-review.md`](consent-text-second-review.md), an AI-assisted second review by Claude Opus 5.6 in a clean context (not a privacy officer or lawyer). Its points were checked and adopted: the never-kept half of T10 is now BLOCKING and the subagent half is T22; T6 is merged into T4; the WP260 claim about "can" in T18 is removed; the proposed sentences in T3, T12 and T14 are replaced; missed points M1 to M8 are now T23 to T30; M9 and M10 are corrected in sections 6 and 8; three sentences that could read as more than they say are reworded. |
+| 2.1 | 2026-12-22 | Corrections after the review gate: this document is described as an earlier review, not the F1 review; T23 says who runs F1; T25 names the right file; T26 notes a decision on #615; small corrections in T8, T28, section 5 and section 8. No finding or severity changes. |
 
-This is the text review that finding F1 of [`privacy-review.md`](privacy-review.md) asks for. It does not close F1. The blocking findings change the texts, so the changed texts need the same AI-assisted review again (T23), and whether F1 and the compliance gate of #555 are met is for the owner after that.
+This is an **earlier AI-assisted review of the v1 texts against the F1 checklist** (section 6 of [`privacy-review.md`](privacy-review.md)). **It is not the F1 review**, and it does not close F1. F1 is still to be run, as T23 says. Whether F1 and the compliance gate of #555 are met is for the owner after that.
 
 ## 2. Scope
 
@@ -50,7 +51,7 @@ Blocking findings:
 - **T3** – Neither text says that sessions already on the computer are read and included.
 - **T4** – The texts do not say that the makers do not receive the data, that there is no online storage, or where to read about use at work, although the owner decided they would (#543, #596).
 - **T10** – `agent-names` does not say that prompts, answers, file contents and paths are never kept, although decision 4 asks it of each text.
-- **T23** – The rewritten texts need an AI-assisted review of their own before F1 and the compliance gate can be judged.
+- **T23** – F1 is still to be run, on the final texts; this review of v1 does not replace it.
 
 Checklist points where no gap was found:
 
@@ -92,7 +93,8 @@ Decision 4 lists "never prompts, answers, file contents or paths" for what each 
 
 **T23 – The rewritten texts need their own review** (all; process).
 F1 and the compliance gate are about the final wording. The findings above change every variant, so the wording judged here will not be the wording that ships.
-*Recommendation:* after the texts are rewritten, generate a new appendix and run the same AI-assisted review on it, the flag block included, before #555 merges. F1 stays open until then and until the owner accepts the outcome. #611 decision 5 asks the same for every later material change.
+The owner decided on 2026-12-21 (comment on #555) how F1 is run: by a fresh MSDC planner agent that did not write the texts, after #615 has merged, on the final texts. Running it on the current texts was rejected.
+*Recommendation:* run F1 that way, on a new appendix with the flag block included, before #555 merges, and use this document as input. F1 stays open until then and until the owner accepts the outcome. #611 decision 5 asks the same for every later material change.
 
 ### SHOULD FIX
 
@@ -105,7 +107,7 @@ Switching off `usage-history` deletes the history folder and renamed-aside conse
 *Recommendation:* "Switching it off deletes the stored history on this computer. It does not reach copies you saved, backups, or copies a sync client made. A record of your answers is kept."
 
 **T8 – Withdrawal is not described as taking back permission at any time** (all).
-No variant says "at any time", and no text says that the usage-history permission itself can be withdrawn: the closing sentence of `usage-history` speaks of the consent for the names. Art. 7(3) requires that the right is told before consent; EDPB 05/2020 para. 64(iv) lists it as minimum content and para. 116 repeats it; para. 114 concerns how to withdraw; Art. 13(2)(c) words it as "at any time". `docs/metrics.md` asks for the same. It stays SHOULD FIX because every text says how to switch off.
+No variant says "at any time", and no text says that the usage-history permission itself can be withdrawn: the closing sentence of `usage-history` speaks of the consent for the names. Art. 7(3) requires that the right is told before consent; EDPB 05/2020 para. 64(iv) lists it as minimum content and para. 116 repeats it; para. 114 concerns how to withdraw; Art. 13(2)(c) words it as "at any time". `docs/metrics.md` asks for the same. It stays SHOULD FIX because every text says that it can be switched off.
 *Recommendation:* "You can take back this permission at any time by switching it off in Settings."
 
 **T9 – `agent-names` does not say it depends on usage history** (`agent-names`, all).
@@ -146,18 +148,18 @@ No test proves that the store, writer and consent layer use no network types. It
 *Recommendation:* open with "Session Insights asks for your permission to …" (a heading or button could also carry this once the prompt exists), and write "These names are not sent anywhere and not shared."
 
 **T25 – The re-ask form is tied to the wrong condition** (both kinds; from reading the code, the flow was not run).
-The #555 hand-off passes `storedDataExists` while `ConsentStateReader.DataHeld` is true. That is also true when only `salt.json` or the Clear marker is left, so the text can say "What is already stored stays" while no usage is stored, or for names when none are stored. And after a lost record, once history is answered, `agent-names` is `NotAsked`, which the hand-off does not list, so the names question would not say names are already stored (F22).
+The #555 hand-off passes `storedDataExists` while `ConsentStateReader.DataHeld` is true. That is also true when only `salt.json` or `cleared.json` (the stored Clear time) is left, so the text can say "What is already stored stays" while no usage is stored, or for names when none are stored. And after a lost record, once history is answered, `agent-names` is `NotAsked`, which the hand-off does not list, so the names question would not say names are already stored (F22).
 *Recommendation:* one condition per kind (usage rows exist; name rows exist), passed in every state, with a test each.
 
-**T26 – No planned field records that the re-ask form was shown** (all).
-The text depends on kind, version, location variant and `storedDataExists`. Neither F5 (#596) nor #615 names the re-ask form, and F5 does not name the synchronised default folder. An answer then cannot be matched to the exact text shown (EDPB 05/2020 para. 108: the information "shall be demonstrable"). `ConsentStore_EveryTextVersion_ResolvesToText` tests only DefaultFolder in the normal form.
-*Recommendation:* add the form to the answer record in #615 and test every variant and form.
+**T26 – The exact text shown must be recorded and tested, the re-ask form included** (all).
+The text depends on kind, version, location variant and `storedDataExists`, and without all of them an answer cannot be matched to what was shown (EDPB 05/2020 para. 108: the information "shall be demonstrable"). F5 (#596) names neither the re-ask form nor the synchronised default folder. An owner decision on #615 of 2026-12-21 (item 3) settles the record: each answer also records the form of the question, normal or stored-data. It is not built at `fa74dc1`. Open: tests for every variant and form; `ConsentStore_EveryTextVersion_ResolvesToText` covers only DefaultFolder in the normal form.
+*Recommendation:* add tests for every variant and form with #615.
 
 **T27 – The flag confirmation is independent of the folder location** (`usage-history`). Source flags and data-root flags can be raised together; one "flag" variant beside the four location variants cannot express that.
 *Recommendation:* keep the four location variants; add the flag block and record it separately.
 
 **T28 – Following every recommendation makes the text much longer** (all).
-The texts are about 200 words. WP260 para. 8 warns of information fatigue; EDPB 05/2020 paras. 69 and 72 accept layers and allow elements of Art. 13 to be given elsewhere.
+The texts are 194 to 246 words. WP260 para. 8 warns of information fatigue; EDPB 05/2020 paras. 69 and 72 accept layers and allow elements of Art. 13 to be given elsewhere.
 *Recommendation:* **in the prompt:** what is kept and never kept; that existing sessions are included; the use; where, with the sync sentence; sent to nobody, makers do not receive it, no online storage; how to take the permission back and what that deletes; both consequences; own choice with the link for work use. **In the linked user-guide section:** the full field list (T16), export and plain files, administrators and backups, what deleting does not reach, and the legal basis.
 
 **T29 – "Your own" is unproven, and "your own user folder" can be untrue, under another account** (DefaultFolder, SynchronisedDefaultFolder; both kinds).
@@ -235,7 +237,7 @@ Status: **met** (no gap found in the wording), **gap** (with the finding) or **n
 | "Encrypted", "secure", "only you can read" | met, all variants |
 | "Anonymous" or "anonymised" | met, all variants |
 | Internal terms (F27) | met, all variants; see T18 |
-| Vague words ("may", "might", "some", "often", "possibly", "for example") | met; "how often" is a count, not a qualifier |
+| Vague words ("may", "might", "some", "often", "possible", "for example") | met; "how often" is a count, not a qualifier |
 | "Risk" for declining; pressure | met in the texts; buttons, badges and colour n/a until the prompt exists |
 | Bundling with other questions; confirmation bundled with "Keep" | n/a: no prompt yet; confirmation missing (T2) |
 | Controller with contact details | met, all variants |
@@ -259,10 +261,10 @@ The word rows were checked by reading all 16 texts. `ConsentTexts_NoEncryptionOr
 
 Drafts to copy. They **add to** section 5 of `privacy-review.md` and do not replace it. A named test shows a behaviour; it does not show that a legal requirement is met. Interface tests are planned in #555 and do not exist yet.
 
-- Informed and specific consent (Art. 4(11)): gap. Blocking text findings T1, T3, T4, T10; rewritten texts not yet reviewed (T23).
+- Informed and specific consent (Art. 4(11)): gap. Blocking text findings T1, T3, T4, T10; F1 not yet run on the final texts (T23).
 - No storage before consent (Art. 6(1)(a)). Supporting tests: `Store_WithoutConsent_CreatesNoFileOrFolder`, `Upsert_NamesWithoutAgentNamesConsent_NoNameFile`.
 - Consent by the person whose sessions are read: gap T2 (F3); no wording, refusal or pause yet.
-- Record of consent (Art. 7(1)). Supporting tests: `ConsentStore_WithdrawThenRegrant_KeepsAllAnswers`, `ConsentStore_EveryTextVersion_ResolvesToText`. Gaps: variant, surface and re-ask form not recorded (T15, T26, #615).
+- Record of consent (Art. 7(1)). Supporting tests: `ConsentStore_WithdrawThenRegrant_KeepsAllAnswers`, `ConsentStore_EveryTextVersion_ResolvesToText`. Gaps: variant, surface and form of the question not recorded yet (T15, T26; decided on #615); tests for every variant and form (T26).
 - Request distinct from other matters and named as consent (Art. 7(2)): gap (T24); no prompt yet (planned Vitest "consent before what is new").
 - Withdrawal (Art. 7(3)). Supporting test: `ConsentStore_WithdrawHistory_WithdrawsNamesAndRemovesClearedAt`. Gaps: wording (T8, T9), card (#555).
 - Plain language (Art. 12(1)): gap T18; no test.
@@ -290,7 +292,7 @@ Drafts to copy. They **add to** section 5 of `privacy-review.md` and do not repl
 
 Fetched on 2026-12-21:
 
-1. Regulation (EU) 2016/679 (GDPR): https://publications.europa.eu/resource/celex/32016R0679 (same act on EUR-Lex: https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679). Art. 4(11), 5(1)(a), 7, 12(1), 13; Recital 42.
+1. Regulation (EU) 2016/679 (GDPR): https://publications.europa.eu/resource/celex/32016R0679 (same act on EUR-Lex: https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32016R0679). Art. 4(11), 5(1)(a), 6(1)(a), 7, 12(1), 13; Recital 42.
 2. EDPB, Guidelines 05/2020 on consent, version 1.1: https://www.edpb.europa.eu/system/files/documents/files/file1/edpb_guidelines_202005_consent_en.pdf. Paras. 62, 64, 67–69, 72, 90, 108, 114, 116; footnote 38.
 3. Article 29 Working Party, Guidelines on transparency, WP260 rev.01, English: https://ec.europa.eu/newsroom/article29/document.cfm?action=display&doc_id=51025. Paras. 8, 35–36. (Version 1 used the German version at https://tlfdi.de/fileadmin/tlfdi/themen/20180411_wp260_rev01.pdf.)
 4. Claude Code settings reference, `cleanupPeriodDays`: https://code.claude.com/docs/en/settings-reference.md

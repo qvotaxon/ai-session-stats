@@ -102,6 +102,23 @@ System status escalates in steps and disappears when it clears:
 
 Thresholds are user settings with documented defaults, shown on the page they govern.
 
+## Start-up screen
+
+The screen the user sees before the app shell exists, while the server starts or when it cannot (`StartupGate.tsx`, #511). It is a centred `main` with no app shell, no navigation and no page header, so the "below the page header" rule of the [Alert banner](components.md#alert-banner--alerttsx) does not apply to it: the alert is the only element on the screen, centred, at most `max-w-xl` wide. It has these states:
+
+| State | What shows | Why |
+|---|---|---|
+| Starting | `Loader`, the heading "Starting Session Insights" and one muted sentence. Polls once a second and opens the dashboard by itself. | The user only has to wait. |
+| Failed | The same, with the muted sentence saying that initialization failed and is retried. | The server retries by itself. |
+| Readiness request failed | `QueryErrorAlert`: destructive, `AlertCircle`, the message and a "Try again" action. | A retry can help: the server may simply not be up yet. |
+| Configuration error | Destructive `Alert` with the `OctagonAlert` icon and no action. Polling stops. | The app cannot repair itself. |
+
+**Configuration error (agreed deviation, #511).** When a configured folder option is not the user's own folder, the server starts only a small error host and `/startup` answers `configuration-error` with the refused option names and a fixed reason each (never a value, path or user name). The alert follows the Errors rule of [writing.md](writing.md#errors): the title "Session Insights did not start", one line per refused option that says why (for example "The setting SessionInsights:ClaudeRoot is not used: it must be a folder inside your own user profile."), then what to do: "Change or remove the setting. Then choose Restart server in the tray icon menu, then Open dashboard. If the tray icon is not there, start Session Insights from the Start Menu." It differs from the readiness alert on purpose, and the owner agreed to the difference on 2026-12-22:
+
+- It uses `OctagonAlert`, the "Bad" icon of [Status and warnings](#status-and-warnings), where `QueryErrorAlert` uses `AlertCircle`, because this is a failure that stays until the user acts.
+- It has no "Try again" action, because nothing on the page can fix the cause: the user has to change the setting and restart the server from the tray icon.
+- Its body is a title, up to four option lines and one instruction paragraph, which is more than the one sentence of context the Alert banner allows. Each line names a different setting, and the instruction applies to all of them, so none of them can be left out or merged into one sentence.
+
 ## Destructive actions
 
 - **Inline confirmation** in the row or card where the action is: "Delete permanently? 184 GB, too large for the Recycle Bin. **Yes** · **No**". Focus moves to the confirm button; Esc or No restores the row. Use a dialog only when there is no row to confirm in.

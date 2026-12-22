@@ -89,7 +89,8 @@ internal sealed class CopilotSessionReader(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not read Copilot session {SessionId}", group.SessionId);
+            // No exception object: a file exception names the transcript path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not read Copilot session {SessionId} ({ExceptionType})", group.SessionId, ex.GetType().Name);
             return null;
         }
     }

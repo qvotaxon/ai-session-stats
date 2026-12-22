@@ -5,11 +5,13 @@
  */
 
 /** Where a figure comes from. A figure from another source adds its source and its own true sentence here. */
-export type DataSource = "transcripts";
+export type DataSource = "transcripts" | "usage-history";
 
 export const PRIVACY_TEXT: Record<DataSource, string> = {
   transcripts:
     "Session Insights calculates these figures on this machine, from your own transcripts only. They are never sent anywhere.",
+  "usage-history":
+    "Session Insights calculates these figures on this computer, from the usage history it keeps about your own sessions. Session Insights does not send them anywhere.",
 };
 
 export type MetricInfo = {

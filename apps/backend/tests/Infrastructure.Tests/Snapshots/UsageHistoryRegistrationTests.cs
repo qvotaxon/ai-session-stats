@@ -16,6 +16,25 @@ namespace SessionInsights.Infrastructure.Tests.Snapshots;
 public sealed class UsageHistoryRegistrationTests
 {
     [Fact]
+    public void UsageHistoryProjectKey_Registered_SingletonCreatesNothing()
+    {
+        var fs = new MockFileSystem();
+        var services = new ServiceCollection();
+        services.AddSingleton<IFileSystem>(fs);
+        services.AddSingleton(Options());
+        services.AddLogging();
+        services.AddInfrastructure();
+        using var provider = services.BuildServiceProvider();
+
+        var action = provider.GetService<IUsageHistoryProjectKey>();
+
+        action.ShouldNotBeNull();
+        provider.GetService<IUsageHistoryProjectKey>().ShouldBeSameAs(action, "the action is a singleton");
+        action.ShouldBeOfType<UsageHistoryProjectKey>();
+        fs.AllFiles.ShouldBeEmpty("resolving the action writes nothing");
+    }
+
+    [Fact]
     public void UsageHistoryClear_Registered_ResolvesSingletonStore()
     {
         var services = new ServiceCollection();

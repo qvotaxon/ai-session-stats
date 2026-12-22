@@ -341,7 +341,7 @@ Configured `ClaudeConfigDir`/`CopilotHome` are passed to their CLIs; otherwise i
 `ClaudeRoot`/`CopilotRoot` explicitly overrides the transcript directory.
 
 #### The four folder options are limited to the user's own folders
-Session Insights reads only the sessions of the user who runs it ([ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)).
+Session Insights is built to read only the sessions of the user who runs it ([ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)).
 A configured `ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir` or `CopilotHome` is therefore used only when it is a
 fully qualified path of a local fixed drive (no network path, device path or alternate data stream) that lies inside
 the running user's profile (the profile of the Windows token, not the `USERPROFILE` variable) and is owned by that user, or by the
@@ -350,9 +350,14 @@ folder they lead to is checked. A folder that does not exist yet is accepted whe
 is not itself a link. A folder that cannot be opened, or whose owner cannot be read, is refused.
 
 This is checked once, at start. When a configured value fails, the server does not start the dashboard: it starts only a small
-error host that answers `/health`, `/startup` (below) and the static frontend, so the start-up screen names the option and
+error host that answers `/health`, `/startup` (described above) and the static frontend, so the start-up screen names the option and
 what to change. The uninstaller's `--remove-claude-protection` mode prints one fixed sentence, changes nothing and exits with 1.
 Inherited `CLAUDE_CONFIG_DIR`/`COPILOT_HOME` values and the defaults are not refused by this check.
+
+This limit covers the configured values of the four options only. It does not yet cover an inherited `CLAUDE_CONFIG_DIR` or
+`COPILOT_HOME` that points outside the user's profile, nor a link below an accepted folder (for example a `projects` folder
+under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
+folder are not validated at start. Both are planned follow-up work, not yet filed.
 
 ### Harness updates
 - `GET /api/v1/harness/updates` returns one maintenance state per provider.

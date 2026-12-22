@@ -153,6 +153,30 @@ public sealed class ConsentRecordTests
         f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordUnreadable);
     }
 
+    [Theory]
+    [InlineData("\"revision\":1", "\"revision\":2")]
+    [InlineData("\"surface\":\"prompt\"", "\"surface\":\"settings\"")]
+    [InlineData("\"textVariant\":\"default-folder\"", "\"textVariant\":\"default-folder\"")]
+    [InlineData("\"form\":\"normal\"", "\"form\":\"stored-data\"")]
+    [InlineData("\"unknownField\":1", "\"unknownField\":2")]
+    public void ConsentStore_DuplicateKeyInANewField_RecordUnreadable(string first, string second)
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, AnswerWith("give", 1, 1, first, second)));
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordUnreadable);
+    }
+
+    [Theory]
+    [InlineData("\"action\":\"give\"", "\"action\":\"decline\"")]
+    [InlineData("\"textVersion\":1", "\"textVersion\":2")]
+    [InlineData("\"at\":\"2026-12-01T10:05:00Z\"", "\"at\":\"2026-12-01T10:06:00Z\"")]
+    public void ConsentStore_DuplicateKeyInAnOlderField_RecordUnreadable(string first, string second)
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, AnswerWith("give", 1, 1, first, second)));
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordUnreadable);
+    }
+
     [Fact]
     public void ConsentStore_AnswerWithAllFields_ReadsAsGiven()
     {

@@ -73,9 +73,22 @@ internal sealed class ConsentRecord
                     _ => throw new FormatException("unknown action"),
                 },
                 (int)item["textVersion"]!,
-                Parse((string)item["at"]!))),
+                Parse((string)item["at"]!),
+                Revision(item["revision"]),
+                Label(item["textVariant"]),
+                Label(item["surface"]),
+                Label(item["form"]))),
         ];
     }
+
+    /// <summary>Absent or null is "not recorded". A value of the wrong type, or below 1, fails the read (the file is then unreadable).</summary>
+    private static int? Revision(JsonNode? node) =>
+        (int?)node is { } revision
+            ? revision >= 1 ? revision : throw new FormatException("revision is below 1")
+            : null;
+
+    /// <summary>Absent or null is "not recorded". Any string is kept as written, so a value from a newer build reads; a non-string fails the read.</summary>
+    private static string? Label(JsonNode? node) => (string?)node;
 
     public void Append(string kind, ConsentAnswer answer)
     {
@@ -89,12 +102,35 @@ internal sealed class ConsentRecord
             entry["answers"] = array = [];
         }
 
-        array.Add(new JsonObject
+        var written = new JsonObject
         {
             ["action"] = answer.Action.ToString().ToLowerInvariant(),
             ["textVersion"] = answer.TextVersion,
             ["at"] = answer.At.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
-        });
+        };
+
+        // A field that is not recorded is left out, so the answer keeps the shape that older builds read.
+        if (answer.Revision is { } revision)
+        {
+            written["revision"] = revision;
+        }
+
+        if (answer.TextVariant is { } variant)
+        {
+            written["textVariant"] = variant;
+        }
+
+        if (answer.Form is { } form)
+        {
+            written["form"] = form;
+        }
+
+        if (answer.Surface is { } surface)
+        {
+            written["surface"] = surface;
+        }
+
+        array.Add(written);
     }
 
     /// <summary>Sets the Clear watermark of <c>usage-history</c>, to the millisecond like the answer times. A later stored time stays.</summary>

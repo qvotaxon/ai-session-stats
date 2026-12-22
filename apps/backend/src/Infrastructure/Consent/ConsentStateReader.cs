@@ -29,12 +29,25 @@ internal sealed class ConsentStateReader(ConsentStore store, IFileSystem fs, Con
     /// <summary>True when any file of the first-grant test exists, or a consent file was renamed aside.</summary>
     public bool HoldsGrantTestFiles() => DataHeld() || store.AsideFiles().Count > 0;
 
-    /// <summary>True when stored data is held (a file of the first-grant test).</summary>
+    /// <summary>
+    /// True when stored data is held (a file of the first-grant test). It is for the prompt and grant tests and never chooses a text
+    /// form: after a Clear the salt and the watermark are held with no usage stored (<see cref="HoldsRows"/>).
+    /// </summary>
     public bool DataHeld() => SnapshotFiles.HoldsFirstGrantTestFiles(fs, store.Root);
+
+    public bool HasSnapshotsFolder() => fs.Directory.Exists(fs.Path.Combine(store.Root, SnapshotFiles.FolderName));
+
+    /// <summary>True when rows of this kind are on disk; false for any other kind. Read it under the store lock.</summary>
+    public bool HoldsRows(string kind) => kind switch
+    {
+        ConsentKinds.UsageHistory => SnapshotFiles.HoldsUsageRows(fs, store.Root),
+        ConsentKinds.AgentNames => SnapshotFiles.HoldsNameRows(fs, store.Root),
+        _ => false,
+    };
 
     /// <summary>True when there is a snapshots folder, a Clear marker or an aside consent file: the only things start-up may have to act on.</summary>
     public bool HasStartupWork() =>
-        fs.Directory.Exists(fs.Path.Combine(store.Root, SnapshotFiles.FolderName))
+        HasSnapshotsFolder()
         || fs.File.Exists(fs.Path.Combine(store.Root, SnapshotFiles.ClearMarkerFileName))
         || store.AsideFiles().Count > 0;
 }

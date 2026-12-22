@@ -137,7 +137,7 @@ public sealed class ConsentRecordTests
     public void ConsentRecord_KebabMap_PinsEveryEnumValue()
     {
         Enum.GetValues<ConsentTextVariant>().Select(ConsentLabels.Of).ShouldBe(
-            ["default-folder", "configured-folder", "synchronised-folder", "synchronised-default-folder"]);
+            ["default-folder", "configured-folder", "synchronised-folder", "synchronised-default-folder", "network-folder", "network-default-folder"]);
         Enum.GetValues<ConsentTextForm>().Select(ConsentLabels.Of).ShouldBe(["normal", "stored-data"]);
         Enum.GetValues<ConsentSurface>().Select(ConsentLabels.Of).ShouldBe(["prompt", "settings"]);
     }

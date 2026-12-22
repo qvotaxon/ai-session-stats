@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddSingleton<IFolderFlagsReader>(sp => new FolderFlagsReader(
             sp.GetRequiredService<IOptions<SessionInsightsOptions>>(),
             OwnFolderProbe.Check,
+            NetworkFolderProbe.IsNetwork,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FolderFlagsReader>>()));
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 

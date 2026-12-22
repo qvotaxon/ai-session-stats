@@ -22,6 +22,19 @@ internal sealed class ConsentService(
     public bool PromptAsks(string consentKind) =>
         ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
 
+    public async Task<ConsentTextForm> FormForAsync(string consentKind, CancellationToken cancellationToken)
+    {
+        // Without the folder there is nothing stored, and taking the lock would create the data root on a fresh install.
+        if (!reader.HasSnapshotsFolder())
+        {
+            return ConsentTextForm.Normal;
+        }
+
+        var held = false;
+        await snapshots.RunExclusiveAsync(_ => held = reader.HoldsRows(consentKind), cancellationToken).ConfigureAwait(false);
+        return held ? ConsentTextForm.StoredData : ConsentTextForm.Normal;
+    }
+
     public Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken)
     {
         Validate(consentKind, shown);

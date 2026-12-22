@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Consent;
 using Shouldly;
 using Xunit;
 
@@ -178,6 +179,65 @@ public sealed class ConsentServiceShownTextTests
         var f = new ConsentFixture();
         await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await f.Service.WithdrawAsync(kind, (ConsentSurface)99, Ct));
         f.AllFiles().ShouldBeEmpty();
+    }
+
+    public static TheoryData<string, ConsentTextVariant, ConsentTextForm> EveryShownText()
+    {
+        var data = new TheoryData<string, ConsentTextVariant, ConsentTextForm>();
+        foreach (var kind in new[] { History, Names })
+        {
+            foreach (var variant in Enum.GetValues<ConsentTextVariant>())
+            {
+                foreach (var form in Enum.GetValues<ConsentTextForm>())
+                {
+                    data.Add(kind, variant, form);
+                }
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>The text that a stored answer names, found from nothing but the stored fields; a label that two values share finds no one text.</summary>
+    private static string TextNamedBy(string kind, ConsentAnswer answer)
+    {
+        var variant = Enum.GetValues<ConsentTextVariant>().Single(value => ConsentLabels.Of(value) == answer.TextVariant);
+        var form = Enum.GetValues<ConsentTextForm>().Single(value => ConsentLabels.Of(value) == answer.Form);
+        return ConsentTexts.Get(kind, answer.TextVersion, answer.Revision!.Value, variant, form)!.Full;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryShownText))]
+    public async Task ConsentStore_EveryVariantAndForm_StoredAnswerResolvesToTheShownText(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var f = new ConsentFixture();
+        if (kind == Names)
+        {
+            await f.GiveHistoryAsync();
+        }
+
+        var shownText = ConsentTexts.Get(kind, 1, 1, variant, form)!.Full;
+        (await f.Service.GiveAsync(kind, Shown(variant: variant, form: form), Ct)).ShouldBeDone();
+        (await f.Service.DeclineAsync(kind, Shown(variant: variant, form: form), Ct)).ShouldBeDone();
+
+        var answers = ConsentRecord.Parse(JsonNode.Parse(f.ReadConsents())).Answers(kind);
+        answers.Select(answer => answer.Action).ShouldBe([ConsentAction.Give, ConsentAction.Decline]);
+        foreach (var answer in answers)
+        {
+            TextNamedBy(kind, answer).ShouldBe(shownText);
+        }
+    }
+
+    [Theory]
+    [InlineData(History)]
+    [InlineData(Names)]
+    public void ConsentTexts_EveryVariantAndForm_IsADifferentText(string kind)
+    {
+        var texts = Enum.GetValues<ConsentTextVariant>()
+            .SelectMany(variant => Enum.GetValues<ConsentTextForm>().Select(form => ConsentTexts.Get(kind, 1, 1, variant, form)!.Full))
+            .ToList();
+
+        texts.ShouldBeUnique();
     }
 
     [Fact]

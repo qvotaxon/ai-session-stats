@@ -112,7 +112,7 @@ public static class OwnFolderProbe
             return new OwnFolderObservation(notFound && !entryExists ? OwnFolderEntry.NoEntry : OwnFolderEntry.Unopenable);
         }
 
-        var finalPath = FinalPath(handle);
+        var finalPath = FinalPath(handle, NativeMethods.VolumeNameGuid);
         if (finalPath is null)
         {
             return new OwnFolderObservation(OwnFolderEntry.Unopenable);
@@ -121,15 +121,16 @@ public static class OwnFolderProbe
         return new OwnFolderObservation(OwnFolderEntry.Opened, finalPath, IsLocalFixed(finalPath), OwnerSid(handle));
     }
 
+    /// <summary>The final path of an open handle in the form <paramref name="flags"/> asks for; null when it cannot be read.</summary>
     [SupportedOSPlatform("windows")]
-    private static string? FinalPath(SafeFileHandle handle)
+    internal static string? FinalPath(SafeFileHandle handle, uint flags)
     {
         var buffer = new StringBuilder(512);
-        var length = NativeMethods.GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, NativeMethods.VolumeNameGuid);
+        var length = NativeMethods.GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, flags);
         if (length >= buffer.Capacity)
         {
             buffer = new StringBuilder((int)length + 1);
-            length = NativeMethods.GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, NativeMethods.VolumeNameGuid);
+            length = NativeMethods.GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, flags);
         }
 
         return length == 0 || length >= buffer.Capacity ? null : buffer.ToString();

@@ -193,6 +193,34 @@ public sealed class ConsentRulesTests
         text.ShouldContain("in your own user folder");
     }
 
+    [Theory]
+    [InlineData(ConsentKinds.UsageHistory)]
+    [InlineData(ConsentKinds.AgentNames)]
+    public void ConsentTexts_NetworkRoot_SaysOnlyWhatIsTrue(string kind)
+    {
+        foreach (var variant in new[] { ConsentTextVariant.NetworkFolder, ConsentTextVariant.NetworkDefaultFolder })
+        {
+            foreach (var storedData in new[] { false, true })
+            {
+                var text = ConsentTexts.Get(kind, 1, variant, storedData)!;
+                text.Full.ShouldContain("network location");
+                text.Full.ShouldNotContain("on your computer");
+                text.Full.ShouldNotContain("not sent anywhere");
+                text.Full.ShouldNotContain("not shared");
+                text.Full.Contains("configured", StringComparison.Ordinal).ShouldBe(variant == ConsentTextVariant.NetworkFolder);
+                text.ConsequenceOfNotGranting.Contains("What is already stored stays in that folder", StringComparison.Ordinal).ShouldBe(storedData);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, ConsentTextVariant.NetworkFolder)]
+    [InlineData(true, true, ConsentTextVariant.NetworkFolder)]
+    [InlineData(false, false, ConsentTextVariant.NetworkDefaultFolder)]
+    [InlineData(false, true, ConsentTextVariant.NetworkDefaultFolder)]
+    public void VariantFor_NetworkRoot_WinsOverConfiguredAndSynchronised(bool configured, bool synchronised, ConsentTextVariant expected) =>
+        ConsentTexts.VariantFor(new FolderFlags(configured, synchronised, false, false) { DataRootNetwork = true }).ShouldBe(expected);
+
     [Fact]
     public void ConsentTexts_History_SaysWhatIsStoredAtTheTrueGranularity()
     {
@@ -229,7 +257,8 @@ public sealed class ConsentRulesTests
             options,
             name => name == "OneDrive" ? oneDrive : null,
             _ => owner is null ? OwnFolderResult.OwnerUnknown
-                : string.Equals(owner, user, StringComparison.OrdinalIgnoreCase) ? OwnFolderResult.Own : OwnFolderResult.OtherOwner);
+                : string.Equals(owner, user, StringComparison.OrdinalIgnoreCase) ? OwnFolderResult.Own : OwnFolderResult.OtherOwner,
+            _ => false);
 
     [Fact]
     public void FolderFlag_DataRootConfigured_Raised()

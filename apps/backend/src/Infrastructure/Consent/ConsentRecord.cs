@@ -97,6 +97,22 @@ internal sealed class ConsentRecord
         });
     }
 
+    /// <summary>Sets the Clear watermark of <c>usage-history</c>, to the millisecond like the answer times. A later stored time stays.</summary>
+    public void SetClearedAt(DateTimeOffset at)
+    {
+        if (ClearedAt is { } stored && stored > at)
+        {
+            return;
+        }
+
+        if (Kinds[ConsentKinds.UsageHistory] is not JsonObject entry)
+        {
+            Kinds[ConsentKinds.UsageHistory] = entry = new JsonObject();
+        }
+
+        entry["clearedAt"] = at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+    }
+
     public void RemoveClearedAt() => (Kinds[ConsentKinds.UsageHistory] as JsonObject)?.Remove("clearedAt");
 
     private static DateTimeOffset Parse(string text) =>

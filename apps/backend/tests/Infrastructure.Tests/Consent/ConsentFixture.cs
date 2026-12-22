@@ -75,6 +75,9 @@ internal sealed class ConsentFixture
 
     public ConsentService Service { get; }
 
+    /// <summary>The Clear flow over the same store and consent layer, with its own clock when the test needs a fixed instant.</summary>
+    public UsageHistoryClear NewClear(TimeProvider? clock = null) => new(Store, Reader, Snapshots, clock ?? Clock);
+
     public string ConsentsPath => Fs.Path.Combine(Root, "consents.json");
 
     public string Folder => Rows.Folder;

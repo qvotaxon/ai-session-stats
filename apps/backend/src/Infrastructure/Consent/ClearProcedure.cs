@@ -48,6 +48,7 @@ internal static class ClearProcedure
         var result = ClearResult.Done;
 
         // (2) clearedAt in consents.json; a missing or unreadable record is left as it is: cleared.json holds the watermark alone.
+        var recordCopyWritten = false;
         var record = store.Load();
         if (record.Health == ConsentFileHealth.Ok)
         {
@@ -58,14 +59,26 @@ internal static class ClearProcedure
             }
             else
             {
+                recordCopyWritten = true;
                 steps.MarkWritten();
             }
         }
 
         // (3) and (4): cleared.json, then the deletes. ClearData creates the folder, so it is skipped when there is none.
-        if (steps.HasSnapshotsFolder() && steps.ClearData(at) == SnapshotStoreResult.ClearedWithoutAccessRule)
+        var dataCleared = false;
+        if (steps.HasSnapshotsFolder())
         {
-            result = ClearResult.DoneWithoutAccessRule;
+            dataCleared = true;
+            if (steps.ClearData(at) == SnapshotStoreResult.ClearedWithoutAccessRule)
+            {
+                result = ClearResult.DoneWithoutAccessRule;
+            }
+        }
+
+        // No copy of the watermark is durable: the Clear is not finished. The marker stays, so that a retry or the next start repeats it.
+        if (!recordCopyWritten && !dataCleared)
+        {
+            return ClearResult.Failed;
         }
 
         // (5)

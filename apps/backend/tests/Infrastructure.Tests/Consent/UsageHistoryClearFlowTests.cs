@@ -12,6 +12,7 @@ using SessionInsights.Infrastructure.Snapshots;
 using SessionInsights.Infrastructure.Tests.Snapshots;
 using Shouldly;
 using Xunit;
+using static SessionInsights.Infrastructure.Tests.ClaudeTranscriptRows;
 using static SessionInsights.Infrastructure.Tests.Consent.ConsentFixture;
 
 namespace SessionInsights.Infrastructure.Tests.Consent;
@@ -367,9 +368,15 @@ public sealed class UsageHistoryClearFlowTests
     [Fact]
     public async Task Clear_AfterUnfinishedWithdrawal_FinishesWithdrawalWritesNoWatermark()
     {
-        var f = new ConsentFixture();
+        var h = new PassHarness();
+        var f = h.Fx;
         await f.GiveBothAsync();
-        await StoreRowAsync(f);
+        h.AddClaude("s1");
+        h.AddClaude("s2");
+        await h.RunAsync();
+        var firstSaltId = (await f.Snapshots.GetProjectHasherAsync(Ct))!.SaltId;
+        h.StoredRows().Select(r => r.SessionId).Order().ShouldBe(["s1", "s2"]);
+        h.StoredRows().ShouldAllBe(r => r.SaltId == firstSaltId);
         var firstSalt = f.Fs.File.ReadAllText(f.Rows.SaltPath);
         f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
         var failed = false;
@@ -395,18 +402,35 @@ public sealed class UsageHistoryClearFlowTests
         f.AllFiles().ShouldBe(["consents.json"]);
         ClearedAtOfConsents(f).ShouldBeNull();
 
-        // A later give is a grant after a withdrawal: a new salt, no watermark.
+        // A later give is a grant after a withdrawal: a new salt, no watermark. No pass runs between the withdrawal and the give, so the
+        // pass still remembers both sessions with unchanged signatures: only the new salt id of its epoch can make it parse them again.
         await f.GiveHistoryAsync();
         f.Fs.File.ReadAllText(f.Rows.SaltPath).ShouldNotBe(firstSalt);
         f.Fs.File.Exists(ClearedJsonPath(f)).ShouldBeFalse();
         ClearedAtOfConsents(f).ShouldBeNull();
+        var newSaltId = (await f.Snapshots.GetProjectHasherAsync(Ct))!.SaltId;
+        newSaltId.ShouldNotBe(firstSaltId);
+        var parsedBefore = h.Claude.ParseCalls.Count;
+
+        await h.RunAsync();
+
+        var parsedAgain = h.Claude.ParseCalls.Skip(parsedBefore).ToList();
+        parsedAgain.Select(c => c.Group.SessionId).Order().ShouldBe(["s1", "s2"]);
+        parsedAgain.ShouldAllBe(c => c.Options.NotBefore == null);
+        h.StoredRows().Select(r => r.SessionId).Order().ShouldBe(["s1", "s2"]);
+        h.StoredRows().ShouldAllBe(r => r.SaltId == newSaltId);
     }
 
     [Fact]
     public async Task Clear_NoSnapshotsFolderWhileGiven_WatermarkInConsentRecordOnly()
     {
-        var f = new ConsentFixture();
-        await f.GiveHistoryAsync();
+        var s = new WriterScenario();
+        var f = s.Fx;
+        await s.GiveHistoryAsync();
+
+        // One unit an hour before the Clear and one an hour after it, in a transcript that has settled.
+        s.Clock.Set(Ceiled.AddHours(3));
+        s.Main(TimeSpan.FromMinutes(30), Usr(D(22, 9, 0, 12)), Asst(D(22, 9, 0, 12), "m1"), Usr(D(22, 11, 0, 12)), Asst(D(22, 11, 0, 12), "m2"));
         f.Fs.Directory.Delete(f.Folder, recursive: true);
         f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.Given);
 
@@ -415,5 +439,120 @@ public sealed class UsageHistoryClearFlowTests
         ClearedAtOfConsents(f).ShouldBe(Ceiled);
         f.Fs.Directory.Exists(f.Folder).ShouldBeFalse();
         f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeFalse();
+        f.AllFiles().ShouldNotContain(file => file.EndsWith("cleared.json", StringComparison.Ordinal), "a Clear with no folder creates no cleared.json");
+
+        // A stand-in for the user's action "start a new project key" (ADR-0008, #562), which is not built: it is the store's only salt writer.
+        // It runs on a store with no memory of the folder, as after a restart.
+        GrantSaltResult? created = null;
+        await f.NewStoreProcess().RunExclusiveAsync(steps => created = steps.CreateSaltForGrant(new GrantFacts(false, false, false)), Ct);
+        created.ShouldBe(GrantSaltResult.Created);
+
+        await s.PassOnlyAsync();
+
+        s.StoredTurns().ShouldBe(1, "the unit after the Clear is written, the one before it never comes back");
+        s.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Clear_ConsentRecordAccessRuleFails_DeletesWithWatermarkInClearedJson()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await StoreRowAsync(f, withNames: true);
+        var consentsBefore = f.ReadConsents();
+        f.Files.Succeeds = false;
+        var seen = new List<string>();
+        void Look(string path)
+        {
+            if (UnderFolder(f, path) && seen.Count == 0)
+            {
+                seen.Add(f.Fs.File.Exists(ClearedJsonPath(f)) ? ClearedJson(f).ToString("o") : "none");
+            }
+        }
+
+        f.Rows.Hooked!.BeforeDelete = Look;
+        f.Rows.HookedDir!.BeforeDirectoryDelete = Look;
+        f.Rows.FilesUnderFolder().ShouldContain("2026-12.jsonl");
+
+        var result = await f.NewClear(new FixedClock(Reading)).ClearAsync(Ct);
+
+        result.ShouldBe(ClearResult.DoneWithoutAccessRule);
+        seen.ShouldBe([Ceiled.ToString("o")], "cleared.json holds the Clear time before the first delete");
+        f.ReadConsents().ShouldBe(consentsBefore);
+        f.AllFiles().ShouldNotContain(file => file.EndsWith(".tmp", StringComparison.Ordinal));
+        ClearedJson(f).ShouldBe(Ceiled);
+        f.Rows.FilesUnderFolder().ShouldBe(["cleared.json", "salt.json"]);
+        f.Fs.Directory.Exists(f.Rows.NamesFolder).ShouldBeFalse();
+        f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("access-rule-fails")]
+    [InlineData("record-missing-marker-present")]
+    public async Task Clear_NoFolderAndRecordNotWritable_FailedMarkerKept(string state)
+    {
+        var f = new ConsentFixture();
+        if (state == "access-rule-fails")
+        {
+            await f.GiveHistoryAsync();
+            f.Fs.Directory.Delete(f.Folder, recursive: true);
+            f.Files.Succeeds = false;
+        }
+        else
+        {
+            await f.Snapshots.RunExclusiveAsync(steps => steps.WriteClearMarker(Ceiled.AddDays(-1)), Ct);
+        }
+
+        f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBe(state == "record-missing-marker-present");
+        var consentsBefore = f.Fs.File.Exists(f.ConsentsPath) ? f.ReadConsents() : null;
+
+        (await f.NewClear(new FixedClock(Reading)).ClearAsync(Ct)).ShouldBe(ClearResult.Failed);
+
+        f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeTrue("no copy of the watermark is durable, so the Clear is not finished");
+        f.Fs.Directory.Exists(f.Folder).ShouldBeFalse();
+        f.AllFiles().ShouldNotContain(file => file.EndsWith("cleared.json", StringComparison.Ordinal));
+        (f.Fs.File.Exists(f.ConsentsPath) ? f.ReadConsents() : null).ShouldBe(consentsBefore);
+
+        if (state == "access-rule-fails")
+        {
+            // The control: a retry once the record can be written finishes the Clear.
+            f.Files.Succeeds = true;
+            (await f.NewClear(new FixedClock(Reading.AddHours(1))).ClearAsync(Ct)).ShouldBe(ClearResult.Done);
+            ClearedAtOfConsents(f).ShouldBe(Ceiled.AddHours(1));
+            f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData("aside-file")]
+    [InlineData("marker")]
+    [InlineData("folder")]
+    public async Task Clear_AfterFinishedWithdrawal_LeftoverOnly_FinishesWithdrawal(string leftover)
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct);
+        switch (leftover)
+        {
+            case "aside-file":
+                f.WriteRoot("consents.unreadable-20261201T100000Z.json", "x");
+                break;
+            case "marker":
+                await f.Snapshots.RunExclusiveAsync(steps => steps.WriteClearMarker(Ceiled.AddDays(-1)), Ct);
+                break;
+            default:
+                f.WriteFolder("2026-12.jsonl", "row");
+                break;
+        }
+
+        f.AsideFiles().Count.ShouldBe(leftover == "aside-file" ? 1 : 0);
+        f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBe(leftover == "marker");
+        f.Fs.Directory.Exists(f.Folder).ShouldBe(leftover == "folder");
+
+        (await f.NewClear(new FixedClock(Reading)).ClearAsync(Ct)).ShouldBe(ClearResult.Done);
+
+        f.AllFiles().ShouldBe(["consents.json"]);
+        ClearedAtOfConsents(f).ShouldBeNull();
+        f.Fs.File.Exists(f.Rows.LockPath).ShouldBeFalse();
     }
 }

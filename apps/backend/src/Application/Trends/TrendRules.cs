@@ -41,11 +41,11 @@ public static class TrendRules
         return new TrendFigures(Projects(ofSources, names), SessionsWithoutName(ofSources, names), sources);
     }
 
-    private static bool IsOfProject(ContributionRecord row, string? project) => project is null || IgnoreCase.Equals(row.ProjectHash, project);
+    internal static bool IsOfProject(ContributionRecord row, string? project) => project is null || IgnoreCase.Equals(row.ProjectHash, project);
 
     private static string SessionKey(string source, string sessionId) => source + "\n" + sessionId;
 
-    private static int Sessions(IEnumerable<ContributionRecord> rows) => rows.Select(r => r.SessionId).Distinct(IgnoreCase).Count();
+    internal static int Sessions(IEnumerable<ContributionRecord> rows) => rows.Select(r => r.SessionId).Distinct(IgnoreCase).Count();
 
     /// <summary>The folder name per stored project hash, from the sessions still on disk; the newest session wins.</summary>
     private static Dictionary<string, string> ProjectNames(IReadOnlyList<ContributionRecord> rows, IReadOnlyList<Session> sessions)
@@ -177,7 +177,7 @@ public static class TrendRules
     }
 
     /// <summary>The sum of the values that are there; null when there is none.</summary>
-    private static long? Sum(IEnumerable<ContributionRecord> rows, Func<ContributionRecord, long?> measure) =>
+    internal static long? Sum(IEnumerable<ContributionRecord> rows, Func<ContributionRecord, long?> measure) =>
         rows.Select(measure).Aggregate((long?)null, (sum, value) => value is null ? sum : (sum ?? 0) + value);
 
     /// <summary>Reasoning is part of the output tokens and is not added again.</summary>

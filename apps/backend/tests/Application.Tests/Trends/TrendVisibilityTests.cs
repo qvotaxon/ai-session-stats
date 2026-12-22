@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Application.Trends;
 using Shouldly;
@@ -30,6 +31,20 @@ public sealed class TrendVisibilityTests
         {
             TrendVisibility.ShowsHistory(new UsageHistoryStatus(state, true, false, null)).ShouldBeFalse(state.ToString());
             TrendVisibility.ShowsHistory(new UsageHistoryStatus(state, false, true, null)).ShouldBeFalse(state.ToString());
+        }
+    }
+
+    [Fact]
+    public void ShowsNames_EveryPairOfStates_NeedsBoth()
+    {
+        ConsentState[] shown = [ConsentState.Given, ConsentState.NewTextPending, ConsentState.NewTextDeclined];
+        foreach (var history in Enum.GetValues<ConsentState>())
+        {
+            foreach (var names in Enum.GetValues<ConsentState>())
+            {
+                TrendVisibility.ShowsNames(history, names)
+                    .ShouldBe(shown.Contains(history) && shown.Contains(names), $"{history}, {names}");
+            }
         }
     }
 

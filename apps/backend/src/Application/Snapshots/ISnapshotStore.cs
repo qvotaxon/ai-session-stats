@@ -104,6 +104,9 @@ public enum GrantSaltResult
     FolderNotRestricted,
 }
 
+/// <summary>A session as the index names it: its source and its id (the store derives the hashed session key from them).</summary>
+public sealed record SessionKeyRef(string Source, string SessionId);
+
 /// <summary>
 /// The store of usage-history rows (ADR-0008): month files and name files under <c>snapshots/</c>, a month index, a salt and a
 /// lock. It writes only while <c>usage-history</c> is given (<see cref="IConsentGate"/>).
@@ -158,6 +161,14 @@ public interface ISnapshotStore
     /// consent record are the Clear flow's.
     /// </summary>
     Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes the sessions that the index excludes (ADR-0008 and #552): every row, session total, name row and slice index entry of
+    /// them and their file lists, whether or not a session is held, in one journalled write. Runs only while <c>usage-history</c> is
+    /// given and the store is not paused; a pause or a missing consent deletes nothing. Writes nothing when nothing is stored for
+    /// those sessions. The name rows go whatever the state of <c>agent-names</c>.
+    /// </summary>
+    Task<SnapshotStoreResult> RemoveSessionsAsync(IReadOnlyList<SessionKeyRef> sessions, CancellationToken cancellationToken);
 
     /// <summary>Deletes <c>snapshots/names/</c> only.</summary>
     Task DeleteNamesAsync(CancellationToken cancellationToken);

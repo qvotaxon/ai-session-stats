@@ -75,6 +75,8 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
 
     public Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken) => inner.ClearAsync(clearedAt, cancellationToken);
 
+    public Task<SnapshotStoreResult> RemoveSessionsAsync(IReadOnlyList<SessionKeyRef> sessions, CancellationToken cancellationToken) => inner.RemoveSessionsAsync(sessions, cancellationToken);
+
     public Task DeleteNamesAsync(CancellationToken cancellationToken) => inner.DeleteNamesAsync(cancellationToken);
 
     public Task DeleteHistoryAsync(CancellationToken cancellationToken) => inner.DeleteHistoryAsync(cancellationToken);

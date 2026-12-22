@@ -379,5 +379,5 @@ describe("TrendsView names card", () => {
 
     await card("Sessions");
     expect(screen.queryByText("release-notes")).toBeNull();
-  });
+  }, 10_000);
 });

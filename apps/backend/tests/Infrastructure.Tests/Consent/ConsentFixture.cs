@@ -63,7 +63,9 @@ internal sealed class ConsentFixture
 
     public Dictionary<string, int> Versions { get; } = new() { [ConsentKinds.UsageHistory] = 1, [ConsentKinds.AgentNames] = 1 };
 
-    public ConsentCatalogue Catalogue => new(Versions);
+    public Dictionary<(string, int), int> Revisions { get; } = new();
+
+    public ConsentCatalogue Catalogue => new(Versions, Revisions);
 
     public ConsentStore Store { get; }
 

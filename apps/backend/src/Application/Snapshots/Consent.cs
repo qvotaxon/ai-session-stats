@@ -184,6 +184,12 @@ public enum ConsentChangeResult
 }
 
 /// <summary>The consent layer that every screen and sub-issue uses.</summary>
+/// <summary>
+/// The text a screen showed when the user answered: the version and revision, the location variant, the form and the screen itself. The
+/// caller passes what it showed, not what the server would show now, so the record names the text the user saw.
+/// </summary>
+public sealed record ConsentShown(int Version, int Revision, ConsentTextVariant Variant, ConsentTextForm Form, ConsentSurface Surface);
+
 public interface IConsentService
 {
     ConsentState StateOf(string consentKind);
@@ -191,13 +197,14 @@ public interface IConsentService
     /// <summary>Whether the consent prompt asks for this kind now.</summary>
     bool PromptAsks(string consentKind);
 
-    Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken);
+    /// <summary>Records a <c>give</c> of the shown text. Throws <see cref="ArgumentOutOfRangeException"/>, and writes nothing, when the version is not the current one or the revision does not exist.</summary>
+    Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken);
 
     /// <summary>Records a <c>decline</c> (the prompt sends it when it is closed). Deletes nothing.</summary>
-    Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken);
+    Task<ConsentChangeResult> DeclineAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken);
 
     /// <summary>The only action that deletes. A withdrawal of <c>usage-history</c> also withdraws <c>agent-names</c>.</summary>
-    Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken);
+    Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken);
 
     /// <summary>The start-up invariant, inside the store lock, before anything else is read or written.</summary>
     Task StartAsync(CancellationToken cancellationToken);

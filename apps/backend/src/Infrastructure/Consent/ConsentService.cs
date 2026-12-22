@@ -14,12 +14,14 @@ internal sealed class ConsentService(
     ConsentCatalogue catalogue,
     TimeProvider clock) : IConsentService
 {
+    internal ConsentCatalogue Catalogue => catalogue;
+
     public ConsentState StateOf(string consentKind) => reader.StateOf(consentKind);
 
     public bool PromptAsks(string consentKind) =>
         ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
 
-    public Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken) =>
+    public Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>
@@ -68,10 +70,10 @@ internal sealed class ConsentService(
             },
             cancellationToken);
 
-    public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) =>
+    public Task<ConsentChangeResult> DeclineAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken) =>
         MutateAsync(consentKind, steps => Append(LoadForWrite(), consentKind, ConsentAction.Decline, steps), cancellationToken);
 
-    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken) =>
+    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>

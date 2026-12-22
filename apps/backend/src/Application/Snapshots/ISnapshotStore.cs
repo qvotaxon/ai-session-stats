@@ -151,7 +151,8 @@ public interface ISnapshotStore
 
     /// <summary>
     /// Called by the consent layer at a grant of <c>usage-history</c>. Creates the salt only at a first grant or at a grant
-    /// after a withdrawal; never because <c>salt.json</c> is missing, after a lost record, or after a Clear.
+    /// after a withdrawal; never because <c>salt.json</c> is missing, after a lost record, or after a Clear. The only other
+    /// salt source is the user's own action (<see cref="IUsageHistoryProjectKey"/>).
     /// </summary>
     Task<GrantSaltResult> CreateSaltForGrantAsync(GrantFacts facts, CancellationToken cancellationToken);
 
@@ -198,6 +199,15 @@ public interface IExclusiveSteps
 
     /// <summary>The salt step of a grant (see <see cref="ISnapshotStore.CreateSaltForGrantAsync"/>), without taking the lock again.</summary>
     GrantSaltResult CreateSaltForGrant(GrantFacts facts);
+
+    /// <summary>
+    /// The user's action "start a new project key" (<see cref="IUsageHistoryProjectKey"/>), without taking the lock again. Refuses unless
+    /// <c>usage-history</c> is given and <c>salt.json</c> is missing. It first keeps both watermark copies: <c>cleared.json</c> is written
+    /// from <paramref name="consentClearedAt"/> when it is missing, and raised to it when that is strictly later; it is never lowered or
+    /// deleted. Then it writes the salt. It returns every outcome except <see cref="NewProjectKeyResult.Failed"/>, which the caller
+    /// derives from an exception.
+    /// </summary>
+    NewProjectKeyResult StartNewProjectKey(DateTimeOffset? consentClearedAt);
 
     /// <summary>True when names are left to delete: a names folder, or name parts in a readable journal. An unreadable journal does not count.</summary>
     bool HasNameData();

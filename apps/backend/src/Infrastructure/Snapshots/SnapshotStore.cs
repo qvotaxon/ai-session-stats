@@ -177,14 +177,66 @@ internal sealed class SnapshotStore : ISnapshotStore
             return GrantSaltResult.FolderNotRestricted;
         }
 
-        var file = new SaltFile
-        {
-            SaltId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
-            Salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-            SchemaVersion = CurrentSchemaVersion,
-        };
-        WriteAtomic(SaltPath, SnapshotJson.Serialize(file));
+        WriteNewSalt();
         return GrantSaltResult.Created;
+    }
+
+    private void WriteNewSalt() =>
+        WriteAtomic(
+            SaltPath,
+            SnapshotJson.Serialize(new SaltFile
+            {
+                SaltId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
+                Salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+                SchemaVersion = CurrentSchemaVersion,
+            }));
+
+    /// <summary>
+    /// The user's action "start a new project key" (ADR-0008, "The salt"): a new salt while <c>usage-history</c> is given and the salt is
+    /// missing. It deletes nothing. Both watermark copies are kept first: <c>cleared.json</c> is written from the record's Clear time when
+    /// it is missing and raised to it when that is strictly later, never lowered, so the next pass never back-fills before an earlier
+    /// Clear that a copy still holds. The salt comes last: a crash in between leaves a paused store with the copy durable, and a retry
+    /// finishes.
+    /// </summary>
+    private NewProjectKeyResult StartNewProjectKeyLocked(DateTimeOffset? consentClearedAt)
+    {
+        if (!consent.IsGiven(ConsentKinds.UsageHistory))
+        {
+            return NewProjectKeyResult.NotGiven;
+        }
+
+        // A Clear that began and did not finish pauses the store; the next start finishes it, and a new salt must not be written next to it.
+        if (fs.File.Exists(ClearMarkerPath))
+        {
+            return NewProjectKeyResult.ClearPending;
+        }
+
+        var saltState = ReadSalt(out _);
+        if (saltState != FileState.Missing)
+        {
+            return saltState == FileState.Ok ? NewProjectKeyResult.SaltPresent : NewProjectKeyResult.SaltUnreadable;
+        }
+
+        var clearedState = ReadFile<ClearedFile>(ClearedPath, out var stored);
+        if (clearedState == FileState.Unreadable)
+        {
+            return NewProjectKeyResult.WatermarkUnreadable;
+        }
+
+        // The folder may have been removed by hand while this instance still trusts its cache: look at the folder, and apply the access rule, again.
+        folderReady = false;
+        if (!EnsureFolder())
+        {
+            return NewProjectKeyResult.FolderNotRestricted;
+        }
+
+        if (consentClearedAt is { } recordTime && (clearedState == FileState.Missing || recordTime > stored!.ClearedAt))
+        {
+            WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = recordTime, SchemaVersion = CurrentSchemaVersion }));
+        }
+
+        WriteNewSalt();
+        return NewProjectKeyResult.Created;
     }
 
     public Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken) =>
@@ -496,6 +548,8 @@ internal sealed class SnapshotStore : ISnapshotStore
         public void DeleteHistory() => store.DeleteHistoryLocked();
 
         public GrantSaltResult CreateSaltForGrant(GrantFacts facts) => store.CreateSaltLocked(facts);
+
+        public NewProjectKeyResult StartNewProjectKey(DateTimeOffset? consentClearedAt) => store.StartNewProjectKeyLocked(consentClearedAt);
 
         public bool HasNameData() => store.HasNameDataLocked();
 

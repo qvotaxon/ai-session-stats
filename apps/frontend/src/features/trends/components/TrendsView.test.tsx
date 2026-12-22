@@ -2,12 +2,12 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { cloneElement, useEffect, useState, type ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
 import { createQueryClient } from "@/infrastructure/api/queryClient";
 import { trendsApi, trendsKey, type TrendsData } from "../api";
 import { DEFAULT_TRENDS_SEARCH, type TrendsSearch } from "../searchParams";
-import { answer, gap, PROJECT_ID, source, week } from "../testData";
+import { answer, gap, namesAnswer, PROJECT_ID, source, week } from "../testData";
 import { TrendsView, WAITING_LIMIT_MS, WAITING_POLL_MS } from "./TrendsView";
 
 // jsdom has no layout, so the responsive container would give the chart no size and draw nothing.
@@ -41,6 +41,11 @@ const card = async (name: string) =>
 const noFigures = () => expect(document.querySelector('[data-slot="trend-card"]')).toBeNull();
 
 const nothing = { projects: [], sessionsWithoutProjectName: [], sources: [] };
+
+// The names card asks for itself; without an answer it stays loading and the other cards do not wait for it.
+beforeEach(() => {
+  vi.spyOn(trendsApi, "names").mockImplementation(() => new Promise(() => {}));
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -303,4 +308,76 @@ describe("TrendsView requests and memory", () => {
     expect(await screen.findByText("Trends could not load")).toBeInTheDocument();
     noFigures();
   });
+});
+
+describe("TrendsView names card", () => {
+  it("render_Figures_PutsTheNamesCardBetweenSkillsAndHarness", async () => {
+    respond(answer());
+    renderTrends();
+    await card("Sessions");
+
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      "Tokens by type",
+      "Models",
+      "Sessions",
+      "Tool calls and failures",
+      "Skills and subagents",
+      "Usage by name",
+      "Harness in effect",
+    ]);
+  });
+
+  it("render_ProjectAndSource_AsksNamesWithTheRangeAndProjectOnly", async () => {
+    respond(answer());
+    const names = vi.spyOn(trendsApi, "names").mockResolvedValue(namesAnswer());
+    renderTrends({ project: PROJECT_ID, source: "copilot" });
+
+    expect(await screen.findByText("explorer")).toBeVisible();
+    expect(names.mock.calls.map(([params]) => params)).toEqual([
+      { from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), project: PROJECT_ID },
+    ]);
+    expect(screen.queryByText("release-notes")).toBeNull();
+  });
+
+  it.each([
+    [{ usageHistory: "withdrawn" }, "Usage history is off, so no trends are shown."],
+    [{ clearPending: true }, /^The Clear is not finished/],
+    [{ ...nothing }, /^No figures yet/],
+  ] as const)("render_NoFigures_%o_AsksNoNames", async (overrides, line) => {
+    respond(answer({ ...overrides }));
+    const names = vi.spyOn(trendsApi, "names");
+    renderTrends();
+
+    await screen.findByText(line);
+
+    expect(names).not.toHaveBeenCalled();
+  });
+
+  it("rangeChange_WhileLoading_ShowsNoEarlierName", async () => {
+    const get = respond(answer());
+    vi.spyOn(trendsApi, "names").mockResolvedValue(namesAnswer());
+    const { go } = renderTrends();
+    await screen.findByText("release-notes");
+    get.mockImplementation(() => new Promise(() => {}));
+
+    go({ range: "4w" });
+
+    await waitFor(() => expect(screen.queryByText("release-notes")).toBeNull());
+  });
+
+  it("leaveAndReturn_WithTheAppsQueryClient_ShowsNoEarlierName", async () => {
+    const client = createQueryClient();
+    respond(answer());
+    const names = vi.spyOn(trendsApi, "names").mockResolvedValue(namesAnswer());
+    const first = renderTrends({}, client);
+    await screen.findByText("release-notes");
+    first.unmount();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    names.mockImplementation(() => new Promise(() => {}));
+
+    renderTrends({}, client);
+
+    await card("Sessions");
+    expect(screen.queryByText("release-notes")).toBeNull();
+  }, 10_000);
 });

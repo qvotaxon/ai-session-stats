@@ -45,7 +45,7 @@ internal sealed class ConsentFixture
         Store = new ConsentStore(Fs, options, FileAccess);
         Reader = new ConsentStateReader(Store, Fs, Catalogue);
         Gate = new ConsentGate(Reader);
-        Snapshots = new SnapshotStore(Fs, options, Gate, Rows.Access, new ContributionIdBuilder(), new ListLogger<SnapshotStore>());
+        Snapshots = new SnapshotStore(Fs, options, Gate, Rows.Access, new ContributionIdBuilder(), SnapshotsLogger);
         Service = new ConsentService(Store, Reader, Snapshots, Catalogue, Clock);
     }
 
@@ -75,6 +75,9 @@ internal sealed class ConsentFixture
 
     public SnapshotStore Snapshots { get; }
 
+    /// <summary>What <see cref="Snapshots"/> logged (read-only for the never-stored scan of #553).</summary>
+    public ListLogger<SnapshotStore> SnapshotsLogger { get; } = new();
+
     public ConsentService Service { get; }
 
     /// <summary>A second store over the same files with no memory of the first, as a new process has (for example no cached "folder is ready").</summary>
@@ -83,6 +86,9 @@ internal sealed class ConsentFixture
 
     /// <summary>The Clear flow over the same store and consent layer, with its own clock when the test needs a fixed instant.</summary>
     public UsageHistoryClear NewClear(TimeProvider? clock = null) => new(Store, Reader, Snapshots, clock ?? Clock);
+
+    /// <summary>The usage history export (#553) on the store and consent layer that <see cref="Service"/> and <see cref="NewClear"/> use, so that it shares their gate.</summary>
+    public UsageHistoryExport NewExport(TimeProvider? clock = null) => new(Snapshots, Store, Fs, clock ?? Clock);
 
     /// <summary>The start-a-new-project-key flow over the same consent layer and store.</summary>
     public UsageHistoryProjectKey NewProjectKey() => new(Store, Snapshots);

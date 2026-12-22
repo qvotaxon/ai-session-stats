@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Snapshots;
 using Shouldly;
 using Xunit;
@@ -26,6 +27,7 @@ public sealed class NoNetworkTests
     {
         var types = NoNetworkScan.TypesIn(Application, Namespaces).Concat(NoNetworkScan.TypesIn(Infrastructure, Namespaces)).ToList();
         types.ShouldContain(typeof(UsageHistoryPass), "the scan must cover the writer itself");
+        types.ShouldContain(typeof(UsageHistoryExport), "the scan must cover the export itself");
         types.Count.ShouldBeGreaterThan(20);
 
         var hits = types

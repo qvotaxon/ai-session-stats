@@ -1,4 +1,4 @@
-import type { TrendsData, TrendSource, TrendWeek } from "./api";
+import type { NamesData, TrendsData, TrendSource, TrendWeek } from "./api";
 
 /** Made-up answers of `GET /api/v1/trends` for the tests of this feature. */
 
@@ -61,5 +61,41 @@ export const answer = (overrides: Partial<TrendsData> = {}): TrendsData => ({
   ],
   sessionsWithoutProjectName: [],
   sources: [source([week()]), source([week({ sessions: 3 })], { source: "copilot" })],
+  ...overrides,
+});
+
+/** A made-up answer of `GET /api/v1/trends/names`. Every figure differs, so a test can tell which one is on screen. */
+export const namesAnswer = (overrides: Partial<NamesData> = {}): NamesData => ({
+  usageHistory: "given",
+  agentNames: "given",
+  clearPending: false,
+  storeUnreadable: false,
+  sources: [
+    {
+      source: "claude",
+      sessions: 41,
+      kinds: [
+        {
+          kind: "skill",
+          invocations: 37,
+          names: [
+            { name: "release-notes", invocations: 12, sessions: 6 },
+            { name: null, invocations: 18, sessions: 9 },
+          ],
+        },
+        { kind: "subagent", invocations: 5, names: [] },
+        { kind: "plugin", invocations: null, names: null },
+      ],
+    },
+    {
+      source: "copilot",
+      sessions: 23,
+      kinds: [
+        { kind: "skill", invocations: 0, names: [] },
+        { kind: "subagent", invocations: 8, names: [{ name: "explorer", invocations: 8, sessions: 3 }] },
+        { kind: "plugin", invocations: null, names: [] },
+      ],
+    },
+  ],
   ...overrides,
 });

@@ -72,7 +72,8 @@ internal sealed class TerminalSettingsStore : ITerminalSettings
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
-            logger.LogWarning(ex, "Could not load the settings file");
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not load the settings file ({ExceptionType})", ex.GetType().Name);
         }
     }
 }

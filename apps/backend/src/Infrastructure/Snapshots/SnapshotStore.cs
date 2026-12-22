@@ -471,6 +471,171 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
+    public async Task<T> ReadForExportAsync<T>(Func<SnapshotExportRead, T> alongside, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Without a snapshots folder nothing is stored under it: no lock file is opened and nothing is created.
+            if (!fs.Directory.Exists(Folder))
+            {
+                return alongside(new SnapshotExportRead(new SnapshotRead([], [], SnapshotHealth.Ok), [], OtherFiles()));
+            }
+
+            // A read leaves nothing behind: a lock file that this call creates is deleted again while this call still holds it, also when
+            // the read throws. A failed delete is logged by type only and never replaces the exception or the result.
+            var lockExisted = fs.File.Exists(LockPath);
+            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return alongside(new SnapshotExportRead(Read(), UnreadableFiles(), OtherFiles()));
+            }
+            finally
+            {
+                if (!lockExisted)
+                {
+                    TryCleanup(() => fs.File.Delete(LockPath));
+                }
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>The index and the journal, each when it exists and the store cannot read it, with the text it holds. Both can be listed at once.</summary>
+    private List<StoreFileText> UnreadableFiles()
+    {
+        List<StoreFileText> files = [];
+        if (fs.File.Exists(IndexPath) && !TryReadIndex(out _))
+        {
+            files.Add(new StoreFileText(IndexFileName, TextOf(IndexPath)));
+        }
+
+        if (ReadFile<JournalFile>(JournalPath, out _) == FileState.Unreadable)
+        {
+            files.Add(new StoreFileText(JournalFileName, TextOf(JournalPath)));
+        }
+
+        return files;
+    }
+
+    /// <summary>
+    /// Other stored files that no other field holds whole: the Clear time, the Clear marker, every crash temp file (never the salt's), and the
+    /// files of <see cref="FilesNoFieldHolds"/>.
+    /// A name is the leaf name, relative to <c>snapshots/</c> where the file sits under it.
+    /// </summary>
+    private List<StoreFileText> OtherFiles()
+    {
+        List<string> paths = [];
+        AddIfExists(paths, ClearMarkerPath);
+        AddIfExists(paths, ClearMarkerTempPath);
+        if (fs.Directory.Exists(Folder))
+        {
+            AddIfExists(paths, ClearedPath);
+            paths.AddRange(FilesNoFieldHolds());
+            paths.AddRange(fs.Directory.GetFiles(Folder, "*.tmp"));
+            if (fs.Directory.Exists(NamesFolder))
+            {
+                paths.AddRange(fs.Directory.GetFiles(NamesFolder, "*.tmp"));
+            }
+        }
+
+        return [.. paths
+            .Where(path => fs.Path.GetFileName(path) != SaltFileName + ".tmp")
+            .Select(path => new StoreFileText(NameOf(path), TextOf(path)))
+            .OrderBy(file => file.Name, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The stored files that the rows and the name rows do not carry whole: a readable index, a readable journal, and every month or name
+    /// file that a readable journal lies over or that does not round-trip (a line that does not parse, a line that differs from the
+    /// row kept for its key, a key that occurs twice). An unreadable index or journal is in the unreadable files, not here.
+    /// </summary>
+    private List<string> FilesNoFieldHolds()
+    {
+        List<string> paths = [];
+        if (fs.File.Exists(IndexPath) && TryReadIndex(out _))
+        {
+            paths.Add(IndexPath);
+        }
+
+        HashSet<string> monthsLaidOver = [];
+        HashSet<string> namesLaidOver = [];
+        if (ReadFile<JournalFile>(JournalPath, out var journal) == FileState.Ok)
+        {
+            paths.Add(JournalPath);
+            monthsLaidOver.UnionWith(journal!.Rows.Select(r => r.Month));
+            monthsLaidOver.UnionWith(journal.Deleted.Select(d => d.Month));
+            namesLaidOver.UnionWith((journal.PurgedSlices ?? []).Select(p => p.Month));
+            namesLaidOver.UnionWith((journal.Names ?? []).Select(n => n.Month));
+        }
+
+        paths.AddRange(MonthFiles().Where(file =>
+            monthsLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfRow)));
+        if (fs.Directory.Exists(NamesFolder))
+        {
+            paths.AddRange(fs.Directory.GetFiles(NamesFolder, "*.jsonl").Where(file =>
+                namesLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfName)));
+        }
+
+        return paths;
+    }
+
+    private static (string Key, string Canonical)? RoundTripOfRow(string line) =>
+        SnapshotJson.TryParse(line, out ContributionRecord? row) ? (row!.ContributionId, SnapshotJson.Serialize(row)) : null;
+
+    private static (string Key, string Canonical)? RoundTripOfName(string line) =>
+        SnapshotJson.TryParse(line, out NameRecord? row) ? (NameKey(row!), SnapshotJson.Serialize(row!)) : null;
+
+    private bool ExportedWhole(string path, Func<string, (string Key, string Canonical)?> roundTrip)
+    {
+        HashSet<string> keys = new(StringComparer.Ordinal);
+        foreach (var line in fs.File.ReadAllLines(path))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            var parsed = roundTrip(line);
+            if (parsed is null || parsed.Value.Canonical != line || !keys.Add(parsed.Value.Key))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void AddIfExists(List<string> paths, string path)
+    {
+        if (fs.File.Exists(path))
+        {
+            paths.Add(path);
+        }
+    }
+
+    private string NameOf(string path) =>
+        fs.Path.GetDirectoryName(path) == NamesFolder ? NamesFolderName + "/" + fs.Path.GetFileName(path) : fs.Path.GetFileName(path);
+
+    /// <summary>The file as UTF-8 text with replacement characters and no byte order mark; null when its bytes cannot be read.</summary>
+    private string? TextOf(string path)
+    {
+        try
+        {
+            var bytes = fs.File.ReadAllBytes(path);
+            var start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            return Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogDebug("A store file could not be read as text ({ExceptionType})", ex.GetType().Name);
+            return null;
+        }
+    }
+
     private HashSet<string> EntryNames() =>
         fs.Directory.Exists(root)
             ? new HashSet<string>(fs.Directory.GetFileSystemEntries(root).Select(e => fs.Path.GetFileName(e)), StringComparer.OrdinalIgnoreCase)

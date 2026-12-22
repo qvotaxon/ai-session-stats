@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using SessionInsights.Domain.Reports;
@@ -17,6 +18,8 @@ public sealed class CopilotSessionReaderTests
     private readonly MockFileSystem fs = new();
 
     private CopilotSessionReader Reader() => new(fs, Options(), NullLogger<CopilotSessionReader>.Instance, TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
+
+    private CopilotSessionReader Reader(ListLogger<CopilotSessionReader> logger) => new(fs, Options(), logger, TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
     private SessionFileGroup Write(string id, params string[] lines)
     {
@@ -794,5 +797,39 @@ public sealed class CopilotSessionReaderTests
     {
         fs.AddFile($@"{CopilotRoot}\.session-operation-locks\events.jsonl", new MockFileData("{}"));
         Reader().Discover().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Parse_UnreadableTranscript_LogsTypeOnly()
+    {
+        const string sentinel = "sentinel-user-4f2a";
+        var id = NewId();
+        var path = $@"C:\Users\{sentinel}\.copilot\session-state\{id}\events.jsonl";
+        WriteLines(fs, path, [Json("user.message", Ts(0), """{"content":"Review the diff"}""")]);
+        fs.GetFile(path).AllowedFileShare = FileShare.None;
+        path.ShouldContain(sentinel);
+        var logger = new ListLogger<CopilotSessionReader>();
+
+        var result = Reader(logger).Parse(new SessionFileGroup(id, "", [path]), Now);
+
+        result.ShouldBeNull();
+        var entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Exception.ShouldBeNull(); // an exception object would put the transcript path and user name in the log
+        entry.Properties["ExceptionType"].ShouldBe(nameof(IOException));
+        logger.AllText().ShouldNotContain(text => text.Contains(sentinel, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parse_ReadableTranscript_LogsNoWarning()
+    {
+        var id = NewId();
+        var path = $@"C:\Users\sentinel-user-4f2a\.copilot\session-state\{id}\events.jsonl";
+        WriteLines(fs, path, [Json("user.message", Ts(0), """{"content":"Review the diff"}""")]);
+        var logger = new ListLogger<CopilotSessionReader>();
+
+        Reader(logger).Parse(new SessionFileGroup(id, "", [path]), Now).ShouldNotBeNull();
+
+        logger.Entries.ShouldBeEmpty();
     }
 }

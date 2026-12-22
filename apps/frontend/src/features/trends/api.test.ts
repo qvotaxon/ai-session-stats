@@ -12,15 +12,12 @@ describe("trendsSchema", () => {
     expect(parsed.sources[0].weeks[0].toolCalls).toBeNull();
   });
 
-  it.each(["sessions", "inputTokens", "toolCalls", "harnessSessions"] as const)(
-    "parse_Missing_%s_Refuses",
-    (field) => {
-      const incomplete: Record<string, unknown> = { ...week() };
-      delete incomplete[field];
-      const data = { ...answer(), sources: [{ ...source([]), weeks: [incomplete] }] };
-      expect(trendsSchema.safeParse(data).success).toBe(false);
-    },
-  );
+  it.each(["sessions", "inputTokens", "toolCalls", "harnessSessions"] as const)("parse_Missing_%s_Refuses", (field) => {
+    const incomplete: Record<string, unknown> = { ...week() };
+    delete incomplete[field];
+    const data = { ...answer(), sources: [{ ...source([]), weeks: [incomplete] }] };
+    expect(trendsSchema.safeParse(data).success).toBe(false);
+  });
 
   it("parse_UnknownConsentState_Refuses", () => {
     expect(trendsSchema.safeParse({ ...answer(), usageHistory: "maybe" }).success).toBe(false);

@@ -116,7 +116,10 @@ export const rankModels = (weeks: readonly TrendWeek[]): Model[] => {
  * One model in one week. In a week with stored sessions a model that is not listed has 0 sessions, and 0 tokens when at
  * least one model of that week has a token value; without one, the tokens of every model are not available.
  */
-export const modelInWeek = (week: TrendWeek, model: string | null): { tokens: number | null; sessions: number | null } => {
+export const modelInWeek = (
+  week: TrendWeek,
+  model: string | null,
+): { tokens: number | null; sessions: number | null } => {
   if (week.sessions === null) return { tokens: null, sessions: null };
   const listed = week.models.find((entry) => entry.model === model);
   if (listed) return listed;
@@ -252,9 +255,7 @@ const SPECS: Record<TrendCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
       },
     ],
     columns: [...TOKEN_SERIES.map((series) => series.label), "Of which reasoning"],
-    rows: (week) => [
-      [...TOKEN_SERIES.map((series) => number(week[series.key])), number(week.reasoningTokens)],
-    ],
+    rows: (week) => [[...TOKEN_SERIES.map((series) => number(week[series.key])), number(week.reasoningTokens)]],
   }),
   models: modelSpec,
   sessions: () => ({
@@ -278,9 +279,7 @@ const SPECS: Record<TrendCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
         series: [{ key: "rate", label: "Failure rate" }],
         value: rateOf,
         emptyReason: (complete) =>
-          complete.some((week) => (week.toolCalls ?? 0) > 0)
-            ? "Too little data: a week needs 100 tool calls."
-            : null,
+          complete.some((week) => (week.toolCalls ?? 0) > 0) ? "Too little data: a week needs 100 tool calls." : null,
       },
     ],
     columns: ["Tool calls", "Failed", "Failure rate"],

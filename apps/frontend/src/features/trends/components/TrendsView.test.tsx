@@ -1,0 +1,204 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderInRouter } from "@/common/testSetup/renderInRouter";
+import { trendsApi, trendsKey, type TrendsData } from "../api";
+import { DEFAULT_TRENDS_SEARCH, type TrendsSearch } from "../searchParams";
+import { answer, gap, PROJECT_ID, source, week } from "../testData";
+import { TrendsView, WAITING_LIMIT_MS, WAITING_POLL_MS } from "./TrendsView";
+
+const respond = (data: TrendsData) => vi.spyOn(trendsApi, "get").mockResolvedValue(data);
+
+const renderTrends = (initial: Partial<TrendsSearch> = {}) => {
+  const View = () => {
+    const [search, setSearch] = useState<TrendsSearch>({ ...DEFAULT_TRENDS_SEARCH, ...initial });
+    return <TrendsView search={search} onSearchChange={setSearch} />;
+  };
+  return renderInRouter(View);
+};
+
+const card = async (name: string) =>
+  (await screen.findByRole("heading", { level: 2, name })).closest<HTMLElement>('[data-slot="trend-card"]')!;
+
+const noFigures = () => expect(document.querySelector('[data-slot="trend-card"]')).toBeNull();
+
+const nothing = { projects: [], sessionsWithoutProjectName: [], sources: [] };
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("TrendsView figures", () => {
+  it("render_BothSources_ShowsSixCardsWithOneChartPerSource", async () => {
+    respond(answer());
+    renderTrends();
+
+    const sessions = await card("Sessions");
+    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(6);
+    expect(within(sessions).getByRole("region", { name: "Claude" })).toBeInTheDocument();
+    expect(within(sessions).getByRole("region", { name: "Copilot" })).toBeInTheDocument();
+    expect(sessions.querySelectorAll('[data-slot="week-chart"]')).toHaveLength(2);
+  });
+
+  it("figuresTable_Opened_IsOutsideAnyHiddenOrImageContainer", async () => {
+    respond(answer({ sources: [source([week(), gap("2026-W50")])] }));
+    renderTrends();
+
+    await userEvent.click(within(await card("Tokens by type")).getByRole("button", { name: "Figures per week" }));
+
+    const table = screen.getByRole("table", { name: "Tokens by type per week, Claude" });
+    expect(table.closest('[aria-hidden="true"], [role="img"]')).toBeNull();
+    expect(within(table).getByRole("rowheader", { name: "Week of 30 Nov" })).toBeInTheDocument();
+    expect(within(table).getByText("No stored sessions")).toBeInTheDocument();
+    expect(within(table).getByText("not available")).toBeInTheDocument();
+  });
+
+  it("render_BothWithOneSourceMissing_ShowsTheOtherAloneAndSaysSo", async () => {
+    respond(answer({ sources: [source([week()])] }));
+    renderTrends();
+
+    const sessions = await card("Sessions");
+    expect(within(sessions).queryByRole("region", { name: "Copilot" })).toBeNull();
+    expect(screen.getByText("No stored Copilot sessions.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a missing source", [source([week()])]],
+    ["a source with no weeks", [source([week()]), source([], { source: "copilot" })]],
+  ])("render_ChosenSourceWith%s_SaysSoPerCard", async (_, sources) => {
+    respond(answer({ sources }));
+    renderTrends({ source: "copilot" });
+
+    await card("Sessions");
+    expect(screen.getAllByText("No stored Copilot sessions in this period.")).toHaveLength(6);
+  });
+
+  it("render_ProjectCounts_ArePerSourceAndAnUnlistedProjectStaysSelected", async () => {
+    respond(answer({ sessionsWithoutProjectName: [{ source: "copilot", sessions: 1 }] }));
+    renderTrends({ project: "b".repeat(64) });
+
+    expect(await screen.findByRole("combobox", { name: "Project" })).toHaveTextContent("Project without a name");
+    expect(screen.getByText(/Sessions without a known project name: Copilot 1\./)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["new-text-pending", undefined, "No new history is kept until you answer in Settings."],
+    ["given", undefined, /has not finished reading your sessions/],
+    ["given", 1, /^1 session is no longer updated/],
+    ["given", 2, /^2 sessions are no longer updated/],
+  ] as const)("render_%s_Held%s_AddsItsLine", async (usageHistory, heldSessions, line) => {
+    respond(answer({ usageHistory, heldSessions }));
+    renderTrends();
+
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    if (usageHistory !== "given") expect(screen.queryByText(/has not finished reading/)).toBeNull();
+  });
+});
+
+describe("TrendsView in place of figures", () => {
+  it.each([
+    [{ clearPending: true }, /^The Clear is not finished, so no figures are shown\./],
+    [{ usageHistory: "withdrawn", clearPending: true }, "Usage history is off, so no trends are shown."],
+    [{ usageHistory: "record-missing" }, /^The record of your permission cannot be found/],
+    [{ storeUnreadable: true }, /Nothing was deleted\.$/],
+    [{ ...nothing, heldSessions: 0 }, "No figures yet."],
+  ] as const)("render_%o_ShowsNoFiguresNorFilters", async (overrides, line) => {
+    respond(answer({ ...overrides }));
+    renderTrends();
+
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    noFigures();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByText(/checkout-service/)).toBeNull();
+  });
+
+  it("render_ProjectWithoutRows_KeepsTheFilters", async () => {
+    respond(answer({ sources: [] }));
+    renderTrends({ project: PROJECT_ID });
+
+    await card("Sessions");
+    expect(screen.getByRole("radiogroup", { name: "Source" })).toBeInTheDocument();
+  });
+
+  it("render_NothingStoredYet_AsksAgainAndStopsAfterTenMinutes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const get = respond(answer(nothing));
+    renderTrends();
+    await screen.findByText(/No figures yet\. They appear here/);
+
+    await act(() => vi.advanceTimersByTimeAsync(WAITING_POLL_MS));
+    expect(get.mock.calls.length).toBeGreaterThan(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(WAITING_LIMIT_MS));
+    expect(screen.getByText(/If this stays, look at Usage history in Settings/)).toBeInTheDocument();
+    const calls = get.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(WAITING_POLL_MS * 4));
+    expect(get.mock.calls.length).toBe(calls);
+  });
+});
+
+describe("TrendsView requests and memory", () => {
+  const never = () => new Promise<TrendsData>(() => {});
+
+  it("sourceChange_AsksNothingAndNeverSendsSourceOrTo", async () => {
+    const get = respond(answer());
+    renderTrends();
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Claude" }));
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(Object.keys(get.mock.calls[0][0])).toEqual(["from"]);
+  });
+
+  it("rangeChange_WhileLoading_KeepsTheBarAndItsFocusAndShowsNoOldFigures", async () => {
+    const get = respond(answer());
+    renderTrends();
+    const all = await screen.findByRole("radio", { name: "All" });
+    get.mockImplementation(never);
+
+    await userEvent.click(all);
+
+    await waitFor(() => expect(document.querySelector('[data-slot="trends-loading"]')).not.toBeNull());
+    noFigures();
+    expect(all).toHaveFocus();
+    expect(get.mock.lastCall![0]).toEqual({});
+  });
+
+  it("answerWithoutHistory_AfterAFilterChange_EmptiesTheProjectList", async () => {
+    const get = respond(answer());
+    renderTrends();
+    const all = await screen.findByRole("radio", { name: "All" });
+    get.mockResolvedValue(answer({ ...nothing, usageHistory: "withdrawn" }));
+
+    await userEvent.click(all);
+
+    await screen.findByText("Usage history is off, so no trends are shown.");
+    expect(screen.queryByRole("combobox", { name: "Project" })).toBeNull();
+  });
+
+  it("resetQueries_OnAMountedView_RemovesFiguresAndNamesBeforeTheNewAnswer", async () => {
+    const get = respond(answer());
+    const { queryClient } = renderTrends({ project: PROJECT_ID });
+    await card("Sessions");
+    get.mockImplementation(never);
+
+    act(() => void queryClient.resetQueries({ queryKey: trendsKey }));
+
+    await waitFor(noFigures);
+    expect(screen.queryByText(/checkout-service/)).toBeNull();
+  });
+
+  it("errorAfterAGoodAnswer_ShowsNoFigures", async () => {
+    const get = respond(answer());
+    const { queryClient } = renderTrends();
+    await card("Sessions");
+    get.mockRejectedValue(new Error("The server did not answer."));
+
+    await act(() => queryClient.refetchQueries({ queryKey: trendsKey }));
+
+    expect(await screen.findByText("Trends could not load")).toBeInTheDocument();
+    noFigures();
+  });
+});

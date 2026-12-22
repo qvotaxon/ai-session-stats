@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildCard, crossesYear, modelInWeek, pageState, rankModels, rateText } from "./figures";
+import type { TrendsData } from "./api";
 import { answer, gap, source, week } from "./testData";
 
 const model = (name: string | null, tokens: number | null, sessions = 1) => ({ model: name, tokens, sessions });
 
 describe("pageState", () => {
-  const nothing = { projects: [], sessionsWithoutProjectName: [], sources: [] };
+  const nothing: Partial<TrendsData> = { projects: [], sessionsWithoutProjectName: [], sources: [] };
 
   it.each([
     ["clearPending", { clearPending: true }],
@@ -18,8 +19,8 @@ describe("pageState", () => {
     ["empty", { ...nothing, heldSessions: 0 }],
     ["empty", { ...nothing, usageHistory: "new-text-pending" }],
     ["figures", { sources: [] }],
-  ] as const)("pageState_%s_%o", (state, overrides) => {
-    expect(pageState(answer({ ...overrides }))).toBe(state);
+  ] as [string, Partial<TrendsData>][])("pageState_%s_%o", (state, overrides) => {
+    expect(pageState(answer(overrides))).toBe(state);
   });
 });
 
@@ -99,11 +100,7 @@ describe("buildCard", () => {
 
   it.each([
     ["only the week in progress", [week({ complete: false })], "No complete week yet."],
-    [
-      "too few tool calls",
-      [week({ toolCalls: 99 })],
-      "Too little data: a week needs 100 tool calls.",
-    ],
+    ["too few tool calls", [week({ toolCalls: 99 })], "Too little data: a week needs 100 tool calls."],
     ["no tool calls", [week({ toolCalls: 0, toolFailures: 0 })], "Not available in this period."],
   ])("buildCard_%s_SaysWhyThereIsNoChartAndKeepsTheTable", (_, weeks, reason) => {
     const card = buildCard("tools", source(weeks), false);

@@ -26,6 +26,17 @@ public sealed class NameRulesTests
     }
 
     [Fact]
+    public void Build_NameOnTwoSlicesOfOneSession_CountsTheSessionOnce()
+    {
+        var source = Build(
+            [Slice("c1", "s1", day: new DateOnly(2026, 12, 15), skills: 2), Slice("c2", "s1", skills: 3)],
+            [Skill("c1", "a", 2), Skill("c2", "a", 3)]).Single();
+
+        source.Sessions.ShouldBe(1);
+        Kind(source, "skill").Names.ShouldBe([new NamedUsageDto("a", 5, 1)]);
+    }
+
+    [Fact]
     public void Build_UnknownAndEmptyName_AreOneEntryWithoutAName()
     {
         var source = Build(

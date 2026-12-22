@@ -24,6 +24,8 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
+    private static readonly JsonDocumentOptions NoDuplicateProperties = new() { AllowDuplicateProperties = false };
+
     public string Root => options.Value.ResolveDataRoot();
 
     public bool Exists => fs.File.Exists(Path);
@@ -40,7 +42,8 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
 
         try
         {
-            return ConsentRecord.Parse(JsonNode.Parse(ReadText()));
+            // A duplicate property is malformed: without this it would only fail later, as an ArgumentException that escapes this method.
+            return ConsentRecord.Parse(JsonNode.Parse(ReadText(), documentOptions: NoDuplicateProperties));
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or InvalidCastException or IOException or UnauthorizedAccessException or NullReferenceException)
         {

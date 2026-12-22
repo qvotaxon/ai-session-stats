@@ -4,7 +4,7 @@ This policy is for people and for AI agents. Session Insights is a local session
 
 ## Supported versions
 
-Security fixes go to the latest stable release and the latest preview release. Older versions are not patched. Reproduce on the latest release of each line before you report, and say which versions you checked.
+Security fixes go to the latest stable release. Older versions are not patched. Reproduce on the latest stable release before you report, and say which versions you checked.
 
 ## How to report
 

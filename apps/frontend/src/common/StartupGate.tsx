@@ -1,10 +1,48 @@
 import { useQuery } from "@tanstack/react-query";
+import { OctagonAlert } from "lucide-react";
 import type { PropsWithChildren } from "react";
 import { z } from "zod";
 import { Loader } from "@/common/Loader";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
-const startupSchema = z.object({ status: z.enum(["starting", "ready", "failed"]) });
+const refusedSchema = z.object({
+  option: z.enum(["ClaudeRoot", "CopilotRoot", "ClaudeConfigDir", "CopilotHome"]),
+  reason: z.enum(["not-fully-qualified", "not-local", "outside-profile", "other-owner", "owner-unknown"]),
+});
+
+const startupSchema = z.object({
+  status: z.enum(["starting", "ready", "failed", "configuration-error"]),
+  refused: z.array(refusedSchema).optional(),
+});
+
+type Refused = z.infer<typeof refusedSchema>;
+
+const reasonText: Record<Refused["reason"], string> = {
+  "outside-profile": "it must be a folder inside your own user profile.",
+  "other-owner": "it is a folder that another Windows account owns.",
+  "owner-unknown": "the owner of the folder could not be read.",
+  "not-local": "it is not on a local drive, or it could not be checked.",
+  "not-fully-qualified": "it is not a full folder path.",
+};
+
+const ConfigurationError = ({ refused }: { refused: Refused[] }) => (
+  <Alert variant="destructive" className="max-w-xl">
+    <OctagonAlert aria-hidden />
+    <AlertTitle>Session Insights did not start</AlertTitle>
+    <AlertDescription>
+      {refused.map((item) => (
+        <p key={item.option}>
+          The setting SessionInsights:{item.option} is not used: {reasonText[item.reason]}
+        </p>
+      ))}
+      <p>
+        Change or remove the setting. Then choose Restart server in the tray icon menu, then Open dashboard. If the tray
+        icon is not there, start Session Insights from the Start Menu.
+      </p>
+    </AlertDescription>
+  </Alert>
+);
 
 export const StartupGate = ({ children }: PropsWithChildren) => {
   const query = useQuery({
@@ -14,7 +52,8 @@ export const StartupGate = ({ children }: PropsWithChildren) => {
       if (!response.ok) throw new Error("Could not check whether Session Insights is ready.");
       return startupSchema.parse(await response.json());
     },
-    refetchInterval: (query) => (query.state.data?.status === "ready" ? false : 1000),
+    refetchInterval: (query) =>
+      query.state.data?.status === "ready" || query.state.data?.status === "configuration-error" ? false : 1000,
     retry: false,
   });
 
@@ -22,7 +61,9 @@ export const StartupGate = ({ children }: PropsWithChildren) => {
 
   return (
     <main className="relative grid min-h-screen place-items-center p-6">
-      {query.isError ? (
+      {query.data?.status === "configuration-error" ? (
+        <ConfigurationError refused={query.data.refused ?? []} />
+      ) : query.isError ? (
         <QueryErrorAlert
           title="Waiting for Session Insights"
           error={query.error}

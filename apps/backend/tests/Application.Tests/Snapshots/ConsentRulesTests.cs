@@ -225,7 +225,11 @@ public sealed class ConsentRulesTests
         ConsentTexts.Get(ConsentKinds.AgentNames, 1, ConsentTextVariant.DefaultFolder)!.Covers.ShouldContain("for each session, transcript file, day and model");
 
     private static FolderFlags Flags(SessionInsightsOptions options, string? oneDrive = null, string? owner = null, string? user = "me") =>
-        FolderFlags.Evaluate(options, name => name == "OneDrive" ? oneDrive : null, _ => owner, user);
+        FolderFlags.Evaluate(
+            options,
+            name => name == "OneDrive" ? oneDrive : null,
+            _ => owner is null ? OwnFolderResult.OwnerUnknown
+                : string.Equals(owner, user, StringComparison.OrdinalIgnoreCase) ? OwnFolderResult.Own : OwnFolderResult.OtherOwner);
 
     [Fact]
     public void FolderFlag_DataRootConfigured_Raised()
@@ -257,6 +261,6 @@ public sealed class ConsentRulesTests
     {
         Flags(new SessionInsightsOptions(), owner: "other").ProcessUserDiffersFromSourceOwner.ShouldBeTrue();
         Flags(new SessionInsightsOptions(), owner: "ME").ProcessUserDiffersFromSourceOwner.ShouldBeFalse();
-        Flags(new SessionInsightsOptions(), owner: null).ProcessUserDiffersFromSourceOwner.ShouldBeFalse();
+        Flags(new SessionInsightsOptions(), owner: null).ProcessUserDiffersFromSourceOwner.ShouldBeTrue();
     }
 }

@@ -193,6 +193,18 @@ public interface ISnapshotStore
     /// take the lock again.
     /// </summary>
     Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One consistent cut for the user's export (#553): the rows and name rows of <see cref="ReadAsync"/> and the files that the store
+    /// finds unreadable, read under the same in-process gate and file lock as a write, a Clear or a withdrawal, so the export never shows
+    /// a mix of two states. <paramref name="alongside"/> runs inside that hold, so the caller can read the files beside the snapshots
+    /// folder in the same cut. It writes nothing and creates nothing that it does not remove again.
+    /// <para>
+    /// <paramref name="alongside"/> is synchronous and must not call <see cref="ISnapshotStore"/>, the consent service or
+    /// <see cref="IUsageHistoryClear"/>: the gate is not re-entrant, so such a call never returns.
+    /// </para>
+    /// </summary>
+    Task<T> ReadForExportAsync<T>(Func<SnapshotExportRead, T> alongside, CancellationToken cancellationToken);
 }
 
 /// <summary>The steps of the store that the consent layer runs while it holds the store lock (<see cref="ISnapshotStore.RunExclusiveAsync"/>).</summary>
@@ -246,3 +258,12 @@ public interface IExclusiveSteps
     /// <summary>True when the <c>snapshots/</c> folder exists.</summary>
     bool HasSnapshotsFolder();
 }
+
+/// <summary>A file of the store as text: its leaf name (relative to <c>snapshots/</c> where it sits under it) and its text; <paramref name="Text"/> is null when its bytes could not be read.</summary>
+public sealed record StoreFileText(string Name, string? Text);
+
+/// <summary>What <see cref="ISnapshotStore.ReadForExportAsync{T}"/> reads in one cut.</summary>
+/// <param name="Read">What <see cref="ISnapshotStore.ReadAsync"/> returns.</param>
+/// <param name="UnreadableFiles">The index and the journal, each when it exists and the store cannot read it.</param>
+/// <param name="OtherFiles">Other stored files that no other field holds whole.</param>
+public sealed record SnapshotExportRead(SnapshotRead Read, IReadOnlyList<StoreFileText> UnreadableFiles, IReadOnlyList<StoreFileText> OtherFiles);

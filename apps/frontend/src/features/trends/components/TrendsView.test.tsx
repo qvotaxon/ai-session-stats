@@ -1,21 +1,38 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { cloneElement, useEffect, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
+import { createQueryClient } from "@/infrastructure/api/queryClient";
 import { trendsApi, trendsKey, type TrendsData } from "../api";
 import { DEFAULT_TRENDS_SEARCH, type TrendsSearch } from "../searchParams";
 import { answer, gap, PROJECT_ID, source, week } from "../testData";
 import { TrendsView, WAITING_LIMIT_MS, WAITING_POLL_MS } from "./TrendsView";
 
+// jsdom has no layout, so the responsive container would give the chart no size and draw nothing.
+vi.mock("recharts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("recharts")>();
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: ReactElement<{ width?: number; height?: number }> }) =>
+      cloneElement(children, { width: 400, height: 160 }),
+  };
+});
+
 const respond = (data: TrendsData) => vi.spyOn(trendsApi, "get").mockResolvedValue(data);
 
-const renderTrends = (initial: Partial<TrendsSearch> = {}) => {
+/** `go` changes the search from outside, as the page does on Back or a link. */
+const renderTrends = (initial: Partial<TrendsSearch> = {}, client?: QueryClient) => {
+  const outside: { go: (next: Partial<TrendsSearch>) => void } = { go: () => {} };
   const View = () => {
     const [search, setSearch] = useState<TrendsSearch>({ ...DEFAULT_TRENDS_SEARCH, ...initial });
+    useEffect(() => {
+      outside.go = (next) => setSearch((current) => ({ ...current, ...next }));
+    }, []);
     return <TrendsView search={search} onSearchChange={setSearch} />;
   };
-  return renderInRouter(View);
+  return { ...renderInRouter(View, client), go: (next: Partial<TrendsSearch>) => act(() => outside.go(next)) };
 };
 
 const card = async (name: string) =>
@@ -97,6 +114,37 @@ describe("TrendsView figures", () => {
   });
 });
 
+describe("TrendsView lines and charts", () => {
+  it("render_Figures_SaysWhenEachHistoryStarts", async () => {
+    respond(answer());
+    renderTrends();
+
+    expect(await screen.findByText("Claude history starts on 30 Nov. Earlier sessions are not in it.")).toBeVisible();
+    expect(screen.getByText("Copilot history starts on 30 Nov. Earlier sessions are not in it.")).toBeVisible();
+  });
+
+  it("render_ProjectWithAnotherKeyRange_SaysSo", async () => {
+    respond(answer({ sources: [source([week()], { otherProjectKeys: [{ from: "2026-11-24", to: "2026-12-03" }] })] }));
+    renderTrends({ project: PROJECT_ID });
+
+    expect(
+      await screen.findByText(
+        "From 24 Nov to 3 Dec, Claude history is stored under another project key, so it is not known which of it belongs to this project.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("render_Charts_HoldNoFocusStop", async () => {
+    respond(answer());
+    renderTrends();
+    await card("Sessions");
+
+    const charts = [...document.querySelectorAll('[data-slot="week-chart"]')];
+    expect(charts.every((chart) => chart.querySelector("svg.recharts-surface") !== null)).toBe(true);
+    expect(charts.flatMap((chart) => [...chart.querySelectorAll('[tabindex]:not([tabindex="-1"])')])).toHaveLength(0);
+  });
+});
+
 describe("TrendsView in place of figures", () => {
   it.each([
     [{ clearPending: true }, /^The Clear is not finished, so no figures are shown\./],
@@ -168,13 +216,19 @@ describe("TrendsView requests and memory", () => {
 
   it("answerWithoutHistory_AfterAFilterChange_EmptiesTheProjectList", async () => {
     const get = respond(answer());
-    renderTrends();
+    const { go } = renderTrends();
     const all = await screen.findByRole("radio", { name: "All" });
     get.mockResolvedValue(answer({ ...nothing, usageHistory: "withdrawn" }));
 
     await userEvent.click(all);
 
     await screen.findByText("Usage history is off, so no trends are shown.");
+    expect(screen.queryByRole("combobox", { name: "Project" })).toBeNull();
+
+    get.mockImplementation(never);
+    go({ range: "4w" });
+
+    await waitFor(() => expect(document.querySelector('[data-slot="trends-loading"]')).not.toBeNull());
     expect(screen.queryByRole("combobox", { name: "Project" })).toBeNull();
   });
 
@@ -187,6 +241,23 @@ describe("TrendsView requests and memory", () => {
     act(() => void queryClient.resetQueries({ queryKey: trendsKey }));
 
     await waitFor(noFigures);
+    expect(screen.queryByText(/checkout-service/)).toBeNull();
+  });
+
+  it("leaveAndReturn_WithTheAppsQueryClient_ShowsNoEarlierFigureOrName", async () => {
+    // The app's client keeps a query for five minutes; the test client does not, so it would prove nothing here.
+    const client = createQueryClient();
+    const get = respond(answer());
+    const first = renderTrends({ project: PROJECT_ID }, client);
+    await card("Sessions");
+    first.unmount();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    get.mockImplementation(never);
+
+    renderTrends({ project: PROJECT_ID }, client);
+
+    await waitFor(() => expect(document.querySelector('[data-slot="trends-loading"]')).not.toBeNull());
+    noFigures();
     expect(screen.queryByText(/checkout-service/)).toBeNull();
   });
 

@@ -151,7 +151,8 @@ Use Recharts through `components/ui/chart.tsx`.
 
 For a series over time whose every value must be reachable, such as the trend cards (`features/trends`, #70). The reason: a chart alone puts values in a tooltip only, and `ChartCard` puts `role="img"` around its content, which hides a table from assistive technology (#505).
 
-- The chart is `aria-hidden`. Under it a [Collapsible](components.md#collapsible--collapsibletsx) "Figures per week" holds a real table with a caption and header cells, closed until asked for. The card is a plain `Card`, not `ChartCard`.
+- The chart is `aria-hidden`, so it holds no focus stop: set `accessibilityLayer={false}` on the Recharts chart, which otherwise gives the svg `tabindex="0"`.
+- Under it a [Collapsible](components.md#collapsible--collapsibletsx) "Figures per week" holds a real table with a caption and header cells, closed until asked for. The card is a plain `Card`, not `ChartCard`.
 - A week without a value is a gap, never a point at 0, and the table row says why. The week in progress is in the table only.
 - Each series differs by its dash as well as its colour, and the legend draws a piece of each line. A chart with one series has no legend. No animation.
 - When a chart would have no point at all, one line says why instead of an empty chart, and the table stays.

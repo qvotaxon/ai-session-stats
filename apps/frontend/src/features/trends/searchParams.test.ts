@@ -27,6 +27,10 @@ describe("trendsSearchSchema", () => {
     );
   });
 
+  it.each(["a".repeat(63), "a".repeat(65), `${"a".repeat(63)}g`])("parse_Project_%s_IsDropped", (project) => {
+    expect(trendsSearchSchema.parse({ project }).project).toBeUndefined();
+  });
+
   it("parse_SixtyFourHexCharacters_KeepsTheProject", () => {
     expect(trendsSearchSchema.parse({ project: "0a".repeat(32) }).project).toBe("0a".repeat(32));
   });

@@ -17,7 +17,10 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       "Check how much of the input was written to or read from the cache.",
     ],
     terms: [
-      { term: "Input tokens", meaning: "tokens sent to the model that were not read from the cache." },
+      {
+        term: "Input tokens",
+        meaning: "tokens sent to the model that were neither read from nor written to the cache.",
+      },
       { term: "Output tokens", meaning: "tokens the model wrote, reasoning included." },
       { term: "Cache read and cache write", meaning: "tokens served from the prompt cache, and tokens stored in it." },
       { term: "Reasoning", meaning: "a part of the output tokens, not an extra type." },

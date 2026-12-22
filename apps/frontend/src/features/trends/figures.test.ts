@@ -116,3 +116,65 @@ describe("buildCard", () => {
     expect(buildCard("sessions", two, true).table.rows[1].week).toBe("Week of 4 Jan 2027");
   });
 });
+
+describe("buildCard figures", () => {
+  // Every field has its own value, so a card that reads another field shows it.
+  const figures = week({
+    sessions: 14,
+    inputTokens: 100,
+    outputTokens: 200,
+    cacheReadTokens: 300,
+    cacheWriteTokens: 400,
+    reasoningTokens: 50,
+    models: [model("a", 750, 9), model("b", 250, 4)],
+    toolCalls: 200,
+    toolFailures: 8,
+    skillInvocations: 12,
+    sessionsWithSkills: 6,
+    subagentInvocations: 5,
+    sessionsWithSubagents: 3,
+    harnessSessions: 7,
+  });
+  const card = (id: Parameters<typeof buildCard>[0]) => buildCard(id, source([figures]), false);
+  const cells = (id: Parameters<typeof buildCard>[0]) => card(id).table.rows.map((row) => row.cells);
+
+  it("buildCard_Tokens_ShowsEachTypeInChartAndTable", () => {
+    expect(card("tokens").charts[0].points[0].values).toEqual({
+      inputTokens: 100,
+      outputTokens: 200,
+      cacheReadTokens: 300,
+      cacheWriteTokens: 400,
+    });
+    expect(cells("tokens")).toEqual([["100", "200", "300", "400", "50"]]);
+  });
+
+  it("buildCard_Models_DividesByTheTokensAndSessionsOfTheWeek", () => {
+    const [tokens, sessions] = card("models").charts;
+    expect(tokens.points[0].values).toEqual({ "model:a": 750, "model:b": 250 });
+    expect(sessions.points[0].values).toEqual({ "model:a": 9, "model:b": 4 });
+    expect(cells("models")).toEqual([
+      ["a", "750", "75%", "9", "9 of 14 sessions"],
+      ["b", "250", "25%", "4", "4 of 14 sessions"],
+    ]);
+  });
+
+  it("buildCard_Sessions_ShowsTheSessionsOfTheWeek", () => {
+    expect(card("sessions").charts[0].points[0].values).toEqual({ sessions: 14 });
+    expect(cells("sessions")).toEqual([["14"]]);
+  });
+
+  it("buildCard_Tools_ShowsCallsFailuresAndRate", () => {
+    expect(card("tools").charts[0].points[0].values).toEqual({ rate: 0.04 });
+    expect(cells("tools")).toEqual([["200", "8", "4%"]]);
+  });
+
+  it("buildCard_Skills_KeepsSkillsAndSubagentsApart", () => {
+    expect(card("skills").charts[0].points[0].values).toEqual({ skillInvocations: 12, subagentInvocations: 5 });
+    expect(cells("skills")).toEqual([["12", "6 of 14 sessions", "5", "3 of 14 sessions"]]);
+  });
+
+  it("buildCard_Harness_ShowsTheShareOfSessionsWithTheHarness", () => {
+    expect(card("harness").charts[0].points[0].values).toEqual({ share: 0.5 });
+    expect(cells("harness")).toEqual([["7 of 14 sessions"]]);
+  });
+});

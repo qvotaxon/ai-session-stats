@@ -30,7 +30,8 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
   return (
     <div aria-hidden="true" data-slot="week-chart">
       <ChartContainer config={config} className="aspect-auto h-40 w-full">
-        <LineChart data={data} margin={{ left: 4, right: 24, top: 4 }}>
+        {/* Off: it makes the svg a focus stop, inside a container that assistive technology does not see. */}
+        <LineChart accessibilityLayer={false} data={data} margin={{ left: 4, right: 24, top: 4 }}>
           <CartesianGrid vertical={false} />
           <XAxis
             dataKey="weekId"

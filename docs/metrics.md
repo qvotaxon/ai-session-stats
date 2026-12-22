@@ -507,7 +507,7 @@ Open points for implementation, not blocking this page: the five token fields an
 - Check how much of the input was written to or read from the cache.
 
 **What the terms mean**
-- **Input tokens:** tokens sent to the model that were not read from the cache.
+- **Input tokens:** tokens sent to the model that were neither read from nor written to the cache.
 - **Output tokens:** tokens the model wrote, reasoning included.
 - **Cache read and cache write:** tokens served from the prompt cache, and tokens stored in it.
 - **Reasoning:** a part of the output tokens, not an extra type.

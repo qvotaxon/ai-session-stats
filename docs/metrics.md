@@ -496,6 +496,181 @@ Consent-gated fields, for #69 to add (owner decision of 2026-12-19, see the scop
 
 Open points for implementation, not blocking this page: the five token fields and the cost fields are summed once per contribution, so #69 must make sure every field above is revised, not added again, when a session is re-read (ADR-0008, overlap-aware reconciliation).
 
+### Tokens by type, info dialog
+
+**Title:** Tokens by type
+
+**Lead:** How many tokens of each type the stored sessions of each week used.
+
+**Use it to**
+- See which types of token make up the use of each week.
+- Check how much of the input was written to or read from the cache.
+
+**What the terms mean**
+- **Input tokens:** tokens sent to the model that were not read from the cache.
+- **Output tokens:** tokens the model wrote, reasoning included.
+- **Cache read and cache write:** tokens served from the prompt cache, and tokens stored in it.
+- **Reasoning:** a part of the output tokens, not an extra type.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- A week without stored sessions is a gap in the chart, never 0.
+- Totals reported at the end of a session are not added to the weekly figures.
+- A source that does not report a type shows "not available" for it, never 0.
+
+**Reading the figures**
+- The four types add up to the total; reasoning does not.
+- Claude and Copilot count input differently, so their figures are not comparable.
+
+**How it is calculated**
+- Each type is the sum of that field over the stored rows of the week, per source.
+- Formula: `total = input + output + cache read + cache write`
+
+**Card line:** The mix of types follows how the CLI caches and how the work is shaped; no mix is a goal.
+
+### Models, info dialog
+
+**Title:** Models
+
+**Lead:** Which models the stored sessions of each week used, in tokens and in sessions.
+
+**Use it to**
+- See which models the sessions of each source used.
+- Notice when a model starts or stops appearing.
+
+**What the terms mean**
+- **Model not recorded:** tokens of stored rows that hold tokens but no model name (Copilot only).
+- **Other models:** in the tokens chart only, the sum of every model outside the four with the most tokens in the range.
+- **Share of sessions:** sessions that used a model at least once, out of all sessions of that week.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- A week without stored sessions is a gap in the chart, never 0.
+- A model that the CLI renames or versions shows as a new model.
+
+**Reading the figures**
+- Shares of sessions can add up to more than 100%, because one session can use several models.
+- A share of sessions says a model was used, not for how much of the session.
+
+**How it is calculated**
+- Tokens of a model are the sum of the four token types of its rows. Sessions of a model are the sessions with at least one row for it.
+- Formula: `token share = tokens of one model ÷ tokens of all models`
+
+**Card line:** A share is a description, not a goal. Choose a model for the task.
+
+### Sessions, info dialog
+
+**Title:** Sessions
+
+**Lead:** How many sessions have stored rows in each week.
+
+**Use it to**
+- See how much of each week the other figures rest on.
+
+**What the terms mean**
+- **Session:** one session of Claude Code or Copilot CLI that the usage history holds.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- Only sessions that the usage history holds are counted.
+- A count says nothing about when or how long someone works.
+
+**Reading the figures**
+- A session with rows in two weeks counts in both, so the weeks do not add up to the number of sessions in the range.
+
+**How it is calculated**
+- The number of different sessions over all stored rows of the week, per source.
+- Formula: `sessions = different session ids in the week`
+
+**Card line:** More sessions is not better and fewer is not worse. How work is split over sessions follows the task.
+
+### Tool calls and failures, info dialog
+
+**Title:** Tool calls and failures
+
+**Lead:** How many tool calls each week had, and how many of them failed.
+
+**Use it to**
+- Check whether the share of failed tool calls changes after a change to the setup.
+- See how many calls a failure rate rests on.
+
+**What the terms mean**
+- **Failed:** the CLI marks the call unsuccessful. This includes calls that a permission refused.
+- **Too little data:** fewer than 100 tool calls in the week, so only the counts are shown.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- A week without stored sessions is a gap in the chart, never 0.
+- A week without any tool call has no rate: it is "not available", not 0%.
+
+**Reading the figures**
+- A rate says how often calls failed, not why.
+- Claude and Copilot mark failure differently, so their rates are not comparable.
+
+**How it is calculated**
+- Failed tool calls and all tool calls are summed over the stored rows of the week, per source.
+- Formula: `failure rate = failed tool calls ÷ tool calls`
+
+**Card line:** A lower rate is not better in itself. Avoiding tools that can fail lowers the rate and makes the work worse.
+
+### Skills and subagents, info dialog
+
+**Title:** Skills and subagents
+
+**Lead:** How often skills and subagents were called in each week, and in how many sessions.
+
+**Use it to**
+- See whether the skills and subagents of the setup are in use.
+- Notice a change after adding or removing one.
+
+**What the terms mean**
+- **Invocation:** one call of a skill or a subagent.
+- **Sessions with at least one:** sessions of the week that called one or more, out of all sessions of that week.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- A week without stored sessions is a gap in the chart, never 0.
+- Agent invocations are not stored, so there is no figure for them.
+- No name is shown here: these are counts.
+
+**Reading the figures**
+- A count moves when a CLI renames the tool or event it is read from, and then reads 0 without a signal.
+
+**How it is calculated**
+- Invocations are summed over the stored rows of the week; sessions are those with a count above 0.
+- Formula: `share of sessions = sessions with a call ÷ sessions of the week`
+
+**Card line:** More usage is not better. Calling skills or subagents to raise the count wastes tokens.
+
+### Harness in effect, info dialog
+
+**Title:** Harness in effect
+
+**Lead:** In how many sessions of each week the MSDC harness was in effect.
+
+**Use it to**
+- Check how much of each week ran with the harness.
+- Notice sessions that ran without it, for example after an install on another profile.
+
+**What the terms mean**
+- **In effect:** the session holds evidence that the harness was loaded or one of its skills was used.
+- **Share:** those sessions out of all sessions of the week.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- A week without stored sessions is a gap in the chart, never 0.
+- No harness version is named here.
+- A session whose version is unknown still counts as in effect.
+
+**Reading the figures**
+- This is evidence that the harness was in effect, not that it helped or how well it worked.
+
+**How it is calculated**
+- Sessions with a stored row that holds evidence of the harness are counted, per week and source.
+- Formula: `share = sessions with the harness in effect ÷ sessions of the week`
+
+**Card line:** It is not an adoption target and says nothing about the user.
+
 ## Developer insights
 
 These metrics describe how the running user works with an AI CLI: per prompt, per session and per repository. They feed the Working style page (#373) and the session pages (#369), and the backend work of #252, #254, #255, #256, #257 and #259. No screen shows them yet, and a screen shows nothing that is not defined here. They use the field set of "Usage metrics over time" and do not repeat its rules. They never measure the developer's performance or output, and none of them is a target (see "Anti-gaming" in each metric). They describe sessions, repositories and the setup, never the developer (owner decision of 2026-12-20, #503).

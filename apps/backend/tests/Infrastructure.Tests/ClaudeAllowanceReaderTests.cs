@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.IO.Abstractions.TestingHelpers;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using SessionInsights.Application.Common;
@@ -22,6 +24,9 @@ public sealed class ClaudeAllowanceReaderTests
 
     private ClaudeAllowanceReader Reader() =>
         new(fs, Options(), new FixedTimeProvider(now), NullLogger<ClaudeAllowanceReader>.Instance);
+
+    private ClaudeAllowanceReader Reader(ListLogger<ClaudeAllowanceReader> logger) =>
+        new(fs, Options(), new FixedTimeProvider(now), logger);
 
     [Fact]
     public void Missing_data_is_reported_as_unavailable()
@@ -58,5 +63,36 @@ public sealed class ClaudeAllowanceReaderTests
             """{"updatedAt":"2026-11-18T11:55:00Z","fiveHour":{"usedPercentage":101,"resetsAt":null},"sevenDay":null}"""));
 
         Reader().Get().Status.ShouldBe("error");
+    }
+
+    [Fact]
+    public void Get_UnreadableStatuslineFile_LogsTypeOnly()
+    {
+        const string sentinel = "sentinel-user-4f2a";
+        var locked = $@"C:\Users\{sentinel}\claude-allowance.json";
+        fs.AddFile(locked, new MockFileData("{}"));
+        fs.GetFile(locked).AllowedFileShare = FileShare.None;
+        var logger = new ListLogger<ClaudeAllowanceReader>();
+        var reader = new ClaudeAllowanceReader(fs, Microsoft.Extensions.Options.Options.Create(new SessionInsightsOptions { DataRoot = $@"C:\Users\{sentinel}" }), new FixedTimeProvider(now), logger);
+
+        reader.Get().Status.ShouldBe("error");
+
+        var entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Exception.ShouldBeNull(); // an exception object would put the file path and user name in the log
+        entry.Properties["ExceptionType"].ShouldBe(nameof(IOException));
+        logger.AllText().ShouldNotContain(text => text.Contains(sentinel, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Get_ReadableStatuslineFile_LogsNothing()
+    {
+        fs.AddFile(path, new MockFileData(
+            """{"updatedAt":"2026-11-18T11:55:00Z","fiveHour":{"usedPercentage":25,"resetsAt":"2026-11-18T15:00:00Z"},"sevenDay":null}"""));
+        var logger = new ListLogger<ClaudeAllowanceReader>();
+
+        Reader(logger).Get().Status.ShouldBe("available");
+
+        logger.Entries.ShouldBeEmpty();
     }
 }

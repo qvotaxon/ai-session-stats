@@ -190,7 +190,8 @@ internal sealed class SessionIndexWarmer(
                     readiness.MarkFailed();
                 }
 
-                logger.LogError(ex, "Index refresh failed");
+                // No exception object: a file exception names the file or path, which holds the user name (ADR-0008).
+                logger.LogError("Index refresh failed ({ExceptionType})", ex.GetType().Name);
             }
         }
         while (await WaitAsync(timer, stoppingToken));

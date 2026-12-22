@@ -45,6 +45,8 @@ public static class ConsentLabels
         ConsentTextVariant.ConfiguredFolder => "configured-folder",
         ConsentTextVariant.SynchronisedFolder => "synchronised-folder",
         ConsentTextVariant.SynchronisedDefaultFolder => "synchronised-default-folder",
+        ConsentTextVariant.NetworkFolder => "network-folder",
+        ConsentTextVariant.NetworkDefaultFolder => "network-default-folder",
         _ => throw new ArgumentOutOfRangeException(nameof(variant)),
     };
 

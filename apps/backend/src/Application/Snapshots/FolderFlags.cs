@@ -23,6 +23,9 @@ public sealed record FolderFlags(
     private static readonly string[] SyncVariables = ["OneDrive", "OneDriveCommercial", "OneDriveConsumer"];
     private static readonly string[] SyncSegments = ["Dropbox", "Google Drive", "iCloudDrive", "Box"];
 
+    /// <summary>The data root is on a network location.</summary>
+    public bool DataRootNetwork { get; init; }
+
     /// <summary>The source folders that are outside the profile but owned by the user (Q-12): informational, raises no flag.</summary>
     public bool SourceFolderOutsideProfile { get; init; }
 

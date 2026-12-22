@@ -29,11 +29,13 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IFileSystem, FileSystem>();
         services.AddSingleton<ApplicationReadiness>();
-        services.AddSingleton<IFolderFlagsReader>(sp => new FolderFlagsReader(
+        services.AddSingleton(sp => FolderFlagsReader.FromInspection(
             sp.GetRequiredService<IOptions<SessionInsightsOptions>>(),
-            OwnFolderProbe.Check,
+            OwnFolderProbe.Inspect,
             NetworkFolderProbe.IsNetwork,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FolderFlagsReader>>()));
+        services.AddSingleton<IFolderFlagsReader>(sp => sp.GetRequiredService<FolderFlagsReader>());
+        services.AddSingleton<IOwnSessionsFolders>(sp => sp.GetRequiredService<FolderFlagsReader>());
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 
         services.AddSingleton(ConsentCatalogue.Default);

@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Linq;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,8 +17,8 @@ internal interface IFolderFlagsReader
 }
 
 /// <summary>
-/// Reads the flags from the options and a probe. Fail closed: when anything throws, the flag is raised, and the log line holds the
-/// exception type only, never a path, a user name or a message. Nothing calls it in production yet; the consent layer does (part 2 of #511).
+/// Reads the flags from the options and a probe. Fail closed: when the probe fails in an expected way (the same exception types as <see cref="OwnFolderProbe"/>), the flag is raised, and the log line holds the
+/// exception type only, never a path, a user name or a message. Any other exception type is a defect and propagates (the host then stops at start, which is closed). Nothing calls it in production yet; the consent layer does (part 2 of #511).
 /// </summary>
 internal sealed class FolderFlagsReader(IOptions<SessionInsightsOptions> options, Func<string, OwnFolderResult> probe, ILogger<FolderFlagsReader> logger)
     : IFolderFlagsReader
@@ -27,7 +30,7 @@ internal sealed class FolderFlagsReader(IOptions<SessionInsightsOptions> options
         {
             return FolderFlags.Evaluate(settings, Environment.GetEnvironmentVariable, probe);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or ExternalException or SecurityException)
         {
             logger.LogWarning("The folder flags could not be read ({ExceptionType}); the flag is raised.", ex.GetType().Name);
             return new FolderFlags(

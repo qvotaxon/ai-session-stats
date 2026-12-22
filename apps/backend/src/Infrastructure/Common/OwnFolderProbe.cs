@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -13,11 +14,11 @@ namespace SessionInsights.Infrastructure.Common;
 /// Reads one folder on the real disk and applies the pure rules of <see cref="OwnFolderRules"/> (issue #511). Opens the folder by
 /// handle without reading any content, follows links on purpose, resolves the folder and the token's profile to GUID final paths,
 /// and reads the owner from the handle, so a link never stands in for its target. It uses the real disk on purpose, as
-/// <c>UserOnlyFolderAccess</c> does: an owner cannot be faked. Fail closed: every failure is a refusal kind, nothing is logged or thrown.
+/// <c>UserOnlyFolderAccess</c> does: an owner cannot be faked. Fail closed: every expected failure is a refusal kind, and nothing is logged.
 /// </summary>
 public static class OwnFolderProbe
 {
-    /// <summary>The result for <paramref name="path"/>. Never throws; every failure is a refusal kind.</summary>
+    /// <summary>The result for <paramref name="path"/>. Every expected failure (I/O, access, invalid state or argument, a native error, a security exception) is a refusal kind; any other exception type is a defect and is not caught.</summary>
     public static OwnFolderResult Check(string path)
     {
         if (OwnFolderRules.CheckInput(path) is { } refused)
@@ -35,7 +36,7 @@ public static class OwnFolderProbe
             return CheckOnWindows(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
-            or ExternalException)
+            or ExternalException or SecurityException)
         {
             return OwnFolderResult.NotLocal;
         }

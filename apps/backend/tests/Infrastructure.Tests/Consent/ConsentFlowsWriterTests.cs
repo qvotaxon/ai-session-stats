@@ -82,8 +82,8 @@ public sealed class ConsentFlowsWriterTests
             }
         };
         await behind.PassOnlyAsync();
-        withdrawal.ShouldNotBeNull("the upsert reached the month file");
-        (await withdrawal).ShouldBeDone();
+        var pending = withdrawal.ShouldNotBeNull("the upsert reached the month file");
+        (await pending).ShouldBeDone();
         behind.Store.Results.Single().Result.ShouldBe(SnapshotStoreResult.Written, "the rows were written before the withdrawal ran");
         behind.Fx.AllFiles().ShouldBe(["consents.json", "notes.txt"]);
     }

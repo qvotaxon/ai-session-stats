@@ -34,6 +34,9 @@ internal sealed partial class RecordingReader(ClaudeSessionReader inner, Func<st
 {
     public List<ReadSeen> Reads { get; } = [];
 
+    /// <summary>The options of every parse the writer asked for, also of a parse that gave no result.</summary>
+    public List<ParseOptions> Options { get; } = [];
+
     public SessionSource Source => inner.Source;
 
     public IReadOnlyList<SessionFileGroup> Discover() => inner.Discover();
@@ -42,6 +45,7 @@ internal sealed partial class RecordingReader(ClaudeSessionReader inner, Func<st
 
     public ParseResult? ParseWithContributions(SessionFileGroup group, DateTimeOffset now, ParseOptions options)
     {
+        Options.Add(options);
         var result = inner.ParseWithContributions(group, now, options);
         if (result is not null)
         {

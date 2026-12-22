@@ -421,8 +421,10 @@ public sealed class UsageHistoryClearFlowTests
         h.StoredRows().ShouldAllBe(r => r.SaltId == newSaltId);
     }
 
-    [Fact]
-    public async Task Clear_NoSnapshotsFolderWhileGiven_WatermarkInConsentRecordOnly()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Clear_NoSnapshotsFolderWhileGiven_WatermarkInConsentRecordOnly(bool sameStore)
     {
         var s = new WriterScenario();
         var f = s.Fx;
@@ -441,11 +443,12 @@ public sealed class UsageHistoryClearFlowTests
         f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeFalse();
         f.AllFiles().ShouldNotContain(file => file.EndsWith("cleared.json", StringComparison.Ordinal), "a Clear with no folder creates no cleared.json");
 
-        // A stand-in for the user's action "start a new project key" (ADR-0008, #562), which is not built: it is the store's only salt writer.
-        // It runs on a store with no memory of the folder, as after a restart.
-        GrantSaltResult? created = null;
-        await f.NewStoreProcess().RunExclusiveAsync(steps => created = steps.CreateSaltForGrant(new GrantFacts(false, false, false)), Ct);
-        created.ShouldBe(GrantSaltResult.Created);
+        // The user's action "start a new project key" (ADR-0008, #562): the same store that wrote before, or a store with no memory of the folder, as after a restart.
+        var action = sameStore ? f.NewProjectKey() : f.NewProjectKeyOn(f.NewStoreProcess());
+        (await action.StartNewProjectKeyAsync(Ct)).ShouldBe(NewProjectKeyResult.Created);
+        f.Fs.File.Exists(ClearedJsonPath(f)).ShouldBeTrue("the action re-seeds the missing cleared.json");
+        ClearedJson(f).ShouldBe(Ceiled, "the action re-seeds the missing cleared.json from the record");
+        ClearedAtOfConsents(f).ShouldBe(Ceiled, "the action leaves the record's copy as it is");
 
         await s.PassOnlyAsync();
 

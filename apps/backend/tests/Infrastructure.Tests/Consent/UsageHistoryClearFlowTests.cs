@@ -23,27 +23,27 @@ public sealed class UsageHistoryClearFlowTests
     private static readonly CancellationToken Ct = CancellationToken.None;
 
     /// <summary>The clock reading of the Clear: 0.1234 ms past the second, so that the ceiling to the millisecond shows.</summary>
-    private static readonly DateTimeOffset Reading = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero).AddTicks(1234);
+    internal static readonly DateTimeOffset Reading = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero).AddTicks(1234);
 
-    private static readonly DateTimeOffset Ceiled = new(2026, 12, 22, 10, 0, 0, 1, TimeSpan.Zero);
+    internal static readonly DateTimeOffset Ceiled = new(2026, 12, 22, 10, 0, 0, 1, TimeSpan.Zero);
 
-    private sealed class FixedClock(DateTimeOffset at) : TimeProvider
+    internal sealed class FixedClock(DateTimeOffset at) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => at;
     }
 
-    private static DateTimeOffset ParseTime(string text) =>
+    internal static DateTimeOffset ParseTime(string text) =>
         DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
 
-    private static DateTimeOffset? ClearedAtOfConsents(ConsentFixture f) =>
+    internal static DateTimeOffset? ClearedAtOfConsents(ConsentFixture f) =>
         JsonNode.Parse(f.ReadConsents())!["kinds"]![ConsentKinds.UsageHistory]?["clearedAt"] is { } node ? ParseTime((string)node!) : null;
 
-    private static DateTimeOffset ClearedJson(ConsentFixture f) =>
+    internal static DateTimeOffset ClearedJson(ConsentFixture f) =>
         ParseTime((string)JsonNode.Parse(f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "cleared.json")))!["clearedAt"]!);
 
-    private static string ClearedJsonPath(ConsentFixture f) => f.Fs.Path.Combine(f.Folder, "cleared.json");
+    internal static string ClearedJsonPath(ConsentFixture f) => f.Fs.Path.Combine(f.Folder, "cleared.json");
 
-    private static async Task<ContributionRecord> StoreRowAsync(ConsentFixture f, bool withNames = false, string session = "s1")
+    internal static async Task<ContributionRecord> StoreRowAsync(ConsentFixture f, bool withNames = false, string session = "s1")
     {
         var slice = await f.SliceAsync(session);
         ContributionRecord[] rows = [slice];
@@ -53,7 +53,7 @@ public sealed class UsageHistoryClearFlowTests
         return slice;
     }
 
-    private static bool UnderFolder(ConsentFixture f, string path) =>
+    internal static bool UnderFolder(ConsentFixture f, string path) =>
         path.StartsWith(f.Folder + f.Fs.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     [Fact]

@@ -71,6 +71,25 @@ public sealed class ReportCoordinatorLoggingTests
     }
 
     [Fact]
+    public async Task Execute_ResolvedCli_LogsFileNameOnly()
+    {
+        var session = GivenClaudeSession();
+        locator.Locate(Arg.Any<string>()).Returns($@"C:\Users\{Sentinel}\AppData\bin\claude.exe");
+        runner.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessResult(0, """{"result":"# Report","session_id":"00000000-0000-0000-0000-000000000001","is_error":false}""", string.Empty));
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = Coordinator(logger);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        // The sinks print only the rendered message, so the file name has to be in it.
+        var entry = logger.Entries.Where(e => e.Template.Contains("resolved to", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        entry.Message.ShouldContain("claude.exe");
+        logger.AllText().ShouldNotContain(text => text.Contains(Sentinel, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Execute_SuccessfulRun_LogsNoError()
     {
         var session = GivenClaudeSession();

@@ -7,7 +7,11 @@ public static class ConsentKinds
     public const string AgentNames = "agent-names";
 }
 
-/// <summary>Answers whether a consent kind is currently given. Anything that stores usage history asks it first.</summary>
+/// <summary>
+/// Answers whether a consent kind is currently given. Anything that stores usage history asks it first. While <c>usage-history</c> is
+/// given but a source folder flag is raised and not covered by the latest confirmation, it answers false for <c>usage-history</c> only
+/// (issue #657): storing pauses, nothing is deleted, and <c>agent-names</c> follows the consent state alone.
+/// </summary>
 public interface IConsentGate
 {
     bool IsGiven(string consentKind);

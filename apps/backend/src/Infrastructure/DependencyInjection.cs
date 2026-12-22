@@ -42,7 +42,14 @@ public static class DependencyInjection
         services.AddSingleton<IConsentFileAccess, UserOnlyFileAccess>();
         services.AddSingleton<ConsentStore>();
         services.AddSingleton<ConsentStateReader>();
-        services.AddSingleton<IConsentGate, ConsentGate>();
+        services.AddSingleton<FolderConfirmationKey>();
+        services.AddSingleton<ConsentGate>();
+        services.AddSingleton<IConsentGate>(sp => new OwnSessionsConsentGate(
+            sp.GetRequiredService<ConsentGate>(),
+            sp.GetRequiredService<ConsentStore>(),
+            sp.GetRequiredService<IOwnSessionsFolders>(),
+            sp.GetRequiredService<FolderConfirmationKey>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OwnSessionsConsentGate>>()));
         services.AddSingleton<ConsentService>();
         services.AddSingleton<IConsentService>(sp => sp.GetRequiredService<ConsentService>());
         services.AddSingleton<ConsentStartupState>();

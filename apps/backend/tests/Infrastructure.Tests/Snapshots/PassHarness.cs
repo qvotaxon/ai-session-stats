@@ -129,13 +129,14 @@ internal sealed class PassHarness
 
     public static readonly DateTimeOffset Start = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    public PassHarness(bool startupFinished = true)
+    public PassHarness(bool startupFinished = true, Func<ConsentFixture, IConsentGate>? gate = null, Func<ConsentFixture, IConsentGate, ISnapshotStore>? store = null)
     {
         Index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<IReadOnlyList<Session>>([.. Listed]));
         Claude.Parse = DefaultParseResult;
-        Store = new RecordingStore(Fx.Snapshots);
+        var chosenGate = gate?.Invoke(Fx) ?? Fx.Gate;
+        Store = new RecordingStore(store?.Invoke(Fx, chosenGate) ?? Fx.Snapshots);
         Pass = new UsageHistoryPass(
-            Startup, Fx.Gate, Store, Fx.Store, Index, Excluded, [Claude, Copilot], Fx.Fs, Tracker, Clock, Logger);
+            Startup, chosenGate, Store, Fx.Store, Index, Excluded, [Claude, Copilot], Fx.Fs, Tracker, Clock, Logger);
         if (startupFinished)
         {
             Startup.MarkFinished();

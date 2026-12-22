@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Common;
 using SessionInsights.Infrastructure.Snapshots;
 
 namespace SessionInsights.Infrastructure.Consent;
@@ -13,7 +15,9 @@ internal sealed class ConsentService(
     ConsentStateReader reader,
     ISnapshotStore snapshots,
     ConsentCatalogue catalogue,
-    TimeProvider clock) : IConsentService
+    TimeProvider clock,
+    IOwnSessionsFolders? folders = null,
+    FolderConfirmationKey? confirmationKey = null) : IConsentService
 {
     internal ConsentCatalogue Catalogue => catalogue;
 
@@ -38,8 +42,35 @@ internal sealed class ConsentService(
     public Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken)
     {
         Validate(consentKind, shown);
-        return GiveCoreAsync(consentKind, shown, cancellationToken);
+
+        // The own-sessions check runs before the lock and before anything is written, so a refused give leaves no trace (issue #657).
+        // Only a usage-history give is checked; the reading is taken once, and the hashes are made from it.
+        if (consentKind == ConsentKinds.UsageHistory && catalogue.Knows(consentKind) && folders is not null)
+        {
+            var reading = folders.ReadSources();
+            if (reading.Flags.NeedsOwnSessionsConfirmation)
+            {
+                if (!reading.Confirmable || reading.Raised.Count == 0)
+                {
+                    return Task.FromResult(ConsentChangeResult.FolderNotConfirmable);
+                }
+
+                return Covers(shown.Confirmation, reading)
+                    ? GiveCoreAsync(consentKind, shown, reading, cancellationToken)
+                    : Task.FromResult(ConsentChangeResult.FolderConfirmationRequired);
+            }
+        }
+
+        return GiveCoreAsync(consentKind, shown, null, cancellationToken);
     }
+
+    /// <summary>True when the confirmation names every (source, kind) that the reading raised.</summary>
+    private static bool Covers(OwnSessionsConfirmation? confirmation, SourceFolderReading reading) =>
+        confirmation is not null
+        && reading.Raised.All(raised => confirmation.Kinds.Any(kind => kind.Kind == raised.Kind && SourceOf(kind.Source) == raised.Source));
+
+    private static OwnFolderSource SourceOf(OwnSessionsSource source) =>
+        source == OwnSessionsSource.Claude ? OwnFolderSource.Claude : OwnFolderSource.Copilot;
 
     public Task<ConsentChangeResult> DeclineAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken)
     {
@@ -47,7 +78,7 @@ internal sealed class ConsentService(
         return MutateAsync(consentKind, steps => Append(LoadForWrite(), consentKind, ConsentAction.Decline, shown, steps), cancellationToken);
     }
 
-    private Task<ConsentChangeResult> GiveCoreAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken) =>
+    private Task<ConsentChangeResult> GiveCoreAsync(string consentKind, ConsentShown shown, SourceFolderReading? raised, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>
@@ -58,6 +89,7 @@ internal sealed class ConsentService(
                 }
 
                 var record = LoadForWrite();
+                FolderConfirmation? confirmation = null;
 
                 // A recorded withdrawal whose deletes did not finish (a failed delete, a crash) is finished before a new give is
                 // appended: otherwise the latest answer would be a give, start-up would never repeat step (2), and the old data would
@@ -69,6 +101,26 @@ internal sealed class ConsentService(
                     {
                         steps.DeleteHistory();
                         store.DeleteAsideFiles();
+                    }
+
+                    // The key comes before the salt, and no MarkWritten follows it: the key file keeps the lock and the data root through
+                    // the entry comparison of RunExclusiveAsync, and holds no personal data. Withdraw and Clear keep it.
+                    if (raised is not null)
+                    {
+                        var key = confirmationKey?.Ensure();
+                        if (key is null)
+                        {
+                            return ConsentChangeResult.FileNotRestricted;
+                        }
+
+                        confirmation = new FolderConfirmation(
+                        [
+                            .. raised.Raised.Select(folder =>
+                            {
+                                var source = OwnFolderLabels.Source(folder.Source);
+                                return new ConfirmedFolder(source, OwnFolderLabels.Kind(folder.Kind), FolderConfirmationHash.Compute(key, source, folder.FinalPath!));
+                            }),
+                        ]);
                     }
 
                     // The salt comes first: a crash between the two leaves a salt and no answer, which the next grant treats as a lost
@@ -92,7 +144,7 @@ internal sealed class ConsentService(
                     }
                 }
 
-                return Append(record, consentKind, ConsentAction.Give, shown, steps);
+                return Append(record, consentKind, ConsentAction.Give, shown, steps, confirmation);
             },
             cancellationToken);
 
@@ -230,6 +282,17 @@ internal sealed class ConsentService(
 
         ValidateSurface(shown.Surface);
         ValidateText(consentKind, shown);
+        ValidateConfirmation(shown.Confirmation);
+    }
+
+    /// <summary>A confirmed kind must name a defined source and a result that raises the flag; anything else is a caller defect, refused before the lock.</summary>
+    private static void ValidateConfirmation(OwnSessionsConfirmation? confirmation)
+    {
+        if (confirmation is not null
+            && confirmation.Kinds.Any(kind => !Enum.IsDefined(kind.Source) || !Enum.IsDefined(kind.Kind) || !OwnFolderRules.RaisesFlag(kind.Kind)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(confirmation), "The confirmed folder kind is not a defined kind that raises the flag.");
+        }
     }
 
     private static void ValidateSurface(ConsentSurface surface)
@@ -258,7 +321,7 @@ internal sealed class ConsentService(
         }
     }
 
-    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action, ConsentShown shown, IExclusiveSteps steps)
+    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action, ConsentShown shown, IExclusiveSteps steps, FolderConfirmation? confirmation = null)
     {
         record.Append(
             kind,
@@ -269,7 +332,8 @@ internal sealed class ConsentService(
                 shown.Revision,
                 ConsentLabels.Of(shown.Variant),
                 ConsentLabels.Of(shown.Surface),
-                ConsentLabels.Of(shown.Form)));
+                ConsentLabels.Of(shown.Form),
+                confirmation));
         return Write(record, steps);
     }
 

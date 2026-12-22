@@ -420,8 +420,9 @@ Query, all optional: `from` and `to` (local dates `yyyy-MM-dd`, inclusive), `sou
   "clearPending": false,
   "storeUnreadable": false,
   "heldSessions": 0,
-  "projects": [{ "id": "<hash>", "name": "checkout-service", "from": "2026-11-24", "sessions": 12 }],
-  "sessionsWithoutProjectName": 4,
+  "projects": [{ "id": "<hash>", "name": "checkout-service", "from": "2026-11-24",
+                 "sessions": [{ "source": "claude", "sessions": 12 }, { "source": "copilot", "sessions": 3 }] }],
+  "sessionsWithoutProjectName": [{ "source": "claude", "sessions": 4 }],
   "sources": [{
     "source": "claude",
     "historyFrom": "2026-11-24",
@@ -444,16 +445,16 @@ The consent states:
 | `usageHistory` | Figures |
 |---|---|
 | `given`, `new-text-pending`, `new-text-declined` | the stored history |
-| `not-asked`, `declined`, `withdrawn`, `record-missing`, `record-unreadable` | none: `projects` and `sources` are empty |
+| `not-asked`, `declined`, `withdrawn`, `record-missing`, `record-unreadable` | none: `projects`, `sessionsWithoutProjectName` and `sources` are empty. The stored rows are not read, so `storeUnreadable` is `false` whatever the state of the files |
 
-- There are also no figures while `storeUnreadable` (the store's index or journal cannot be read) or `clearPending` (a Clear is not finished) is true. While `clearPending` is true the rows are not read and `storeUnreadable` is false. A stored file that cannot be read for another reason, without a pending Clear, gives `500` ProblemDetails without a path.
+- There are also no figures while `storeUnreadable` (the store's index or journal cannot be read) or `clearPending` (a Clear is not finished) is true. While `clearPending` is true the rows are not read and `storeUnreadable` is false. In the three states with history, a stored file that cannot be read for another reason, without a pending Clear, gives `500` ProblemDetails without a path.
 - `heldSessions` is the writer's count of held sessions. It is left out until the first pass that wrote, and in every state but `given`.
 - Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only.
 - Weeks are ISO 8601 weeks of the local day, from the later of `from` and `historyFrom` (the first stored day of the source) to the earlier of `to` and today. `complete` is true when all seven days are inside `from`..`to` and the Sunday is before today.
 - `null` means not known or not available, never 0. A week without stored rows for the filters is listed with every figure null, `sessions` included, and `models: []`.
 - `models[].tokens` is input, output, cache read and cache write tokens; reasoning is part of output. Tokens stored without a model name are one entry with `model: null`, only when there are any.
 - `harnessSessions` counts the sessions in which the harness was seen (activation or invocation). No harness version is returned.
-- `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`.
+- `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`. Both session counts are lists per source (`source`, `sessions`), with only the sources that have one; there is no count over both.
 - With `project`, `otherProjectKeys` lists per source the day ranges stored under another project key, where the app cannot tell whether rows belong to this project. Without `project` it is empty.
 - No agent, skill, subagent or plugin name, session id, cost or version is returned.
 

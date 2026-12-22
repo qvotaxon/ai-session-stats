@@ -12,10 +12,10 @@ public sealed record TrendFilter(DateOnly? From = null, DateOnly? To = null, str
 
 public sealed record TrendFigures(
     IReadOnlyList<TrendProjectDto> Projects,
-    int SessionsWithoutProjectName,
+    IReadOnlyList<SourceSessionsDto> SessionsWithoutProjectName,
     IReadOnlyList<TrendSourceDto> Sources)
 {
-    public static TrendFigures Empty { get; } = new([], 0, []);
+    public static TrendFigures Empty { get; } = new([], [], []);
 }
 
 /// <summary>
@@ -74,14 +74,27 @@ public static class TrendRules
             .. rows
                 .Where(r => names.ContainsKey(r.ProjectHash))
                 .GroupBy(r => r.ProjectHash, IgnoreCase)
-                .Select(g => new TrendProjectDto(g.Key, names[g.Key], g.Min(r => r.Day), Sessions(g)))
+                .Select(g => new TrendProjectDto(g.Key, names[g.Key], g.Min(r => r.Day), SessionsPerSource(g)))
                 .OrderBy(p => p.Name, IgnoreCase)
                 .ThenBy(p => p.From)
                 .ThenBy(p => p.Id, StringComparer.Ordinal),
         ];
 
-    private static int SessionsWithoutName(IReadOnlyList<ContributionRecord> rows, IReadOnlyDictionary<string, string> names) =>
-        rows.GroupBy(r => SessionKey(r.Source, r.SessionId), IgnoreCase).Count(g => !g.Any(r => names.ContainsKey(r.ProjectHash)));
+    private static List<SourceSessionsDto> SessionsWithoutName(
+        IReadOnlyList<ContributionRecord> rows, IReadOnlyDictionary<string, string> names) =>
+        SessionsPerSource(rows
+            .GroupBy(r => SessionKey(r.Source, r.SessionId), IgnoreCase)
+            .Where(g => !g.Any(r => names.ContainsKey(r.ProjectHash)))
+            .SelectMany(g => g));
+
+    /// <summary>Only sources with a session are listed.</summary>
+    private static List<SourceSessionsDto> SessionsPerSource(IEnumerable<ContributionRecord> rows) =>
+        [
+            .. rows
+                .GroupBy(r => r.Source, IgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new SourceSessionsDto(g.Key, Sessions(g))),
+        ];
 
     /// <param name="rows">All rows of one source, of every project: the history of the source starts at its first row.</param>
     private static TrendSourceDto Source(string source, IReadOnlyList<ContributionRecord> rows, TrendFilter filter, DateOnly today)

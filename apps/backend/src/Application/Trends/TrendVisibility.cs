@@ -6,10 +6,9 @@ namespace SessionInsights.Application.Trends;
 public static class TrendVisibility
 {
     public static bool ShowsHistory(UsageHistoryStatus status) =>
-        status is
-        {
-            ClearPending: false,
-            StoreUnreadable: false,
-            State: ConsentState.Given or ConsentState.NewTextPending or ConsentState.NewTextDeclined,
-        };
+        status is { ClearPending: false, StoreUnreadable: false } && ShowsHistory(status.State);
+
+    /// <summary>Whether the consent state alone allows history; a reader asks this before it reads any row.</summary>
+    public static bool ShowsHistory(ConsentState state) =>
+        state is ConsentState.Given or ConsentState.NewTextPending or ConsentState.NewTextDeclined;
 }

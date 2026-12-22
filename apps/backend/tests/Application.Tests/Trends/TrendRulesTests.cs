@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Application.Trends;
 using SessionInsights.Domain.Sessions;
@@ -250,8 +251,10 @@ public sealed class TrendRulesTests
             OnDisk("s1", "checkout-service"),
             OnDisk("no-folder", null));
 
-        figures.Projects.ShouldBe([new TrendProjectDto(ProjectA, "checkout-service", new DateOnly(2026, 12, 16), 2)]);
-        figures.SessionsWithoutProjectName.ShouldBe(2);
+        var project = figures.Projects.Single();
+        (project.Id, project.Name, project.From).ShouldBe((ProjectA, "checkout-service", new DateOnly(2026, 12, 16)));
+        project.Sessions.ShouldBe([new SourceSessionsDto("claude", 2)]);
+        figures.SessionsWithoutProjectName.ShouldBe([new SourceSessionsDto("claude", 2)]);
     }
 
     [Fact]
@@ -288,6 +291,29 @@ public sealed class TrendRulesTests
             OnDisk("s2", "two", SessionSource.Copilot));
 
         figures.Projects.Select(p => p.Name).ShouldBe(["one"]);
+    }
+
+    [Fact]
+    public void Build_OneProjectInBothSources_CountsSessionsPerSource()
+    {
+        var figures = Build(
+            [
+                Row("2026-12-16"),
+                Row("2026-12-17", session: "c1", source: "copilot"),
+                Row("2026-12-18", session: "c2", source: "copilot"),
+                Row("2026-12-18", session: "gone", project: ProjectB),
+                Row("2026-12-18", session: "gone", source: "copilot", project: ProjectB),
+            ],
+            null,
+            OnDisk("s1", "app"),
+            OnDisk("c1", "app", SessionSource.Copilot));
+
+        var json = JsonSerializer.Serialize(new { figures.Projects, figures.SessionsWithoutProjectName }, JsonSerializerOptions.Web);
+
+        json.ShouldBe(
+            "{\"projects\":[{\"id\":\"" + ProjectA + "\",\"name\":\"app\",\"from\":\"2026-12-16\","
+            + "\"sessions\":[{\"source\":\"claude\",\"sessions\":1},{\"source\":\"copilot\",\"sessions\":2}]}],"
+            + "\"sessionsWithoutProjectName\":[{\"source\":\"claude\",\"sessions\":1},{\"source\":\"copilot\",\"sessions\":1}]}");
     }
 
     private static DateOnly? Parse(string? day) => day is null ? null : DateOnly.ParseExact(day, "yyyy-MM-dd");

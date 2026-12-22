@@ -99,6 +99,6 @@ public sealed class TrendsOverStoreTests
         var trends = await TrendsAsync(scenario.Fx, scenario.Clock, session.ShouldNotBeNull());
 
         trends.Projects.Single().Name.ShouldBe("app");
-        trends.SessionsWithoutProjectName.ShouldBe(0);
+        trends.SessionsWithoutProjectName.ShouldBeEmpty();
     }
 }

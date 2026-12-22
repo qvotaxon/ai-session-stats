@@ -11,11 +11,14 @@ public sealed record TrendsDto(
     bool StoreUnreadable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HeldSessions,
     IReadOnlyList<TrendProjectDto> Projects,
-    int SessionsWithoutProjectName,
+    IReadOnlyList<SourceSessionsDto> SessionsWithoutProjectName,
     IReadOnlyList<TrendSourceDto> Sources);
 
 /// <summary>A project the filter can offer: its stored hash, the folder name of a session still on disk and its first stored day.</summary>
-public sealed record TrendProjectDto(string Id, string Name, DateOnly From, int Sessions);
+public sealed record TrendProjectDto(string Id, string Name, DateOnly From, IReadOnlyList<SourceSessionsDto> Sessions);
+
+/// <summary>A session count of one source. Claude and Copilot are never added up, so a count over both is a list of these.</summary>
+public sealed record SourceSessionsDto(string Source, int Sessions);
 
 public sealed record TrendSourceDto(
     string Source,

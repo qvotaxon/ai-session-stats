@@ -120,6 +120,25 @@ public sealed class GetTrendsTests
         ShouldHaveNoSeries(trends);
     }
 
+    [Theory]
+    [InlineData(ConsentState.RecordMissing)]
+    [InlineData(ConsentState.RecordUnreadable)]
+    [InlineData(ConsentState.NotAsked)]
+    [InlineData(ConsentState.Withdrawn)]
+    [InlineData(ConsentState.Declined)]
+    public async Task Handle_StateWithoutHistory_DoesNotReadTheRows(ConsentState state)
+    {
+        _consent.StateOf(ConsentKinds.UsageHistory).Returns(state);
+        _store.ReadAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("held by another program"));
+
+        var trends = await HandleAsync();
+
+        trends.UsageHistory.ShouldBe(ConsentLabels.Of(state));
+        trends.StoreUnreadable.ShouldBeFalse();
+        ShouldHaveNoSeries(trends);
+        await _store.DidNotReceive().ReadAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Handle_Today_IsTheLocalDateOfTheClock()
     {
@@ -153,7 +172,7 @@ public sealed class GetTrendsTests
     {
         trends.Sources.ShouldBeEmpty();
         trends.Projects.ShouldBeEmpty();
-        trends.SessionsWithoutProjectName.ShouldBe(0);
+        trends.SessionsWithoutProjectName.ShouldBeEmpty();
     }
 
     private static SnapshotRead Read(SnapshotHealth health) => new(

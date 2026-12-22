@@ -59,10 +59,12 @@ public sealed class GetTrendsQueryHandler(
 {
     public async ValueTask<TrendsDto> Handle(GetTrendsQuery query, CancellationToken cancellationToken)
     {
-        // The marker is asked first and the rows are not read while it is there: a file that another program holds is the usual
-        // reason for a failed Clear, and reading it would then fail too.
+        // The marker and the consent state are asked first, and the rows (names included) are not read unless both allow it: a file
+        // that another program holds is the usual reason for a failed Clear, and a state without history must not fail on it either.
         var markerBefore = await store.ReadClearMarkerAsync(cancellationToken);
-        var read = markerBefore.State == ClearMarkerState.Missing ? await store.ReadAsync(cancellationToken) : null;
+        var mayRead = markerBefore.State == ClearMarkerState.Missing
+            && TrendVisibility.ShowsHistory(consent.StateOf(ConsentKinds.UsageHistory));
+        var read = mayRead ? await store.ReadAsync(cancellationToken) : null;
         IReadOnlyList<Session> sessions = read is { Rows.Count: > 0 } ? await index.GetAllAsync(cancellationToken) : [];
 
         // The consent state and the marker are read after the rows, so that a withdrawal or a failed Clear during the read shows nothing.

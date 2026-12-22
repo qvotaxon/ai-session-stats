@@ -146,6 +146,13 @@ public interface ISnapshotStore
     /// <summary>The Clear time of <c>cleared.json</c>, read inside the store lock. Creates nothing: without a snapshots folder it answers Missing.</summary>
     Task<ClearedAtRead> ReadClearedAtAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The marker <c>snapshots.clear-pending</c>, read inside the store lock, so that a Clear that is still running is waited for and never
+    /// reported as unfinished. Without a marker it answers Missing, opens no lock file and creates nothing; the marker is beside the
+    /// snapshots folder and can exist without it.
+    /// </summary>
+    Task<ClearMarkerRead> ReadClearMarkerAsync(CancellationToken cancellationToken);
+
     /// <summary>The hasher of the stored salt; null when there is no usable salt.</summary>
     Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken);
 

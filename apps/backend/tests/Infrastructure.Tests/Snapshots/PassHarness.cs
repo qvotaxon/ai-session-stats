@@ -64,6 +64,8 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
         return read;
     }
 
+    public Task<ClearMarkerRead> ReadClearMarkerAsync(CancellationToken cancellationToken) => inner.ReadClearMarkerAsync(cancellationToken);
+
     public async Task<ProjectHasher?> GetProjectHasherAsync(CancellationToken cancellationToken) =>
         HasherOverride ?? await inner.GetProjectHasherAsync(cancellationToken);
 

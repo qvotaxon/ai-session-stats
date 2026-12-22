@@ -15,12 +15,26 @@ internal sealed class ConsentService(
     ConsentCatalogue catalogue,
     TimeProvider clock) : IConsentService
 {
+    internal ConsentCatalogue Catalogue => catalogue;
+
     public ConsentState StateOf(string consentKind) => reader.StateOf(consentKind);
 
     public bool PromptAsks(string consentKind) =>
         ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
 
-    public Task<ConsentChangeResult> GiveAsync(string consentKind, CancellationToken cancellationToken) =>
+    public Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken)
+    {
+        Validate(consentKind, shown);
+        return GiveCoreAsync(consentKind, shown, cancellationToken);
+    }
+
+    public Task<ConsentChangeResult> DeclineAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken)
+    {
+        Validate(consentKind, shown);
+        return MutateAsync(consentKind, steps => Append(LoadForWrite(), consentKind, ConsentAction.Decline, shown, steps), cancellationToken);
+    }
+
+    private Task<ConsentChangeResult> GiveCoreAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>
@@ -65,14 +79,17 @@ internal sealed class ConsentService(
                     }
                 }
 
-                return Append(record, consentKind, ConsentAction.Give, steps);
+                return Append(record, consentKind, ConsentAction.Give, shown, steps);
             },
             cancellationToken);
 
-    public Task<ConsentChangeResult> DeclineAsync(string consentKind, CancellationToken cancellationToken) =>
-        MutateAsync(consentKind, steps => Append(LoadForWrite(), consentKind, ConsentAction.Decline, steps), cancellationToken);
+    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken)
+    {
+        ValidateSurface(surface);
+        return WithdrawCoreAsync(consentKind, surface, cancellationToken);
+    }
 
-    public Task<ConsentChangeResult> WithdrawAsync(string consentKind, CancellationToken cancellationToken) =>
+    private Task<ConsentChangeResult> WithdrawCoreAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>
@@ -80,7 +97,7 @@ internal sealed class ConsentService(
                 // Step 1 is one durable write; nothing is deleted before it. Step 2 deletes; for usage-history it removes the folder,
                 // the marker, the lock and every consent file renamed aside. consents.json itself is kept until uninstall.
                 var history = consentKind == ConsentKinds.UsageHistory;
-                var outcome = Withdraw(LoadForWrite(), consentKind, history, steps);
+                var outcome = Withdraw(LoadForWrite(), consentKind, history, surface, steps);
                 if (outcome == ConsentChangeResult.Done)
                 {
                     if (history)
@@ -186,25 +203,80 @@ internal sealed class ConsentService(
         return ConsentChangeResult.Done;
     }
 
-    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action, IExclusiveSteps steps)
+    /// <summary>
+    /// A text the catalogue does not know is refused before the lock and before anything is written: a screen that shows an older
+    /// version, or a revision that does not exist, would otherwise record consent to a text the user did not see. An unknown kind is not
+    /// checked here; it gets <see cref="ConsentChangeResult.UnknownKind"/>.
+    /// </summary>
+    private void Validate(string consentKind, ConsentShown shown)
     {
-        record.Append(kind, new ConsentAnswer(action, catalogue.CurrentVersion(kind), clock.GetUtcNow()));
+        if (!Enum.IsDefined(shown.Variant) || !Enum.IsDefined(shown.Form))
+        {
+            throw new ArgumentOutOfRangeException(nameof(shown), "The shown text variant or form is not a defined value.");
+        }
+
+        ValidateSurface(shown.Surface);
+        ValidateText(consentKind, shown);
+    }
+
+    private static void ValidateSurface(ConsentSurface surface)
+    {
+        if (!Enum.IsDefined(surface))
+        {
+            throw new ArgumentOutOfRangeException(nameof(surface), "The surface is not a defined value.");
+        }
+    }
+
+    private void ValidateText(string consentKind, ConsentShown shown)
+    {
+        if (!catalogue.Knows(consentKind))
+        {
+            return;
+        }
+
+        if (shown.Version != catalogue.CurrentVersion(consentKind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(shown), "The shown text version is not the current version of this consent kind.");
+        }
+
+        if (shown.Revision < 1 || shown.Revision > catalogue.LatestRevision(consentKind, shown.Version))
+        {
+            throw new ArgumentOutOfRangeException(nameof(shown), "The shown text revision does not exist.");
+        }
+    }
+
+    private ConsentChangeResult Append(ConsentRecord record, string kind, ConsentAction action, ConsentShown shown, IExclusiveSteps steps)
+    {
+        record.Append(
+            kind,
+            new ConsentAnswer(
+                action,
+                shown.Version,
+                clock.GetUtcNow(),
+                shown.Revision,
+                ConsentLabels.Of(shown.Variant),
+                ConsentLabels.Of(shown.Surface),
+                ConsentLabels.Of(shown.Form)));
         return Write(record, steps);
     }
 
-    private ConsentChangeResult Withdraw(ConsentRecord record, string kind, bool history, IExclusiveSteps steps)
+    /// <summary>A withdrawal shows no text: it records the current version and revision, and the screen it was made on.</summary>
+    private ConsentAnswer WithdrawAnswer(string kind, ConsentSurface surface, DateTimeOffset at) =>
+        new(ConsentAction.Withdraw, catalogue.CurrentVersion(kind), at, catalogue.CurrentRevision(kind), Surface: ConsentLabels.Of(surface));
+
+    private ConsentChangeResult Withdraw(ConsentRecord record, string kind, bool history, ConsentSurface surface, IExclusiveSteps steps)
     {
         var now = clock.GetUtcNow();
         if (record.Answers(kind).LastOrDefault()?.Action != ConsentAction.Withdraw)
         {
-            record.Append(kind, new ConsentAnswer(ConsentAction.Withdraw, catalogue.CurrentVersion(kind), now));
+            record.Append(kind, WithdrawAnswer(kind, surface, now));
         }
 
         if (history)
         {
             if (record.Answers(ConsentKinds.AgentNames).LastOrDefault()?.Action == ConsentAction.Give)
             {
-                record.Append(ConsentKinds.AgentNames, new ConsentAnswer(ConsentAction.Withdraw, catalogue.CurrentVersion(ConsentKinds.AgentNames), now));
+                record.Append(ConsentKinds.AgentNames, WithdrawAnswer(ConsentKinds.AgentNames, surface, now));
             }
 
             record.RemoveClearedAt();

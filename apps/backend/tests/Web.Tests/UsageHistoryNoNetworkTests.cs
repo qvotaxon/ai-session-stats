@@ -88,7 +88,13 @@ public sealed class UsageHistoryNoNetworkTests(CountingHostFactory factory) : IC
 
         // The writer's own first pass ends first (no consent yet), so the pass below is the only one that runs while the file is written.
         await writer.FirstPassEnded.WaitAsync(Limit, ct);
-        var given = await factory.Services.GetRequiredService<IConsentService>().GiveAsync(ConsentKinds.UsageHistory, ct);
+        var shown = new ConsentShown(
+            ConsentCatalogue.Default.CurrentVersion(ConsentKinds.UsageHistory),
+            ConsentCatalogue.Default.CurrentRevision(ConsentKinds.UsageHistory),
+            ConsentTextVariant.DefaultFolder,
+            ConsentTextForm.Normal,
+            ConsentSurface.Prompt);
+        var given = await factory.Services.GetRequiredService<IConsentService>().GiveAsync(ConsentKinds.UsageHistory, shown, ct);
         given.ShouldBe(ConsentChangeResult.Done);
 
         await factory.Services.GetRequiredService<UsageHistoryPass>().RunAsync(ct);

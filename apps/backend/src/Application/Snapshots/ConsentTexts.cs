@@ -54,8 +54,6 @@ public sealed record ConsentText(
 /// </summary>
 public static class ConsentTexts
 {
-    public const int CurrentVersion = 1;
-
     private const string NotSent = " Your usage history is not sent anywhere and not shared.";
     private const string DefaultWhere = "on your computer, in your own user folder." + NotSent;
     private const string ConfiguredWhere = "on your computer, in the folder you configured." + NotSent;
@@ -73,15 +71,27 @@ public static class ConsentTexts
     private static string NotGranted(string text, bool storedDataExists) =>
         storedDataExists ? text + " What is already stored stays on your computer until you clear it or switch it off." : text;
 
-    /// <summary>The text of a kind at a version, or null when that version does not exist.</summary>
-    /// <param name="storedDataExists">Data is already stored (for example in the re-ask after a missing or unreadable record): declining then keeps it.</param>
-    public static ConsentText? Get(string consentKind, int textVersion, ConsentTextVariant variant, bool storedDataExists = false)
-    {
-        if (textVersion != 1)
-        {
-            return null;
-        }
+    /// <summary>Every text of every consent kind, oldest first. A kind has its own versions; a revision is an editorial wording of a version.</summary>
+    public static IReadOnlyList<ConsentTextEntry> History { get; } =
+    [
+        new(ConsentKinds.UsageHistory, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
+            (variant, form) => BuildV1(ConsentKinds.UsageHistory, variant, form == ConsentTextForm.StoredData)),
+        new(ConsentKinds.AgentNames, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
+            (variant, form) => BuildV1(ConsentKinds.AgentNames, variant, form == ConsentTextForm.StoredData)),
+    ];
 
+    /// <summary>The text of a kind at a version and revision, in a variant and form, or null when no such text exists.</summary>
+    public static ConsentText? Get(string consentKind, int textVersion, int revision, ConsentTextVariant variant, ConsentTextForm form) =>
+        History.FirstOrDefault(entry => entry.Kind == consentKind && entry.Version == textVersion && entry.Revision == revision)?.Text(variant, form);
+
+    /// <summary>The latest revision of a kind at a version, or null when that version does not exist.</summary>
+    /// <param name="storedDataExists">Data is already stored (for example in the re-ask after a missing or unreadable record): declining then keeps it.</param>
+    public static ConsentText? Get(string consentKind, int textVersion, ConsentTextVariant variant, bool storedDataExists = false) =>
+        History.Where(entry => entry.Kind == consentKind && entry.Version == textVersion).MaxBy(entry => entry.Revision)
+            ?.Text(variant, storedDataExists ? ConsentTextForm.StoredData : ConsentTextForm.Normal);
+
+    private static ConsentText BuildV1(string consentKind, ConsentTextVariant variant, bool storedDataExists)
+    {
         var where = variant switch
         {
             ConsentTextVariant.ConfiguredFolder => ConfiguredWhere,
@@ -112,7 +122,7 @@ public static class ConsentTexts
                 NotGranted("Only counts are stored, without names. No new names are stored.", storedDataExists),
                 "You can switch it off and delete the names in one action.",
                 "Do not use personal names, customer names or health, religious or similar terms in the names of your own agents and skills."),
-            _ => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(consentKind)),
         };
     }
 }

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -88,9 +90,49 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Unhandled exception while processing request");
+            UnhandledExceptionLog.Write(logger, ex);
             await ProblemWriter.WriteAsync(context, StatusCodes.Status500InternalServerError, "Internal Server Error", "An unexpected error occurred.");
         }
+    }
+}
+
+/// <summary>
+/// Logs an unhandled exception as its type plus the top frame (declaring type and method name), never the exception object:
+/// its message and stack trace can hold a file path and so the user name (ADR-0008). No file name, line or request value is used.
+/// </summary>
+internal static class UnhandledExceptionLog
+{
+    private const string Message = "Unhandled exception while processing request";
+
+    public static void Write(ILogger logger, Exception ex)
+    {
+        var state = new List<KeyValuePair<string, object?>>
+        {
+            new("ExceptionType", ex.GetType().Name),
+            new("{OriginalFormat}", Message),
+        };
+        var frame = TopFrame(ex);
+        if (frame is not null)
+        {
+            state.Add(new("TopFrame", frame));
+        }
+
+        logger.Log(LogLevel.Error, default, state, null, static (_, _) => Message);
+    }
+
+    // Only the declaring type and method name: never GetFileName, ToString of the trace or the message.
+    private static string? TopFrame(Exception ex)
+    {
+        foreach (var stackFrame in new StackTrace(ex, fNeedFileInfo: false).GetFrames() ?? [])
+        {
+            var method = stackFrame.GetMethod();
+            if (method?.DeclaringType is { FullName: { } typeName })
+            {
+                return $"{typeName}.{method.Name}";
+            }
+        }
+
+        return null;
     }
 }
 

@@ -8,7 +8,7 @@ namespace SessionInsights.Application.Snapshots;
 
 /// <summary>
 /// What the folders say about the data root and the sources (issue #549). The first two choose a consent text variant; the last two
-/// guard the own-sessions rule of ADR-0017.
+/// guard the own-sessions rule of ADR-0017. The members after the positional ones come from the own-folder check of issue #511.
 /// </summary>
 /// <param name="DataRootConfigured">The data root is configured, not the default user folder.</param>
 /// <param name="DataRootSynchronised">The data root looks synchronised.</param>
@@ -46,7 +46,23 @@ public sealed record FolderFlags(
         var synchronised = IsSynchronised(dataRoot, environment);
         var sourceConfigured = new[] { options.ClaudeRoot, options.CopilotRoot, options.ClaudeConfigDir, options.CopilotHome }
             .Any(value => !string.IsNullOrWhiteSpace(value));
-        return new FolderFlags(configuredRoot, synchronised, sourceConfigured, false);
+
+        // The four resolved folders, configured or inherited or default; a folder that is not own raises the flag (the table of issue #511).
+        var results = new[] { options.ResolveClaudeRoot(), options.ResolveCopilotRoot(), options.ResolveClaudeConfigDir(), options.ResolveCopilotHome() }
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(classify)
+            .ToList();
+        var raised = results.Where(OwnFolderRules.RaisesFlag).Distinct().ToList();
+        return new FolderFlags(
+            configuredRoot,
+            synchronised,
+            sourceConfigured,
+            results.Any(r => r is OwnFolderResult.OtherOwner or OwnFolderResult.OwnerUnknown))
+        {
+            SourceFolderOutsideProfile = results.Contains(OwnFolderResult.OutsideProfile),
+            NeedsOwnSessionsConfirmation = raised.Count > 0,
+            RaisedSourceFlags = raised,
+        };
     }
 
     private static bool IsSynchronised(string dataRoot, Func<string, string?> environment)

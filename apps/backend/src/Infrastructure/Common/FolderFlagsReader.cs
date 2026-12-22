@@ -1,8 +1,8 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security;
 using System.Linq;
+using System.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
@@ -18,7 +18,7 @@ internal interface IFolderFlagsReader
 
 /// <summary>
 /// Reads the flags from the options and a probe. Fail closed: when the probe fails in an expected way (the same exception types as <see cref="OwnFolderProbe"/>), the flag is raised, and the log line holds the
-/// exception type only, never a path, a user name or a message. Any other exception type is a defect and propagates (the host then stops at start, which is closed). Nothing calls it in production yet; the consent layer does (part 2 of #511).
+/// exception type only, never a path, a user name or a message. Any other exception type is a defect and propagates to the caller. Nothing calls it in production yet; the consent layer will (part 2 of #511), and decides what a propagated exception does there.
 /// </summary>
 internal sealed class FolderFlagsReader(IOptions<SessionInsightsOptions> options, Func<string, OwnFolderResult> probe, ILogger<FolderFlagsReader> logger)
     : IFolderFlagsReader

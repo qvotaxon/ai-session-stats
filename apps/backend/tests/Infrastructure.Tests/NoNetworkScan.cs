@@ -20,6 +20,7 @@ internal static class NoNetworkScan
     public const string SnapshotsApplication = "SessionInsights.Application.Snapshots";
     public const string SnapshotsInfrastructure = "SessionInsights.Infrastructure.Snapshots";
     public const string ConsentInfrastructure = "SessionInsights.Infrastructure.Consent";
+    public const string UsageHistoryApplication = "SessionInsights.Application.UsageHistory";
 
     private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -50,7 +51,7 @@ internal static class NoNetworkScan
     /// </summary>
     public static IReadOnlyList<string> ProcessRunnerUsersTouchingSnapshots(IEnumerable<Type> types)
     {
-        string[] namespaces = [SnapshotsApplication, SnapshotsInfrastructure, ConsentInfrastructure];
+        string[] namespaces = [SnapshotsApplication, SnapshotsInfrastructure, ConsentInfrastructure, UsageHistoryApplication];
         return types
             .Where(t => !(t.FullName ?? "").StartsWith("SessionInsights.Infrastructure.DependencyInjection", StringComparison.Ordinal))
             .Select(t => (Type: t, Referenced: ReferencedTypes(t)))

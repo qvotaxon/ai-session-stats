@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Application.UsageHistory;
 using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Snapshots;
 using Shouldly;
@@ -17,7 +18,7 @@ namespace SessionInsights.Infrastructure.Tests.Snapshots;
 public sealed class NoNetworkTests
 {
     private static readonly string[] Namespaces =
-        [NoNetworkScan.SnapshotsApplication, NoNetworkScan.SnapshotsInfrastructure, NoNetworkScan.ConsentInfrastructure];
+        [NoNetworkScan.SnapshotsApplication, NoNetworkScan.SnapshotsInfrastructure, NoNetworkScan.ConsentInfrastructure, NoNetworkScan.UsageHistoryApplication];
 
     private static readonly System.Reflection.Assembly Application = typeof(IConsentGate).Assembly;
     private static readonly System.Reflection.Assembly Infrastructure = typeof(UsageHistoryPass).Assembly;
@@ -28,6 +29,7 @@ public sealed class NoNetworkTests
         var types = NoNetworkScan.TypesIn(Application, Namespaces).Concat(NoNetworkScan.TypesIn(Infrastructure, Namespaces)).ToList();
         types.ShouldContain(typeof(UsageHistoryPass), "the scan must cover the writer itself");
         types.ShouldContain(typeof(UsageHistoryExport), "the scan must cover the export itself");
+        types.ShouldContain(typeof(UsageHistoryRules), "the scan must cover the rules of the usage history answer");
         types.Count.ShouldBeGreaterThan(20);
 
         var hits = types

@@ -66,7 +66,8 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
-            logger.LogWarning(ex, "Could not load the excluded sessions file");
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not load the excluded sessions file ({ExceptionType})", ex.GetType().Name);
         }
     }
 }

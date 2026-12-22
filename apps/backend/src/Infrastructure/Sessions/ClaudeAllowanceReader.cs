@@ -32,7 +32,8 @@ public sealed class ClaudeAllowanceReader(
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not read Claude allowance statusline data");
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not read Claude allowance statusline data ({ExceptionType})", ex.GetType().Name);
             return new ClaudeAllowanceDto("error", null, null, null, "Saved statusline data could not be read.");
         }
 

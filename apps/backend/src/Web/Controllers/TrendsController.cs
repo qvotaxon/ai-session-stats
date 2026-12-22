@@ -19,4 +19,13 @@ public sealed class TrendsController(IMediator mediator) : ControllerBase
         [FromQuery] string? project,
         CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new GetTrendsQuery(from, to, source, project), cancellationToken));
+
+    [HttpGet("names")]
+    public async Task<ActionResult<TrendNamesDto>> GetNames(
+        [FromQuery] string? from,
+        [FromQuery] string? to,
+        [FromQuery] string? source,
+        [FromQuery] string? project,
+        CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new GetTrendNamesQuery(from, to, source, project), cancellationToken));
 }

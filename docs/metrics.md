@@ -642,6 +642,40 @@ Open points for implementation, not blocking this page: the five token fields an
 
 **Card line:** More usage is not better. Calling skills or subagents to raise the count wastes tokens.
 
+### Usage by name, info dialog
+
+**Title:** Usage by name
+
+**Lead:** Which skills, subagents and plugins the stored sessions used, by name, in the selected range.
+
+**Use it to**
+- See which skills, subagents and plugins of the setup are in use.
+- Notice that a name no longer appears after a change to the setup.
+
+**What the terms mean**
+- **Invocation:** one call of a skill or a subagent, a skill from a plugin included.
+- **Sessions:** the sessions that called the name at least once, out of all sessions of that source in the range.
+- **Name not recorded:** calls for which the CLI records no name.
+- **Names kept for:** how many calls have a stored name, when names were not kept for part of the history.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- Names are kept and shown only with your permission to keep them.
+- A plugin's invocations are also counted under skills, so the kinds are never added up.
+- Claude records no plugin name, so plugins are not available for Claude.
+- There is no list of agents: no reader records an agent invocation.
+
+**Reading the figures**
+- A renamed skill, subagent or plugin shows as a new name.
+- Claude and Copilot record different events, so their lists are not comparable.
+
+**How it is calculated**
+- The invocations of a name are summed over the stored rows in the range, per source and kind.
+- Names are listed most used first, then from A to Z.
+- Formula: `sessions of a name = different sessions with a row for that name`
+
+**Card line:** The list describes the setup. A name high or low in it is not better or worse, and no target applies.
+
 ### Harness in effect, info dialog
 
 **Title:** Harness in effect

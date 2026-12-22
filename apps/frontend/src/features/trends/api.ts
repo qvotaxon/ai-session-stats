@@ -74,7 +74,38 @@ export const trendsApi = {
     const { data } = await apiClient.get<unknown>("/trends", { params, signal });
     return trendsSchema.parse(data);
   },
+  async names(params: TrendsParams, signal?: AbortSignal): Promise<NamesData> {
+    const { data } = await apiClient.get<unknown>("/trends/names", { params, signal });
+    return namesSchema.parse(data);
+  },
 };
+
+/** `GET /api/v1/trends/names`. `names: null` means the source does not record the kind; `[]` means none in the range. */
+export const namesSchema = z.object({
+  usageHistory: consentState,
+  agentNames: consentState,
+  clearPending: z.boolean(),
+  storeUnreadable: z.boolean(),
+  sources: z.array(
+    z.object({
+      source,
+      sessions: z.number(),
+      kinds: z.array(
+        z.object({
+          kind: z.enum(["skill", "subagent", "plugin"]),
+          invocations: figure,
+          names: z
+            .array(z.object({ name: z.string().nullable(), invocations: z.number(), sessions: z.number() }))
+            .nullable(),
+        }),
+      ),
+    }),
+  ),
+});
+
+export type NamesData = z.infer<typeof namesSchema>;
+export type NameSource = NamesData["sources"][number];
+export type NameKind = NameSource["kinds"][number];
 
 /** Holds every trends query. Clear, withdraw and each consent change call `resetQueries` on it, never `removeQueries`. */
 export const trendsKey = ["trends"] as const;
@@ -90,6 +121,15 @@ export const useTrends = (params: TrendsParams, refetchInterval: (data?: TrendsD
     gcTime: 0,
     staleTime: 0,
     refetchInterval: (query) => refetchInterval(query.state.data),
+  });
+
+/** Stored names, under the same rules as the figures: asked again every time, kept nowhere. */
+export const useTrendNames = (params: TrendsParams) =>
+  useQuery({
+    queryKey: [...trendsKey, "names", params],
+    queryFn: ({ signal }) => trendsApi.names(params, signal),
+    gcTime: 0,
+    staleTime: 0,
   });
 
 type KeptLists = Pick<TrendsData, "projects" | "sessionsWithoutProjectName">;

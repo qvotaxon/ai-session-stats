@@ -5,11 +5,11 @@ import { EmptyLine } from "@/features/working-style/components/EmptyLine";
 import { cn } from "@/lib/utils";
 import type { SourceId, TrendSource } from "../api";
 import { buildCard, hasStoredWeek, SOURCE_NAMES } from "../figures";
-import { TREND_CARD_INFO, type TrendCardId } from "../trendInfo";
+import { TREND_CARD_INFO, type ChartCardId } from "../trendInfo";
 import { FiguresTable } from "./FiguresTable";
 import { WeekChart } from "./WeekChart";
 
-const ICONS: Record<TrendCardId, LucideIcon> = {
+const ICONS: Record<ChartCardId, LucideIcon> = {
   tokens: Layers,
   models: Cpu,
   sessions: CalendarDays,
@@ -24,7 +24,7 @@ const SourceBlock = ({
   source,
   withYear,
 }: {
-  id: TrendCardId;
+  id: ChartCardId;
   sourceId: SourceId;
   source: TrendSource | undefined;
   withYear: boolean;
@@ -61,7 +61,7 @@ export const TrendCard = ({
   withYear,
   className,
 }: {
-  id: TrendCardId;
+  id: ChartCardId;
   shown: readonly SourceId[];
   sources: readonly TrendSource[];
   withYear: boolean;

@@ -3,7 +3,9 @@ import type { MetricInfo } from "@/components/ui/metric-info";
 // The text of the info dialog and the card line of each trend card. docs/metrics.md holds the same text;
 // trendInfo.test.ts keeps them equal.
 
-export type TrendCardId = "tokens" | "models" | "sessions" | "tools" | "skills" | "harness";
+/** The cards with a weekly chart. The names card has none. */
+export type ChartCardId = "tokens" | "models" | "sessions" | "tools" | "skills" | "harness";
+export type TrendCardId = ChartCardId | "names";
 
 export type TrendCardInfo = MetricInfo & { cardLine: string };
 
@@ -152,6 +154,44 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
     ],
     formula: "share of sessions = sessions with a call ÷ sessions of the week",
     cardLine: "More usage is not better. Calling skills or subagents to raise the count wastes tokens.",
+  },
+  names: {
+    title: "Usage by name",
+    lead: "Which skills, subagents and plugins the stored sessions used, by name, in the selected range.",
+    source: "usage-history",
+    useItTo: [
+      "See which skills, subagents and plugins of the setup are in use.",
+      "Notice that a name no longer appears after a change to the setup.",
+    ],
+    terms: [
+      { term: "Invocation", meaning: "one call of a skill or a subagent, a skill from a plugin included." },
+      {
+        term: "Sessions",
+        meaning: "the sessions that called the name at least once, out of all sessions of that source in the range.",
+      },
+      { term: "Name not recorded", meaning: "calls for which the CLI records no name." },
+      {
+        term: "Names kept for",
+        meaning: "how many calls have a stored name, when names were not kept for part of the history.",
+      },
+    ],
+    aboutTheData: [
+      "Claude and Copilot are shown side by side and never added up.",
+      "Names are kept and shown only with your permission to keep them.",
+      "A plugin's invocations are also counted under skills, so the kinds are never added up.",
+      "Claude records no plugin name, so plugins are not available for Claude.",
+      "There is no list of agents: no reader records an agent invocation.",
+    ],
+    readingTheFigures: [
+      "A renamed skill, subagent or plugin shows as a new name.",
+      "Claude and Copilot record different events, so their lists are not comparable.",
+    ],
+    howItIsCalculated: [
+      "The invocations of a name are summed over the stored rows in the range, per source and kind.",
+      "Names are listed most used first, then from A to Z.",
+    ],
+    formula: "sessions of a name = different sessions with a row for that name",
+    cardLine: "The list describes the setup. A name high or low in it is not better or worse, and no target applies.",
   },
   harness: {
     title: "Harness in effect",

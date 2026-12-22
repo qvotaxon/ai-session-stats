@@ -2,8 +2,8 @@ import { failureRateText, hasEnoughSample } from "@/features/overview/metricThre
 import { formatNumber } from "@/features/working-style/format";
 import { weekMonday } from "@/features/working-style/weeks";
 import { formatPercent } from "@/lib/format";
-import type { SourceId, TrendSource, TrendsData, TrendWeek } from "./api";
-import type { TrendCardId } from "./trendInfo";
+import type { NameKind, NamesData, SourceId, TrendSource, TrendsData, TrendWeek } from "./api";
+import type { ChartCardId } from "./trendInfo";
 
 /** What the trend cards show, worked out from one answer of the API. No figure is compared, ranked or coloured. */
 
@@ -11,6 +11,8 @@ export const SOURCE_NAMES: Record<SourceId, string> = { claude: "Claude", copilo
 export const SOURCES: readonly SourceId[] = ["claude", "copilot"];
 
 const NOT_AVAILABLE = "not available";
+/** In a table only, where the column does not apply to the row (docs/design-system/writing.md). */
+const NO_SUCH_FIGURE = "—";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 export type PageState =
@@ -76,7 +78,7 @@ const number = (value: number | null): string => (value === null ? NOT_AVAILABLE
 const share = (part: number | null, whole: number | null): string =>
   part === null || whole === null || whole === 0 ? NOT_AVAILABLE : formatPercent(part / whole);
 
-const ofSessions = (part: number | null, sessions: number | null): string =>
+export const ofSessions = (part: number | null, sessions: number | null): string =>
   part === null || sessions === null ? NOT_AVAILABLE : `${part} of ${sessions} sessions`;
 
 // Models ----------------------------------------------------------------------------------------------------------------
@@ -242,12 +244,12 @@ const modelSpec = (weeks: readonly TrendWeek[]): CardSpec => {
       if (!hasOther) return rows;
       // The line of the tokens chart, so that its tooltip values are in the table too.
       const tokens = otherTokens(week);
-      return [...rows, [OTHER_MODELS, number(tokens), share(tokens, total), "not added up", "not added up"]];
+      return [...rows, [OTHER_MODELS, number(tokens), share(tokens, total), NO_SUCH_FIGURE, NO_SUCH_FIGURE]];
     },
   };
 };
 
-const SPECS: Record<TrendCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
+const SPECS: Record<ChartCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
   tokens: () => ({
     charts: [
       {
@@ -334,7 +336,7 @@ export const hasStoredWeek = (source: TrendSource | undefined): source is TrendS
  * The charts and table of one card for one source. Charts hold complete weeks only; a week without rows is a gap. The
  * table holds every week, the one in progress included.
  */
-export const buildCard = (id: TrendCardId, source: TrendSource, withYear: boolean): CardModel => {
+export const buildCard = (id: ChartCardId, source: TrendSource, withYear: boolean): CardModel => {
   const spec = SPECS[id](source.weeks);
   const complete = source.weeks.filter((week) => week.complete);
 
@@ -373,4 +375,27 @@ export const buildCard = (id: TrendCardId, source: TrendSource, withYear: boolea
   });
 
   return { charts, table: { columns: spec.columns, rows } };
+};
+
+// Names -----------------------------------------------------------------------------------------------------------------
+
+/** The consent states in which a permission still shows what it covers. */
+const SHOWN_STATES: readonly NamesData["usageHistory"][] = ["given", "new-text-pending", "new-text-declined"];
+
+/** `unavailable` when the history is not visible, `off` when names may not be shown, else `names`. */
+export const namesState = (data: NamesData): "unavailable" | "off" | "names" => {
+  if (!SHOWN_STATES.includes(data.usageHistory) || data.clearPending || data.storeUnreadable) return "unavailable";
+  return SHOWN_STATES.includes(data.agentNames) ? "names" : "off";
+};
+
+/**
+ * "Names kept for x of y skill invocations.", when the names add up to less than the counter of the kind. Plugins have
+ * no counter, so they have no such line.
+ */
+export const coverageLine = ({ kind, invocations, names }: NameKind): string | null => {
+  if (names === null || invocations === null) return null;
+  const kept = names.reduce((sum, name) => sum + name.invocations, 0);
+  if (kept >= invocations) return null;
+  const noun = invocations === 1 ? "invocation" : "invocations";
+  return `Names kept for ${formatNumber(kept)} of ${formatNumber(invocations)} ${kind} ${noun}.`;
 };

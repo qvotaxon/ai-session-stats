@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Serilog;
+using Serilog.Extensions.Logging;
 using SessionInsights.Web.Middleware;
 using Shouldly;
 using Xunit;
@@ -33,6 +36,7 @@ public sealed class UnhandledExceptionLoggingTests
         entry.Exception.ShouldBeNull(); // an exception object would put the message and the stack trace, with file paths, in the log
         entry.Properties["ExceptionType"].ShouldBe(nameof(InvalidOperationException));
         entry.Properties["TopFrame"].ShouldBe(KnownFrame);
+        entry.Message.ShouldBe($"Unhandled exception while processing request ({nameof(InvalidOperationException)} at {KnownFrame})");
         context.Response.StatusCode.ShouldBe(StatusCodes.Status500InternalServerError);
         AssertNoPathOrSentinel(logger);
     }
@@ -48,6 +52,7 @@ public sealed class UnhandledExceptionLoggingTests
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Exception.ShouldBeNull();
         entry.Properties["TopFrame"].ShouldBeOfType<string>().ShouldStartWith(typeof(ExceptionHandlingMiddleware).FullName!);
+        entry.Message.ShouldStartWith($"Unhandled exception while processing request ({nameof(InvalidOperationException)} at {typeof(ExceptionHandlingMiddleware).FullName}+");
         AssertNoPathOrSentinel(logger);
     }
 
@@ -63,7 +68,33 @@ public sealed class UnhandledExceptionLoggingTests
         entry.Exception.ShouldBeNull();
         entry.Properties["ExceptionType"].ShouldBe(nameof(InvalidOperationException));
         entry.Properties.ShouldNotContainKey("TopFrame");
+        entry.Message.ShouldBe($"Unhandled exception while processing request ({nameof(InvalidOperationException)})");
         AssertNoPathOrSentinel(logger);
+    }
+
+    [Fact]
+    public async Task Rendered_by_the_apps_message_only_sink_the_type_and_top_frame_are_visible()
+    {
+        // The app's File sink (and its Console sink) use the default output template, which prints the rendered message and no properties.
+        var path = Path.Combine(Path.GetTempPath(), $"si-unhandled-{Guid.NewGuid():N}.log");
+        try
+        {
+            var serilog = new LoggerConfiguration().WriteTo.File(path).CreateLogger();
+            using (var factory = new SerilogLoggerFactory(serilog, dispose: true))
+            {
+                var middleware = new ExceptionHandlingMiddleware(_ => Thrower.ThrowWithPath(), factory.CreateLogger<ExceptionHandlingMiddleware>());
+                await middleware.InvokeAsync(new DefaultHttpContext());
+            }
+
+            var line = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
+            line.ShouldContain($"[ERR] Unhandled exception while processing request ({nameof(InvalidOperationException)} at {KnownFrame})");
+        line.ShouldNotContain(Sentinel);
+        line.ShouldNotContain(@":\");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]

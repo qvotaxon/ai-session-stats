@@ -102,22 +102,31 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
 /// </summary>
 internal static class UnhandledExceptionLog
 {
-    private const string Message = "Unhandled exception while processing request";
+    // The type and frame are in the message template itself: the app's sinks print only the rendered message, not the properties.
+    private const string TypeOnlyTemplate = "Unhandled exception while processing request ({ExceptionType})";
+    private const string TypeAndFrameTemplate = "Unhandled exception while processing request ({ExceptionType} at {TopFrame})";
 
     public static void Write(ILogger logger, Exception ex)
     {
-        var state = new List<KeyValuePair<string, object?>>
-        {
-            new("ExceptionType", ex.GetType().Name),
-            new("{OriginalFormat}", Message),
-        };
+        var type = ex.GetType().Name;
         var frame = TopFrame(ex);
-        if (frame is not null)
+        var state = new List<KeyValuePair<string, object?>> { new("ExceptionType", type) };
+        string template;
+        string text;
+        if (frame is null)
         {
+            template = TypeOnlyTemplate;
+            text = $"Unhandled exception while processing request ({type})";
+        }
+        else
+        {
+            template = TypeAndFrameTemplate;
+            text = $"Unhandled exception while processing request ({type} at {frame})";
             state.Add(new("TopFrame", frame));
         }
 
-        logger.Log(LogLevel.Error, default, state, null, static (_, _) => Message);
+        state.Add(new("{OriginalFormat}", template));
+        logger.Log(LogLevel.Error, default, state, null, (_, _) => text);
     }
 
     // Only the declaring type and method name: never GetFileName, ToString of the trace or the message.

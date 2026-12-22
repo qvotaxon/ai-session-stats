@@ -361,13 +361,24 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
         context.Request.Method = "GET\r\nForged: entry";
         context.Request.Path = "/api/\r\nForged: entry";
         var middleware = new ExceptionHandlingMiddleware(
-            _ => throw new InvalidOperationException("test failure"),
+            ThrowTestFailure,
             logger);
 
         await middleware.InvokeAsync(context);
 
-        logger.Messages.ShouldBe(["Unhandled exception while processing request"]);
+        // The message names only the exception type and the top frame; no request value is in it.
+        var message = logger.Messages.ShouldHaveSingleItem();
+        message.ShouldBe(
+            $"Unhandled exception while processing request ({nameof(InvalidOperationException)} at {typeof(SecurityMiddlewareTests).FullName}.{nameof(ThrowTestFailure)})");
+        message.ShouldNotContain("GET");
+        message.ShouldNotContain("/api/");
+        message.ShouldNotContain("Forged");
+        message.ShouldNotContain("\r");
+        message.ShouldNotContain("\n");
     }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task ThrowTestFailure(HttpContext context) => throw new InvalidOperationException("test failure");
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {

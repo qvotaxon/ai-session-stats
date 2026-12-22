@@ -23,25 +23,30 @@ public sealed record FolderFlags(
     private static readonly string[] SyncVariables = ["OneDrive", "OneDriveCommercial", "OneDriveConsumer"];
     private static readonly string[] SyncSegments = ["Dropbox", "Google Drive", "iCloudDrive", "Box"];
 
+    /// <summary>The source folders that are outside the profile but owned by the user (Q-12): informational, raises no flag.</summary>
+    public bool SourceFolderOutsideProfile { get; init; }
+
+    /// <summary>A resolved source folder is not known to be the user's own, so the flag of issue #549 is raised.</summary>
+    public bool NeedsOwnSessionsConfirmation { get; init; }
+
+    /// <summary>The kinds that raised the flag (no path, no name), without repeats; empty when none did.</summary>
+    public IReadOnlyList<OwnFolderResult> RaisedSourceFlags { get; init; } = [];
+
     /// <summary>
-    /// Reads the flags from the options and from two lookups, which are the environment and the owner of a folder; they are
-    /// parameters so that the rules run without a real environment. <paramref name="ownerOf"/> returns null when the owner is not known.
+    /// Reads the flags from the options and from two lookups, which are the environment and the own-folder check of a resolved folder;
+    /// they are parameters so that the rules run without a real environment or disk.
     /// </summary>
     public static FolderFlags Evaluate(
         SessionInsightsOptions options,
         Func<string, string?> environment,
-        Func<string, string?> ownerOf,
-        string? currentUser)
+        Func<string, OwnFolderResult> classify)
     {
         var dataRoot = options.ResolveDataRoot();
         var configuredRoot = !string.IsNullOrWhiteSpace(options.DataRoot);
         var synchronised = IsSynchronised(dataRoot, environment);
         var sourceConfigured = new[] { options.ClaudeRoot, options.CopilotRoot, options.ClaudeConfigDir, options.CopilotHome }
             .Any(value => !string.IsNullOrWhiteSpace(value));
-        var differs = currentUser is not null && new[] { options.ResolveClaudeRoot(), options.ResolveCopilotRoot() }
-            .Select(ownerOf)
-            .Any(owner => owner is not null && !string.Equals(owner, currentUser, StringComparison.OrdinalIgnoreCase));
-        return new FolderFlags(configuredRoot, synchronised, sourceConfigured, differs);
+        return new FolderFlags(configuredRoot, synchronised, sourceConfigured, false);
     }
 
     private static bool IsSynchronised(string dataRoot, Func<string, string?> environment)

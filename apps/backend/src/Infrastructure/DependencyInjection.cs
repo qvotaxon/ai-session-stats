@@ -49,7 +49,9 @@ public static class DependencyInjection
         services.AddSingleton<IEvolveSessionCleanup, CopilotEvolveSessionCleanup>();
         services.AddSingleton<ISkillAnalyzer, SkillAnalyzer>();
         services.AddSingleton<IExcludedSessions, ExcludedSessionsStore>();
-        services.AddSingleton<ISessionIndex, SessionIndex>();
+        services.AddSingleton<SessionIndex>();
+        services.AddSingleton<ISessionIndex>(sp => sp.GetRequiredService<SessionIndex>());
+        services.AddSingleton<IExcludedSessionList>(sp => sp.GetRequiredService<SessionIndex>());
         services.AddSingleton<IHarnessInventory, HarnessInventory>();
         services.AddSingleton<HarnessUpdates>();
         services.AddSingleton<IHarnessUpdates>(sp => sp.GetRequiredService<HarnessUpdates>());

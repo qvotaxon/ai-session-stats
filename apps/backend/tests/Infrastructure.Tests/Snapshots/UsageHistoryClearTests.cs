@@ -428,7 +428,7 @@ public sealed class UsageHistoryClearTests
             startup.MarkFinished();
             var reader = new CopilotSessionReader(Fx.Fs, Options(), NullLogger<CopilotSessionReader>.Instance, new SwitchableZone(), new ContributionIdBuilder());
             Pass = new UsageHistoryPass(
-                startup, Fx.Gate, new RecordingStore(Fx.Snapshots), Fx.Store, index, [reader], Fx.Fs, new HeldSessionTracker(), Clock, new ListLogger<UsageHistoryPass>());
+                startup, Fx.Gate, new RecordingStore(Fx.Snapshots), Fx.Store, index, new FakeExcludedList(), [reader], Fx.Fs, new HeldSessionTracker(), Clock, new ListLogger<UsageHistoryPass>());
         }
 
         public ConsentFixture Fx { get; } = new();

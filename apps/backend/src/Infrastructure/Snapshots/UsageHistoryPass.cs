@@ -29,6 +29,7 @@ internal sealed class UsageHistoryPass(
     ISnapshotStore store,
     ConsentStore consent,
     ISessionIndex index,
+    IExcludedSessionList excludedList,
     IEnumerable<ISessionSourceReader> readers,
     IFileSystem fs,
     HeldSessionTracker tracker,
@@ -80,6 +81,20 @@ internal sealed class UsageHistoryPass(
 
         var listed = await index.GetAllAsync(cancellationToken).ConfigureAwait(false);
         var wanted = listed.Select(s => KeyText(s.Source.ToString(), s.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // The excluded list is a second call, so the index may have refreshed since the first: what it names is never written, whatever the
+        // session list said. The store takes the excluded sessions out in one write, held or not; it writes nothing when none is stored.
+        var excluded = await excludedList.GetExcludedAsync(cancellationToken).ConfigureAwait(false);
+        wanted.ExceptWith(excluded.Select(e => KeyText(e.Source, e.SessionId)));
+        if (excluded.Count > 0)
+        {
+            var removed = await store.RemoveSessionsAsync(excluded, cancellationToken).ConfigureAwait(false);
+            if (removed != SnapshotStoreResult.Written)
+            {
+                logger.LogInformation("Usage history pass: removing {Excluded} excluded sessions was refused ({Outcome})", excluded.Count, removed);
+            }
+        }
+
         var options = new ParseOptions { Contributions = true, Names = namesGivenAt is not null, NotBefore = watermark.At };
         var now = clock.GetUtcNow();
 

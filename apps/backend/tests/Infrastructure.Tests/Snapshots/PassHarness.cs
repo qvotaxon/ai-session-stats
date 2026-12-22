@@ -84,6 +84,14 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
     public Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken) => inner.RunExclusiveAsync(body, cancellationToken);
 }
 
+/// <summary>The sessions the index says are excluded; empty unless a test adds one.</summary>
+internal sealed class FakeExcludedList : IExcludedSessionList
+{
+    public List<SessionKeyRef> Keys { get; } = [];
+
+    public ValueTask<IReadOnlyList<SessionKeyRef>> GetExcludedAsync(CancellationToken cancellationToken) => new([.. Keys]);
+}
+
 /// <summary>A reader whose groups and parse results the test sets; it counts what the writer does with it.</summary>
 internal sealed class FakeReader(SessionSource source) : ISessionSourceReader
 {
@@ -125,7 +133,7 @@ internal sealed class PassHarness
         Claude.Parse = DefaultParseResult;
         Store = new RecordingStore(Fx.Snapshots);
         Pass = new UsageHistoryPass(
-            Startup, Fx.Gate, Store, Fx.Store, Index, [Claude, Copilot], Fx.Fs, Tracker, Clock, Logger);
+            Startup, Fx.Gate, Store, Fx.Store, Index, Excluded, [Claude, Copilot], Fx.Fs, Tracker, Clock, Logger);
         if (startupFinished)
         {
             Startup.MarkFinished();
@@ -139,6 +147,8 @@ internal sealed class PassHarness
     public SettableClock Clock { get; } = new(Start);
 
     public ISessionIndex Index { get; } = Substitute.For<ISessionIndex>();
+
+    public FakeExcludedList Excluded { get; } = new();
 
     public FakeReader Claude { get; } = new(SessionSource.Claude);
 

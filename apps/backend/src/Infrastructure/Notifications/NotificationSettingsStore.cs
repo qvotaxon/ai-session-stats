@@ -68,7 +68,8 @@ internal sealed class NotificationSettingsStore : INotificationSettings, INotifi
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not load the notifications settings file; notifications stay off");
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not load the notifications settings file; notifications stay off ({ExceptionType})", ex.GetType().Name);
         }
     }
 }

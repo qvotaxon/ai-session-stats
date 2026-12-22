@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Consent;
+using SessionInsights.Infrastructure.Tests.Snapshots;
+using Shouldly;
+using Xunit;
+using static SessionInsights.Infrastructure.Tests.Consent.ConsentFixture;
+
+namespace SessionInsights.Infrastructure.Tests.Consent;
+
+/// <summary>
+/// The user's export of the usage history (issue #553, ADR-0021 decision 8) over the real consent layer and store on a mock file system.
+/// Every export is composed on the store instance that <see cref="ConsentFixture.Service"/> and <see cref="ConsentFixture.NewClear"/> use,
+/// never on <c>Fx.Rows.Store</c>, because the in-process gate is one per store instance.
+/// </summary>
+public sealed class UsageHistoryExportTests
+{
+    private static readonly CancellationToken Ct = CancellationToken.None;
+    private static readonly ContributionIdBuilder Ids = new();
+
+    private static UsageHistoryExport NewExport(ConsentFixture f) =>
+        new(f.Snapshots, new UsageHistoryClearFlowTests.FixedClock(StoreFixture.Built));
+
+    private static Task<ContributionRecord[]> SeededAsync(ConsentFixture f) => SeedAsync(f, withNames: true);
+
+    private static ContributionRecord CopilotSlice(ConsentFixture f, DateOnly day, string? model, string session = "c1")
+    {
+        var fileKey = Ids.FileKey("events.jsonl");
+        return new ContributionRecord
+        {
+            ContributionId = Ids.ForSlice("copilot", session, fileKey, day, model),
+            Source = "copilot",
+            SessionId = session,
+            Day = day,
+            Model = model,
+            OutputTokens = 7,
+            ProjectHash = f.Rows.Hasher.Hash("C:/Projects/App"),
+            SaltId = f.Rows.Hasher.SaltId,
+            ReadKind = ReadKind.Complete,
+            SchemaVersion = 1,
+            FileKey = fileKey,
+        };
+    }
+
+    /// <summary>
+    /// A main slice, a modelless slice, a subagent-file slice and a session total for Claude and Copilot, in two months, with name rows for
+    /// two of the slices when asked. Written through the store that the consent service uses.
+    /// </summary>
+    private static async Task<ContributionRecord[]> SeedAsync(ConsentFixture f, bool withNames)
+    {
+        await f.Rows.RefreshHasherAsync();
+        var main = f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 1));
+        ContributionRecord[] rows =
+        [
+            main,
+            f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 1), model: null, tokens: 3),
+            f.Rows.Slice("agent-a1.jsonl", StoreFixture.Day(12, 2), tokens: 5),
+            f.Rows.Slice("main.jsonl", StoreFixture.Day(11, 30), tokens: 11, session: "s2"),
+            CopilotSlice(f, StoreFixture.Day(12, 3), "gpt-x"),
+            CopilotSlice(f, StoreFixture.Day(12, 3), null),
+            f.Rows.Total(SessionTotalKinds.PremiumRequests, StoreFixture.Day(12, 3), requests: 4),
+        ];
+        NameRecord[] names = withNames
+            ? [new NameRecord(main.ContributionId, NameKinds.Skill, "review", 2), new NameRecord(rows[4].ContributionId, NameKinds.Plugin, "helper", 1)]
+            : [];
+        var result = await Task.Run(() => f.Snapshots.UpsertAsync(rows, names, StoreFixture.SessionsOf(rows), StoreFixture.Built, Ct));
+        result.Result.ShouldBe(SnapshotStoreResult.Written, "the rows are stored before the export is made");
+        return rows;
+    }
+
+    private static List<JsonNode> LinesOf(ConsentFixture f, string folder) =>
+        f.Fs.Directory.Exists(folder)
+            ? [.. f.Fs.Directory.GetFiles(folder, "*.jsonl").SelectMany(file => f.Fs.File.ReadAllLines(file)).Select(line => JsonNode.Parse(line)!)]
+            : [];
+
+    private static List<JsonNode> Items(JsonObject export, string field) => [.. export[field]!.AsArray().Select(n => n!)];
+
+    private static void ShouldHoldSameObjects(List<JsonNode> actual, List<JsonNode> expected, string what)
+    {
+        actual.Count.ShouldBe(expected.Count, what + ": same number of objects");
+        foreach (var item in expected)
+        {
+            actual.Any(a => JsonNode.DeepEquals(a, item)).ShouldBeTrue(what + ": " + item.ToJsonString() + " is missing");
+        }
+    }
+
+    [Fact]
+    public async Task Export_HoldsWhatIsOnDisk()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        var onDiskRows = LinesOf(f, f.Folder);
+        var onDiskNames = LinesOf(f, f.Rows.NamesFolder);
+        f.Fs.Directory.GetFiles(f.Folder, "*.jsonl").Length.ShouldBe(2, "two month files");
+        onDiskRows.Count.ShouldBe(7);
+        onDiskNames.Count.ShouldBe(2);
+
+        var export = await NewExport(f).BuildAsync(Ct);
+
+        ShouldHoldSameObjects(Items(export, "rows"), onDiskRows, "rows");
+        ShouldHoldSameObjects(Items(export, "nameRows"), onDiskNames, "name rows");
+        Items(export, "rows").Select(r => ((string)r["day"]!, (string)r["contributionId"]!))
+            .ShouldBe(Items(export, "rows").Select(r => ((string)r["day"]!, (string)r["contributionId"]!)).OrderBy(k => k.Item1, StringComparer.Ordinal).ThenBy(k => k.Item2, StringComparer.Ordinal), "rows are ordered by day, then contribution id");
+        Items(export, "nameRows").Select(r => ((string)r["contributionId"]!, (string)r["kind"]!, (string)r["name"]!))
+            .ShouldBe(Items(export, "nameRows").Select(r => ((string)r["contributionId"]!, (string)r["kind"]!, (string)r["name"]!)).OrderBy(k => k.Item1, StringComparer.Ordinal).ThenBy(k => k.Item2, StringComparer.Ordinal).ThenBy(k => k.Item3, StringComparer.Ordinal), "name rows are ordered");
+        Items(export, "rows").Any(r => r["model"] is null).ShouldBeTrue("a modelless slice is exported");
+        Items(export, "rows").Any(r => (string?)r["sessionTotalKind"] == SessionTotalKinds.PremiumRequests).ShouldBeTrue("a session total is exported");
+
+        // The control: a fixture with nothing stored exports empty arrays.
+        var empty = await NewExport(new ConsentFixture()).BuildAsync(Ct);
+        Items(empty, "rows").ShouldBeEmpty();
+        Items(empty, "nameRows").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Export_ConsentsMissingRowsHeld_IncludesRows()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await SeededAsync(f);
+        f.Fs.File.Delete(f.ConsentsPath);
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.RecordMissing);
+        var onDisk = LinesOf(f, f.Folder);
+        onDisk.Count.ShouldBe(7);
+
+        var export = await NewExport(f).BuildAsync(Ct);
+
+        ShouldHoldSameObjects(Items(export, "rows"), onDisk, "rows");
+        export["consents"].ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("record-deleted")]
+    [InlineData("record-unreadable")]
+    [InlineData("names-given")]
+    public async Task Export_NamesHeldWithoutCurrentConsent_Included(string state)
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        switch (state)
+        {
+            case "record-deleted":
+                f.Fs.File.Delete(f.ConsentsPath);
+                break;
+            case "record-unreadable":
+                f.Fs.File.WriteAllText(f.ConsentsPath, "not json");
+                break;
+            default:
+                break;
+        }
+
+        var names = LinesOf(f, f.Rows.NamesFolder);
+        names.Count.ShouldBe(2, "the name files exist");
+        f.Gate.IsGiven(ConsentKinds.AgentNames).ShouldBe(state == "names-given", "names consent: given only in the control row");
+
+        var export = await NewExport(f).BuildAsync(Ct);
+
+        ShouldHoldSameObjects(Items(export, "nameRows"), names, "name rows");
+    }
+
+    [Fact]
+    public async Task Export_JournalPresent_HoldsOverlaidRows()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await f.Rows.RefreshHasherAsync();
+        var first = f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 1), tokens: 10);
+        await f.UpsertAsync(first);
+        var changed = f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 1), tokens: 99);
+        changed.ContributionId.ShouldBe(first.ContributionId);
+        var monthPath = f.Rows.MonthPath("2026-12");
+        f.Rows.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination == monthPath)
+            {
+                throw new IOException("Killed before the month file moved.");
+            }
+        };
+        await Should.ThrowAsync<IOException>(() => f.UpsertAsync(changed));
+        f.Rows.Hooked.BeforeMove = null;
+        f.Fs.File.Exists(f.Rows.JournalPath).ShouldBeTrue("the write stopped after the journal");
+        f.Rows.Stored("2026-12").Single().InputTokens.ShouldBe(10, "the month file still holds the old value");
+
+        var export = await NewExport(f).BuildAsync(Ct);
+
+        var row = Items(export, "rows").ShouldHaveSingleItem();
+        ((long)row["inputTokens"]!).ShouldBe(99, "the journal's after-image is laid over the month file");
+    }
+
+    [Theory]
+    [InlineData("salt-missing", SnapshotStoreResult.SaltMissing)]
+    [InlineData("salt-unreadable", SnapshotStoreResult.SaltUnreadable)]
+    [InlineData("new-text-pending", SnapshotStoreResult.NoConsent)]
+    [InlineData("new-text-declined", SnapshotStoreResult.NoConsent)]
+    public async Task Export_InPausedState_Works(string state, SnapshotStoreResult pause)
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await SeededAsync(f);
+        await f.Rows.RefreshHasherAsync();
+        var another = f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 9), session: "s9");
+        var stored = LinesOf(f, f.Folder);
+        stored.Count.ShouldBe(7);
+        switch (state)
+        {
+            case "salt-missing":
+                f.Fs.File.Delete(f.Rows.SaltPath);
+                break;
+            case "salt-unreadable":
+                f.Fs.File.WriteAllText(f.Rows.SaltPath, "{");
+                break;
+            case "new-text-pending":
+                f.Versions[ConsentKinds.UsageHistory] = 2;
+                break;
+            case "new-text-declined":
+                f.Versions[ConsentKinds.UsageHistory] = 2;
+                (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDone();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(state), state, null);
+        }
+
+        (await f.UpsertAsync(another)).ShouldBe(pause, "an upsert in this state is refused");
+
+        var export = await NewExport(f).BuildAsync(Ct);
+
+        ShouldHoldSameObjects(Items(export, "rows"), stored, "rows");
+    }
+}

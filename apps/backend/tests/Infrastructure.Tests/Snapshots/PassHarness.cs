@@ -84,6 +84,8 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
     public Task DeleteHistoryAsync(CancellationToken cancellationToken) => inner.DeleteHistoryAsync(cancellationToken);
 
     public Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken) => inner.RunExclusiveAsync(body, cancellationToken);
+
+    public Task<T> ReadForExportAsync<T>(Func<SnapshotExportRead, T> alongside, CancellationToken cancellationToken) => inner.ReadForExportAsync(alongside, cancellationToken);
 }
 
 /// <summary>The sessions the index says are excluded; empty unless a test adds one.</summary>

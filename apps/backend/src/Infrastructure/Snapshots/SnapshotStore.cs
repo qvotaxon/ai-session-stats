@@ -471,6 +471,26 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
+    public async Task<T> ReadForExportAsync<T>(Func<SnapshotExportRead, T> alongside, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Without a snapshots folder nothing is stored under it: no lock file is opened and nothing is created.
+            if (!fs.Directory.Exists(Folder))
+            {
+                return alongside(new SnapshotExportRead(new SnapshotRead([], [], SnapshotHealth.Ok), [], []));
+            }
+
+            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            return alongside(new SnapshotExportRead(Read(), [], []));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     private HashSet<string> EntryNames() =>
         fs.Directory.Exists(root)
             ? new HashSet<string>(fs.Directory.GetFileSystemEntries(root).Select(e => fs.Path.GetFileName(e)), StringComparer.OrdinalIgnoreCase)

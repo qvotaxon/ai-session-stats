@@ -189,6 +189,13 @@ public sealed class GetTrendsTests
         new GetTrendsQuery(from, to).Validate().ShouldBeNull();
     }
 
+    [Fact]
+    public void Validate_MondayAfterTheSunday_SaysFromMustNotBeAfterTo()
+    {
+        // Both days pass the week rule, so only the order check can reject this range.
+        new GetTrendsQuery("2026-12-07", "2026-12-06").Validate().ShouldBe("from must not be after to.");
+    }
+
     private static void ShouldHaveNoSeries(TrendsDto trends)
     {
         trends.Sources.ShouldBeEmpty();

@@ -91,6 +91,9 @@ public sealed class UsageHistoryEndpointTests(UsageHistoryReadHostFactory factor
     [InlineData("DELETE", "answered")]
     [InlineData("DELETE", "no-token")]
     [InlineData("DELETE", "foreign-origin")]
+    [InlineData("POST", "answered")]
+    [InlineData("POST", "no-token")]
+    [InlineData("POST", "foreign-origin")]
     public async Task UsageHistoryEndpoints_SetNoStore(string method, string case_)
     {
         using var client = case_ == "no-token" ? await factory.CreateReadyClientAsync(Ct) : await UsageHistoryWeb.ClientAsync(factory, Ct);
@@ -99,12 +102,18 @@ public sealed class UsageHistoryEndpointTests(UsageHistoryReadHostFactory factor
             client.DefaultRequestHeaders.Add("Origin", "https://example.invalid");
         }
 
-        var response = method == "DELETE" ? await client.DeleteAsync(Path, Ct) : await client.GetAsync(Path, Ct);
+        var response = method switch
+        {
+            "DELETE" => await client.DeleteAsync(Path, Ct),
+            "POST" => await client.PostAsync(Path + "/project-key", null, Ct),
+            _ => await client.GetAsync(Path, Ct),
+        };
 
         response.StatusCode.ShouldBe(case_ switch
         {
             "no-token" => HttpStatusCode.Unauthorized,
             "foreign-origin" => HttpStatusCode.Forbidden,
+            _ when method == "POST" => HttpStatusCode.Conflict, // a fresh host records nothing, so the new key is refused
             _ => HttpStatusCode.OK,
         });
         UsageHistoryWeb.ShouldNotBeStored(response);
@@ -129,6 +138,30 @@ public sealed class UsageHistoryEndpointTests(UsageHistoryReadHostFactory factor
         client.DefaultRequestHeaders.Add("Origin", "https://example.invalid");
 
         var response = await client.DeleteAsync(Path, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+    }
+
+    // Green on the first run, pinned by M44 and M45 like the pairs above.
+    [Fact]
+    public async Task UsageHistoryProjectKey_WithoutToken_Returns401()
+    {
+        using var client = await factory.CreateReadyClientAsync(Ct);
+
+        var response = await client.PostAsync(Path + "/project-key", null, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+    }
+
+    [Fact]
+    public async Task UsageHistoryProjectKey_ForeignOrigin_Returns403()
+    {
+        using var client = await UsageHistoryWeb.ClientAsync(factory, Ct);
+        client.DefaultRequestHeaders.Add("Origin", "https://example.invalid");
+
+        var response = await client.PostAsync(Path + "/project-key", null, Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");

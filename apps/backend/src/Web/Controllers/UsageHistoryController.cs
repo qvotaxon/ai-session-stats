@@ -27,4 +27,9 @@ public sealed class UsageHistoryController(IMediator mediator) : ControllerBase
         var file = await mediator.Send(new ExportUsageHistoryQuery(), cancellationToken);
         return File(file.Content, "application/json", file.FileName);
     }
+
+    /// <summary>Starts a new project key while none exists: no body, the choice is the screen's (#554, D15).</summary>
+    [HttpPost("project-key")]
+    public async Task<ActionResult<ResultDto>> StartNewProjectKey(CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new StartNewProjectKeyCommand(), cancellationToken));
 }

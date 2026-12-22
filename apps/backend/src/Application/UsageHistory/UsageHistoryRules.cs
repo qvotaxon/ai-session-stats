@@ -142,3 +142,26 @@ public sealed record ClearAnswer(string? Result, string? Code, string? Detail)
         }
     }
 }
+
+/// <summary>What a POST of the new project key answers: a <see cref="Result"/> (200), or a <see cref="Code"/> with its <see cref="Detail"/> (409).</summary>
+public sealed record ProjectKeyAnswer(string? Result, string? Code, string? Detail)
+{
+    /// <summary>
+    /// Maps the store's eight results (D15). <c>NotGiven</c> is also what the store returns while writing is paused, so its code says "not
+    /// recording", which is true in both cases. An unreadable key is a refusal here: the action for it is not this endpoint's.
+    /// </summary>
+    public static ProjectKeyAnswer From(NewProjectKeyResult result) => result switch
+    {
+        NewProjectKeyResult.Created => new ProjectKeyAnswer("created", null, null),
+        NewProjectKeyResult.NotGiven => Refused(UsageHistoryCodes.HistoryNotRecording, "Usage history is not being recorded, so no project key can be started."),
+        NewProjectKeyResult.ClearPending => Refused(UsageHistoryCodes.ClearNotFinished, "The Clear is not finished."),
+        NewProjectKeyResult.SaltPresent => Refused(UsageHistoryCodes.ProjectKeyPresent, "There is already a project key."),
+        NewProjectKeyResult.SaltUnreadable => Refused(UsageHistoryCodes.ProjectKeyUnreadable, "The project key cannot be read, so no new key is started."),
+        NewProjectKeyResult.WatermarkUnreadable => Refused(UsageHistoryCodes.ClearTimeUnreadable, "The time of the last Clear cannot be read, so no new key is started."),
+        NewProjectKeyResult.FolderNotRestricted => Refused(UsageHistoryCodes.FolderNotRestricted, "The usage history folder could not be limited to your user account."),
+        NewProjectKeyResult.Failed => Refused(UsageHistoryCodes.ProjectKeyFailed, "A file could not be written. No project key was started; trying again is safe."),
+        _ => throw new ArgumentOutOfRangeException(nameof(result)),
+    };
+
+    private static ProjectKeyAnswer Refused(string code, string detail) => new(null, code, detail);
+}

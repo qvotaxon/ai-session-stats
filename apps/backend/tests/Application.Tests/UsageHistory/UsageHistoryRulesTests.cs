@@ -397,4 +397,42 @@ public sealed class UsageHistoryRulesTests
 
         answer.ShouldBe(new ClearAnswer(expectedResult, expectedCode, expectedDetail));
     }
+
+    public static TheoryData<NewProjectKeyResult, string?, string?, string?> ProjectKeyAnswerRows => new()
+    {
+        { NewProjectKeyResult.Created, "created", null, null },
+        { NewProjectKeyResult.NotGiven, null, UsageHistoryCodes.HistoryNotRecording, "Usage history is not being recorded, so no project key can be started." },
+        { NewProjectKeyResult.ClearPending, null, UsageHistoryCodes.ClearNotFinished, "The Clear is not finished." },
+        { NewProjectKeyResult.SaltPresent, null, UsageHistoryCodes.ProjectKeyPresent, "There is already a project key." },
+        { NewProjectKeyResult.SaltUnreadable, null, UsageHistoryCodes.ProjectKeyUnreadable, "The project key cannot be read, so no new key is started." },
+        { NewProjectKeyResult.WatermarkUnreadable, null, UsageHistoryCodes.ClearTimeUnreadable, "The time of the last Clear cannot be read, so no new key is started." },
+        { NewProjectKeyResult.FolderNotRestricted, null, UsageHistoryCodes.FolderNotRestricted, "The usage history folder could not be limited to your user account." },
+        { NewProjectKeyResult.Failed, null, UsageHistoryCodes.ProjectKeyFailed, "A file could not be written. No project key was started; trying again is safe." },
+    };
+
+    [Theory]
+    [MemberData(nameof(ProjectKeyAnswerRows))]
+    public void ProjectKeyAnswer_EveryResult_MapsAsTheTable(NewProjectKeyResult result, string? expectedResult, string? expectedCode, string? expectedDetail)
+    {
+        // The table holds every value of the enum: a ninth value must be added to it on purpose.
+        ProjectKeyAnswerRows.Select(row => row.Data.Item1).ShouldBe(Enum.GetValues<NewProjectKeyResult>(), ignoreOrder: true);
+
+        ProjectKeyAnswer.From(result).ShouldBe(new ProjectKeyAnswer(expectedResult, expectedCode, expectedDetail));
+    }
+
+    [Fact]
+    public void ProjectKeyAnswer_EveryEnumValueMapped()
+    {
+        var answers = Enum.GetValues<NewProjectKeyResult>().Select(ProjectKeyAnswer.From).ToList();
+
+        answers.Count.ShouldBe(8);
+        answers.Count(answer => answer.Result is not null).ShouldBe(1, "one success");
+        var codes = answers.Select(answer => answer.Code).OfType<string>().ToList();
+        codes.Count.ShouldBe(7, "seven refusals");
+        codes.Distinct().Count().ShouldBe(7, "no two refusals share a code");
+        var known = typeof(UsageHistoryCodes).GetFields().Where(field => field.IsLiteral).Select(field => (string)field.GetRawConstantValue()!).ToList();
+        codes.ShouldAllBe(code => known.Contains(code));
+        answers.ShouldAllBe(answer => (answer.Code == null) == (answer.Detail == null));
+        answers.Select(answer => answer.Detail).OfType<string>().ShouldAllBe(detail => !detail.Contains('/') && !detail.Contains('\\') && !detail.Contains(".json"));
+    }
 }

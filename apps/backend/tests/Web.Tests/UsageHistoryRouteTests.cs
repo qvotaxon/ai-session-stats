@@ -21,12 +21,13 @@ public sealed class UsageHistoryRouteTests(UsageHistoryReadHostFactory factory) 
 {
     private const string Prefix = "api/v1/usage-history";
 
-    // Step 8 adds POST api/v1/usage-history/project-key; the consent PUT of #555 is its own.
+    // The consent PUT of #555 is its own.
     private static readonly string[] Allowed =
     [
         "DELETE api/v1/usage-history",
         "GET api/v1/usage-history",
         "GET api/v1/usage-history/export",
+        "POST api/v1/usage-history/project-key",
     ];
 
     private List<RouteEndpoint> Endpoints() =>

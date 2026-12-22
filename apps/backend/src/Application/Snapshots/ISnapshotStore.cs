@@ -52,6 +52,12 @@ public enum SnapshotStoreResult
     /// watermark written, everything else deleted), because an erase must not depend on the rule.
     /// </summary>
     ClearedWithoutAccessRule,
+
+    /// <summary>
+    /// <c>snapshots.clear-pending</c> exists: a Clear began and is not finished, so the store is paused until a retried Clear or the next
+    /// start finishes it. Nothing was written or deleted.
+    /// </summary>
+    ClearPending,
 }
 
 public enum ClearedAtState
@@ -67,6 +73,20 @@ public enum ClearedAtState
 
 /// <summary>The Clear time kept in <c>cleared.json</c>; <paramref name="At"/> is set only when <paramref name="State"/> is <see cref="ClearedAtState.Ok"/>.</summary>
 public sealed record ClearedAtRead(ClearedAtState State, DateTimeOffset? At);
+
+public enum ClearMarkerState
+{
+    /// <summary>There is no <c>snapshots.clear-pending</c>.</summary>
+    Missing,
+
+    Ok,
+
+    /// <summary><c>snapshots.clear-pending</c> exists and cannot be read.</summary>
+    Unreadable,
+}
+
+/// <summary>The Clear time kept in <c>snapshots.clear-pending</c>; <paramref name="At"/> is set only when <paramref name="State"/> is <see cref="ClearMarkerState.Ok"/>.</summary>
+public sealed record ClearMarkerRead(ClearMarkerState State, DateTimeOffset? At);
 
 /// <summary>What the consent layer knows about the record of <c>usage-history</c> at a grant (ADR-0008, "The salt").</summary>
 /// <param name="HasGiveOrWithdrawAnswer">The record holds a <c>give</c> or <c>withdraw</c> answer for <c>usage-history</c>; a <c>decline</c> does not count.</param>
@@ -133,8 +153,8 @@ public interface ISnapshotStore
     Task<GrantSaltResult> CreateSaltForGrantAsync(GrantFacts facts, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The deletes of a Clear: writes the Clear time to <c>cleared.json</c> (a later stored time stays), then deletes everything
-    /// under <c>snapshots/</c> except <c>salt.json</c> and <c>cleared.json</c>. The order around it, the marker and the
+    /// Steps (3) and (4) of a Clear only: writes the Clear time to <c>cleared.json</c> (a later stored time stays), then deletes
+    /// everything under <c>snapshots/</c> except <c>salt.json</c> and <c>cleared.json</c>. The order around it, the marker and the
     /// consent record are the Clear flow's.
     /// </summary>
     Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken);
@@ -182,4 +202,19 @@ public interface IExclusiveSteps
 
     /// <summary>The body reports that it wrote into the data root (the consent record): the lock file of this call is then kept.</summary>
     void MarkWritten();
+
+    /// <summary>Reads <c>snapshots.clear-pending</c>. A file that cannot be parsed reads as unreadable; this never throws for a bad format.</summary>
+    ClearMarkerRead ReadClearMarker();
+
+    /// <summary>Writes <c>snapshots.clear-pending</c> (the Clear time only): temp, flush to disk, replace. The temp file sits in the data root.</summary>
+    void WriteClearMarker(DateTimeOffset at);
+
+    /// <summary>Steps (3) and (4) of a Clear (see <see cref="ISnapshotStore.ClearAsync"/>), without taking the lock again. Not paused by the marker.</summary>
+    SnapshotStoreResult ClearData(DateTimeOffset at);
+
+    /// <summary>Deletes <c>snapshots.clear-pending</c> and a leftover temp file of it.</summary>
+    void DeleteClearMarker();
+
+    /// <summary>True when the <c>snapshots/</c> folder exists.</summary>
+    bool HasSnapshotsFolder();
 }

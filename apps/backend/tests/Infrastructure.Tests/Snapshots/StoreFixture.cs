@@ -67,11 +67,29 @@ internal sealed class HookedFile(MockFileSystem fileSystem) : MockFile(fileSyste
     }
 }
 
-internal sealed class HookedFileSystem(MockFileSystem inner, IFile file) : IFileSystem
+/// <summary>A mock directory that lets a test look at, or fail, a delete, also a recursive one (which never goes through <see cref="HookedFile.Delete"/>).</summary>
+internal sealed class HookedDirectory(MockFileSystem fileSystem) : MockDirectory(fileSystem, fileSystem.Directory.GetCurrentDirectory())
+{
+    public Action<string>? BeforeDirectoryDelete { get; set; }
+
+    public override void Delete(string path)
+    {
+        BeforeDirectoryDelete?.Invoke(path);
+        base.Delete(path);
+    }
+
+    public override void Delete(string path, bool recursive)
+    {
+        BeforeDirectoryDelete?.Invoke(path);
+        base.Delete(path, recursive);
+    }
+}
+
+internal sealed class HookedFileSystem(MockFileSystem inner, IFile file, IDirectory directory) : IFileSystem
 {
     public IFile File => file;
 
-    public IDirectory Directory => inner.Directory;
+    public IDirectory Directory => directory;
 
     public IFileInfoFactory FileInfo => inner.FileInfo;
 
@@ -106,7 +124,8 @@ internal sealed class StoreFixture
         {
             Mock = new MockFileSystem();
             Hooked = new HookedFile(Mock);
-            Fs = new HookedFileSystem(Mock, Hooked);
+            HookedDir = new HookedDirectory(Mock);
+            Fs = new HookedFileSystem(Mock, Hooked, HookedDir);
         }
         else
         {
@@ -120,6 +139,8 @@ internal sealed class StoreFixture
     public MockFileSystem? Mock { get; }
 
     public HookedFile? Hooked { get; }
+
+    public HookedDirectory? HookedDir { get; }
 
     public IFileSystem Fs { get; }
 

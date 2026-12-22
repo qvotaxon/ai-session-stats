@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 
 namespace SessionInsights.Application.Common;
@@ -59,21 +60,155 @@ public static class OwnFolderRules
     public const string AdministratorsSid = "S-1-5-32-544";
 
     /// <summary>Null when the value passes the input rules; otherwise the refusal. Runs before any disk access.</summary>
-    public static OwnFolderResult? CheckInput(string? value) => throw new NotImplementedException();
+    public static OwnFolderResult? CheckInput(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return OwnFolderResult.NotFullyQualified;
+        }
+
+        if (value.Contains("GLOBALROOT", StringComparison.OrdinalIgnoreCase))
+        {
+            return OwnFolderResult.NotFullyQualified;
+        }
+
+        var slashes = value.Replace('/', '\\');
+        if (slashes.StartsWith(@"\\?\", StringComparison.Ordinal) || slashes.StartsWith(@"\\.\", StringComparison.Ordinal)
+            || slashes.StartsWith(@"\??\", StringComparison.Ordinal))
+        {
+            return OwnFolderResult.NotFullyQualified;
+        }
+
+        if (slashes.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return OwnFolderResult.NotLocal;
+        }
+
+        var driveRooted = value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && (value[2] == '\\' || value[2] == '/');
+        if (!driveRooted)
+        {
+            return OwnFolderResult.NotFullyQualified;
+        }
+
+        return value.IndexOf(':', 2) >= 0 ? OwnFolderResult.NotFullyQualified : null;
+    }
 
     /// <summary>The result for one observation. A null <paramref name="profileFinalPath"/> means the profile could not be resolved.</summary>
     public static OwnFolderResult Classify(
         OwnFolderObservation folder,
         string? profileFinalPath,
         string? userSid,
-        bool tokenHoldsAdministrators) => throw new NotImplementedException();
+        bool tokenHoldsAdministrators)
+    {
+        if (profileFinalPath is null)
+        {
+            return OwnFolderResult.NotLocal;
+        }
+
+        switch (folder.Entry)
+        {
+            case OwnFolderEntry.Opened:
+                return ClassifyOpened(folder, profileFinalPath, userSid, tokenHoldsAdministrators);
+            case OwnFolderEntry.NoEntry:
+                // Missing only below an existing, non-link ancestor that is itself own; never below a link or an unopenable entry.
+                if (folder.FirstExistingAncestor is not { Entry: OwnFolderEntry.Opened } ancestor)
+                {
+                    return OwnFolderResult.NotLocal;
+                }
+
+                var inherited = ClassifyOpened(ancestor, profileFinalPath, userSid, tokenHoldsAdministrators);
+                return inherited == OwnFolderResult.Own ? OwnFolderResult.Missing : inherited;
+            default:
+                return OwnFolderResult.NotLocal;
+        }
+    }
+
+    private static OwnFolderResult ClassifyOpened(OwnFolderObservation folder, string profileFinalPath, string? userSid, bool administrators)
+    {
+        if (folder.FinalPath is null || !folder.LocalFixed)
+        {
+            return OwnFolderResult.NotLocal;
+        }
+
+        var owner = folder.OwnerSid;
+        var ownedByUser = owner is not null && userSid is not null && string.Equals(owner, userSid, StringComparison.OrdinalIgnoreCase);
+        if (!IsUnder(folder.FinalPath, profileFinalPath))
+        {
+            if (owner is null)
+            {
+                return OwnFolderResult.OwnerUnknown;
+            }
+
+            return ownedByUser ? OwnFolderResult.OutsideProfile : OwnFolderResult.OtherOwner;
+        }
+
+        if (owner is null)
+        {
+            return OwnFolderResult.OwnerUnknown;
+        }
+
+        var ownedByAdministrators = administrators && string.Equals(owner, AdministratorsSid, StringComparison.OrdinalIgnoreCase);
+        return ownedByUser || ownedByAdministrators ? OwnFolderResult.Own : OwnFolderResult.OtherOwner;
+    }
+
+    private static bool IsUnder(string path, string folder)
+    {
+        var inner = Segments(path);
+        var outer = Segments(folder);
+        if (inner is null || outer is null || outer.Count == 0 || inner.Count < outer.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < outer.Count; i++)
+        {
+            if (!string.Equals(inner[i], outer[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The path split into segments with <c>.</c> and <c>..</c> resolved; null when <c>..</c> climbs above the first segment.</summary>
+    private static List<string>? Segments(string path)
+    {
+        var result = new List<string>();
+        var trimmed = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
+        foreach (var segment in trimmed.Split('\\', '/'))
+        {
+            if (segment.Length == 0 || segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (result.Count == 0)
+                {
+                    return null;
+                }
+
+                result.RemoveAt(result.Count - 1);
+                continue;
+            }
+
+            result.Add(segment);
+        }
+
+        return result;
+    }
 
     /// <summary>True when the token has the Administrators SID enabled or deny-only (never <c>IsInRole</c>, which ignores deny-only).</summary>
-    public static bool HoldsAdministrators(IEnumerable<Claim> claims) => throw new NotImplementedException();
+    public static bool HoldsAdministrators(IEnumerable<Claim> claims) =>
+        claims.Any(c => (c.Type == ClaimTypes.GroupSid || c.Type == ClaimTypes.DenyOnlySid)
+            && string.Equals(c.Value, AdministratorsSid, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A configured folder is used only for these results (the hard limit).</summary>
-    public static bool AcceptedWhenConfigured(OwnFolderResult result) => throw new NotImplementedException();
+    public static bool AcceptedWhenConfigured(OwnFolderResult result) => result is OwnFolderResult.Own or OwnFolderResult.Missing;
 
     /// <summary>A folder that is resolved, not configured, raises the source folder flag for every result except these.</summary>
-    public static bool RaisesFlag(OwnFolderResult result) => throw new NotImplementedException();
+    public static bool RaisesFlag(OwnFolderResult result) =>
+        result is not (OwnFolderResult.Own or OwnFolderResult.Missing or OwnFolderResult.OutsideProfile);
 }

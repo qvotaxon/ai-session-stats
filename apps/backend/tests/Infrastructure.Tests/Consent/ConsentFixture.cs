@@ -84,6 +84,12 @@ internal sealed class ConsentFixture
     /// <summary>The Clear flow over the same store and consent layer, with its own clock when the test needs a fixed instant.</summary>
     public UsageHistoryClear NewClear(TimeProvider? clock = null) => new(Store, Reader, Snapshots, clock ?? Clock);
 
+    /// <summary>The start-a-new-project-key flow over the same consent layer and store.</summary>
+    public UsageHistoryProjectKey NewProjectKey() => new(Store, Snapshots);
+
+    /// <summary>The same flow over another store of the same files, for example <see cref="NewStoreProcess"/>.</summary>
+    public UsageHistoryProjectKey NewProjectKeyOn(SnapshotStore snapshots) => new(Store, snapshots);
+
     public string ConsentsPath => Fs.Path.Combine(Root, "consents.json");
 
     public string Folder => Rows.Folder;

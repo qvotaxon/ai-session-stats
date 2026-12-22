@@ -494,6 +494,13 @@ describe("the chart and the empty state", () => {
     expect(chartText(slot(container, "series-chart") as HTMLElement)).not.toContain("median");
   });
 
+  it("holds no focus stop inside the chart, which is hidden from assistive technology", () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, fiveWeeks));
+    const chart = slot(container, "series-chart") as HTMLElement;
+    expect(chart.querySelector("svg.recharts-surface")).not.toBeNull();
+    expect(chart.querySelectorAll('[tabindex]:not([tabindex="-1"])')).toHaveLength(0);
+  });
+
   it("centres the empty state in the card", () => {
     const { container } = renderCard(contextSize, seriesView(contextSize, [current(18400, 23, true)]));
     const empty = slot(container, "empty-line") as HTMLElement;

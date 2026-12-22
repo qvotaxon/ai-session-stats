@@ -149,7 +149,7 @@ Use Recharts through `components/ui/chart.tsx`.
 
 ## Chart with a figures table
 
-For a series over time whose every value must be reachable, such as the trend cards (`features/trends`, #70). The reason: a chart alone puts values in a tooltip only, and `ChartCard` puts `role="img"` around its content, which hides a table from assistive technology (#505).
+For a series over time whose every value must be reachable, such as the trend cards (`features/trends`, #70) and the working-style series cards (`features/working-style`, #666). The reason: a chart alone puts values in a tooltip only, and `ChartCard` puts `role="img"` around its content, which hides a table from assistive technology (#505).
 
 - The chart is `aria-hidden`, so it holds no focus stop: set `accessibilityLayer={false}` on the Recharts chart, which otherwise gives the svg `tabindex="0"`.
 - Under it a [Collapsible](components.md#collapsible--collapsibletsx) "Figures per week" holds a real table with a caption and header cells, closed until asked for. The card is a plain `Card`, not `ChartCard`.

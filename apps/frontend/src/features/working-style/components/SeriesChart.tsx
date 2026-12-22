@@ -30,7 +30,7 @@ export const SeriesChart = ({ chart, unit }: { chart: SeriesState["chart"]; unit
   return (
     <div aria-hidden="true" data-slot="series-chart">
       <ChartContainer config={config} className="aspect-auto h-32 w-full">
-        <LineChart data={data} margin={{ left: 4, right: 8, top: 4 }}>
+        <LineChart accessibilityLayer={false} data={data} margin={{ left: 4, right: 8, top: 4 }}>
           <CartesianGrid vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" />
           <YAxis

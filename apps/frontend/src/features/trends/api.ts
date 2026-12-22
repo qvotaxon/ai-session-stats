@@ -123,7 +123,7 @@ export const useTrends = (params: TrendsParams, refetchInterval: (data?: TrendsD
     refetchInterval: (query) => refetchInterval(query.state.data),
   });
 
-/** Stored names, under the same rules as the figures: asked again every time, kept nowhere. */
+/** Stored names, under the same rules as the figures: asked again every time, not cached after the view is left. */
 export const useTrendNames = (params: TrendsParams) =>
   useQuery({
     queryKey: [...trendsKey, "names", params],

@@ -656,7 +656,7 @@ Open points for implementation, not blocking this page: the five token fields an
 - **Invocation:** one call of a skill or a subagent, a skill from a plugin included.
 - **Sessions:** the sessions that called the name at least once, out of all sessions of that source in the range.
 - **Name not recorded:** calls for which the CLI records no name.
-- **Names kept for:** how many calls have a stored name, when names were not kept for part of the history.
+- **Names kept for:** how many calls are in the list, Name not recorded included, when names were not kept for part of the history.
 
 **About the data**
 - Claude and Copilot are shown side by side and never added up.

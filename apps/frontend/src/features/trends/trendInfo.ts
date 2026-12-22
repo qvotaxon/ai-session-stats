@@ -172,7 +172,8 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       { term: "Name not recorded", meaning: "calls for which the CLI records no name." },
       {
         term: "Names kept for",
-        meaning: "how many calls have a stored name, when names were not kept for part of the history.",
+        meaning:
+          "how many calls are in the list, Name not recorded included, when names were not kept for part of the history.",
       },
     ],
     aboutTheData: [

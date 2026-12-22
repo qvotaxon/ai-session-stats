@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { namesSchema, trendsSchema } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiClient } from "@/infrastructure/api";
+import { namesSchema, trendsApi, trendsSchema } from "./api";
 import { answer, namesAnswer, source, week } from "./testData";
 
 describe("trendsSchema", () => {
@@ -46,5 +47,20 @@ describe("namesSchema", () => {
   ])("parse_IncompleteKind_%o_Refuses", (kind) => {
     const data = { ...namesAnswer(), sources: [{ source: "claude", sessions: 1, kinds: [kind] }] };
     expect(namesSchema.safeParse(data).success).toBe(false);
+  });
+});
+
+describe("trendsApi.names", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("names_Params_AsksTheNamesPathWithThem", async () => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: namesAnswer() });
+    const params = { from: "2026-09-28", project: "a".repeat(64) };
+
+    await expect(trendsApi.names(params)).resolves.toEqual(namesAnswer());
+
+    expect(get).toHaveBeenCalledWith("/trends/names", { params, signal: undefined });
   });
 });

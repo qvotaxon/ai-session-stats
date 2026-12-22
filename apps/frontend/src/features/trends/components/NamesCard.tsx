@@ -38,8 +38,12 @@ const KindNames = ({ kind, source }: { kind: NameKind; source: NameSource }) => 
           <TableHeader>
             <TableRow>
               <TableHead scope="col">Name</TableHead>
-              <TableHead scope="col">Invocations</TableHead>
-              <TableHead scope="col">Sessions</TableHead>
+              <TableHead scope="col" className="text-right">
+                Invocations
+              </TableHead>
+              <TableHead scope="col" className="text-right">
+                Sessions
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -48,8 +52,8 @@ const KindNames = ({ kind, source }: { kind: NameKind; source: NameSource }) => 
                 <TableHead scope="row" className="whitespace-normal wrap-anywhere">
                   {row.name ?? "Name not recorded"}
                 </TableHead>
-                <TableCell>{formatNumber(row.invocations)}</TableCell>
-                <TableCell>{ofSessions(row.sessions, source.sessions)}</TableCell>
+                <TableCell className="text-right">{formatNumber(row.invocations)}</TableCell>
+                <TableCell className="text-right">{ofSessions(row.sessions, source.sessions)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

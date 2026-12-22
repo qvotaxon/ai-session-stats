@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
 import { trendsApi, trendsKey, type NamesData, type SourceId } from "../api";
 import { namesAnswer } from "../testData";
+import { TREND_CARD_INFO } from "../trendInfo";
 import { NamesCard } from "./NamesCard";
 
 const BOTH: readonly SourceId[] = ["claude", "copilot"];
@@ -85,6 +86,29 @@ describe("NamesCard names", () => {
     expect(await screen.findByText("Names kept for 0 of 1 subagent invocation.")).toBeVisible();
   });
 
+  it("render_Table_RightAlignsTheNumberColumnsOnly", async () => {
+    respond(namesAnswer());
+    renderCard(["claude"]);
+
+    const table = await screen.findByRole("table", { name: "Skills by name, Claude" });
+
+    for (const row of within(table).getAllByRole("row")) {
+      const [name, invocations, sessions] = [...row.querySelectorAll("th, td")];
+      expect(name).not.toHaveClass("text-right");
+      expect(invocations).toHaveClass("text-right");
+      expect(sessions).toHaveClass("text-right");
+    }
+  });
+
+  it("render_Card_HasTheCaveatLineUnderIt", async () => {
+    respond(namesAnswer());
+    renderCard();
+
+    await region("Claude");
+
+    expect(screen.getByText(TREND_CARD_INFO.names.cardLine)).toBeVisible();
+  });
+
   it("render_ShownSourceMissing_SaysSo", async () => {
     respond(namesAnswer({ sources: [namesAnswer().sources[0]] }));
     renderCard();
@@ -153,6 +177,17 @@ describe("NamesCard requests and memory", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Usage by name" })).toBeInTheDocument();
     expect(document.querySelector('[data-slot="names-loading"]')).not.toBeNull();
     noNames();
+  });
+
+  it("tryAgain_AfterAFailedRequest_AsksAgainAndShowsTheNames", async () => {
+    const get = vi.spyOn(trendsApi, "names").mockRejectedValue(new Error("The server did not answer."));
+    renderCard();
+    await screen.findByText("Names could not load");
+    get.mockResolvedValue(namesAnswer());
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("release-notes")).toBeVisible();
   });
 
   it("errorAfterAGoodAnswer_ShowsNoNames", async () => {

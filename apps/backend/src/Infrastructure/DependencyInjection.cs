@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
+        services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();
         services.AddSingleton<SkillAnalysisActivity>();

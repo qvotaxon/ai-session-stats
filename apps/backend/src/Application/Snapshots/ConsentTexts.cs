@@ -26,7 +26,13 @@ public enum ConsentTextVariant
     NetworkDefaultFolder,
 }
 
-/// <summary>One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543).</summary>
+/// <summary>One section of the second layer of a consent text, shown under "More information".</summary>
+public sealed record ConsentTextSection(string Heading, string Text);
+
+/// <summary>
+/// One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543), in two layers: the prompt
+/// and the "More information" sections. Both layers belong to the same version, revision, variant and form.
+/// </summary>
 public sealed record ConsentText(
     string Title,
     string Covers,
@@ -37,26 +43,47 @@ public sealed record ConsentText(
     string SwitchOff,
     string? Extra)
 {
-    /// <summary>The whole text as the prompt shows it.</summary>
-    public string Full => string.Join(
-        "\n\n",
-        new[]
-        {
+    /// <summary>The line that shows the reader which version of the text this is.</summary>
+    public string VersionLabel { get; init; } = string.Empty;
+
+    /// <summary>The first words of the prompt: what is asked, and by whom.</summary>
+    public string Opening { get; init; } = string.Empty;
+
+    /// <summary>How long the data is kept.</summary>
+    public string HowLong { get; init; } = string.Empty;
+
+    /// <summary>The second layer. The app shows it on request, under "More information".</summary>
+    public IReadOnlyList<ConsentTextSection> MoreInformation { get; init; } = [];
+
+    /// <summary>The first layer: the text as the prompt shows it. An empty part is left out.</summary>
+    public string Prompt => Join(
+        [
             Title,
+            VersionLabel,
+            Opening,
             "What it covers: " + Covers,
             "Where it is kept: " + Where,
+            HowLong.Length > 0 ? "How long it is kept: " + HowLong : string.Empty,
             "What it is used for: " + UsedFor,
             "The consequence of granting it: " + ConsequenceOfGranting,
             "The consequence of not granting it: " + ConsequenceOfNotGranting,
             "Switching it off: " + SwitchOff,
             Extra ?? string.Empty,
-        }.Where(part => part.Length > 0));
+        ]);
+
+    /// <summary>Both layers as one string: what the text pins hash, so that a change in either layer breaks a pin.</summary>
+    public string Full => MoreInformation.Count == 0
+        ? Prompt
+        : Join([Prompt, "More information", .. MoreInformation.Select(section => $"{section.Heading}: {section.Text}")]);
+
+    private static string Join(IEnumerable<string> parts) => string.Join("\n\n", parts.Where(part => part.Length > 0));
 }
 
 /// <summary>
-/// The consent texts. Every <c>textVersion</c> of every kind maps to one immutable text (per location variant); a changed wording is a
-/// new version, never an edit. Each claim is true and testable: nothing says the metric files are encrypted, and nothing says the app
-/// never connects (it has an update check).
+/// The consent texts, one per kind, version, revision, location variant and form. A text is immutable from the first non-preview release
+/// in which a screen shows it; until then it may be edited, with its pin updated. After that a material change is a new version and an
+/// editorial change is a new revision (ADR-0021 amendment of #611). Nothing says the metric files are encrypted, and nothing says the
+/// app never connects (it has an update check).
 /// </summary>
 public static class ConsentTexts
 {

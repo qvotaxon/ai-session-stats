@@ -34,6 +34,21 @@ public sealed class ClickPathTests
         public void Release() => fixture.Events.Add("release");
     }
 
+    // A real lock that waits out a holder thread that Windows has not yet torn down, and keeps the outcome.
+    private sealed class WaitingLock(ClickLock inner) : IClickLock
+    {
+        public LockResult? Outcome { get; private set; }
+
+        public LockResult TryAcquire()
+        {
+            var result = ClickLockTests.AcquireWhenNotBusy(inner);
+            Outcome = result;
+            return result;
+        }
+
+        public void Release() => inner.Release();
+    }
+
     private sealed class Fixture
     {
         private readonly Queue<ListenerState> listenerStates = new();
@@ -473,14 +488,21 @@ public sealed class ClickPathTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows named mutex.");
         var name = @"Local\SessionInsights.Tests." + System.Guid.NewGuid().ToString("N");
-        ClickLockTests.OnNewThread(() => new ClickLock(name).TryAcquire()).ShouldBe(LockResult.Acquired);
+        // The holder stays referenced until the end: if it were collected, Windows would remove the mutex and nothing
+        // would be abandoned.
+        var holder = new ClickLock(name);
+        ClickLockTests.OnNewThread(() => holder.TryAcquire()).ShouldBe(LockResult.Acquired);
         var fixture = new Fixture();
 
-        new ClickPath(new ClickLock(name), fixture.Seams(), Temp).Run([Link], Raw(Link), Own).ShouldBe(1);
+        // The first click waits until the mutex is abandoned; the recorded outcome shows that this refused it, not Busy.
+        var firstLock = new WaitingLock(new ClickLock(name));
+        new ClickPath(firstLock, fixture.Seams(), Temp).Run([Link], Raw(Link), Own).ShouldBe(1);
+        firstLock.Outcome.ShouldBe(LockResult.Abandoned);
         fixture.Started.ShouldBeEmpty();
 
         new ClickPath(new ClickLock(name), fixture.Seams(), Temp).Run([Link], Raw(Link), Own).ShouldBe(0);
         fixture.Started.ShouldHaveSingleItem();
+        GC.KeepAlive(holder);
     }
 }
 

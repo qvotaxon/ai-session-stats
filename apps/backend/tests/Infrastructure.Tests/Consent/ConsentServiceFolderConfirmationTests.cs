@@ -45,6 +45,59 @@ public sealed class ConsentServiceFolderConfirmationTests
         ShouldLeaveNoTrace(o);
     }
 
+    private static (OwnSessionsFixture O, SessionInsights.Infrastructure.Tests.Snapshots.RecordingStore Counting) Counted()
+    {
+        var fx = new ConsentFixture();
+        var counting = new SessionInsights.Infrastructure.Tests.Snapshots.RecordingStore(fx.Snapshots);
+        return (new OwnSessionsFixture(fx, null, counting), counting);
+    }
+
+    [Fact]
+    public async Task Give_FolderConfirmationRequired_TakesNoLock()
+    {
+        var (o, counting) = Counted();
+        o.Folders.Reading = Raised(ClaudeOtherOwner());
+
+        (await GiveAsync(o, Shown())).ShouldBe(ConsentChangeResult.FolderConfirmationRequired);
+
+        counting.ExclusiveCalls.ShouldBe(0);
+        ShouldLeaveNoTrace(o);
+    }
+
+    [Fact]
+    public async Task Give_FolderNotConfirmable_TakesNoLock()
+    {
+        var (o, counting) = Counted();
+        o.Folders.Reading = Raised(ClaudeOtherOwner(path: null));
+
+        (await GiveAsync(o, Shown(kinds: ClaudeKind()))).ShouldBe(ConsentChangeResult.FolderNotConfirmable);
+
+        counting.ExclusiveCalls.ShouldBe(0);
+        ShouldLeaveNoTrace(o);
+    }
+
+    [Fact]
+    public void Give_UndefinedConfirmationValue_TakesNoLock()
+    {
+        var (o, counting) = Counted();
+        o.Folders.Reading = Raised(ClaudeOtherOwner());
+
+        Should.Throw<ArgumentOutOfRangeException>(() => o.Service.GiveAsync(History, Shown(kinds: new ConfirmedKind((OwnSessionsSource)99, OwnFolderResult.OtherOwner)), Ct));
+
+        counting.ExclusiveCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Give_Accepted_TakesTheLockOnce()
+    {
+        var (o, counting) = Counted();
+        o.Folders.Reading = Raised(ClaudeOtherOwner());
+
+        (await GiveAsync(o, Shown(kinds: ClaudeKind()))).ShouldBe(ConsentChangeResult.Done);
+
+        counting.ExclusiveCalls.ShouldBe(1);
+    }
+
     [Fact]
     public async Task Give_ConfirmationMissesAKind_FolderConfirmationRequired()
     {

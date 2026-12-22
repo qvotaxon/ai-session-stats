@@ -41,6 +41,9 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
 
     public int WatermarkReads { get; private set; }
 
+    /// <summary>How many times the lock was taken through this store.</summary>
+    public int ExclusiveCalls { get; private set; }
+
     public Func<SnapshotUpsertResult?>? UpsertOverride { get; set; }
 
     public Action? OnReadClearedAt { get; set; }
@@ -83,7 +86,11 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
 
     public Task DeleteHistoryAsync(CancellationToken cancellationToken) => inner.DeleteHistoryAsync(cancellationToken);
 
-    public Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken) => inner.RunExclusiveAsync(body, cancellationToken);
+    public Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken)
+    {
+        ExclusiveCalls++;
+        return inner.RunExclusiveAsync(body, cancellationToken);
+    }
 }
 
 /// <summary>The sessions the index says are excluded; empty unless a test adds one.</summary>

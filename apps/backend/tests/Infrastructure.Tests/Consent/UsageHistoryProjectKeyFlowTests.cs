@@ -138,8 +138,10 @@ public sealed class UsageHistoryProjectKeyFlowTests
         f.Service.StateOf(ConsentKinds.AgentNames).ShouldBe(namesBefore);
     }
 
-    [Fact]
-    public async Task NewProjectKey_WriteFails_ReturnsFailedAndStaysPaused()
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task NewProjectKey_WriteFails_ReturnsFailedAndStaysPaused(Type failure)
     {
         var f = new ConsentFixture();
         await f.GiveHistoryAsync();
@@ -151,7 +153,7 @@ public sealed class UsageHistoryProjectKeyFlowTests
         {
             if (destination.EndsWith("salt.json", StringComparison.Ordinal) && fired++ == 0)
             {
-                throw new IOException("disk full");
+                throw (Exception)Activator.CreateInstance(failure, "disk full")!;
             }
         };
 

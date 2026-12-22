@@ -257,7 +257,8 @@ public sealed class ConsentRulesTests
             options,
             name => name == "OneDrive" ? oneDrive : null,
             _ => owner is null ? OwnFolderResult.OwnerUnknown
-                : string.Equals(owner, user, StringComparison.OrdinalIgnoreCase) ? OwnFolderResult.Own : OwnFolderResult.OtherOwner);
+                : string.Equals(owner, user, StringComparison.OrdinalIgnoreCase) ? OwnFolderResult.Own : OwnFolderResult.OtherOwner,
+            _ => false);
 
     [Fact]
     public void FolderFlag_DataRootConfigured_Raised()

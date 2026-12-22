@@ -36,13 +36,14 @@ public sealed record FolderFlags(
     public IReadOnlyList<OwnFolderResult> RaisedSourceFlags { get; init; } = [];
 
     /// <summary>
-    /// Reads the flags from the options and from two lookups, which are the environment and the own-folder check of a resolved folder;
-    /// they are parameters so that the rules run without a real environment or disk.
+    /// Reads the flags from the options and from three lookups, which are the environment, the own-folder check of a resolved folder
+    /// and the network check of the data root; they are parameters so that the rules run without a real environment or disk.
     /// </summary>
     public static FolderFlags Evaluate(
         SessionInsightsOptions options,
         Func<string, string?> environment,
-        Func<string, OwnFolderResult> classify)
+        Func<string, OwnFolderResult> classify,
+        Func<string, bool> isNetwork)
     {
         var dataRoot = options.ResolveDataRoot();
         var configuredRoot = !string.IsNullOrWhiteSpace(options.DataRoot);
@@ -62,6 +63,7 @@ public sealed record FolderFlags(
             sourceConfigured,
             results.Any(r => r is OwnFolderResult.OtherOwner or OwnFolderResult.OwnerUnknown))
         {
+            DataRootNetwork = isNetwork(dataRoot),
             SourceFolderOutsideProfile = results.Contains(OwnFolderResult.OutsideProfile),
             NeedsOwnSessionsConfirmation = raised.Count > 0,
             RaisedSourceFlags = raised,

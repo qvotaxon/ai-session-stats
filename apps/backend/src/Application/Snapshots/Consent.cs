@@ -45,6 +45,8 @@ public static class ConsentLabels
         ConsentTextVariant.ConfiguredFolder => "configured-folder",
         ConsentTextVariant.SynchronisedFolder => "synchronised-folder",
         ConsentTextVariant.SynchronisedDefaultFolder => "synchronised-default-folder",
+        ConsentTextVariant.NetworkFolder => "network-folder",
+        ConsentTextVariant.NetworkDefaultFolder => "network-default-folder",
         _ => throw new ArgumentOutOfRangeException(nameof(variant)),
     };
 
@@ -209,6 +211,12 @@ public interface IConsentService
 
     /// <summary>Whether the consent prompt asks for this kind now.</summary>
     bool PromptAsks(string consentKind);
+
+    /// <summary>
+    /// The form of the consent text to show for this kind: <see cref="ConsentTextForm.StoredData"/> when rows of this kind are on disk,
+    /// in every consent state, else <see cref="ConsentTextForm.Normal"/>. A screen asks this and never derives the form from a state.
+    /// </summary>
+    Task<ConsentTextForm> FormForAsync(string consentKind, CancellationToken cancellationToken);
 
     /// <summary>Records a <c>give</c> of the shown text. Throws <see cref="ArgumentOutOfRangeException"/>, and writes nothing, when the version is not the current one or the revision does not exist.</summary>
     Task<ConsentChangeResult> GiveAsync(string consentKind, ConsentShown shown, CancellationToken cancellationToken);

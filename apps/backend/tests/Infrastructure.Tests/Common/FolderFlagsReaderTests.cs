@@ -12,8 +12,17 @@ public sealed class FolderFlagsReaderTests
 {
     private const string Secret = @"C:\Users\someone\secret-folder-name";
 
-    private static FolderFlagsReader Reader(Func<string, OwnFolderResult> probe, ListLogger<FolderFlagsReader> log) =>
-        new(Options.Create(new SessionInsightsOptions { ClaudeRoot = Secret }), probe, log);
+    private static FolderFlagsReader Reader(Func<string, OwnFolderResult> probe, ListLogger<FolderFlagsReader> log, bool network = false) =>
+        new(Options.Create(new SessionInsightsOptions { ClaudeRoot = Secret }), probe, _ => network, log);
+
+    [Fact]
+    public void FolderFlagsReader_NetworkDataRoot_ReadsIt() =>
+        Reader(_ => OwnFolderResult.Own, new ListLogger<FolderFlagsReader>(), network: true).Read().DataRootNetwork.ShouldBeTrue();
+
+    [Fact]
+    public void FolderFlagsReader_SourceProbeThrows_StillSaysTheDataRootIsOnTheNetwork() =>
+        Reader(_ => throw new InvalidOperationException(Secret), new ListLogger<FolderFlagsReader>(), network: true)
+            .Read().DataRootNetwork.ShouldBeTrue();
 
     [Fact]
     public void FolderFlagsReader_OwnFolders_ReadsNoFlag()

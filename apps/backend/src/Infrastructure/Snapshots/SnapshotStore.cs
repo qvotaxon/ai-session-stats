@@ -82,6 +82,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private string ClearMarkerPath => fs.Path.Combine(root, ClearMarkerFileName);
 
+    private string ClearMarkerTempPath => ClearMarkerPath + ".tmp";
+
     private string SaltPath => fs.Path.Combine(Folder, SaltFileName);
 
     private string ClearedPath => fs.Path.Combine(Folder, ClearedFileName);
@@ -187,38 +189,103 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     public Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken) =>
         LockedAsync(
-            () =>
-            {
-                // Neither the watermark nor the deletes depend on the access rule: the watermark holds a time only, and an erase must
-                // not be refused because the rule cannot be re-applied. The Clear says so in its result.
-                var restricted = EnsureFolder();
-
-                // The later time always wins, so a repeated Clear never moves the watermark back. It is durable before the first delete.
-                var existing = ReadFile<ClearedFile>(ClearedPath, out var stored);
-                var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
-                WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
-
-                // The month rows, the index, the name files and the journal all go; only the salt and the watermark stay.
-                foreach (var file in fs.Directory.GetFiles(Folder))
-                {
-                    var name = fs.Path.GetFileName(file);
-                    if (name is not (SaltFileName or ClearedFileName))
-                    {
-                        fs.File.Delete(file);
-                    }
-                }
-
-                foreach (var directory in fs.Directory.GetDirectories(Folder))
-                {
-                    fs.Directory.Delete(directory, recursive: true);
-                }
-
-                return restricted ? SnapshotStoreResult.Written : SnapshotStoreResult.ClearedWithoutAccessRule;
-            },
+            () => ClearLocked(clearedAt),
             cancellationToken,
             // Without a snapshots folder there is nothing to clear, and a Clear must not create the folder, the lock or cleared.json:
             // a cleared.json would make the next first grant look like a grant after a lost record.
             guard: () => fs.Directory.Exists(Folder) ? null : SnapshotStoreResult.Written);
+
+    /// <summary>Steps (3) and (4) of a Clear. Never paused by the Clear marker: a Clear and a withdrawal delete in every state.</summary>
+    private SnapshotStoreResult ClearLocked(DateTimeOffset clearedAt)
+    {
+        // Neither the watermark nor the deletes depend on the access rule: the watermark holds a time only, and an erase must
+        // not be refused because the rule cannot be re-applied. The Clear says so in its result.
+        var restricted = EnsureFolder();
+
+        // The later time always wins, so a repeated Clear never moves the watermark back. It is durable before the first delete.
+        var existing = ReadFile<ClearedFile>(ClearedPath, out var stored);
+        var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
+        WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
+
+        // The month rows, the index, the name files and the journal all go; only the salt and the watermark stay.
+        foreach (var file in fs.Directory.GetFiles(Folder))
+        {
+            var name = fs.Path.GetFileName(file);
+            if (name is not (SaltFileName or ClearedFileName))
+            {
+                fs.File.Delete(file);
+            }
+        }
+
+        foreach (var directory in fs.Directory.GetDirectories(Folder))
+        {
+            fs.Directory.Delete(directory, recursive: true);
+        }
+
+        return restricted ? SnapshotStoreResult.Written : SnapshotStoreResult.ClearedWithoutAccessRule;
+    }
+
+    public async Task<SnapshotStoreResult> RemoveSessionsAsync(IReadOnlyList<SessionKeyRef> sessions, CancellationToken cancellationToken)
+    {
+        if (sessions.Count == 0)
+        {
+            return SnapshotStoreResult.Written;
+        }
+
+        return await LockedAsync(
+            () => RemoveSessionsLocked(sessions),
+            cancellationToken,
+            guard: () => !consent.IsGiven(ConsentKinds.UsageHistory)
+                ? SnapshotStoreResult.NoConsent
+                : fs.Directory.Exists(Folder) ? null : SnapshotStoreResult.SaltMissing).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Removes every row, session total, slice index entry and file list of the given sessions in one journalled write, whether or
+    /// not a session is held (a hold protects a stored session from a read, never from its exclusion). The name rows of the removed
+    /// slices go whatever the state of <c>agent-names</c>: the journal names the slices (ids only) in its purge part.
+    /// </summary>
+    private SnapshotStoreResult RemoveSessionsLocked(IReadOnlyList<SessionKeyRef> sessions)
+    {
+        if (fs.File.Exists(ClearMarkerPath))
+        {
+            return SnapshotStoreResult.ClearPending;
+        }
+
+        if (CheckWritable(out _, out _) is { } notWritable)
+        {
+            return notWritable;
+        }
+
+        if (Prepare(out var index, consent.IsGiven(ConsentKinds.AgentNames)) is { } paused)
+        {
+            return paused;
+        }
+
+        var keys = sessions.Select(s => ids.SessionKey(s.Source, s.SessionId)).ToHashSet(StringComparer.Ordinal);
+        var entries = index.Entries.Where(e => e.Value.Session is { } session && keys.Contains(session)).ToList();
+        var removedSessions = keys.Where(index.Sessions.ContainsKey).Order(StringComparer.Ordinal).ToList();
+        if (entries.Count == 0 && removedSessions.Count == 0)
+        {
+            return SnapshotStoreResult.Written;
+        }
+
+        // The journal is the one atomic step: a crash before it removes nothing, a crash after it is finished by recovery.
+        needsRecovery = true;
+        var journal = new JournalFile
+        {
+            SchemaVersion = CurrentSchemaVersion,
+            Rows = [],
+            Deleted = [.. entries.Select(e => new JournalDelete(e.Key, e.Value.Month))],
+            Sessions = [],
+            RemovedSessions = removedSessions,
+            PurgedSlices = [.. entries.Where(e => e.Value.Group is not null).Select(e => new JournalPurged(e.Value.Month, e.Key))],
+        };
+        WriteAtomic(JournalPath, SnapshotJson.Serialize(journal));
+        RollForward(journal, index, consent.IsGiven(ConsentKinds.AgentNames));
+        needsRecovery = false;
+        return SnapshotStoreResult.Written;
+    }
 
     public async Task DeleteNamesAsync(CancellationToken cancellationToken) =>
         await LockedAsync(
@@ -281,7 +348,7 @@ internal sealed class SnapshotStore : ISnapshotStore
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!fs.Directory.Exists(Folder) && !fs.File.Exists(LockPath) && !fs.File.Exists(ClearMarkerPath))
+            if (!fs.Directory.Exists(Folder) && !fs.File.Exists(LockPath) && !fs.File.Exists(ClearMarkerPath) && !fs.File.Exists(ClearMarkerTempPath))
             {
                 return;
             }
@@ -369,15 +436,35 @@ internal sealed class SnapshotStore : ISnapshotStore
             fs.Directory.Delete(Folder, recursive: true);
         }
 
-        if (fs.File.Exists(ClearMarkerPath))
-        {
-            fs.File.Delete(ClearMarkerPath);
-        }
+        // A withdrawal deletes both copies of the Clear watermark that live beside the folder: the marker and the temp file that a
+        // killed marker write leaves.
+        DeleteClearMarkerLocked();
 
         // The lock file is deleted while this store still holds it: it is opened with FileShare.Delete for that reason.
         fs.File.Delete(LockPath);
         folderReady = false;
     }
+
+    private void DeleteClearMarkerLocked()
+    {
+        if (fs.File.Exists(ClearMarkerPath))
+        {
+            fs.File.Delete(ClearMarkerPath);
+        }
+
+        if (fs.File.Exists(ClearMarkerTempPath))
+        {
+            fs.File.Delete(ClearMarkerTempPath);
+        }
+    }
+
+    private ClearMarkerRead ReadClearMarkerLocked() =>
+        ReadFile<ClearMarkerFile>(ClearMarkerPath, out var marker) switch
+        {
+            FileState.Ok => new ClearMarkerRead(ClearMarkerState.Ok, marker!.ClearedAt),
+            FileState.Unreadable => new ClearMarkerRead(ClearMarkerState.Unreadable, null),
+            _ => new ClearMarkerRead(ClearMarkerState.Missing, null),
+        };
 
     private SnapshotStoreResult RecoverLocked()
     {
@@ -390,6 +477,12 @@ internal sealed class SnapshotStore : ISnapshotStore
         if (!fs.Directory.Exists(Folder))
         {
             return SnapshotStoreResult.Written;
+        }
+
+        // A Clear that began and did not finish pauses the store: a journal must not be rolled forward over rows the Clear deletes.
+        if (fs.File.Exists(ClearMarkerPath))
+        {
+            return SnapshotStoreResult.ClearPending;
         }
 
         var refused = CheckWritable(out _, out _) ?? Prepare(out _, consent.IsGiven(ConsentKinds.AgentNames));
@@ -413,6 +506,17 @@ internal sealed class SnapshotStore : ISnapshotStore
         public void MarkWritten() => Written = true;
 
         public void DeleteNames(bool deleteUnreadableJournal) => store.DeleteNamesLocked(deleteUnreadableJournal);
+
+        public ClearMarkerRead ReadClearMarker() => store.ReadClearMarkerLocked();
+
+        public void WriteClearMarker(DateTimeOffset at) =>
+            store.WriteAtomic(store.ClearMarkerPath, SnapshotJson.Serialize(new ClearMarkerFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
+
+        public SnapshotStoreResult ClearData(DateTimeOffset at) => store.ClearLocked(at);
+
+        public void DeleteClearMarker() => store.DeleteClearMarkerLocked();
+
+        public bool HasSnapshotsFolder() => store.fs.Directory.Exists(store.Folder);
     }
 
     private static SnapshotUpsertResult Refused(SnapshotStoreResult result) => new(result, []);
@@ -513,12 +617,19 @@ internal sealed class SnapshotStore : ISnapshotStore
         DateTimeOffset builtAt,
         bool writeNames)
     {
+        // A Clear that began and did not finish pauses the store: a batch must not be written next to rows the Clear deletes.
+        if (fs.File.Exists(ClearMarkerPath))
+        {
+            return Refused(SnapshotStoreResult.ClearPending);
+        }
+
         if (CheckWritable(out var hasher, out var cleared) is { } notWritable)
         {
             return Refused(notWritable);
         }
 
-        if (cleared is not null && builtAt < cleared.ClearedAt)
+        // At or before the Clear instant: an equal instant cannot tell a batch parsed before the Clear from one parsed after it.
+        if (cleared is not null && builtAt <= cleared.ClearedAt)
         {
             return Refused(SnapshotStoreResult.BatchBuiltBeforeClear);
         }
@@ -836,6 +947,23 @@ internal sealed class SnapshotStore : ISnapshotStore
             }
         }
 
+        // The purge part names slices by id: their name rows go whatever the state of agent-names, and a names withdrawal leaves
+        // it alone because it holds no name text.
+        foreach (var purged in journal.PurgedSlices ?? [])
+        {
+            var all = NameRows(work, purged.Month);
+            var gone = all.Where(kv => kv.Value.ContributionId == purged.SliceId).Select(kv => kv.Key).ToList();
+            foreach (var key in gone)
+            {
+                all.Remove(key);
+            }
+
+            if (gone.Count > 0)
+            {
+                work.DirtyNameMonths.Add(purged.Month);
+            }
+        }
+
         FlushWork(work);
         foreach (var deleted in journal.Deleted)
         {
@@ -845,6 +973,11 @@ internal sealed class SnapshotStore : ISnapshotStore
         foreach (var (sessionKey, groups) in journal.Sessions)
         {
             index.Sessions[sessionKey] = groups;
+        }
+
+        foreach (var sessionKey in journal.RemovedSessions ?? [])
+        {
+            index.Sessions.Remove(sessionKey);
         }
 
         WriteIndex(index);
@@ -974,6 +1107,15 @@ internal sealed class SnapshotStore : ISnapshotStore
             foreach (var deleted in journal.Deleted)
             {
                 Rows(work, deleted.Month).Remove(deleted.Id);
+            }
+
+            foreach (var purged in journal.PurgedSlices ?? [])
+            {
+                var all = NameRows(work, purged.Month);
+                foreach (var key in all.Where(kv => kv.Value.ContributionId == purged.SliceId).Select(kv => kv.Key).ToList())
+                {
+                    all.Remove(key);
+                }
             }
 
             // The name parts lie over the name files only while agent-names is given, as the roll-forward applies them.
@@ -1346,6 +1488,14 @@ internal sealed class SnapshotStore : ISnapshotStore
         public int SchemaVersion { get; init; }
     }
 
+    /// <summary>The Clear time of a Clear that has begun (<c>snapshots.clear-pending</c>): the time only, as in <c>cleared.json</c>.</summary>
+    private sealed record ClearMarkerFile
+    {
+        public required DateTimeOffset ClearedAt { get; init; }
+
+        public int SchemaVersion { get; init; }
+    }
+
     /// <summary>The after-image of one row: its month, its file group key and session key for the index, and the row.</summary>
     private sealed record JournalRow(string Month, string? Group, string Session, ContributionRecord Row);
 
@@ -1353,6 +1503,9 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     /// <summary>The full set of name rows of one slice after the write; an empty set deletes them.</summary>
     private sealed record JournalNames(string Month, string SliceId, List<NameRecord> Names);
+
+    /// <summary>A slice whose name rows the roll-forward deletes whatever the state of <c>agent-names</c> (an excluded session): ids only, no name text.</summary>
+    private sealed record JournalPurged(string Month, string SliceId);
 
     private sealed record JournalFile
     {
@@ -1366,6 +1519,12 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         /// <summary>Null while <c>agent-names</c> was not given: a journal without a name part never deletes a name row.</summary>
         public List<JournalNames>? Names { get; init; }
+
+        /// <summary>The sessions whose file list leaves the index (an excluded session). Null in a journal of a normal write.</summary>
+        public List<string>? RemovedSessions { get; init; }
+
+        /// <summary>The slices of an excluded session: the roll-forward deletes their name rows while <c>agent-names</c> is not given too. Null in a journal of a normal write.</summary>
+        public List<JournalPurged>? PurgedSlices { get; init; }
     }
 
     private sealed record IndexEntry(string Month, string? Group, string? Session);

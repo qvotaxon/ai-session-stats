@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Snapshots;
 
 namespace SessionInsights.Infrastructure.Consent;
 
@@ -125,20 +126,40 @@ internal sealed class ConsentService(
             steps =>
             {
                 // The lock comes first. (1) read the consent state, and rename an unreadable file aside; (2) finish a recorded
-                // withdrawal; (3) a pending Clear is finished here, by #552; (4) and (5) recovery, only while usage-history is given.
-                // Nothing else is deleted.
+                // withdrawal; (3) finish a pending Clear, in every other state; (4) and (5) recovery, only while usage-history is
+                // given. Nothing else is deleted.
                 var latest = LoadForWrite().Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
                 if (latest?.Action == ConsentAction.Withdraw)
                 {
                     steps.DeleteHistory();
                     store.DeleteAsideFiles();
                 }
-                else if (reader.StateOf(ConsentKinds.UsageHistory) == ConsentState.Given)
+                else
                 {
-                    steps.Recover();
+                    FinishPendingClear(steps);
+                    if (reader.StateOf(ConsentKinds.UsageHistory) == ConsentState.Given)
+                    {
+                        steps.Recover();
+                    }
                 }
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Start-up step (3): a Clear whose marker is still there repeats steps (2) to (5) with the marker's time, in every consent state.</summary>
+    private void FinishPendingClear(IExclusiveSteps steps)
+    {
+        var marker = steps.ReadClearMarker();
+        if (marker.State == ClearMarkerState.Missing)
+        {
+            return;
+        }
+
+        // A marker that cannot be read is finished with the start time: usage written since that Clear is lost rather than kept (owner decision of 2026-12-22).
+        var at = marker.State == ClearMarkerState.Ok ? marker.At!.Value : ClearInstant.CeilToMillisecond(clock.GetUtcNow());
+
+        // A Clear that could keep no copy of its time reports it and leaves the marker; start-up goes on, and the next start repeats the Clear.
+        ClearProcedure.Marked(steps, store, at);
     }
 
     /// <summary>The record, with an unreadable file renamed aside first so that a new answer starts a new record.</summary>

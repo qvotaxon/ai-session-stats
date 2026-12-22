@@ -29,6 +29,7 @@ internal sealed class UsageHistoryPass(
     ISnapshotStore store,
     ConsentStore consent,
     ISessionIndex index,
+    IExcludedSessionList excludedList,
     IEnumerable<ISessionSourceReader> readers,
     IFileSystem fs,
     HeldSessionTracker tracker,
@@ -60,13 +61,18 @@ internal sealed class UsageHistoryPass(
 
         // Taken before the watermark is read: a Clear that lands during the parse makes the batch older than the Clear, and the store refuses it.
         var builtAt = clock.GetUtcNow();
-        var watermark = ClearWatermark.Resolve(await store.ReadClearedAtAsync(cancellationToken).ConfigureAwait(false), consent.Load());
+        var clearedRead = await store.ReadClearedAtAsync(cancellationToken).ConfigureAwait(false);
+        var record = consent.Load();
+        var watermark = ClearWatermark.Resolve(clearedRead, record);
         if (!watermark.Readable)
         {
             return;
         }
 
-        var current = new Epoch(hasher.SaltId, watermark.At);
+        // The names consent is read once: the epoch and the parse options both follow this instant, so a names answer that lands between
+        // two reads cannot file a parse made with names off under an epoch that has names on. The store checks again inside its lock.
+        var namesGivenAt = NamesGivenAt(record);
+        var current = new Epoch(hasher.SaltId, watermark.At, namesGivenAt);
         if (epoch != current)
         {
             DropEpoch();
@@ -75,7 +81,21 @@ internal sealed class UsageHistoryPass(
 
         var listed = await index.GetAllAsync(cancellationToken).ConfigureAwait(false);
         var wanted = listed.Select(s => KeyText(s.Source.ToString(), s.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var options = new ParseOptions { Contributions = true, Names = gate.IsGiven(ConsentKinds.AgentNames), NotBefore = watermark.At };
+
+        // The excluded list is a second call, so the index may have refreshed since the first: what it names is never written, whatever the
+        // session list said. The store takes the excluded sessions out in one write, held or not; it writes nothing when none is stored.
+        var excluded = await excludedList.GetExcludedAsync(cancellationToken).ConfigureAwait(false);
+        wanted.ExceptWith(excluded.Select(e => KeyText(e.Source, e.SessionId)));
+        if (excluded.Count > 0)
+        {
+            var removed = await store.RemoveSessionsAsync(excluded, cancellationToken).ConfigureAwait(false);
+            if (removed != SnapshotStoreResult.Written)
+            {
+                logger.LogInformation("Usage history pass: removing {Excluded} excluded sessions was refused ({Outcome})", excluded.Count, removed);
+            }
+        }
+
+        var options = new ParseOptions { Contributions = true, Names = namesGivenAt is not null, NotBefore = watermark.At };
         var now = clock.GetUtcNow();
 
         var discovered = new List<SessionKey>();
@@ -191,7 +211,28 @@ internal sealed class UsageHistoryPass(
 
     private static string KeyText(string source, string sessionId) => $"{source.ToLowerInvariant()}:{sessionId}";
 
-    private sealed record Epoch(string SaltId, DateTimeOffset? Watermark);
+    /// <summary>
+    /// The instant of the latest <c>give</c> of <c>agent-names</c> that counts (after the latest withdrawal of <c>usage-history</c>) while
+    /// the state is <c>given</c>; null otherwise. An instant and not a flag, so that a withdrawal and a new give between two passes still
+    /// change the epoch and the names are written again.
+    /// </summary>
+    private DateTimeOffset? NamesGivenAt(ConsentRecord record)
+    {
+        if (!gate.IsGiven(ConsentKinds.AgentNames))
+        {
+            return null;
+        }
+
+        var answers = record.Answers(ConsentKinds.AgentNames);
+        if (ConsentRules.WithdrawnAt(record.Answers(ConsentKinds.UsageHistory)) is { } withdrawn)
+        {
+            answers = [.. answers.Where(a => a.At > withdrawn)];
+        }
+
+        return ConsentRules.GivenAt(answers);
+    }
+
+    private sealed record Epoch(string SaltId, DateTimeOffset? Watermark, DateTimeOffset? NamesGivenAt);
 
     private sealed record ParsedSession(SessionKey Key, SessionFileGroup Group, ParseResult Result, DateTimeOffset LatestWrite);
 }

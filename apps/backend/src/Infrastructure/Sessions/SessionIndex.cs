@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Reports;
 
@@ -25,7 +26,7 @@ internal sealed class SessionIndex(
     ISkillAnalysisActivity skillAnalysis,
     IOptions<SessionInsightsOptions> options,
     TimeProvider clock,
-    ILogger<SessionIndex> logger) : ISessionIndex
+    ILogger<SessionIndex> logger) : ISessionIndex, IExcludedSessionList
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, (string Signature, Session? Session)> cache = new(StringComparer.OrdinalIgnoreCase);
@@ -35,8 +36,16 @@ internal sealed class SessionIndex(
     public async ValueTask<IReadOnlyList<Session>> GetAllAsync(CancellationToken cancellationToken)
     {
         await EnsureFreshAsync(cancellationToken);
-        return [.. snapshot!.Where(s => !excluded.Contains(s.Id) && !s.LooksLikeReportFork && !IsSkillAnalysisSession(s))];
+        return [.. snapshot!.Where(s => !IsFilteredOut(s))];
     }
+
+    public async ValueTask<IReadOnlyList<SessionKeyRef>> GetExcludedAsync(CancellationToken cancellationToken)
+    {
+        await EnsureFreshAsync(cancellationToken);
+        return [.. snapshot!.Where(IsFilteredOut).Select(s => new SessionKeyRef(s.Source.ToString().ToLowerInvariant(), s.Id))];
+    }
+
+    private bool IsFilteredOut(Session s) => excluded.Contains(s.Id) || s.LooksLikeReportFork || IsSkillAnalysisSession(s);
 
     public async ValueTask<Session?> FindAsync(string id, CancellationToken cancellationToken) =>
         (await GetAllAsync(cancellationToken)).FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase));

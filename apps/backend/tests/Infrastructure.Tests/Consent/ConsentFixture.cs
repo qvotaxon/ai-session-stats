@@ -75,6 +75,13 @@ internal sealed class ConsentFixture
 
     public ConsentService Service { get; }
 
+    /// <summary>A second store over the same files with no memory of the first, as a new process has (for example no cached "folder is ready").</summary>
+    public SnapshotStore NewStoreProcess() =>
+        new(Fs, Options.Create(new SessionInsightsOptions { DataRoot = Rows.Root }), Gate, Rows.Access, new ContributionIdBuilder(), new ListLogger<SnapshotStore>());
+
+    /// <summary>The Clear flow over the same store and consent layer, with its own clock when the test needs a fixed instant.</summary>
+    public UsageHistoryClear NewClear(TimeProvider? clock = null) => new(Store, Reader, Snapshots, clock ?? Clock);
+
     public string ConsentsPath => Fs.Path.Combine(Root, "consents.json");
 
     public string Folder => Rows.Folder;

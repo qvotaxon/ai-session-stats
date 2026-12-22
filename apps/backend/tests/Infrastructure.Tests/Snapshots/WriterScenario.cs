@@ -100,6 +100,8 @@ internal sealed class WriterScenario
 
     public ISessionIndex Index { get; } = Substitute.For<ISessionIndex>();
 
+    public FakeExcludedList Excluded { get; } = new();
+
     public ConsentStartupState Startup { get; } = new();
 
     public string MainPath => $@"{ClaudeRoot}\proj\{Id}.jsonl";
@@ -194,6 +196,6 @@ internal sealed class WriterScenario
     private UsageHistoryPass NewPass()
     {
         Logger = new ListLogger<UsageHistoryPass>();
-        return new(Startup, Fx.Gate, Store, Fx.Store, Index, [Reader], Fx.Fs, Tracker, Clock, Logger);
+        return new(Startup, Fx.Gate, Store, Fx.Store, Index, Excluded, [Reader], Fx.Fs, Tracker, Clock, Logger);
     }
 }

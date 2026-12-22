@@ -85,10 +85,13 @@ public sealed class UsageHistoryEndpointTests(UsageHistoryReadHostFactory factor
     }
 
     [Theory]
-    [InlineData("answered")]
-    [InlineData("no-token")]
-    [InlineData("foreign-origin")]
-    public async Task UsageHistoryEndpoints_SetNoStore(string case_)
+    [InlineData("GET", "answered")]
+    [InlineData("GET", "no-token")]
+    [InlineData("GET", "foreign-origin")]
+    [InlineData("DELETE", "answered")]
+    [InlineData("DELETE", "no-token")]
+    [InlineData("DELETE", "foreign-origin")]
+    public async Task UsageHistoryEndpoints_SetNoStore(string method, string case_)
     {
         using var client = case_ == "no-token" ? await factory.CreateReadyClientAsync(Ct) : await UsageHistoryWeb.ClientAsync(factory, Ct);
         if (case_ == "foreign-origin")
@@ -96,7 +99,7 @@ public sealed class UsageHistoryEndpointTests(UsageHistoryReadHostFactory factor
             client.DefaultRequestHeaders.Add("Origin", "https://example.invalid");
         }
 
-        var response = await client.GetAsync(Path, Ct);
+        var response = method == "DELETE" ? await client.DeleteAsync(Path, Ct) : await client.GetAsync(Path, Ct);
 
         response.StatusCode.ShouldBe(case_ switch
         {
@@ -105,6 +108,30 @@ public sealed class UsageHistoryEndpointTests(UsageHistoryReadHostFactory factor
             _ => HttpStatusCode.OK,
         });
         UsageHistoryWeb.ShouldNotBeStored(response);
+    }
+
+    // Green on the first run, like the GET pair above: pinned by M44 and M45.
+    [Fact]
+    public async Task UsageHistoryDelete_WithoutToken_Returns401()
+    {
+        using var client = await factory.CreateReadyClientAsync(Ct);
+
+        var response = await client.DeleteAsync(Path, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+    }
+
+    [Fact]
+    public async Task UsageHistoryDelete_ForeignOrigin_Returns403()
+    {
+        using var client = await UsageHistoryWeb.ClientAsync(factory, Ct);
+        client.DefaultRequestHeaders.Add("Origin", "https://example.invalid");
+
+        var response = await client.DeleteAsync(Path, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
     }
 }
 

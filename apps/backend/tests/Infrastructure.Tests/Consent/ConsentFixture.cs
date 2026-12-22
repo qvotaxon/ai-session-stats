@@ -45,7 +45,7 @@ internal sealed class ConsentFixture
         Store = new ConsentStore(Fs, options, FileAccess);
         Reader = new ConsentStateReader(Store, Fs, Catalogue);
         Gate = new ConsentGate(Reader);
-        Snapshots = new SnapshotStore(Fs, options, Gate, Rows.Access, new ContributionIdBuilder(), new ListLogger<SnapshotStore>());
+        Snapshots = new SnapshotStore(Fs, options, Gate, Rows.Access, new ContributionIdBuilder(), SnapshotsLogger);
         Service = new ConsentService(Store, Reader, Snapshots, Catalogue, Clock);
     }
 
@@ -74,6 +74,9 @@ internal sealed class ConsentFixture
     public ConsentGate Gate { get; }
 
     public SnapshotStore Snapshots { get; }
+
+    /// <summary>What <see cref="Snapshots"/> logged (read-only for the never-stored scan of #553).</summary>
+    public ListLogger<SnapshotStore> SnapshotsLogger { get; } = new();
 
     public ConsentService Service { get; }
 

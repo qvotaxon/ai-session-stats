@@ -369,8 +369,8 @@ asks for a confirmation on every `usage-history` give, and pauses the storing of
   raised, and by decline, withdraw and `agent-names`.
 - **Refusals, before the lock and before anything is written** (a refused give leaves no file, no lock and no data root).
   `FolderNotConfirmable` when a raised folder has no final path (a network location, a folder that cannot be opened, a missing folder
-  below a folder owned by someone else, an unresolved user profile, or a reading that failed): no box can be shown, and only a change of the
-  folder setting helps. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
+  below a folder owned by someone else, an unresolved user profile, or a reading that failed): no box can be shown. A change of the
+  folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
 - **Record.** The answer gets an optional field `folderConfirmation`: `{"folders":[{"source":"claude","kind":"other-owner","hash":"<64 hex>"}]}`.
   The hash is an HMAC-SHA256 of the folder's final path (as the system resolves it, never the configured text), made with a key kept in
   `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt, is kept by withdraw and Clear and is

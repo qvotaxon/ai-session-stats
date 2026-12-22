@@ -63,6 +63,7 @@ internal sealed class FolderFlagsReader : IFolderFlagsReader, IOwnSessionsFolder
     private readonly Func<string, OwnFolderInspection> inspect;
     private readonly Func<string, bool> isNetwork;
     private readonly ILogger<FolderFlagsReader> logger;
+    private readonly Func<string> userProfile;
 
     public FolderFlagsReader(
         IOptions<SessionInsightsOptions> options, Func<string, OwnFolderResult> probe, Func<string, bool> isNetwork, ILogger<FolderFlagsReader> logger)
@@ -71,18 +72,24 @@ internal sealed class FolderFlagsReader : IFolderFlagsReader, IOwnSessionsFolder
     }
 
     private FolderFlagsReader(
-        IOptions<SessionInsightsOptions> options, Func<string, OwnFolderInspection> inspect, Func<string, bool> isNetwork, ILogger<FolderFlagsReader> logger)
+        IOptions<SessionInsightsOptions> options, Func<string, OwnFolderInspection> inspect, Func<string, bool> isNetwork, ILogger<FolderFlagsReader> logger,
+        Func<string>? userProfile = null)
     {
+        this.userProfile = userProfile ?? (() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         this.options = options;
         this.inspect = inspect;
         this.isNetwork = isNetwork;
         this.logger = logger;
     }
 
-    /// <summary>A reader whose probe also gives the final path of each folder (issue #657).</summary>
+    /// <summary>
+    /// A reader whose probe also gives the final path of each folder (issue #657). <paramref name="userProfile"/> is the profile path of the
+    /// token, the system's by default; an empty one means the profile is unresolved.
+    /// </summary>
     public static FolderFlagsReader FromInspection(
-        IOptions<SessionInsightsOptions> options, Func<string, OwnFolderInspection> inspect, Func<string, bool> isNetwork, ILogger<FolderFlagsReader> logger) =>
-        new(options, inspect, isNetwork, logger);
+        IOptions<SessionInsightsOptions> options, Func<string, OwnFolderInspection> inspect, Func<string, bool> isNetwork, ILogger<FolderFlagsReader> logger,
+        Func<string>? userProfile = null) =>
+        new(options, inspect, isNetwork, logger, userProfile);
 
     public FolderFlags Read()
     {
@@ -133,7 +140,8 @@ internal sealed class FolderFlagsReader : IFolderFlagsReader, IOwnSessionsFolder
                 }
             }
 
-            var unresolved = seen.Values.Any(i => i.ProfileUnresolved);
+            // An empty profile path makes the derived defaults relative; the probe refuses those before it reads the profile.
+            var unresolved = string.IsNullOrWhiteSpace(userProfile()) || seen.Values.Any(i => i.ProfileUnresolved);
             if (unresolved)
             {
                 logger.LogWarning("The user profile could not be resolved; usage history cannot be confirmed.");

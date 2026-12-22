@@ -226,7 +226,8 @@ public enum ConsentChangeResult
     /// <summary>
     /// A <c>usage-history</c> <c>give</c> while a raised source folder cannot be confirmed (a network location, a folder that cannot be
     /// opened, a missing folder below a folder owned by someone else, an unresolved user profile, or a reading that failed). Nothing was
-    /// written; only a change of the folder setting helps. It wins over <see cref="FolderConfirmationRequired"/>.
+    /// written. A change of the folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below
+    /// another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. It wins over <see cref="FolderConfirmationRequired"/>.
     /// </summary>
     FolderNotConfirmable,
 }

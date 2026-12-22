@@ -170,6 +170,23 @@ public sealed class FolderFlagsReaderSourcesTests
     }
 
     [Fact]
+    public void ReadSources_EmptyProfileAndRelativeDefaults_UnresolvedLoggedOnceAndNotConfirmable()
+    {
+        // With an empty profile path the derived defaults are relative; the probe refuses them before it looks at the profile.
+        var log = new ListLogger<FolderFlagsReader>();
+        var relative = new SessionInsightsOptions { ClaudeConfigDir = ".claude", CopilotHome = ".copilot" };
+        var inspector = new Inspector(_ => new OwnFolderInspection(OwnFolderResult.NotFullyQualified));
+        var reader = FolderFlagsReader.FromInspection(Microsoft.Extensions.Options.Options.Create(relative), inspector.Inspect, _ => false, log, () => string.Empty);
+
+        var reading = reader.ReadSources();
+
+        reading.Confirmable.ShouldBeFalse();
+        reading.Raised.ShouldAllBe(r => r.FinalPath == null);
+        log.Entries.Count(e => e.Message == "The user profile could not be resolved; usage history cannot be confirmed.").ShouldBe(1);
+        log.Entries.ShouldAllBe(e => !e.Message.Contains(".claude") && !e.Message.Contains("C:") && e.Exception == null);
+    }
+
+    [Fact]
     public void ReadSources_MissingBelowOtherOwnerAncestor_NotConfirmable()
     {
         var missing = new OwnFolderInspection(OwnFolderResult.OtherOwner);

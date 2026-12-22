@@ -8,14 +8,23 @@ public sealed class SessionInsightsOptions
 {
     public const string SectionName = "SessionInsights";
 
+    /// <summary>Overrides the folder the Copilot sessions are read from. A configured value must be one of the user's own folders (see <see cref="OwnFolderRules"/>), or the app does not start.</summary>
     public string? CopilotRoot { get; set; }
+
+    /// <summary>Overrides the folder the Claude Code transcripts are read from. A configured value must be one of the user's own folders (see <see cref="OwnFolderRules"/>), or the app does not start.</summary>
     public string? ClaudeRoot { get; set; }
     public string? DataRoot { get; set; }
 
-    /// <summary>Set CLAUDE_CONFIG_DIR for report runs, so a service account reuses another user's Claude config and login.</summary>
+    /// <summary>
+    /// Set CLAUDE_CONFIG_DIR for report runs and read the Claude Code settings from this folder. A configured value must be one of the
+    /// user's own folders (see <see cref="OwnFolderRules"/>), or the app does not start.
+    /// </summary>
     public string? ClaudeConfigDir { get; set; }
 
-    /// <summary>Set COPILOT_HOME for report runs, so a service account reuses another user's Copilot config.</summary>
+    /// <summary>
+    /// Set COPILOT_HOME for report runs and read the Copilot sessions from this home. A configured value must be one of the user's own
+    /// folders (see <see cref="OwnFolderRules"/>), or the app does not start.
+    /// </summary>
     public string? CopilotHome { get; set; }
     public TimeSpan ReportTimeout { get; set; } = TimeSpan.FromMinutes(10);
     public string CopilotCliPath { get; set; } = "copilot";

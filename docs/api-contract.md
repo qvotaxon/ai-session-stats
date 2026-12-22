@@ -65,6 +65,11 @@ may persist its own session history and may send prompts to the AI provider it i
 `200 {"status":"starting"}` while restoring report history and indexing sessions, then
 `200 {"status":"ready"}`. Initialization failures return `{"status":"failed"}` and are
 logged; initialization retries on the index refresh interval. Responses are not cached.
+When a configured folder option is refused at start (see "The four folder options" below), the answer is
+`200 {"status":"configuration-error","refused":[{"option":"ClaudeRoot","reason":"outside-profile"}]}`. `option` is one of
+`ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir` and `CopilotHome`; `reason` is one of `not-fully-qualified`, `not-local`,
+`outside-profile`, `other-owner` and `owner-unknown`. The body never holds the configured value, a path, a SID or a user name.
+In that state `/health` still answers `200`, every `/api/**` request answers `404`, and there is no token.
 The web server and static frontend are available during initialization. Authenticated
 `/api/**` requests return 503 with `Retry-After: 1` until ready. `/health` remains a
 liveness check, not an initialization check.
@@ -334,6 +339,20 @@ CLI/account/scope. It does not backfill session history or prove what an open se
 Configured `ClaudeConfigDir`/`CopilotHome` are passed to their CLIs; otherwise inherited
 `CLAUDE_CONFIG_DIR`/`COPILOT_HOME` apply. Session discovery respects those same homes unless
 `ClaudeRoot`/`CopilotRoot` explicitly overrides the transcript directory.
+
+#### The four folder options are limited to the user's own folders
+Session Insights reads only the sessions of the user who runs it ([ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)).
+A configured `ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir` or `CopilotHome` is therefore used only when it is a
+fully qualified path of a local fixed drive (no network path, device path or alternate data stream) that lies inside
+the running user's profile (the profile of the Windows token, not the `USERPROFILE` variable) and is owned by that user, or by the
+Administrators group while the user's token holds that group (enabled or deny-only). Links are followed, and the
+folder they lead to is checked. A folder that does not exist yet is accepted when the nearest existing parent passes and
+is not itself a link. A folder that cannot be opened, or whose owner cannot be read, is refused.
+
+This is checked once, at start. When a configured value fails, the server does not start the dashboard: it starts only a small
+error host that answers `/health`, `/startup` (below) and the static frontend, so the start-up screen names the option and
+what to change. The uninstaller's `--remove-claude-protection` mode prints one fixed sentence, changes nothing and exits with 1.
+Inherited `CLAUDE_CONFIG_DIR`/`COPILOT_HOME` values and the defaults are not refused by this check.
 
 ### Harness updates
 - `GET /api/v1/harness/updates` returns one maintenance state per provider.

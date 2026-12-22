@@ -39,4 +39,53 @@ describe("StartupGate", () => {
     expect(await screen.findByText("Could not check whether Session Insights is ready.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
+
+  describe("configuration error", () => {
+    const refusedBody = (reason: string) => ({
+      ok: true,
+      json: async () => ({ status: "configuration-error", refused: [{ option: "ClaudeRoot", reason }] }),
+    });
+
+    it.each([
+      ["outside-profile", /must be a folder inside your own user profile/],
+      ["other-owner", /another Windows account owns/],
+      ["owner-unknown", /owner of the folder could not be read/],
+      ["not-local", /not on a local drive, or it could not be checked/],
+      ["not-fully-qualified", /not a full folder path/],
+    ])("shows the option and the reason %s", async (reason, text) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(refusedBody(reason)));
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      expect(await screen.findByText("Session Insights did not start")).toBeInTheDocument();
+      expect(screen.getByText(/The setting SessionInsights:ClaudeRoot is not used/)).toHaveTextContent(text);
+      expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+    });
+
+    it("says what to do and shows no path", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(refusedBody("outside-profile")));
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Change or remove the setting.");
+      expect(alert).toHaveTextContent("choose Restart server in the tray icon menu, then Open dashboard");
+      expect(alert).toHaveTextContent("start Session Insights from the Start Menu");
+      expect(alert.textContent).not.toMatch(/[A-Za-z]:\\/);
+    });
+
+    it("stops polling", async () => {
+      const fetchStatus = vi.fn().mockResolvedValue(refusedBody("outside-profile"));
+      vi.stubGlobal("fetch", fetchStatus);
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      await screen.findByText("Session Insights did not start");
+      const calls = fetchStatus.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(fetchStatus.mock.calls.length).toBe(calls);
+    });
+
+    it("has no action", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(refusedBody("outside-profile")));
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      await screen.findByText("Session Insights did not start");
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    });
+  });
 });

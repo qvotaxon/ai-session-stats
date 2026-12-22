@@ -128,7 +128,7 @@ public static class ConsentTexts
         [
             new(OwnFolderResult.OtherOwner, "The folder, or the nearest folder above it that exists, belongs to another user or group."),
             new(OwnFolderResult.OwnerUnknown, "The owner of the folder, or of the nearest folder above it that exists, could not be read."),
-            new(OwnFolderResult.NotLocal, "The folder is not on a local drive, or Session Insights could not open or check it."),
+            new(OwnFolderResult.NotLocal, "The folder is not on a built-in (fixed) drive, or Session Insights could not open or check it."),
             new(OwnFolderResult.NotFullyQualified, "Session Insights cannot use the path of the folder, because it is not a full path on a drive."),
         ],
         "The session folders Session Insights reads hold only my own sessions.",

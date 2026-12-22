@@ -58,7 +58,7 @@ public sealed class OwnSessionsTextTests
     [Theory]
     [InlineData(OwnFolderResult.OtherOwner, "The folder, or the nearest folder above it that exists, belongs to another user or group.")]
     [InlineData(OwnFolderResult.OwnerUnknown, "The owner of the folder, or of the nearest folder above it that exists, could not be read.")]
-    [InlineData(OwnFolderResult.NotLocal, "The folder is not on a local drive, or Session Insights could not open or check it.")]
+    [InlineData(OwnFolderResult.NotLocal, "The folder is not on a built-in (fixed) drive, or Session Insights could not open or check it.")]
     [InlineData(OwnFolderResult.NotFullyQualified, "Session Insights cannot use the path of the folder, because it is not a full path on a drive.")]
     public void OwnSessions_GivesTheReasonOfEachResult(OwnFolderResult result, string reason) =>
         Block().Reasons.Single(given => given.Kind == result).Text.ShouldBe(reason);
@@ -110,12 +110,25 @@ public sealed class OwnSessionsTextTests
         UsageHistoryMessages.CannotCheck.ShouldContain("If your folders are already like that, changing them does not help");
         UsageHistoryMessages.CannotCheck.ShouldContain("you cannot confirm that it holds only your own sessions");
         UsageHistoryMessages.CannotCheck.ShouldContain(
-            "It can check a folder that exists, is on a built-in (fixed) drive, not a removable or network one, and can be opened. CLAUDE_CONFIG_DIR", Case.Sensitive);
+            "It can check a folder that exists, is on a built-in (fixed) drive, not a removable or network one, can be opened, and is given as a full path that starts with a drive letter, such as C:\\. CLAUDE_CONFIG_DIR",
+            Case.Sensitive);
+        UsageHistoryMessages.CannotCheck.ShouldContain("After a change, start Session Insights again.", Case.Sensitive);
     }
+
+    [Fact]
+    public void Messages_CannotSwitchOn_SaysItCannotBeSwitchedOnNow() =>
+        UsageHistoryMessages.CannotSwitchOn.ShouldContain("Usage history cannot be switched on now.", Case.Sensitive);
+
+    [Fact]
+    public void Messages_NotWhilePaused_SaysTheActionDoesNotWork() =>
+        UsageHistoryMessages.NotWhilePaused.ShouldContain("This does not work while storing usage history is paused.", Case.Sensitive);
 
     [Fact]
     public void Messages_Paused_SaysNothingIsDeletedAndWhatStays()
     {
+        UsageHistoryMessages.Paused.ShouldContain(
+            "Storing usage history is paused, because Session Insights cannot tell that every session folder it reads is yours.", Case.Sensitive);
+        UsageHistoryMessages.Paused.ShouldContain("No new figures or names are stored.", Case.Sensitive);
         UsageHistoryMessages.Paused.ShouldContain("The pause deletes nothing");
         UsageHistoryMessages.Paused.ShouldContain("also sessions that Session Insights started itself and otherwise removes");
         UsageHistoryMessages.Paused.ShouldContain("You can still use Clear or switch usage history off.");

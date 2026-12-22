@@ -1224,7 +1224,7 @@ OtherOwner: The folder, or the nearest folder above it that exists, belongs to a
 
 OwnerUnknown: The owner of the folder, or of the nearest folder above it that exists, could not be read.
 
-NotLocal: The folder is not on a local drive, or Session Insights could not open or check it.
+NotLocal: The folder is not on a built-in (fixed) drive, or Session Insights could not open or check it.
 
 NotFullyQualified: Session Insights cannot use the path of the folder, because it is not a full path on a drive.
 
@@ -1256,7 +1256,7 @@ Shown when a flag is raised and a folder cannot be confirmed, in any state; no c
 
 ---
 
-Session Insights could not check a session folder that it reads, so you cannot confirm that it holds only your own sessions. It can check a folder that exists, is on a built-in (fixed) drive, not a removable or network one, and can be opened. CLAUDE_CONFIG_DIR, COPILOT_HOME and the configuration of Session Insights decide which folders it reads; without those, it reads the standard folders in your user folder. After a change, start Session Insights again. If your folders are already like that, changing them does not help: Session Insights then could not find your Windows user folder or could not finish the check.
+Session Insights could not check a session folder that it reads, so you cannot confirm that it holds only your own sessions. It can check a folder that exists, is on a built-in (fixed) drive, not a removable or network one, can be opened, and is given as a full path that starts with a drive letter, such as C:\. CLAUDE_CONFIG_DIR, COPILOT_HOME and the configuration of Session Insights decide which folders it reads; without those, it reads the standard folders in your user folder. After a change, start Session Insights again. If your folders are already like that, changing them does not help: Session Insights then could not find your Windows user folder or could not finish the check.
 
 ---
 

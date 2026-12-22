@@ -40,14 +40,14 @@ internal static class ConsentTextPins
     /// <summary>Key: <c>kind|version|revision</c>. Value: SHA-256 of the <c>Full</c> string of the own-sessions block of that entry.</summary>
     public static readonly IReadOnlyDictionary<string, string> Blocks = new Dictionary<string, string>
     {
-        ["usage-history|1|1"] = "a85a31fe299d8b5df31f908be540e0e1dfe7daa8a639190701d21d6cf359cdbf",
+        ["usage-history|1|1"] = "079c8663e043a3d600802a09fe5b65058f84280fe73ab3ec0304a12351c83c78",
     };
 
     /// <summary>Key: the name of a constant of <c>UsageHistoryMessages</c>. Not consent texts: no version and no release rule.</summary>
     public static readonly IReadOnlyDictionary<string, string> Messages = new Dictionary<string, string>
     {
         ["CannotSwitchOn"] = "ff4569ad746a48187d0f192f7213f37e67d96d2704b1c8d8fd9802266370e42a",
-        ["CannotCheck"] = "48a37d596e4e76201a6f25f4af2578c9ccef93925910eccb02e45e2abd7a0192",
+        ["CannotCheck"] = "3e6041048788ef7ba271e25a43f515b746d9ed17a77ca42c12f921b4e43df3ab",
         ["Paused"] = "4a59aaa740fe6f80d784edb101f26fa3b628ee74257ceb7b22be56d421d047d0",
         ["Resume"] = "68cc7fca4b21d7b4d150c1e07ccb5a1506271bb7480083f5b708398a754c6eda",
         ["NotWhilePaused"] = "aec61c8376b621cfd8cb1f095625ee6678f7d7aada16dcc8f5fbf28505a41ffa",

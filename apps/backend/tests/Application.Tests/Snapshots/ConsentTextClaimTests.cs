@@ -231,6 +231,10 @@ public sealed class ConsentTextClaimTests
             "If another program copies or shares that folder, the files also go where that program sends them.",
             variant == ConsentTextVariant.ConfiguredFolder);
         Says(
+            text.Where,
+            "If another program, such as a sync client, copies files from that folder, they also go where that program sends them.",
+            IsNetwork(variant));
+        Says(
             Section(text, WhereKept),
             "If another program copies files from that folder, they also go where that program sends them.",
             variant == ConsentTextVariant.DefaultFolder);
@@ -338,6 +342,7 @@ public sealed class ConsentTextClaimTests
         Says(text.UsedFor, "To show how your own usage changes over time on the Trends page.");
         Says(text.UsedFor, "That page does not show every figure that is kept; More information says which.");
         Says(shows, "Tokens by type, models, sessions, tool calls and failures, skills and subagents, and harness use.");
+        Says(shows, "The other figures are kept too.");
         Says(shows, "No page shows their stored history in this version; they are in the copy you can save.");
     }
 

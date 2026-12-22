@@ -218,6 +218,51 @@ public sealed class ConsentTextGuardTests
         Check([Confirmed(released: "1.12.0"), Entry(2, 1, confirmation: "#700 2026-12-30", released: "1.13.0")]).ShouldBeEmpty();
     }
 
+    private static ConsentTextEntry WithBlock(string wording = "w", string? released = null) =>
+        Entry(confirmation: "#615 2026-12-21", released: released) with
+        {
+            OwnSessions = new OwnSessionsText("Heading", wording, [], "confirmation", "consequence", "record"),
+        };
+
+    private static List<string> CheckBlock(ConsentTextEntry history, ConsentTextEntry? pinnedAs)
+    {
+        var (text, record) = PinsOf([history]);
+        var blocks = pinnedAs is null
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string> { [ConsentTextGuard.RecordKey(pinnedAs)] = ConsentTextGuard.BlockHash(pinnedAs) };
+        return ConsentTextGuard.Violations([history], text, record, blocks);
+    }
+
+    [Fact]
+    public void ConsentTextGuard_BlockPinMissing_Fails()
+    {
+        ShouldFailWith(CheckBlock(WithBlock(), pinnedAs: null), "G1");
+    }
+
+    [Fact]
+    public void ConsentTextGuard_BlockPinWithoutBlock_Fails()
+    {
+        ShouldFailWith(CheckBlock(Confirmed(), pinnedAs: WithBlock()), "G1");
+    }
+
+    [Fact]
+    public void ConsentTextGuard_ReleasedBlockChanged_Fails()
+    {
+        ShouldFailWith(CheckBlock(WithBlock("changed", "1.12.0"), WithBlock(released: "1.12.0")), "G2");
+    }
+
+    [Fact]
+    public void ConsentTextGuard_UnreleasedBlockChanged_Fails()
+    {
+        ShouldFailWith(CheckBlock(WithBlock("changed"), WithBlock()), "G3");
+    }
+
+    [Fact]
+    public void ConsentTexts_MatchBlockPins()
+    {
+        ConsentTextGuard.Violations(ConsentTexts.History, ConsentTextPins.Text, ConsentTextPins.Records, ConsentTextPins.Blocks).ShouldBeEmpty();
+    }
+
     [Fact]
     public void ConsentTexts_MatchPinsAndRecords()
     {

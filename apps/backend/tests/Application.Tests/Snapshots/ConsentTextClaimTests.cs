@@ -155,10 +155,19 @@ public sealed class ConsentTextClaimTests
 
     [Theory]
     [MemberData(nameof(EveryText))]
-    public void MoreInformation_SaysOwnReportSessionsAreLeftOut(string kind, ConsentTextVariant variant, ConsentTextForm form) =>
-        Says(
-            Section(Text(kind, variant, form), WhichSessions),
-            "Sessions that Session Insights itself starts to make a report or an analysis are not included; if one was stored, it is removed.");
+    public void MoreInformation_SaysOwnReportSessionsAreLeftOut(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var sessions = Section(Text(kind, variant, form), WhichSessions);
+
+        Says(sessions, "Sessions that Session Insights itself starts to make a report or an analysis are not included.");
+        Says(sessions, "If one was stored, it is removed the next time Session Insights stores usage history; while storing is paused, it stays.");
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void MoreInformation_NamesTheRecordOfAnswers(string kind, ConsentTextVariant variant, ConsentTextForm form) =>
+        Section(Text(kind, variant, form), Everything)
+            .ShouldEndWith("A record of your answers is kept too; \"What stays after deleting\" says what it holds.", Case.Sensitive);
 
     [Theory]
     [MemberData(nameof(NameTexts))]
@@ -252,19 +261,19 @@ public sealed class ConsentTextClaimTests
     public void EveryText_SaysHowLong(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
         var text = Text(kind, variant, form);
-        var until = (kind, IsDefault(variant)) switch
-        {
-            (History, true) => "It is kept until you clear it, switch this off or uninstall Session Insights.",
-            (History, false) => "It is kept until you clear it or switch this off.",
-            (_, true) => "The names are kept until you clear your usage history, switch this off or uninstall Session Insights.",
-            _ => "The names are kept until you clear your usage history or switch this off.",
-        };
+        var until = kind == History
+            ? "It is kept until you clear it, switch this off or uninstall Session Insights."
+            : "The names are kept until you clear your usage history, switch this off or uninstall Session Insights.";
 
         text.HowLong.ShouldBe("There is no time limit. " + until);
         Says(text.Prompt, "How long it is kept: There is no time limit.");
         var more = Section(text, HowLongKept);
         Says(more, "Nothing is deleted because of its age.");
-        Says(more, "Uninstalling Session Insights does not delete the files in the folder you configured.", !IsDefault(variant));
+        Says(
+            more,
+            "Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.",
+            !IsDefault(variant));
+        Says(text.Full, "does not delete the files in the folder", expected: false);
     }
 
     [Theory]
@@ -289,7 +298,12 @@ public sealed class ConsentTextClaimTests
         Says(text.SwitchOff, "Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made.");
         Says(stays, "Copies you saved, backups, and copies that another program or a sync client made.");
         Says(stays, "what you answered, when, on which screen and which text you saw");
-        Says(stays, "It is deleted when you uninstall Session Insights.", IsDefault(variant));
+        Says(stays, "It is deleted when you uninstall Session Insights.", kind == Names);
+        Says(
+            stays,
+            "If you confirmed that session folders hold only your own sessions, it also says which CLI each folder that Session Insights asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. The key that makes those codes stays too. The record and that key are deleted when you uninstall Session Insights.",
+            kind == History);
+        Says(stays, "code made from", kind == History);
         Says(stays, "After a Clear, the time of that Clear stays");
     }
 
@@ -463,10 +477,8 @@ public sealed class ConsentTextClaimTests
         }
     }
 
-    /// <summary>The forbidden words of the reviews, as whole words, in both layers. "how often" is the one allowed use of "often".</summary>
-    [Theory]
-    [MemberData(nameof(EveryText))]
-    public void NoText_HoldsAForbiddenWord(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    /// <summary>The forbidden words of the reviews that the given text holds, as whole words. "how often" is the one allowed use of "often".</summary>
+    internal static List<string> ForbiddenIn(string text)
     {
         string[] forbidden =
         [
@@ -474,12 +486,18 @@ public sealed class ConsentTextClaimTests
             "project key", "text version", "consent kind", "held sessions", "may", "might", "some", "often", "possible", "for example",
             "risk", "recommended", "start fresh", "object", "restriction", "compliant", "lawful", "sufficient",
         ];
-        var full = Text(kind, variant, form).Full.Replace("how often", string.Empty, StringComparison.OrdinalIgnoreCase);
+        var searched = text.Replace("how often", string.Empty, StringComparison.OrdinalIgnoreCase);
 
-        forbidden
-            .Where(word => Regex.IsMatch(full, $@"\b{Regex.Escape(word)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-            .ShouldBeEmpty();
+        return
+        [
+            .. forbidden.Where(word => Regex.IsMatch(searched, $@"\b{Regex.Escape(word)}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)),
+        ];
     }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void NoText_HoldsAForbiddenWord(string kind, ConsentTextVariant variant, ConsentTextForm form) =>
+        ForbiddenIn(Text(kind, variant, form).Full).ShouldBeEmpty();
 
     [Theory]
     [MemberData(nameof(EveryText))]

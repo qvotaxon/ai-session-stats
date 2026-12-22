@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SessionInsights.Application.Common;
 
 namespace SessionInsights.Application.Snapshots;
 
@@ -90,6 +91,7 @@ public static class ConsentTexts
     private const string OwnChoice = "This is your own choice. For use at work, see \"Using Session Insights at work\" in the user guide.";
     private const string BeforeYouAgreed =
         "Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.";
+    private const string RecordIsKeptToo = "A record of your answers is kept too; \"What stays after deleting\" says what it holds.";
 
     /// <summary>The variant for a data root: a network one, else a synchronised-looking one, else a configured one, else the default.</summary>
     public static ConsentTextVariant VariantFor(FolderFlags flags) =>
@@ -102,7 +104,10 @@ public static class ConsentTexts
     public static IReadOnlyList<ConsentTextEntry> History { get; } =
     [
         new(ConsentKinds.UsageHistory, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
-            (variant, form) => BuildV1(ConsentKinds.UsageHistory, variant, form == ConsentTextForm.StoredData)),
+            (variant, form) => BuildV1(ConsentKinds.UsageHistory, variant, form == ConsentTextForm.StoredData))
+        {
+            OwnSessions = OwnSessionsV1(),
+        },
         new(ConsentKinds.AgentNames, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
             (variant, form) => BuildV1(ConsentKinds.AgentNames, variant, form == ConsentTextForm.StoredData)),
     ];
@@ -116,6 +121,19 @@ public static class ConsentTexts
     public static ConsentText? Get(string consentKind, int textVersion, ConsentTextVariant variant, bool storedDataExists = false) =>
         History.Where(entry => entry.Kind == consentKind && entry.Version == textVersion).MaxBy(entry => entry.Revision)
             ?.Text(variant, storedDataExists ? ConsentTextForm.StoredData : ConsentTextForm.Normal);
+
+    private static OwnSessionsText OwnSessionsV1() => new(
+        "Are these your own sessions?",
+        "Session Insights cannot tell that every session folder it reads is yours.",
+        [
+            new(OwnFolderResult.OtherOwner, "The folder, or the nearest folder above it that exists, belongs to another user or group."),
+            new(OwnFolderResult.OwnerUnknown, "The owner of the folder, or of the nearest folder above it that exists, could not be read."),
+            new(OwnFolderResult.NotLocal, "The folder is not on a local drive, or Session Insights could not open or check it."),
+            new(OwnFolderResult.NotFullyQualified, "Session Insights cannot use the path of the folder, because it is not a full path on a drive."),
+        ],
+        "The session folders Session Insights reads hold only my own sessions.",
+        "Without this confirmation, Session Insights stores no new usage history. If a session folder changes later and Session Insights cannot tell that it is yours, storing pauses until it can tell or you confirm again. The pause deletes nothing.",
+        "If you confirm, Session Insights adds to the record of your answers which CLI each folder it asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. That record and the key that makes the codes stay after you switch usage history off, until you uninstall Session Insights.");
 
     private static bool IsNetwork(ConsentTextVariant variant) =>
         variant is ConsentTextVariant.NetworkFolder or ConsentTextVariant.NetworkDefaultFolder;
@@ -138,9 +156,6 @@ public static class ConsentTexts
 
     private static ConsentText UsageHistoryV1(ConsentTextVariant variant, bool storedDataExists)
     {
-        var until = IsDefault(variant)
-            ? "It is kept until you clear it, switch this off or uninstall Session Insights."
-            : "It is kept until you clear it or switch this off.";
         var nothingNew = storedDataExists
             ? "No new usage history is stored; only your answer is recorded."
             : "No usage history is stored; only your answer is recorded.";
@@ -159,27 +174,26 @@ public static class ConsentTexts
         {
             VersionLabel = "Version 1",
             Opening = "Session Insights asks for your permission to keep figures about your own usage. " + OwnChoice,
-            HowLong = "There is no time limit. " + until,
+            HowLong = "There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.",
             MoreInformation =
             [
                 new("Everything that is kept",
                     "For each session, transcript file, day and model: the CLI, the session id, the project as a code, the day, the model name, the tokens (input, output, cache read, cache write and reasoning), turns (yours, the assistant's and those of subagents), tool calls and failures, skill and subagent runs, hook runs and failures, permission denials, premium requests, whether the harness plugin was in use and its version, and the version of the CLI. "
-                        + "For each Copilot CLI session: the totals of tokens, requests, premium requests and usage units that Copilot CLI reports. Technical fields keep a row from being counted twice. For Claude Code, no costs are kept. If you use Clear, the time of that Clear is kept."),
+                        + "For each Copilot CLI session: the totals of tokens, requests, premium requests and usage units that Copilot CLI reports. Technical fields keep a row from being counted twice. For Claude Code, no costs are kept. If you use Clear, the time of that Clear is kept. " + RecordIsKeptToo),
                 new("What the Trends page shows",
                     "Tokens by type, models, sessions, tool calls and failures, skills and subagents, and harness use. The other figures are kept too. No page shows their stored history in this version; they are in the copy you can save."),
                 new("The harness plugin",
                     "A plugin that adds instructions and checks to Claude Code or Copilot CLI. Session Insights looks for the plugin named in its configuration, which is msdc-harness by default."),
-                .. CommonSections(variant, "figures"),
+                .. CommonSections(
+                    variant,
+                    "figures",
+                    "If you confirmed that session folders hold only your own sessions, it also says which CLI each folder that Session Insights asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. The key that makes those codes stays too. The record and that key are deleted when you uninstall Session Insights."),
             ],
         };
     }
 
     private static ConsentText AgentNamesV1(ConsentTextVariant variant, bool storedDataExists)
     {
-        var until = IsDefault(variant)
-            ? "The names are kept until you clear your usage history, switch this off or uninstall Session Insights."
-            : "The names are kept until you clear your usage history or switch this off.";
-
         return new ConsentText(
             "Keep the names of agents, skills and plugins",
             "The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. "
@@ -195,13 +209,13 @@ public static class ConsentTexts
         {
             VersionLabel = "Version 1",
             Opening = "Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. " + OwnChoice,
-            HowLong = "There is no time limit. " + until,
+            HowLong = "There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.",
             MoreInformation =
             [
                 new("Everything that is kept",
                     "The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. "
-                        + "The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, \"unknown\" is stored."),
-                .. CommonSections(variant, "names"),
+                        + "The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, \"unknown\" is stored. " + RecordIsKeptToo),
+                .. CommonSections(variant, "names", "It is deleted when you uninstall Session Insights."),
             ],
         };
     }
@@ -241,15 +255,18 @@ public static class ConsentTexts
         $"You can take back this permission at any time by switching it off in Settings. That deletes the stored {deleted} {Place(variant)} in one action."
         + " Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.";
 
-    /// <summary>The sections of the second layer that both kinds have. <paramref name="kept"/> names what is stored.</summary>
-    private static IEnumerable<ConsentTextSection> CommonSections(ConsentTextVariant variant, string kept)
+    /// <summary>
+    /// The sections of the second layer that both kinds have. <paramref name="kept"/> names what is stored;
+    /// <paramref name="recordStays"/> is what this kind says about the record of answers and how long it stays.
+    /// </summary>
+    private static IEnumerable<ConsentTextSection> CommonSections(ConsentTextVariant variant, string kept, string recordStays)
     {
         var isDefault = IsDefault(variant);
 
         yield return new(
             "Which sessions are included",
             "If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again."
-                + " Sessions that Session Insights itself starts to make a report or an analysis are not included; if one was stored, it is removed.");
+                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, it is removed the next time Session Insights stores usage history; while storing is paused, it stays.");
 
         var where = isDefault
             ? "The user folder is that of the Windows account that runs Session Insights."
@@ -264,7 +281,7 @@ public static class ConsentTexts
         var howLong = "Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.";
         if (!isDefault)
         {
-            howLong += " Uninstalling Session Insights does not delete the files in the folder you configured.";
+            howLong += " Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.";
         }
 
         yield return new("How long it is kept", howLong);
@@ -280,11 +297,8 @@ public static class ConsentTexts
 
         yield return new("Who can read the files", "The files are plain readable text. " + readers);
 
-        var stays = "Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw.";
-        if (isDefault)
-        {
-            stays += " It is deleted when you uninstall Session Insights.";
-        }
+        var stays = "Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. "
+            + recordStays;
 
         yield return new("What stays after deleting", stays + " After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.");
         yield return new(

@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SessionInsights.Application.Common;
+using SessionInsights.Application.Snapshots;
+using Shouldly;
+using Xunit;
+
+namespace SessionInsights.Application.Tests.Snapshots;
+
+/// <summary>The own-sessions block: part of the versioned usage-history text, shown apart from it while a source folder flag is raised (#634).</summary>
+public sealed class OwnSessionsTextTests
+{
+    private static OwnSessionsText Block() =>
+        ConsentTexts.History.Single(entry => entry.Kind == ConsentKinds.UsageHistory && entry.Version == 1).OwnSessions.ShouldNotBeNull();
+
+    public static TheoryData<OwnFolderResult> Results() => new(Enum.GetValues<OwnFolderResult>());
+
+    [Theory]
+    [MemberData(nameof(Results))]
+    public void OwnSessions_EveryRaisedResultHasAReason(OwnFolderResult result) =>
+        Block().Reasons.Count(reason => reason.Kind == result && !string.IsNullOrWhiteSpace(reason.Text))
+            .ShouldBe(OwnFolderRules.RaisesFlag(result) ? 1 : 0);
+
+    [Fact]
+    public void OwnSessions_BelongsToEveryUsageHistoryEntryAndToNoNamesEntry()
+    {
+        foreach (var entry in ConsentTexts.History)
+        {
+            (entry.OwnSessions is not null).ShouldBe(entry.Kind == ConsentKinds.UsageHistory, $"{entry.Kind} v{entry.Version} r{entry.Revision}");
+        }
+    }
+
+    [Fact]
+    public void OwnSessions_ConfirmationIsASeparatePart_AndNoTextHoldsIt()
+    {
+        var block = Block();
+
+        block.Confirmation.ShouldBe("The session folders Session Insights reads hold only my own sessions.");
+        foreach (var entry in ConsentTexts.History)
+        {
+            foreach (var variant in Enum.GetValues<ConsentTextVariant>())
+            {
+                foreach (var form in Enum.GetValues<ConsentTextForm>())
+                {
+                    var full = entry.Text(variant, form).Full;
+                    full.ShouldNotContain(block.Confirmation);
+                    full.ShouldNotContain(block.Warning);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void OwnSessions_SaysThePauseAndWhatIsKept()
+    {
+        var block = Block();
+
+        block.Consequence.ShouldContain("Without this confirmation, Session Insights stores no new usage history.");
+        block.Consequence.ShouldContain("storing pauses until it can tell or you confirm again. The pause deletes nothing.");
+        block.Record.ShouldContain("which CLI each folder it asked about belongs to, why it asked, and a code made from the folder's location, not the location itself.");
+        block.Record.ShouldContain("stay after you switch usage history off, until you uninstall Session Insights.");
+    }
+
+    [Fact]
+    public void OwnSessions_FullHoldsEveryPartInOrder()
+    {
+        var block = Block();
+
+        block.Full.ShouldBe(string.Join(
+            "\n\n",
+            [block.Heading, block.Warning, .. block.Reasons.Select(reason => $"{reason.Kind}: {reason.Text}"), block.Confirmation, block.Consequence, block.Record]));
+    }
+
+    [Fact]
+    public void OwnSessions_HoldsNoForbiddenWord() => ConsentTextClaimTests.ForbiddenIn(Block().Full).ShouldBeEmpty();
+
+    [Fact]
+    public void Messages_CannotCheck_DoesNotPromiseThatASettingHelps()
+    {
+        UsageHistoryMessages.CannotCheck.ShouldContain("If your folders are already like that, changing them does not help");
+        UsageHistoryMessages.CannotCheck.ShouldContain("you cannot confirm that it holds only your own sessions");
+    }
+
+    [Fact]
+    public void Messages_Paused_SaysNothingIsDeletedAndWhatStays()
+    {
+        UsageHistoryMessages.Paused.ShouldContain("The pause deletes nothing");
+        UsageHistoryMessages.Paused.ShouldContain("also sessions that Session Insights started itself and otherwise removes");
+        UsageHistoryMessages.Paused.ShouldContain("You can still use Clear or switch usage history off.");
+    }
+
+    /// <summary>The names are read from the class, so that a new message fails until it has a pin.</summary>
+    private static Dictionary<string, string> Messages() => typeof(UsageHistoryMessages)
+        .GetFields()
+        .Where(field => field.IsLiteral)
+        .ToDictionary(field => field.Name, field => (string)field.GetRawConstantValue()!);
+
+    [Fact]
+    public void Messages_MatchPins()
+    {
+        var actual = Messages().ToDictionary(message => message.Key, message => ConsentTextGuard.Sha256Hex(message.Value));
+
+        actual.Count.ShouldBe(6);
+        var mismatches = actual
+            .Where(pair => !ConsentTextPins.Messages.TryGetValue(pair.Key, out var pin) || pin != pair.Value)
+            .Select(pair => $"{pair.Key} actual {pair.Value}")
+            .Concat(ConsentTextPins.Messages.Keys.Except(actual.Keys).Select(key => $"{key} has a pin but no message"))
+            .ToList();
+        mismatches.ShouldBeEmpty("a message changed or a pin is missing; re-pin it on purpose");
+    }
+
+    [Fact]
+    public void Messages_HoldNoForbiddenWord()
+    {
+        foreach (var message in Messages())
+        {
+            ConsentTextClaimTests.ForbiddenIn(message.Value).ShouldBeEmpty(message.Key);
+        }
+    }
+}

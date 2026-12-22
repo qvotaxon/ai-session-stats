@@ -177,7 +177,7 @@ public sealed class ConsentTextClaimTests
         {
             [nameof(NameRecord.ContributionId)] = "linked to the figures of that session, transcript file, day and model",
             [nameof(NameRecord.Kind)] = "whether it is a skill, a subagent or a plugin",
-            [nameof(NameRecord.Name)] = "the name",
+            [nameof(NameRecord.Name)] = ", the name, and how often",
             [nameof(NameRecord.Count)] = "how often it was used",
         };
 
@@ -345,27 +345,28 @@ public sealed class ConsentTextClaimTests
     [MemberData(nameof(HistoryTexts))]
     public void UsageHistory_ListsEveryStoredField(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
-        // Fields that only keep a row from being counted twice, say which format it has, or are not written to a file.
-        const string Technical = "Technical fields keep a row from being counted twice.";
+        // IsSessionTotal and FileKey are not written to a file: the first follows from the total's kind, the second stops double counting.
+        const string CountedOnce = "Technical fields keep a row from being counted twice";
+        const string Totals = "For each Copilot CLI session: the totals";
         var phrases = new Dictionary<string, string>
         {
-            [nameof(ContributionRecord.ContributionId)] = Technical,
-            [nameof(ContributionRecord.Source)] = "the CLI",
+            [nameof(ContributionRecord.ContributionId)] = CountedOnce,
+            [nameof(ContributionRecord.Source)] = "day and model: the CLI,",
             [nameof(ContributionRecord.SessionId)] = "the session id",
-            [nameof(ContributionRecord.Day)] = "the day",
+            [nameof(ContributionRecord.Day)] = ", the day,",
             [nameof(ContributionRecord.Model)] = "the model name",
-            [nameof(ContributionRecord.SessionTotalKind)] = "For each Copilot CLI session: the totals",
-            [nameof(ContributionRecord.IsSessionTotal)] = Technical,
-            [nameof(ContributionRecord.FileKey)] = Technical,
+            [nameof(ContributionRecord.SessionTotalKind)] = Totals,
+            [nameof(ContributionRecord.IsSessionTotal)] = Totals,
+            [nameof(ContributionRecord.FileKey)] = CountedOnce,
             [nameof(ContributionRecord.InputTokens)] = "input",
             [nameof(ContributionRecord.OutputTokens)] = "output",
             [nameof(ContributionRecord.CacheReadTokens)] = "cache read",
             [nameof(ContributionRecord.CacheWriteTokens)] = "cache write",
             [nameof(ContributionRecord.ReasoningTokens)] = "reasoning",
             [nameof(ContributionRecord.CostUsd)] = "For Claude Code, no costs are kept.",
-            [nameof(ContributionRecord.CostPremiumRequests)] = "premium requests",
+            [nameof(ContributionRecord.CostPremiumRequests)] = "permission denials, premium requests,",
             [nameof(ContributionRecord.CostNanoAiu)] = "usage units",
-            [nameof(ContributionRecord.CostLabel)] = Technical,
+            [nameof(ContributionRecord.CostLabel)] = "whether a cost was reported",
             [nameof(ContributionRecord.ToolCalls)] = "tool calls",
             [nameof(ContributionRecord.ToolFailures)] = "tool calls and failures",
             [nameof(ContributionRecord.SkillInvocations)] = "skill and subagent runs",
@@ -376,14 +377,14 @@ public sealed class ConsentTextClaimTests
             [nameof(ContributionRecord.UserTurns)] = "turns (yours",
             [nameof(ContributionRecord.AssistantTurns)] = "the assistant's",
             [nameof(ContributionRecord.SubagentAssistantTurns)] = "those of subagents",
-            [nameof(ContributionRecord.Requests)] = "requests",
-            [nameof(ContributionRecord.ProjectHash)] = "the project as a code",
-            [nameof(ContributionRecord.SaltId)] = Technical,
+            [nameof(ContributionRecord.Requests)] = "tokens, requests,",
+            [nameof(ContributionRecord.ProjectHash)] = "the project as a code, the day",
+            [nameof(ContributionRecord.SaltId)] = "which key made the project's code",
             [nameof(ContributionRecord.HarnessEvidence)] = "whether the harness plugin was in use",
             [nameof(ContributionRecord.HarnessVersion)] = "and its version",
             [nameof(ContributionRecord.CliVersion)] = "the version of the CLI",
-            [nameof(ContributionRecord.ReadKind)] = Technical,
-            [nameof(ContributionRecord.SchemaVersion)] = Technical,
+            [nameof(ContributionRecord.ReadKind)] = "whether the transcript was read completely",
+            [nameof(ContributionRecord.SchemaVersion)] = "which format a row has",
         };
 
         // A new stored field needs a text decision: it fails here until it has a phrase.
@@ -393,6 +394,65 @@ public sealed class ConsentTextClaimTests
         {
             Says(listed, phrase);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(HistoryTexts))]
+    public void UsageHistory_CoversHooksDenialsTotalsAndTheProjectCode(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var covers = Text(kind, variant, form).Covers;
+
+        Says(covers, "turns, tool calls and failures, hook runs and failures,");
+        Says(covers, " permission denials, how often skills and subagents ran,");
+        Says(covers, "For Copilot CLI it also holds totals for each session.");
+        Says(covers, "A session is stored with its id and a project as a code, not as its folder name or path.");
+    }
+
+    [Theory]
+    [MemberData(nameof(HistoryTexts))]
+    public void UsageHistory_ListsHooksDenialsTotalsAndTheTimeOfAClear(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var listed = Section(Text(kind, variant, form), Everything);
+
+        Says(listed, "tool calls and failures, skill and subagent runs, hook runs and failures,");
+        Says(listed, " permission denials,");
+        Says(listed, "permission denials, premium requests, whether");
+        Says(listed, "For each Copilot CLI session: the totals of tokens, requests, premium requests and usage units that Copilot CLI reports.");
+        Says(listed, "If you use Clear, the time of that Clear is kept.");
+    }
+
+    [Theory]
+    [MemberData(nameof(HistoryTexts))]
+    public void UsageHistory_NamesTheDefaultHarnessPlugin(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var plugin = Section(Text(kind, variant, form), HarnessPlugin);
+
+        Says(plugin, "A plugin that adds instructions and checks to Claude Code or Copilot CLI.");
+        Says(plugin, "Session Insights looks for the plugin named in its configuration, which is msdc-harness by default.");
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void EveryText_SaysFiguresCanChangeAndTheProjectKeyStays(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var text = Text(kind, variant, form);
+
+        Says(Section(text, HowLongKept), "Figures can change when Session Insights reads a transcript again.");
+        Says(
+            Section(text, WhatStays),
+            "After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.");
+    }
+
+    [Theory]
+    [MemberData(nameof(NameTexts))]
+    public void AgentNames_SaysWhatTheNamesAreUsedForAndWhatTheyCanHold(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var text = Text(kind, variant, form);
+
+        Says(text.UsedFor, "To show on the Trends page which skills, subagents and plugins you use.");
+        Says(
+            Section(text, Everything),
+            "The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it.");
     }
 
     [Theory]

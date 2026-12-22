@@ -52,6 +52,35 @@ public sealed class OwnSessionsTextTests
     }
 
     [Fact]
+    public void OwnSessions_WarnsThatNotEveryFolderCanBeToldToBeYours() =>
+        Block().Warning.ShouldContain("Session Insights cannot tell that every session folder it reads is yours.", Case.Sensitive);
+
+    [Theory]
+    [InlineData(OwnFolderResult.OtherOwner, "The folder, or the nearest folder above it that exists, belongs to another user or group.")]
+    [InlineData(OwnFolderResult.OwnerUnknown, "The owner of the folder, or of the nearest folder above it that exists, could not be read.")]
+    [InlineData(OwnFolderResult.NotLocal, "The folder is not on a local drive, or Session Insights could not open or check it.")]
+    [InlineData(OwnFolderResult.NotFullyQualified, "Session Insights cannot use the path of the folder, because it is not a full path on a drive.")]
+    public void OwnSessions_GivesTheReasonOfEachResult(OwnFolderResult result, string reason) =>
+        Block().Reasons.Single(given => given.Kind == result).Text.ShouldBe(reason);
+
+    [Fact]
+    public void Messages_Resume_SaysHowToStoreAgainAndWhatIsAdded()
+    {
+        UsageHistoryMessages.Resume.ShouldContain("To store again, read the text about usage history again and confirm your session folders.", Case.Sensitive);
+        UsageHistoryMessages.Resume.ShouldContain(
+            "Sessions from the pause are then added as far as Claude Code and Copilot CLI still keep them, apart from usage from before a Clear.",
+            Case.Sensitive);
+    }
+
+    [Fact]
+    public void Messages_StoredWithoutRecord_SaysNothingNewIsStoredAndHowToDelete()
+    {
+        UsageHistoryMessages.StoredWithoutRecord.ShouldContain("Usage history is stored, but there is no record of your permission.", Case.Sensitive);
+        UsageHistoryMessages.StoredWithoutRecord.ShouldContain("No new usage history is stored.", Case.Sensitive);
+        UsageHistoryMessages.StoredWithoutRecord.ShouldContain("You can delete it with Clear.", Case.Sensitive);
+    }
+
+    [Fact]
     public void OwnSessions_SaysThePauseAndWhatIsKept()
     {
         var block = Block();

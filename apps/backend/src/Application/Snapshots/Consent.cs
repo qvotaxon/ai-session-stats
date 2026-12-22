@@ -26,8 +26,58 @@ public enum ConsentAction
     Withdraw,
 }
 
-/// <summary>One entry of the append-only answer list of a kind in <c>consents.json</c>.</summary>
-public sealed record ConsentAnswer(ConsentAction Action, int TextVersion, DateTimeOffset At);
+/// <summary>The screen on which an answer was given.</summary>
+public enum ConsentSurface
+{
+    Prompt,
+    Settings,
+}
+
+/// <summary>
+/// The strings that <c>consents.json</c> stores for the text variant, the form and the surface. An explicit map, never <c>ToString()</c>:
+/// renaming an enum value must not change stored data.
+/// </summary>
+public static class ConsentLabels
+{
+    public static string Of(ConsentTextVariant variant) => variant switch
+    {
+        ConsentTextVariant.DefaultFolder => "default-folder",
+        ConsentTextVariant.ConfiguredFolder => "configured-folder",
+        ConsentTextVariant.SynchronisedFolder => "synchronised-folder",
+        ConsentTextVariant.SynchronisedDefaultFolder => "synchronised-default-folder",
+        _ => throw new ArgumentOutOfRangeException(nameof(variant)),
+    };
+
+    public static string Of(ConsentTextForm form) => form switch
+    {
+        ConsentTextForm.Normal => "normal",
+        ConsentTextForm.StoredData => "stored-data",
+        _ => throw new ArgumentOutOfRangeException(nameof(form)),
+    };
+
+    public static string Of(ConsentSurface surface) => surface switch
+    {
+        ConsentSurface.Prompt => "prompt",
+        ConsentSurface.Settings => "settings",
+        _ => throw new ArgumentOutOfRangeException(nameof(surface)),
+    };
+}
+
+/// <summary>
+/// One entry of the append-only answer list of a kind in <c>consents.json</c>. The last four fields say which text was shown and where;
+/// null means "not recorded" (an answer from a build before they existed). On a withdrawal no text is shown: <c>Revision</c> is then the
+/// current revision of the current version at that time (the same meaning <c>TextVersion</c> has there), <c>TextVariant</c> and
+/// <c>Form</c> are null, and <c>Surface</c> is where the withdrawal was made. The values are labels, read as written: a value from a
+/// newer build is kept, not rejected.
+/// </summary>
+public sealed record ConsentAnswer(
+    ConsentAction Action,
+    int TextVersion,
+    DateTimeOffset At,
+    int? Revision = null,
+    string? TextVariant = null,
+    string? Surface = null,
+    string? Form = null);
 
 /// <summary>The current text version of each consent kind. A new version of one kind asks again for that kind only.</summary>
 /// <param name="versions">The current version of each kind.</param>

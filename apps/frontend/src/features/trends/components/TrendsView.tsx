@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { CalendarOff, CircleSlash, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
@@ -8,10 +7,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyLine } from "@/features/working-style/components/EmptyLine";
 import { cn } from "@/lib/utils";
-import { useKeptLists, useTrends, type SourceId, type TrendsData } from "../api";
+import { useKeptLists, useTrends, type SourceId, type TrendsData, type TrendsParams } from "../api";
 import { crossesYear, formatDay, pageState, parseDay, SOURCE_NAMES, SOURCES } from "../figures";
 import { rangeFrom, type TrendsSearch } from "../searchParams";
 import { TREND_CARD_INFO, type TrendCardId } from "../trendInfo";
+import { NamesCard } from "./NamesCard";
+import { SettingsLink } from "./SettingsLink";
 import { TrendCard } from "./TrendCard";
 import { TrendsFilters } from "./TrendsFilters";
 
@@ -19,12 +20,6 @@ export const WAITING_POLL_MS = 15_000;
 export const WAITING_LIMIT_MS = 600_000;
 
 const CARDS = Object.keys(TREND_CARD_INFO) as TrendCardId[];
-
-const SettingsLink = () => (
-  <Link to="/settings" className="text-brand underline-offset-4 hover:underline">
-    Open Settings
-  </Link>
-);
 
 /** What stands in place of the figures: one card with one neutral line. */
 const Instead = ({ title, children }: { title: string; children?: ReactNode }) => (
@@ -80,7 +75,7 @@ const notes = (data: TrendsData, search: TrendsSearch, shown: readonly SourceId[
   return lines;
 };
 
-const Figures = ({ data, search }: { data: TrendsData; search: TrendsSearch }) => {
+const Figures = ({ data, search, params }: { data: TrendsData; search: TrendsSearch; params: TrendsParams }) => {
   const chosen: readonly SourceId[] = search.source === "both" ? SOURCES : [search.source];
   const present = chosen.filter((id) => data.sources.some((source) => source.source === id));
   // With Both and one source without history, the other is shown as if it was chosen alone.
@@ -95,16 +90,20 @@ const Figures = ({ data, search }: { data: TrendsData; search: TrendsSearch }) =
         ))}
       </div>
       <div className={cn("grid gap-3", shown.length === 1 && "lg:grid-cols-2")}>
-        {CARDS.map((id) => (
-          <TrendCard
-            key={id}
-            id={id}
-            shown={shown}
-            sources={data.sources}
-            withYear={withYear}
-            className={cn(shown.length === 1 && id === "tokens" && "lg:col-span-2")}
-          />
-        ))}
+        {CARDS.map((id) =>
+          id === "names" ? (
+            <NamesCard key={id} params={params} shown={shown} />
+          ) : (
+            <TrendCard
+              key={id}
+              id={id}
+              shown={shown}
+              sources={data.sources}
+              withYear={withYear}
+              className={cn(shown.length === 1 && id === "tokens" && "lg:col-span-2")}
+            />
+          ),
+        )}
       </div>
     </>
   );
@@ -209,7 +208,7 @@ export const TrendsView = ({
           </Card>
         );
       case "figures":
-        return <Figures data={data} search={search} />;
+        return <Figures data={data} search={search} params={params} />;
     }
   };
 

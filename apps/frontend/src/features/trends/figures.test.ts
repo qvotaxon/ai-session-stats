@@ -57,7 +57,7 @@ describe("models", () => {
     expect(tokens.points[0].values.other).toBe(17);
     expect(sessions.series.map((series) => series.label)).toEqual(["a", "b", "c", "d"]);
     expect(card.table.rows.map((row) => row.cells[0])).toContain("Model not recorded");
-    expect(card.table.rows.at(-1)!.cells).toEqual(["Other models", "17", "10.8%", "not added up", "not added up"]);
+    expect(card.table.rows.at(-1)!.cells).toEqual(["Other models", "17", "10.8%", "—", "—"]);
   });
 
   it.each([

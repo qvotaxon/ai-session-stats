@@ -92,7 +92,26 @@ public sealed record ConsentAnswer(
     int? Revision = null,
     string? TextVariant = null,
     string? Surface = null,
-    string? Form = null);
+    string? Form = null,
+    FolderConfirmation? FolderConfirmation = null);
+
+/// <summary>
+/// One folder the user confirmed on a <c>usage-history</c> <c>give</c> (issue #657): the source and the kind of the raised flag, and the
+/// keyed hash of the folder's final path. Fixed labels and a hash, never a path. The values are labels, read as written: a value from a
+/// newer build, or a hash that is not 64 hex characters, is kept, not rejected (it then never matches).
+/// </summary>
+public sealed record ConfirmedFolder(string Source, string Kind, string Hash)
+{
+    /// <summary>Prints the labels only, never the hash.</summary>
+    public override string ToString() => $"ConfirmedFolder {{ Source = {Source}, Kind = {Kind} }}";
+}
+
+/// <summary>The folders confirmed on one <c>give</c> (issue #657). Absent on an answer from before it existed and on a <c>give</c> while no flag was raised.</summary>
+public sealed record FolderConfirmation(IReadOnlyList<ConfirmedFolder> Folders)
+{
+    /// <summary>Prints the number only.</summary>
+    public override string ToString() => $"FolderConfirmation {{ Folders = {Folders.Count} }}";
+}
 
 /// <summary>The current text version of each consent kind. A new version of one kind asks again for that kind only.</summary>
 /// <param name="versions">The current version of each kind.</param>

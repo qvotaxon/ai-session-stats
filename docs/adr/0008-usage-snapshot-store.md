@@ -572,3 +572,61 @@ This amendment needs no amendment of ADR-0021. Its amendment of #543 already dec
 - A session that loses a transcript file is no longer updated. Claude Code deletes whole files, and a resumed session gets a new session id, so this is not expected. Partial pruning within a session was not measured. > TODO: confirm with a real pruned folder. Owner: the repository owner. Trigger: a user report of a held count above zero.
 - A session found in more than one project folder is written only when a read reproduces or exceeds what is stored (case 3). Until then its figures stay as stored and it is in the held count.
 - `docs/metrics.md` states the held count, the known limit and what a Clear drops in the first release (#555).
+
+## Amendment 2026-12-22: a pending Clear pauses the store, an excluded session loses its name rows, and a Clear needs no usable consent record (#639)
+
+This amendment is part of #69. It records what the pull request of #552 (the flows that fill and empty the history) builds beyond the accepted text. It appends to the record above and rewrites none of it. Where it changes a passage of an earlier part, it names the passage. The decisions marked as the owner's were made in the session on 2026-12-22. They are the owner's choices on scope, not legal conclusions.
+
+### The pending-Clear marker pauses the store
+
+"The Clear" (amendment of #544, with the order of the amendment of #562) already writes the marker `snapshots.clear-pending` first and deletes it last. This amendment decides what the marker does while it exists.
+
+- While `snapshots.clear-pending` exists, the store is paused for three actions. Each is refused, writes and deletes nothing, and gives the same result, `ClearPending`, which is distinct from the other pause results:
+  - a write of a batch;
+  - recovery (completing a journal);
+  - the removal of excluded sessions (below).
+- A delete is never paused by the marker: a withdrawal of `usage-history`, a withdrawal of `agent-names`, the Clear itself and its repeat.
+- The reason is that a Clear that fails part-way while the application keeps running must not have new rows written next to old ones, and a journal must not be rolled forward over rows that the Clear deletes. The pause ends when the Clear is finished, by a retried Clear or at the next start.
+- The owner decided on 2026-12-22 that while `snapshots.clear-pending` exists, no screen shows figures or names from the usage history, because the rows from before the Clear are not yet deleted. The readers do not do this yet: after a Clear that returned `Failed` at runtime, they still show the old rows until a retry or the next start finishes the Clear. The requirement is carried by #554 (an owner note on #554 holds it). This amendment records the decision and adds no reader behaviour.
+- The alternative rejected for the pause is to let the writer finish the Clear itself. Deletes belong to the user's action and to start-up, and the writer must never delete, so the writer is refused instead.
+- This adds a fifth item to the list "The store is paused, and writes and deletes nothing, while any of these holds" (amendment of #580). It also qualifies "Recovery runs ... only while `usage-history` is given and the store is not paused" there: a pending Clear is a pause.
+- A batch built at or before the Clear instant is refused too (`builtAt` at or before `clearedAt`): an equal instant cannot tell a batch parsed before the Clear from one parsed after it. The earlier text has no passage on this comparison, so nothing is changed there.
+
+### Start-up step (3) finishes a pending Clear
+
+This is step (3) of "At start" (amendment of #580), now stated for every state:
+
+- Between the finishing of a recorded withdrawal and recovery, a pending Clear is finished in every consent state except a recorded withdrawal of `usage-history` (which deletes the marker with the folder).
+- It repeats steps (2) to (5) of "The Clear" with the marker's time.
+- A marker that cannot be read is finished with the application's start time. This is the owner's decision: delete too much rather than too little. Usage written between the Clear and the restart is lost.
+- A Clear that cannot make a copy of its watermark durable anywhere (no `snapshots/` folder, and the consent record missing, unreadable or not writable) reports `Failed` and keeps its marker, so a retry or the next start repeats it. Start-up goes on in that case.
+- The temporary file of the marker is removed by the Clear, by the start-up repeat and by a withdrawal, as the marker is.
+
+### A Clear with a missing or unusable `consents.json`
+
+This is the owner's decision. It qualifies step (2) of "The Clear" ("the Clear time is written to the `clearedAt` field ... of `consents.json`"):
+
+- A Clear while `consents.json` is missing or unreadable writes the watermark to `snapshots/cleared.json` only.
+- It creates no consent record and renames nothing aside. The rule of "Consent loss and a declined re-ask" (amendment of #544), that a missing or unreadable record stops writing and asks again, is not changed.
+
+### The exclusion removal deletes name rows
+
+When the application's own filter excludes a session, the store removes its rows, session totals, index entries and file list in one journalled write. This also holds for a session that is held: a hold protects a stored session from a read, never from its exclusion.
+
+- The journal part of this write holds the month, the row and slice ids, and the hashed session keys that are already in the month index. It holds no name text.
+- The roll-forward deletes the name rows of the purged slices while `agent-names` is not given too, so that an excluded session disappears completely. A name row is personal data of the session's work, and keeping it after the session was excluded would keep what the filter was meant to remove.
+- This goes beyond three sentences of the amendment of #580, which it qualifies for this journal only:
+  - "While `agent-names` is not given, a write leaves every stored name row as it is, and no comparison below looks at name counts."
+  - "While `agent-names` is not given, the journal has no name part, and a journal without a name part never deletes a name row."
+  - "a present journal is completed from its after-images, with its name parts applied only while `agent-names` is given".
+- Removal on exclusion is a third trigger that deletes data, besides the withdrawal and the Clear. A normal write, and a journal without this purge part, keep the three sentences as they are.
+- Two alternatives were rejected for the name deletion:
+  - non-journalled deletes in a safe order, because a reader can see a half-removed session between two deletes;
+  - leaving the name rows while `agent-names` is not given, because they would be orphan names of a session that the user does not want counted.
+
+### Consequences of this amendment
+
+- A Clear that fails part-way pauses the history until it is retried or the application restarts, so no row is written beside rows that the Clear will delete.
+- An unreadable marker costs the usage written between the Clear and the restart. That is accepted.
+- An excluded session leaves no name row behind, whatever the state of `agent-names`.
+- The code that does this is in the pull request of #552.

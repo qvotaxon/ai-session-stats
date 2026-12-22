@@ -70,12 +70,14 @@ public sealed class TrendRulesTests
         var week = Build([
             Row("2026-12-21", input: 5),
             Row("2026-12-21", input: 100, total: "model:m1"),
-            Row("2026-12-21", session: "only-a-total", input: 100, total: "premium-requests"),
+            Row("2026-12-21", session: "only-a-model-total", input: 100, total: "model:m1"),
+            Row("2026-12-21", session: "other-model", model: "m2", input: 100, total: "model:m2"),
+            Row("2026-12-21", session: "only-a-request-total", model: null, input: 100, total: "premium-requests"),
         ]).Sources.Single().Weeks.Single();
 
-        week.Sessions.ShouldBe(2);
+        week.Sessions.ShouldBe(4);
         week.InputTokens.ShouldBe(5);
-        week.Models.ShouldBe([new TrendModelDto("m1", 5, 1)]);
+        week.Models.ShouldBe([new TrendModelDto("m1", 5, 2), new TrendModelDto("m2", null, 1)]);
     }
 
     [Fact]

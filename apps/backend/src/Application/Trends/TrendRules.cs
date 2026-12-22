@@ -166,7 +166,7 @@ public static class TrendRules
             Sum(slices, r => r.CacheReadTokens),
             Sum(slices, r => r.CacheWriteTokens),
             Sum(slices, r => r.ReasoningTokens),
-            Models(slices),
+            Models(rows),
             Sum(slices, r => r.ToolCalls),
             Sum(slices, r => r.ToolFailures),
             skills,
@@ -186,13 +186,17 @@ public static class TrendRules
             ? null
             : (row.InputTokens ?? 0) + (row.OutputTokens ?? 0) + (row.CacheReadTokens ?? 0) + (row.CacheWriteTokens ?? 0);
 
-    private static List<TrendModelDto> Models(IReadOnlyList<ContributionRecord> slices) =>
+    /// <summary>
+    /// A named model counts the sessions of every row for it, a session total included: a session can have only a per-model total.
+    /// Tokens come from slices only.
+    /// </summary>
+    private static List<TrendModelDto> Models(IReadOnlyList<ContributionRecord> rows) =>
         [
-            .. slices
-                // Without a model name only tokens count: the Copilot slice without a model also holds the counters of every session.
-                .Where(r => !string.IsNullOrEmpty(r.Model) || ModelTokens(r) is not null)
+            .. rows
+                // Without a model name only the tokens of slices count: the Copilot slice without a model also holds the counters of every session.
+                .Where(r => !string.IsNullOrEmpty(r.Model) || (!r.IsSessionTotal && ModelTokens(r) is not null))
                 .GroupBy(r => string.IsNullOrEmpty(r.Model) ? null : r.Model, StringComparer.Ordinal)
-                .Select(g => new TrendModelDto(g.Key, Sum(g, ModelTokens), Sessions(g)))
+                .Select(g => new TrendModelDto(g.Key, Sum(g.Where(r => !r.IsSessionTotal), ModelTokens), Sessions(g)))
                 .OrderByDescending(m => m.Tokens)
                 .ThenBy(m => m.Model is null)
                 .ThenBy(m => m.Model, StringComparer.Ordinal),

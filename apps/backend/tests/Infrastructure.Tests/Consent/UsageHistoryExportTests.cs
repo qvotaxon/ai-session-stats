@@ -24,9 +24,6 @@ public sealed class UsageHistoryExportTests
     private static readonly CancellationToken Ct = CancellationToken.None;
     private static readonly ContributionIdBuilder Ids = new();
 
-    private static UsageHistoryExport NewExport(ConsentFixture f) =>
-        new(f.Snapshots, new UsageHistoryClearFlowTests.FixedClock(StoreFixture.Built));
-
     private static Task<ContributionRecord[]> SeededAsync(ConsentFixture f) => SeedAsync(f, withNames: true);
 
     private static ContributionRecord CopilotSlice(ConsentFixture f, DateOnly day, string? model, string session = "c1")
@@ -102,7 +99,7 @@ public sealed class UsageHistoryExportTests
         onDiskRows.Count.ShouldBe(7);
         onDiskNames.Count.ShouldBe(2);
 
-        var export = await NewExport(f).BuildAsync(Ct);
+        var export = await f.NewExport().BuildAsync(Ct);
 
         ShouldHoldSameObjects(Items(export, "rows"), onDiskRows, "rows");
         ShouldHoldSameObjects(Items(export, "nameRows"), onDiskNames, "name rows");
@@ -114,7 +111,7 @@ public sealed class UsageHistoryExportTests
         Items(export, "rows").Any(r => (string?)r["sessionTotalKind"] == SessionTotalKinds.PremiumRequests).ShouldBeTrue("a session total is exported");
 
         // The control: a fixture with nothing stored exports empty arrays.
-        var empty = await NewExport(new ConsentFixture()).BuildAsync(Ct);
+        var empty = await new ConsentFixture().NewExport().BuildAsync(Ct);
         Items(empty, "rows").ShouldBeEmpty();
         Items(empty, "nameRows").ShouldBeEmpty();
     }
@@ -130,7 +127,7 @@ public sealed class UsageHistoryExportTests
         var onDisk = LinesOf(f, f.Folder);
         onDisk.Count.ShouldBe(7);
 
-        var export = await NewExport(f).BuildAsync(Ct);
+        var export = await f.NewExport().BuildAsync(Ct);
 
         ShouldHoldSameObjects(Items(export, "rows"), onDisk, "rows");
         export["consents"].ShouldBeNull();
@@ -161,7 +158,7 @@ public sealed class UsageHistoryExportTests
         names.Count.ShouldBe(2, "the name files exist");
         f.Gate.IsGiven(ConsentKinds.AgentNames).ShouldBe(state == "names-given", "names consent: given only in the control row");
 
-        var export = await NewExport(f).BuildAsync(Ct);
+        var export = await f.NewExport().BuildAsync(Ct);
 
         ShouldHoldSameObjects(Items(export, "nameRows"), names, "name rows");
     }
@@ -189,7 +186,7 @@ public sealed class UsageHistoryExportTests
         f.Fs.File.Exists(f.Rows.JournalPath).ShouldBeTrue("the write stopped after the journal");
         f.Rows.Stored("2026-12").Single().InputTokens.ShouldBe(10, "the month file still holds the old value");
 
-        var export = await NewExport(f).BuildAsync(Ct);
+        var export = await f.NewExport().BuildAsync(Ct);
 
         var row = Items(export, "rows").ShouldHaveSingleItem();
         ((long)row["inputTokens"]!).ShouldBe(99, "the journal's after-image is laid over the month file");
@@ -230,8 +227,201 @@ public sealed class UsageHistoryExportTests
 
         (await f.UpsertAsync(another)).ShouldBe(pause, "an upsert in this state is refused");
 
-        var export = await NewExport(f).BuildAsync(Ct);
+        var export = await f.NewExport().BuildAsync(Ct);
 
         ShouldHoldSameObjects(Items(export, "rows"), stored, "rows");
+    }
+
+    private static JsonNode Parsed(string text) => JsonNode.Parse(text)!;
+
+    private static JsonNode FileEntry(JsonObject export, string field, string name) =>
+        Items(export, field).FirstOrDefault(item => (string?)item["name"] == name).ShouldNotBeNull(field + " lists " + name);
+
+    [Fact]
+    public async Task Export_HoldsConsentAnswersAndClearedAt()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        (await f.Service.DeclineAsync(ConsentKinds.AgentNames, Ct)).ShouldBeDone();
+        (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Done);
+
+        // Fields and a kind this build does not know are kept by the consent layer; seed them into the stored document.
+        var stored = Parsed(f.ReadConsents()).AsObject();
+        stored["futureField"] = "kept";
+        stored["kinds"]!.AsObject()["future-kind"] = new JsonObject { ["note"] = "kept" };
+        f.Fs.File.WriteAllText(f.ConsentsPath, stored.ToJsonString());
+        var onDisk = Parsed(f.ReadConsents());
+        f.Store.Load().Health.ShouldBe(ConsentFileHealth.Ok, "the seeded record still reads");
+        (onDisk["kinds"]!["usage-history"]!["clearedAt"] is not null).ShouldBeTrue("the record holds clearedAt");
+        onDisk["kinds"]!["usage-history"]!["answers"]![0]!["action"]!.GetValue<string>().ShouldBe("give");
+        onDisk["kinds"]!["agent-names"]!["answers"]![0]!["action"]!.GetValue<string>().ShouldBe("decline");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        JsonNode.DeepEquals(export["consents"], onDisk).ShouldBeTrue("consents is the stored document, field for field");
+        export["consents"]!["kinds"]!["usage-history"]!["clearedAt"].ShouldNotBeNull();
+        export["consents"]!["kinds"]!["usage-history"]!["answers"]![0]!["textVersion"].ShouldNotBeNull();
+        export["consents"]!["kinds"]!["usage-history"]!["answers"]![0]!["at"].ShouldNotBeNull();
+        export["consents"]!["futureField"]!.GetValue<string>().ShouldBe("kept");
+        export["consents"]!["kinds"]!["future-kind"]!["note"]!.GetValue<string>().ShouldBe("kept");
+        export["consents"]!["kinds"]!["agent-names"]!["answers"]![0]!["action"]!.GetValue<string>().ShouldBe("decline");
+    }
+
+    [Fact]
+    public async Task Export_HoldsAsideConsentFiles()
+    {
+        var f = new ConsentFixture();
+        const string damaged = "{\"schemaVersion\":1,\"kinds\":{\"usage-history\":{\"answers\":[ \u00e9 broken";
+        f.WriteRoot("consents.json", damaged);
+        await f.GiveHistoryAsync();
+        var aside = f.AsideFiles().ShouldHaveSingleItem();
+        f.Fs.File.ReadAllText(aside).ShouldBe(damaged, "the unreadable record was renamed aside by the give");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        var entry = Items(export, "asideConsentFiles").ShouldHaveSingleItem();
+        ((string)entry["name"]!).ShouldBe(f.Fs.Path.GetFileName(aside), "the leaf name, not a path");
+        ((string)entry["text"]!).ShouldBe(damaged);
+
+        // The control: a fixture without an aside file exports an empty array.
+        var other = new ConsentFixture();
+        await other.GiveHistoryAsync();
+        other.AsideFiles().ShouldBeEmpty();
+        Items(await other.NewExport().BuildAsync(Ct), "asideConsentFiles").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("never-asked")]
+    [InlineData("declined")]
+    [InlineData("withdrawn-after-data")]
+    public async Task Export_NoConsentNoData_ReturnsConsentRecordOnly(string state)
+    {
+        var f = new ConsentFixture();
+        switch (state)
+        {
+            case "never-asked":
+                break;
+            case "declined":
+                (await f.Service.DeclineAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDone();
+                break;
+            default:
+                await f.GiveHistoryAsync();
+                await SeededAsync(f);
+                (await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDone();
+                break;
+        }
+
+        f.Fs.Directory.Exists(f.Folder).ShouldBeFalse("no snapshots folder");
+        if (state == "never-asked")
+        {
+            f.AllFiles().ShouldBeEmpty("no data root at all");
+        }
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        if (state == "never-asked")
+        {
+            export["consents"].ShouldBeNull();
+        }
+        else
+        {
+            export["consents"].ShouldNotBeNull("the consent record is in the export");
+            var answers = export["consents"]!["kinds"]!["usage-history"]!["answers"]!.AsArray();
+            answers.Last()!["action"]!.GetValue<string>().ShouldBe(state == "declined" ? "decline" : "withdraw");
+        }
+
+        Items(export, "rows").ShouldBeEmpty();
+        Items(export, "nameRows").ShouldBeEmpty();
+        Items(export, "asideConsentFiles").ShouldBeEmpty();
+        Items(export, "unreadableStoreFiles").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("salt-readable")]
+    [InlineData("salt-unreadable")]
+    public async Task Export_NeverHoldsSalt(string state)
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await SeededAsync(f);
+        await f.Rows.RefreshHasherAsync();
+        var another = f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 9), session: "s9");
+        var saltText = f.Fs.File.ReadAllText(f.Rows.SaltPath);
+        var salt = (string)Parsed(saltText)["salt"]!;
+        var saltId = (string)Parsed(saltText)["saltId"]!;
+        // JSON escapes + and / in both the salt file and the export, so the check uses the longest run of letters and digits of the salt.
+        var fragment = System.Text.RegularExpressions.Regex.Matches(salt, "[A-Za-z0-9]+").Select(m => m.Value).MaxBy(s => s.Length)!;
+        fragment.Length.ShouldBeGreaterThan(7, "a salt fragment long enough to find");
+        if (state == "salt-unreadable")
+        {
+            // Truncated JSON that still holds the base64 salt: the paused state.
+            f.Fs.File.WriteAllText(f.Rows.SaltPath, saltText[..(saltText.LastIndexOf('}') - 1)]);
+            (await f.UpsertAsync(another)).ShouldBe(SnapshotStoreResult.SaltUnreadable, "the store is paused");
+        }
+
+        f.Fs.File.ReadAllText(f.Rows.SaltPath).ShouldContain(fragment, Case.Sensitive, "the salt file holds the salt string");
+        var stored = LinesOf(f, f.Folder);
+        stored.Count.ShouldBe(7);
+        stored.ShouldAllBe(row => (string?)row["saltId"] == saltId, "the stored rows hold the salt's id");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        export.ToJsonString().ShouldNotContain(salt, Case.Sensitive, "the export never holds the salt");
+        export.ToJsonString().ShouldNotContain(fragment, Case.Sensitive, "nor any part of it, escaped or not");
+        var rows = Items(export, "rows");
+        rows.Count.ShouldBe(7);
+        rows.ShouldAllBe(row => (string?)row["saltId"] == saltId, "every row keeps its saltId");
+    }
+
+    [Fact]
+    public async Task Export_AsideFileUnreadable_NameKeptTextNull()
+    {
+        var f = new ConsentFixture();
+        const string damaged = "{ not a record";
+        await f.GiveHistoryAsync();
+        await SeededAsync(f);
+        f.WriteRoot("consents.json", damaged);
+        await f.GiveHistoryAsync();
+        var aside = f.AsideFiles().ShouldHaveSingleItem();
+        var fired = false;
+        f.Rows.Hooked!.BeforeReadAllBytes = path =>
+        {
+            if (path == aside)
+            {
+                fired = true;
+                throw new IOException("The file is locked.");
+            }
+        };
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        fired.ShouldBeTrue("the aside file's bytes were read through the hooked file system");
+        var entry = Items(export, "asideConsentFiles").ShouldHaveSingleItem();
+        ((string)entry["name"]!).ShouldBe(f.Fs.Path.GetFileName(aside));
+        entry["text"].ShouldBeNull("the bytes could not be read");
+        Items(export, "rows").Count.ShouldBe(7, "the rest of the export is complete");
+        export["consents"].ShouldNotBeNull();
+
+        // The control: a readable file gives its text.
+        f.Rows.Hooked.BeforeReadAllBytes = null;
+        var again = await f.NewExport().BuildAsync(Ct);
+        ((string)Items(again, "asideConsentFiles").ShouldHaveSingleItem()["text"]!).ShouldBe(damaged);
+    }
+
+    [Fact]
+    public async Task Export_ConsentsUnreadableInPlace_HoldsItsText()
+    {
+        var f = new ConsentFixture();
+        const string damaged = "{\"schemaVersion\":1,\"kinds\":{\"usage-history\":";
+        f.WriteRoot("consents.json", damaged);
+        f.Store.Load().Health.ShouldBe(ConsentFileHealth.Unreadable);
+        f.AsideFiles().ShouldBeEmpty("no give has renamed it aside");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        export["consents"].ShouldBeNull();
+        ((string)FileEntry(export, "otherStoreFiles", "consents.json")["text"]!).ShouldBe(damaged);
+        f.AsideFiles().ShouldBeEmpty("the export renames nothing aside");
+        f.Fs.File.ReadAllText(f.ConsentsPath).ShouldBe(damaged, "the record stays where it was");
     }
 }

@@ -84,6 +84,9 @@ internal sealed class ConsentFixture
     /// <summary>The Clear flow over the same store and consent layer, with its own clock when the test needs a fixed instant.</summary>
     public UsageHistoryClear NewClear(TimeProvider? clock = null) => new(Store, Reader, Snapshots, clock ?? Clock);
 
+    /// <summary>The usage history export (#553) on the store and consent layer that <see cref="Service"/> and <see cref="NewClear"/> use, so that it shares their gate.</summary>
+    public UsageHistoryExport NewExport(TimeProvider? clock = null) => new(Snapshots, Store, Fs, clock ?? Clock);
+
     /// <summary>The start-a-new-project-key flow over the same consent layer and store.</summary>
     public UsageHistoryProjectKey NewProjectKey() => new(Store, Snapshots);
 

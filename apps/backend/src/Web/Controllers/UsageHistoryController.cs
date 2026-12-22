@@ -19,4 +19,12 @@ public sealed class UsageHistoryController(IMediator mediator) : ControllerBase
     [HttpDelete]
     public async Task<ActionResult<ResultDto>> Clear(CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new ClearUsageHistoryCommand(), cancellationToken));
+
+    /// <summary>The user's copy of everything stored (#553): a JSON attachment, in every consent state and while a Clear is not finished (#554, D7).</summary>
+    [HttpGet("export")]
+    public async Task<IActionResult> Export(CancellationToken cancellationToken)
+    {
+        var file = await mediator.Send(new ExportUsageHistoryQuery(), cancellationToken);
+        return File(file.Content, "application/json", file.FileName);
+    }
 }

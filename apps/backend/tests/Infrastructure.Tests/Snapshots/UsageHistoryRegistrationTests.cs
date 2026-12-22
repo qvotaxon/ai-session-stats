@@ -56,4 +56,23 @@ public sealed class UsageHistoryRegistrationTests
         provider.GetRequiredService<IExcludedSessionList>().ShouldBeSameAs(index);
         index.ShouldBeOfType<SessionIndex>();
     }
+
+    [Fact]
+    public void UsageHistoryExport_Registered_SingletonOnTheOneStore()
+    {
+        var fs = new MockFileSystem();
+        var services = new ServiceCollection();
+        services.AddSingleton<IFileSystem>(fs);
+        services.AddSingleton(Options());
+        services.AddLogging();
+        services.AddInfrastructure();
+        using var provider = services.BuildServiceProvider();
+
+        var export = provider.GetService<IUsageHistoryExport>();
+
+        export.ShouldNotBeNull("the export is registered");
+        provider.GetService<IUsageHistoryExport>().ShouldBeSameAs(export, "the export is a singleton");
+        export.ShouldBeOfType<UsageHistoryExport>();
+        fs.AllFiles.ShouldBeEmpty("resolving the export writes nothing");
+    }
 }

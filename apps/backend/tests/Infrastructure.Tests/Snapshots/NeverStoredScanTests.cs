@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Consent;
 using Shouldly;
 using Xunit;
@@ -61,21 +62,24 @@ public sealed class NeverStoredScanTests
 {
     private static readonly CancellationToken Ct = CancellationToken.None;
 
-    public static TheoryData<bool, bool> Rows => new()
+    public static TheoryData<bool, bool, SessionSource> Rows => new()
     {
-        { true, false },
-        { false, false },
-        { true, true },
+        { true, false, SessionSource.Claude },
+        { false, false, SessionSource.Claude },
+        { true, true, SessionSource.Claude },
+        { true, false, SessionSource.Copilot },
+        { false, false, SessionSource.Copilot },
+        { true, true, SessionSource.Copilot },
     };
 
     private static bool IsUnder(string place, string folder) => place.StartsWith(folder, StringComparison.Ordinal);
 
     [Theory]
     [MemberData(nameof(Rows))]
-    public async Task StoredFiles_SentinelFixture_NoPromptPathOrToolInputOnDisk(bool names, bool failingRead)
+    public async Task StoredFiles_SentinelFixture_NoPromptPathOrToolInputOnDisk(bool names, bool failingRead, SessionSource source)
     {
-        var s = new SentinelScenario(names, failingRead);
-        foreach (var sentinel in Sentinels.All.Where(x => x != Sentinels.User))
+        var s = new SentinelScenario(names, failingRead, source);
+        foreach (var sentinel in s.Planted)
         {
             s.TranscriptText.ShouldContain(sentinel, Case.Sensitive);
         }
@@ -83,6 +87,13 @@ public sealed class NeverStoredScanTests
         s.ParsedCwd().ShouldNotBeNull().ShouldContain(Sentinels.Project, Case.Sensitive);
         s.DataRoot.ShouldContain(Sentinels.User, Case.Sensitive);
         s.ClaudeRoot.ShouldContain(Sentinels.User, Case.Sensitive);
+        s.CopilotRoot.ShouldContain(Sentinels.User, Case.Sensitive);
+        if (source == SessionSource.Copilot)
+        {
+            // The title is the name of workspace.yaml, else its summary; both are under 120 characters, so they arrive untruncated.
+            s.Parsed(s.Id).ShouldNotBeNull().Title.ShouldBe(Sentinels.Title);
+            s.Parsed(s.SecondId).ShouldNotBeNull().Title.ShouldBe(Sentinels.Summary);
+        }
 
         await s.RunAsync();
 
@@ -90,11 +101,11 @@ public sealed class NeverStoredScanTests
         s.Fx.Fs.Directory.GetFiles(s.Fx.Folder, "2026-12.jsonl").ShouldHaveSingleItem();
         if (failingRead)
         {
-            s.ClaudeLogger.Entries.Where(e => e.Level == LogLevel.Warning && e.Message.Contains(s.LockedId, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            s.ReaderEntries.Where(e => e.Level == LogLevel.Warning && e.Message.Contains(s.LockedId, StringComparison.Ordinal)).ShouldHaveSingleItem();
         }
         else
         {
-            s.ClaudeLogger.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
+            s.ReaderEntries.ShouldNotContain(e => e.Level == LogLevel.Warning);
         }
 
         var hits = NeverStoredScan.Find(s.Fx.Fs, s.DataRoot, s.Logs, Sentinels.All);
@@ -115,9 +126,9 @@ public sealed class NeverStoredScanTests
 
     [Theory]
     [MemberData(nameof(Rows))]
-    public async Task Export_SentinelFixture_NothingFromNeverStoredList(bool names, bool failingRead)
+    public async Task Export_SentinelFixture_NothingFromNeverStoredList(bool names, bool failingRead, SessionSource source)
     {
-        var s = new SentinelScenario(names, failingRead);
+        var s = new SentinelScenario(names, failingRead, source);
         await s.RunAsync();
         s.Fx.Rows.Stored("2026-12").ShouldNotBeEmpty("the pass wrote rows");
         await s.PlantAsideFileAsync();

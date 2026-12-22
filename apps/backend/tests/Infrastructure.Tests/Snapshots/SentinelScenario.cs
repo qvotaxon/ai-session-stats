@@ -39,11 +39,17 @@ internal static class Sentinels
     public const string NameSkill = "SNTL-SKILLNAME-5e7b02";
     public const string NameAgent = "SNTL-AGENTNAME-a94c68";
 
+    /// <summary>A Copilot session title (the <c>name</c> of <c>workspace.yaml</c>): its own never-stored string, not a name the user may share.</summary>
+    public const string Title = "SNTL-TITLE-7d2e91";
+
+    /// <summary>A Copilot <c>summary</c> of <c>workspace.yaml</c>, which becomes the title when the session has no <c>name</c>.</summary>
+    public const string Summary = "SNTL-SUMMARY-0b6f43";
+
     /// <summary>The two strings that are names the user chose to share while <c>agent-names</c> is given.</summary>
     public static readonly string[] Names = [NameSkill, NameAgent];
 
     /// <summary>The strings that are never stored in any state.</summary>
-    public static readonly string[] NeverStored = [Prompt, Response, ToolCommand, ToolFilePath, ToolOutput, FileContent, Recap, Project, User, ApiKey];
+    public static readonly string[] NeverStored = [Prompt, Response, ToolCommand, ToolFilePath, ToolOutput, FileContent, Recap, Project, User, ApiKey, Title, Summary];
 
     public static readonly string[] All = [.. NeverStored, .. Names];
 }
@@ -51,27 +57,40 @@ internal static class Sentinels
 /// <summary>
 /// The real consent layer, store, Claude reader and usage history pass on a mock file system, over transcripts that hold every sentinel
 /// and under a data root and a Claude root whose paths hold the user sentinel. Every logger of the components is kept, so that the scan
-/// reads what they wrote. The Copilot reader joins in step 9 of #553.
+/// reads what they wrote. The Copilot rows (step 9 of #553) use the real Copilot reader under a Copilot root whose path holds the user sentinel.
 /// </summary>
 internal sealed class SentinelScenario
 {
     private readonly bool names;
     private readonly bool failingRead;
 
-    public SentinelScenario(bool names, bool failingRead)
+    public SentinelScenario(bool names, bool failingRead, SessionSource source = SessionSource.Claude)
     {
         this.names = names;
         this.failingRead = failingRead;
+        Source = source;
         DataRoot = $@"C:\Users\{Sentinels.User}\AppData\si";
         ClaudeRoot = $@"C:\Users\{Sentinels.User}\.claude\projects";
+        CopilotRoot = $@"C:\Users\{Sentinels.User}\.copilot\session-state";
         Fx = new ConsentFixture(root: DataRoot);
-        var options = Options.Create(new SessionInsightsOptions { DataRoot = DataRoot, ClaudeRoot = ClaudeRoot });
-        Reader = new ClaudeSessionReader(Fx.Fs, options, ClaudeLogger, Clock, new ContributionIdBuilder());
+        var options = Options.Create(new SessionInsightsOptions { DataRoot = DataRoot, ClaudeRoot = ClaudeRoot, CopilotRoot = CopilotRoot });
+        Reader = source == SessionSource.Claude
+            ? new ClaudeSessionReader(Fx.Fs, options, ClaudeLogger, Clock, new ContributionIdBuilder())
+            : new CopilotSessionReader(Fx.Fs, options, CopilotLogger, Clock, new ContributionIdBuilder());
         Index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<IReadOnlyList<Session>>([.. Listed]));
         Pass = new UsageHistoryPass(Startup, Fx.Gate, Fx.Snapshots, Fx.Store, Index, Excluded, [Reader], Fx.Fs, new HeldSessionTracker(), Clock, PassLogger);
         StartupService = new ConsentStartup(Fx.Service, Startup, StartupLogger);
-        WriteTranscripts();
+        if (source == SessionSource.Claude)
+        {
+            WriteTranscripts();
+        }
+        else
+        {
+            WriteCopilotSessions();
+        }
     }
+
+    public SessionSource Source { get; }
 
     public string DataRoot { get; }
 
@@ -81,7 +100,9 @@ internal sealed class SentinelScenario
 
     public SettableClock Clock { get; } = new(PassHarness.Start);
 
-    public ClaudeSessionReader Reader { get; }
+    public string CopilotRoot { get; }
+
+    public ISessionSourceReader Reader { get; }
 
     public ISessionIndex Index { get; } = Substitute.For<ISessionIndex>();
 
@@ -97,6 +118,11 @@ internal sealed class SentinelScenario
 
     public ListLogger<ClaudeSessionReader> ClaudeLogger { get; } = new();
 
+    public ListLogger<CopilotSessionReader> CopilotLogger { get; } = new();
+
+    /// <summary>The log of the reader this row uses.</summary>
+    public IReadOnlyList<LogEntry> ReaderEntries => Source == SessionSource.Claude ? ClaudeLogger.Entries : CopilotLogger.Entries;
+
     public ListLogger<ConsentStartup> StartupLogger { get; } = new();
 
     /// <summary>The session that reads; the second one is locked in the failing-read row.</summary>
@@ -104,26 +130,35 @@ internal sealed class SentinelScenario
 
     public string LockedId { get; } = TestSupport.NewId();
 
+    /// <summary>The second Copilot session: a summary and no name in its <c>workspace.yaml</c>.</summary>
+    public string SecondId { get; } = TestSupport.NewId();
+
     private List<Session> Listed =>
-        [.. new[] { Id, LockedId }.Select(id => new Session { Id = id, Source = SessionSource.Claude, Cwd = ProjectPath, StartedAt = PassHarness.Start.AddDays(-1) })];
+        [.. (Source == SessionSource.Claude ? new[] { Id, LockedId } : [Id, SecondId, LockedId])
+            .Select(id => new Session { Id = id, Source = Source, Cwd = ProjectPath, StartedAt = PassHarness.Start.AddDays(-1) })];
 
     public static string ProjectPath => $"C:/work/{Sentinels.Project}/app";
+
+    public static string CopilotProjectPath => $"C:/Users/{Sentinels.User}/work/{Sentinels.Project}/app";
+
+    /// <summary>The sentinels that the transcripts of this row hold: a title and a summary exist only in a Copilot <c>workspace.yaml</c>.</summary>
+    public IEnumerable<string> Planted =>
+        Sentinels.All.Where(x => x != Sentinels.User && (Source == SessionSource.Copilot || (x != Sentinels.Title && x != Sentinels.Summary)));
 
     public string MainPath(string id) => $@"{ClaudeRoot}\proj\{id}.jsonl";
 
     /// <summary>The logs of every component, as lists of entries, for the scan.</summary>
     public IReadOnlyList<IReadOnlyList<LogEntry>> Logs =>
-        [PassLogger.Entries, ClaudeLogger.Entries, Fx.SnapshotsLogger.Entries, StartupLogger.Entries];
+        [PassLogger.Entries, ClaudeLogger.Entries, CopilotLogger.Entries, Fx.SnapshotsLogger.Entries, StartupLogger.Entries];
 
     /// <summary>The text of each transcript the fixture wrote (both hold the same rows; the locked one cannot be read back).</summary>
     public string TranscriptText { get; private set; } = string.Empty;
 
-    /// <summary>What the real Claude reader parses of the readable session: the working folder that the pass hashes.</summary>
-    public string? ParsedCwd()
-    {
-        var group = Reader.Discover().Single(g => g.SessionId == Id);
-        return Reader.Parse(group, Clock.GetUtcNow())?.Cwd;
-    }
+    /// <summary>What the real reader parses of the readable session: the working folder that the pass hashes.</summary>
+    public string? ParsedCwd() => Parsed(Id)?.Cwd;
+
+    /// <summary>What the real reader parses of a session, or null when it cannot read it.</summary>
+    public Session? Parsed(string id) => Reader.Parse(Reader.Discover().Single(g => g.SessionId == id), Clock.GetUtcNow());
 
     /// <summary>Starts the consent layer, gives the consents the row asks for and runs one pass.</summary>
     public async Task RunAsync()
@@ -150,6 +185,50 @@ internal sealed class SentinelScenario
 
     private static string Row(string type, string at, string message, string cwd = "") =>
         $$"""{"type":"{{type}}","timestamp":"{{at}}",{{cwd}}"message":{{message}}}""";
+
+    private static string Yaml(string key, string value) => $"{key}: \"{value}\"\n";
+
+    private void WriteCopilotSessions()
+    {
+        string At(int minute) => $"2026-12-20T10:{minute:00}:12.000Z";
+        string Line(string type, int minute, string data) => TestSupport.Json(type, At(minute), data);
+        var events = string.Join('\n',
+            Line("session.start", 0, """{"copilotVersion":"1.0.117"}"""),
+            Line("user.message", 1, $$"""{"content":"{{Sentinels.Prompt}}"}"""),
+            Line("assistant.turn_start", 2, "{}"),
+            Line("assistant.message", 3, $$"""{"content":"{{Sentinels.Response}}"}"""),
+            Line("tool.execution_start", 4, $$$"""{"toolCallId":"t1","toolName":"bash","arguments":{"command":"{{{Sentinels.ToolCommand}}}"}}"""),
+            Line("tool.execution_complete", 5, $$$"""{"toolCallId":"t1","success":true,"result":{"content":"{{{Sentinels.ToolOutput}}}"}}"""),
+            Line("tool.execution_start", 6, $$$"""{"toolCallId":"t2","toolName":"view","arguments":{"path":"{{{Sentinels.ToolFilePath}}}"}}"""),
+            Line("tool.execution_complete", 7, $$$"""{"toolCallId":"t2","success":true,"result":{"content":"{{{Sentinels.FileContent}}}"}}"""),
+            Line("tool.execution_start", 8, $$$"""{"toolCallId":"t3","toolName":"bash","arguments":{"command":"export KEY={{{Sentinels.ApiKey}}}"}}"""),
+            Line("tool.execution_complete", 9, """{"toolCallId":"t3","success":true}"""),
+            Line("skill.invoked", 10, $$"""{"name":"{{Sentinels.NameSkill}}"}"""),
+            Line("subagent.started", 11, $$"""{"agentName":"{{Sentinels.NameAgent}}"}"""),
+            Line("session.compaction_complete", 12, $$"""{"summaryContent":"<overview>{{Sentinels.Recap}}</overview>"}"""),
+            Line("session.usage_record", 13, """{"usage":{"model":"m1","inputTokens":100,"outputTokens":10,"cacheReadTokens":0,"cacheWriteTokens":0,"cost":1}}""")) + "\n";
+        var firstWorkspace = Yaml("cwd", CopilotProjectPath) + Yaml("name", Sentinels.Title) + Yaml("summary", Sentinels.Summary);
+        var secondWorkspace = Yaml("cwd", CopilotProjectPath) + Yaml("summary", Sentinels.Summary);
+        TranscriptText = events + firstWorkspace + secondWorkspace;
+        var written = PassHarness.Start.AddDays(-2);
+
+        void Add(string id, string? workspace, FileShare share)
+        {
+            var dir = $@"{CopilotRoot}\{id}";
+            Fx.Fs.Directory.CreateDirectory(dir);
+            Fx.Rows.Mock!.AddFile($@"{dir}\events.jsonl", new MockFileData(events) { LastWriteTime = written, AllowedFileShare = share });
+            if (workspace is not null)
+            {
+                Fx.Rows.Mock.AddFile($@"{dir}\workspace.yaml", new MockFileData(workspace) { LastWriteTime = written });
+            }
+        }
+
+        Add(Id, firstWorkspace, FileShare.ReadWrite);
+        Add(SecondId, secondWorkspace, FileShare.ReadWrite);
+
+        // The mock's own sharing violation on events.jsonl: its message holds the full path, and the path holds the user sentinel.
+        Add(LockedId, null, failingRead ? FileShare.None : FileShare.ReadWrite);
+    }
 
     private void WriteTranscripts()
     {

@@ -220,7 +220,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
                 ?? throw new ReportFailure("The session is no longer available.");
             var cliName = run.Cli == SessionSource.Claude ? options.Value.ClaudeCliPath : options.Value.CopilotCliPath;
             var exe = locator.Locate(cliName) ?? throw new ReportFailure($"CLI '{cliName}' was not found.");
-            logger.LogInformation("Report run {RunId} using {Cli} resolved to {Executable}", runId, run.Cli, exe);
+            logger.LogInformation("Report run {RunId} using {Cli} resolved to {ExecutableName}", runId, run.Cli, fs.Path.GetFileName(exe));
 
             ProcessSpec spec;
             string? copilotSessionId = null;

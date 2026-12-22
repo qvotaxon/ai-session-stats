@@ -41,6 +41,9 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
 
     public int WatermarkReads { get; private set; }
 
+    /// <summary>How many times the lock was taken through this store.</summary>
+    public int ExclusiveCalls { get; private set; }
+
     public Func<SnapshotUpsertResult?>? UpsertOverride { get; set; }
 
     public Action? OnReadClearedAt { get; set; }
@@ -83,7 +86,11 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
 
     public Task DeleteHistoryAsync(CancellationToken cancellationToken) => inner.DeleteHistoryAsync(cancellationToken);
 
-    public Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken) => inner.RunExclusiveAsync(body, cancellationToken);
+    public Task RunExclusiveAsync(Action<IExclusiveSteps> body, CancellationToken cancellationToken)
+    {
+        ExclusiveCalls++;
+        return inner.RunExclusiveAsync(body, cancellationToken);
+    }
 
     public Task<T> ReadForExportAsync<T>(Func<SnapshotExportRead, T> alongside, CancellationToken cancellationToken) => inner.ReadForExportAsync(alongside, cancellationToken);
 }
@@ -131,13 +138,14 @@ internal sealed class PassHarness
 
     public static readonly DateTimeOffset Start = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    public PassHarness(bool startupFinished = true)
+    public PassHarness(bool startupFinished = true, Func<ConsentFixture, IConsentGate>? gate = null, Func<ConsentFixture, IConsentGate, ISnapshotStore>? store = null)
     {
         Index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<IReadOnlyList<Session>>([.. Listed]));
         Claude.Parse = DefaultParseResult;
-        Store = new RecordingStore(Fx.Snapshots);
+        var chosenGate = gate?.Invoke(Fx) ?? Fx.Gate;
+        Store = new RecordingStore(store?.Invoke(Fx, chosenGate) ?? Fx.Snapshots);
         Pass = new UsageHistoryPass(
-            Startup, Fx.Gate, Store, Fx.Store, Index, Excluded, [Claude, Copilot], Fx.Fs, Tracker, Clock, Logger);
+            Startup, chosenGate, Store, Fx.Store, Index, Excluded, [Claude, Copilot], Fx.Fs, Tracker, Clock, Logger);
         if (startupFinished)
         {
             Startup.MarkFinished();

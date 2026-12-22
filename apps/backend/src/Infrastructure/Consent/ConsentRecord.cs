@@ -77,9 +77,34 @@ internal sealed class ConsentRecord
                 Revision(item["revision"]),
                 Label(item["textVariant"]),
                 Label(item["surface"]),
-                Label(item["form"]))),
+                Label(item["form"]),
+                Confirmation(item["folderConfirmation"]))),
         ];
     }
+
+    /// <summary>
+    /// Absent or null is "none". Anything but an object with a <c>folders</c> array of objects that each hold the strings <c>source</c>,
+    /// <c>kind</c> and <c>hash</c> fails the read (the file is then unreadable). The strings are kept as written, and other members stay in the document.
+    /// </summary>
+    private static FolderConfirmation? Confirmation(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        var folders = node.AsObject()["folders"]?.AsArray() ?? throw new FormatException("folderConfirmation has no folders");
+        return new FolderConfirmation(
+        [
+            .. folders.Select(folder => new ConfirmedFolder(
+                Required(folder, "source"),
+                Required(folder, "kind"),
+                Required(folder, "hash"))),
+        ]);
+    }
+
+    private static string Required(JsonNode? folder, string name) =>
+        (string?)folder!.AsObject()[name] ?? throw new FormatException($"a confirmed folder has no {name}");
 
     /// <summary>Absent or null is "not recorded". A value of the wrong type, or below 1, fails the read (the file is then unreadable).</summary>
     private static int? Revision(JsonNode? node) =>
@@ -128,6 +153,20 @@ internal sealed class ConsentRecord
         if (answer.Surface is { } surface)
         {
             written["surface"] = surface;
+        }
+
+        if (answer.FolderConfirmation is { } confirmation)
+        {
+            written["folderConfirmation"] = new JsonObject
+            {
+                ["folders"] = new JsonArray(
+                    [.. confirmation.Folders.Select(folder => (JsonNode)new JsonObject
+                    {
+                        ["source"] = folder.Source,
+                        ["kind"] = folder.Kind,
+                        ["hash"] = folder.Hash,
+                    })]),
+            };
         }
 
         array.Add(written);

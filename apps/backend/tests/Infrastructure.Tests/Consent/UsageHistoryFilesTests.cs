@@ -4,8 +4,10 @@ using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Text;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Application.UsageHistory;
 using SessionInsights.Infrastructure.Common;
 using SessionInsights.Infrastructure.Consent;
+using NSubstitute;
 using Shouldly;
 using Xunit;
 using static SessionInsights.Infrastructure.Tests.Consent.ConsentFixture;
@@ -195,6 +197,63 @@ public sealed class UsageHistoryFilesTests
         {
             f.Fs.Directory.Exists(f.Root).ShouldBeFalse();
         }
+    }
+
+    [Fact]
+    public void Read_StoreFileVanishesAfterListing_IsSkipped()
+    {
+        var f = new ConsentFixture();
+        Put(f, "snapshots/2026-11.jsonl", 100);
+        Put(f, "snapshots/2026-12.jsonl", 50);
+        var files = new UsageHistoryFiles(f.Store, VanishingAfterListing(f, "snapshots/2026-12.jsonl"), new FixedFlags(Flags));
+
+        UsageHistoryFileFacts? facts = null;
+        Should.NotThrow(() => facts = files.Read());
+
+        facts!.StoreBytes.ShouldBe(100);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Root, "snapshots/2026-12.jsonl")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Read_AsideFileVanishesAfterListing_IsNotListed()
+    {
+        var f = new ConsentFixture();
+        Put(f, AsideA, 5);
+        Put(f, AsideB, 12);
+        f.AsideFiles().Count.ShouldBe(2);
+        var files = new UsageHistoryFiles(f.Store, VanishingAfterListing(f, AsideB), new FixedFlags(Flags));
+
+        UsageHistoryFileFacts? facts = null;
+        Should.NotThrow(() => facts = files.Read());
+
+        facts!.AsideFiles.Select(a => (a.Name, a.Bytes)).ShouldBe([(AsideA, 5L)]);
+    }
+
+    /// <summary>
+    /// A file system that deletes <paramref name="relative"/> the moment its size is asked for: after the folder was listed and before the
+    /// length is read, which is the race of a file that another program removes in between. Deterministic, no timing.
+    /// </summary>
+    private static System.IO.Abstractions.IFileSystem VanishingAfterListing(ConsentFixture f, string relative)
+    {
+        var inner = f.Fs;
+        var target = inner.Path.GetFullPath(inner.Path.Combine(f.Root, relative));
+        var infos = Substitute.For<System.IO.Abstractions.IFileInfoFactory>();
+        infos.New(Arg.Any<string>()).Returns(call =>
+        {
+            var path = call.Arg<string>();
+            if (inner.Path.GetFullPath(path) == target)
+            {
+                inner.File.Delete(path);
+            }
+
+            return inner.FileInfo.New(path);
+        });
+        var fs = Substitute.For<System.IO.Abstractions.IFileSystem>();
+        fs.Path.Returns(inner.Path);
+        fs.File.Returns(inner.File);
+        fs.Directory.Returns(inner.Directory);
+        fs.FileInfo.Returns(infos);
+        return fs;
     }
 
     private static List<string> Image(ConsentFixture f)

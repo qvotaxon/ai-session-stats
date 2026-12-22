@@ -436,7 +436,7 @@ Storage: `%LOCALAPPDATA%\SessionInsights\reports\<sessionId>\v<version>.md` and 
 
 The weekly figures of the stored usage history ([ADR-0008](adr/0008-usage-snapshot-store.md)). Read-only. Every response, errors included, carries `Cache-Control: no-store`.
 
-Query, all optional: `from` and `to` (local dates `yyyy-MM-dd`, inclusive), `source` (`claude` or `copilot`), `project` (the 64 hexadecimal characters of a `projects[].id`). `400` ProblemDetails for an invalid date, `from` after `to`, an unknown source or a malformed project. An unknown project is `200` without sources. There is no other grouping than by ISO week.
+Query, all optional: `from` and `to` (local dates `yyyy-MM-dd`, inclusive), `source` (`claude` or `copilot`), `project` (the 64 hexadecimal characters of a `projects[].id`). `400` ProblemDetails for an invalid date, `from` after `to`, a `from` that is not a Monday, a `to` that is not a Sunday, an unknown source or a malformed project. When both dates are sent, the range is therefore whole weeks. Each date is checked when it is sent, and leaving one or both out stays valid. An unknown project is `200` without sources. There is no other grouping than by ISO week.
 
 ```json
 {
@@ -486,7 +486,7 @@ The consent states:
 
 Usage by name of skills, subagents and plugins over the selected range, from the stored usage history ([ADR-0008](adr/0008-usage-snapshot-store.md)); the definitions are under "Usage by name" in [metrics.md](metrics.md#usage-by-name). Read-only. Every response, errors included, carries `Cache-Control: no-store`.
 
-The query and its `400` rules are those of `GET /api/v1/trends`. The range is one total per name, not a series: the days from `from` (or the first stored day) to the earlier of `to` and today, both inclusive. With the Monday that a week starts on as `from`, these are the rows of the weeks of `/api/v1/trends`.
+The query and its `400` rules are those of `GET /api/v1/trends`. The range is one total per name, not a series: the days from `from` (or the first stored day) to the earlier of `to` and today, both inclusive. A `from` that is sent is a Monday, so these are the rows of the weeks of `/api/v1/trends`.
 
 ```json
 {

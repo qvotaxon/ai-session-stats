@@ -539,7 +539,7 @@ The query and its `400` rules are those of `GET /api/v1/trends`. The range is on
 - A name's `invocations` is the sum of its name rows whose contribution row is in the range, and its `sessions` counts the distinct sessions of those rows. `name: null` stands for invocations the CLI recorded no name for.
 - Names are listed most used first, then A to Z.
 
-### The stored usage history: GET, DELETE and GET export on /api/v1/usage-history
+### The stored usage history: GET, DELETE, GET export and POST project-key on /api/v1/usage-history
 
 What is stored, what the user can do with it, and what is left unfinished ([ADR-0008](adr/0008-usage-snapshot-store.md), [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)). No route here takes a body or a parameter, and none imports anything: the confirmation before a Clear is the screen's, and the list of routes under this path is closed. Every response, errors included (401, 403, 409, 500), carries `Cache-Control: no-store`. A `409` has a fixed kebab-case `code` and a `detail` of developer text; no answer names a file or a path other than `dataFolder` below.
 
@@ -587,7 +587,7 @@ Where a code is said to mean the request "conflicts with the current state of a 
 
 **`actions`.** One entry per action, `{ "available": bool, "reason": string | null }`, with `reason` `null` when `available` is `true`. A client shows the two actions differently, and the contract says so on purpose: the **Clear button is always shown and is disabled, with its reason, when `actions.clear.available` is `false`**, and the **"start a new project key" button is replaced by its refusal text when `actions.newProjectKey.available` is `false`**. Export is always available, so it has no entry.
 - `clear`: `available: false` means a Clear now would delete nothing and record nothing; the only reason is `nothing-to-clear`. The DELETE is still accepted then and answers `200` `nothing-to-clear`. The rule follows the Clear itself: (1) an unfinished Clear is available (trying again); (2) when the latest non-decline `usage-history` answer is a `withdraw`, `nothing-to-clear` only when there is no history folder, no unfinished Clear and no set-aside consent file, else available (the DELETE then finishes the withdrawal); (3) otherwise `nothing-to-clear` when there is no history folder and the latest non-decline answer is not a `give`; (4) else available. **The Clear rule turns on the latest non-decline `usage-history` answer being `give`, not on a state:** while it is a `give`, Clear is enabled, also with no stored rows and also when that give has an outdated text version, because a Clear then still records its time in `consents.json`, and in the Clear time file of the history folder when that folder exists. That recorded time stops a later back-fill from bringing earlier transcripts back.
-- `newProjectKey`: `available: false` means starting a new project key would be refused now, with `reason` one of the codes of that refusal, in this order: `history-not-recording` (the usage history is not being recorded: no `give`, or writing is paused), `clear-not-finished`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable` (the time of the last Clear cannot be read; a read that throws is "not known" and gives no refusal). `available: true` is no promise: the write can still be refused (`folder-not-restricted`, `project-key-failed`), or the state can have changed. The route of that action is described with the route itself.
+- `newProjectKey`: `available: false` means starting a new project key would be refused now, with `reason` one of the codes of that refusal, in this order: `history-not-recording` (the usage history is not being recorded: no `give`, or writing is paused), `clear-not-finished`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable` (the time of the last Clear cannot be read; a read that throws is "not known" and gives no refusal). `available: true` is no promise: the write can still be refused (`folder-not-restricted`, `project-key-failed`), or the state can have changed. The route of that action is [`POST /api/v1/usage-history/project-key`](#post-apiv1usage-historyproject-key).
 
 #### DELETE /api/v1/usage-history
 
@@ -614,6 +614,25 @@ The Clear. No body, no confirmation token. It deletes the stored history (rows, 
 The user's copy of everything stored, as a download: `200`, `application/json`, `Content-Disposition: attachment` with the file name `usage-history-export-YYYY-MM-DD.json`, where the date is the **local** date of the machine. The JSON is indented UTF-8 with the members `exportedAt` (UTC), `schemaVersion`, `consents` (the consent answers as written, `folderConfirmation` hashes included), `asideConsentFiles`, `rows`, `nameRows`, `unreadableStoreFiles` and `otherStoreFiles`. It holds neither the key of the folder hashes nor the project key salt.
 
 The export is available in every consent state and while a Clear is not finished or the stored index is unreadable: there is no refusal for those states. A file that cannot be read gives `409` with `code` `export-failed` and detail "The copy could not be made. A file could not be read."; it names no file.
+
+#### POST /api/v1/usage-history/project-key
+
+Starts a new project key: it writes a new key file while the usage history is given and no key file exists. It changes no consent answer, deletes nothing and keeps the Clear time. No body, no confirmation token: the choice is the screen's. It runs only when called.
+
+| Answer | `code` | When |
+|---|---|---|
+| `200` `{ "result": "created" }` | | A new key was written. |
+| `409` | `history-not-recording` | The usage history is not being recorded, so no key can be started. This is also the answer while writing is paused although `usageHistory` is `given`, so the code says "not recording" and a client tells the pause apart from the GET (`usageHistory` is `given` and `actions.newProjectKey.reason` is `history-not-recording`). Detail: "Usage history is not being recorded, so no project key can be started." |
+| `409` | `clear-not-finished` | A Clear is not finished (its marker exists); the next start finishes it. The notice and hand steps of the Clear apply. Detail: "The Clear is not finished." |
+| `409` | `project-key-present` | There is already a key that can be read, so there is nothing to replace. Detail: "There is already a project key." |
+| `409` | `project-key-unreadable` | The key file exists and cannot be read. Replacing it would end the link between stored rows and their projects for good, so nothing is written. This route does not start a new key then: the action for an unreadable key is not part of this contract. Detail: "The project key cannot be read, so no new key is started." |
+| `409` | `clear-time-unreadable` | The file with the time of the last Clear cannot be read. A new key could bring back what the user cleared, so nothing is written. Detail: "The time of the last Clear cannot be read, so no new key is started." |
+| `409` | `folder-not-restricted` | The history folder could not be limited to the user's account. Nothing is written. Detail: "The usage history folder could not be limited to your user account." |
+| `409` | `project-key-failed` | A file could not be written. No key was started, and trying again is safe. Detail: "A file could not be written. No project key was started; trying again is safe." |
+
+- Every refusal is a `409` with `application/problem+json`, a fixed `code` and a `detail` of developer text, never a path or a file name. These are the codes that `actions.newProjectKey.reason` uses.
+- `available: true` in `actions.newProjectKey` of the GET is no promise: this route can still answer `folder-not-restricted` or `project-key-failed` (known only at the write), or any code when the state changed in between.
+- A failure that is not a file failure is a generic `500` that names no file.
 
 #### Codes of this resource
 

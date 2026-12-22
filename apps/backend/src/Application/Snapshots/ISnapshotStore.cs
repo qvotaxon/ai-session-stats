@@ -109,7 +109,10 @@ public sealed record SessionKeyRef(string Source, string SessionId);
 
 /// <summary>
 /// The store of usage-history rows (ADR-0008): month files and name files under <c>snapshots/</c>, a month index, a salt and a
-/// lock. It writes only while <c>usage-history</c> is given (<see cref="IConsentGate"/>).
+/// lock. It writes only while <c>usage-history</c> is given (<see cref="IConsentGate"/>). That includes the pause of issue #657: while
+/// a source folder flag is raised and not covered by the latest confirmation the gate answers false for <c>usage-history</c>, so an
+/// upsert, a recovery, a removal and "start a new project key" all refuse and delete nothing; a journal stays and <c>Read</c> still
+/// lays it over. Clear and withdraw do not ask the gate.
 /// </summary>
 public interface ISnapshotStore
 {
@@ -131,7 +134,7 @@ public interface ISnapshotStore
 
     /// <summary>
     /// Recovery (ADR-0008, amendment of #580): rolls a present journal forward, then removes every index entry that has no row
-    /// in the month files. It runs only while <c>usage-history</c> is given and the store is not paused, and is the caller's
+    /// in the month files. It runs only while <c>usage-history</c> is given, the folder flag is not paused (issue #657: a pause makes it wait, and the journal stays) and the store is not paused, and is the caller's
     /// step 4 and 5 at start; every upsert also runs it before its first write. A result other than
     /// <see cref="SnapshotStoreResult.Written"/> means nothing was rolled forward and nothing was deleted.
     /// </summary>
@@ -173,7 +176,7 @@ public interface ISnapshotStore
     /// <summary>
     /// Removes the sessions that the index excludes (ADR-0008 and #552): every row, session total, name row and slice index entry of
     /// them and their file lists, whether or not a session is held, in one journalled write. Runs only while <c>usage-history</c> is
-    /// given and the store is not paused; a pause or a missing consent deletes nothing. Writes nothing when nothing is stored for
+    /// given and the store is not paused; a pause (also the folder flag pause of issue #657) or a missing consent deletes nothing, so the excluded sessions that are already stored stay stored until the pause ends. Writes nothing when nothing is stored for
     /// those sessions. The name rows go whatever the state of <c>agent-names</c>.
     /// </summary>
     Task<SnapshotStoreResult> RemoveSessionsAsync(IReadOnlyList<SessionKeyRef> sessions, CancellationToken cancellationToken);
@@ -208,7 +211,7 @@ public interface IExclusiveSteps
     GrantSaltResult CreateSaltForGrant(GrantFacts facts);
 
     /// <summary>
-    /// The user's action "start a new project key" (<see cref="IUsageHistoryProjectKey"/>), without taking the lock again. Refuses unless
+    /// The user's action "start a new project key" (<see cref="IUsageHistoryProjectKey"/>), without taking the lock again. Refuses (<see cref="NewProjectKeyResult.NotGiven"/>, also while the folder flag pause of issue #657 lasts) unless
     /// <c>usage-history</c> is given and <c>salt.json</c> is missing. It first keeps both watermark copies: <c>cleared.json</c> is written
     /// from <paramref name="consentClearedAt"/> when it is missing, and raised to it when that is strictly later; it is never lowered or
     /// deleted. Then it writes the salt. It returns every outcome except <see cref="NewProjectKeyResult.Failed"/>, which the caller

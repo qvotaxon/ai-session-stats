@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddSingleton<ConsentStore>();
         services.AddSingleton<ConsentStateReader>();
         services.AddSingleton<FolderConfirmationKey>();
+        services.AddSingleton<IOwnSessionsStatus, OwnSessionsStatusReader>();
         services.AddSingleton<ConsentGate>();
         services.AddSingleton<IConsentGate>(sp => new OwnSessionsConsentGate(
             sp.GetRequiredService<ConsentGate>(),

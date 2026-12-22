@@ -359,6 +359,30 @@ This limit covers the configured values of the four options only. It does not ye
 under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
 folder are not validated at start. Both are planned follow-up work, not yet filed.
 
+#### The own-sessions confirmation of a usage-history give (server side, issue #657)
+When the resolved source folders are not all known to be the user's own, a source folder flag is raised. The consent layer then
+asks for a confirmation on every `usage-history` give, and pauses the storing of usage history when the confirmation no longer covers the folders. The prompt, the
+409 response at the consent PUT and the wording belong to the consent screens; this is the server side they call.
+- **Input.** `ConsentShown.Confirmation` carries the kinds the user confirmed per source (`claude`, `copilot`). The kinds are the results
+  that raise the flag: `other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`. It is sent on every `usage-history` give while a
+  flag is raised, a re-confirmation included (a re-confirmation is a new give; there is no separate action). It is ignored when no flag is
+  raised, and by decline, withdraw and `agent-names`.
+- **Refusals, before the lock and before anything is written** (a refused give leaves no file, no lock and no data root).
+  `FolderNotConfirmable` when a raised folder has no final path (a network location, a folder that cannot be opened, a missing folder
+  below a folder owned by someone else, an unresolved user profile, or a reading that failed): no box can be shown, and only a change of the
+  folder setting helps. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
+- **Record.** The answer gets an optional field `folderConfirmation`: `{"folders":[{"source":"claude","kind":"other-owner","hash":"<64 hex>"}]}`.
+  The hash is an HMAC-SHA256 of the folder's final path (as the system resolves it, never the configured text), made with a key kept in
+  `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt, is kept by withdraw and Clear and is
+  removed only at uninstall. It is never exported. The field is additive and optional, `schemaVersion` stays 1, and an answer without it reads as before.
+  A value of the wrong type, or a folder without `source`, `kind` or `hash`, makes the record unreadable like any other malformed answer.
+- **Pause.** While the state is `given`, a flag is raised and the latest give does not cover every raised folder (same source, same kind, same hash
+  of the current final path, under the current key), the `usage-history` gate answers false: the writer, recovery at start, the removal of excluded
+  sessions and "start a new project key" refuse and delete nothing. `agent-names` follows the consent state only. Clear and withdraw stay available.
+  The pause ends at the next gate call after a give that carries a covering confirmation, or when the flag is no longer raised. The sessions of the pause are then back-filled.
+- **Status.** `IOwnSessionsStatus.Read()` returns `FlagRaised`, `Confirmable`, `CoveredByLatestGive` (true only when a flag is raised and covered) and
+  `RaisedKinds`, with no path or hash, and creates no file. A paused store is `given && FlagRaised && !CoveredByLatestGive`.
+
 ### Harness updates
 - `GET /api/v1/harness/updates` returns one maintenance state per provider.
 - `POST /api/v1/harness/updates/check` queues a marketplace check.

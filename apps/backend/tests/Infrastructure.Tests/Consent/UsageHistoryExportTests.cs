@@ -659,6 +659,145 @@ public sealed class UsageHistoryExportTests
         Items(export, "otherStoreFiles").Select(i => (string)i["name"]!).ShouldNotContain("salt.json.tmp");
     }
 
+    [Theory]
+    [InlineData("garbage-month")]
+    [InlineData("name-file-bad-line")]
+    [InlineData("journal-names")]
+    [InlineData("exclusion-stopped")]
+    [InlineData("index")]
+    [InlineData("unknown-property")]
+    [InlineData("duplicate-key")]
+    [InlineData("control")]
+    public async Task Export_OtherStoredFiles_HoldsWhatNoFieldCarries(string state)
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+        var nameRowsBefore = (await f.Snapshots.ReadAsync(Ct)).Names.Count;
+        var monthDecember = f.Rows.MonthPath("2026-12");
+        var monthNovember = f.Rows.MonthPath("2026-11");
+        switch (state)
+        {
+            case "garbage-month":
+                f.Fs.File.WriteAllText(monthNovember, "garbage, not a row\n");
+                f.Rows.Stored("2026-11").ShouldBeEmpty("the store reads zero rows from the file");
+                expected["2026-11.jsonl"] = f.Fs.File.ReadAllText(monthNovember);
+                break;
+            case "name-file-bad-line":
+            {
+                var namesPath = f.Rows.NamesPath("2026-12");
+                var lines = f.Fs.File.ReadAllLines(namesPath);
+                lines.Length.ShouldBe(2, "two good name lines before the bad one is laid between them");
+                f.Fs.File.WriteAllText(namesPath, lines[0] + "\nnot a name row\n" + lines[1] + "\n");
+                (await f.Snapshots.ReadAsync(Ct)).Names.Count.ShouldBe(nameRowsBefore, "the good lines are still read");
+                expected["names/2026-12.jsonl"] = f.Fs.File.ReadAllText(namesPath);
+                break;
+            }
+
+            case "journal-names":
+            {
+                var namesFolder = f.Rows.NamesFolder;
+                f.Rows.Hooked!.BeforeMove = (_, destination) =>
+                {
+                    if (destination.StartsWith(namesFolder, StringComparison.Ordinal))
+                    {
+                        throw new IOException("Killed before the name file moved.");
+                    }
+                };
+                var rows = new[] { f.Rows.Slice("main.jsonl", StoreFixture.Day(10, 1), session: "s9") };
+                NameRecord[] names = [new NameRecord(rows[0].ContributionId, NameKinds.Skill, "journal-only-name", 1)];
+                await Should.ThrowAsync<IOException>(() => f.Snapshots.UpsertAsync(rows, names, StoreFixture.SessionsOf(rows), StoreFixture.Built, Ct));
+                f.Rows.Hooked.BeforeMove = null;
+                f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)));
+                f.Fs.File.Exists(f.Rows.JournalPath).ShouldBeTrue("the write stopped after the journal");
+                var journalText = f.Fs.File.ReadAllText(f.Rows.JournalPath);
+                journalText.ShouldContain("journal-only-name", Case.Sensitive, "the journal holds a name part");
+                (await f.Snapshots.ReadAsync(Ct)).Names.Count.ShouldBe(nameRowsBefore, "agent-names is not given, so the journal's names are not read");
+                expected["write-pending.json"] = journalText;
+                break;
+            }
+
+            case "exclusion-stopped":
+            {
+                var before = f.Rows.Stored("2026-12").Select(r => r.SessionId + "/" + r.Source).ToList();
+                before.ShouldContain("s1/claude");
+                before.ShouldContain("c1/copilot");
+                f.Rows.Hooked!.BeforeMove = (_, destination) =>
+                {
+                    if (destination == monthDecember)
+                    {
+                        throw new IOException("Killed before the month file moved.");
+                    }
+                };
+                await Should.ThrowAsync<IOException>(() => f.Snapshots.RemoveSessionsAsync([new SessionKeyRef("claude", "s1")], Ct));
+                f.Rows.Hooked.BeforeMove = null;
+                f.Fs.File.Exists(f.Rows.JournalPath).ShouldBeTrue("the exclusion stopped after the journal");
+                f.Rows.Stored("2026-12").Count.ShouldBe(before.Count, "the month file still holds both sessions' rows");
+                var read = await f.Snapshots.ReadAsync(Ct);
+                read.Rows.ShouldNotContain(r => r.Source == "claude" && r.SessionId == "s1", "the store no longer reads the excluded session");
+                read.Rows.ShouldContain(r => r.Source == "copilot" && r.SessionId == "c1");
+                f.Fs.File.Exists(monthDecember + ".tmp").ShouldBeTrue("the stopped move left its temp file");
+                expected["2026-12.jsonl"] = f.Fs.File.ReadAllText(monthDecember);
+                expected["write-pending.json"] = f.Fs.File.ReadAllText(f.Rows.JournalPath);
+                expected["2026-12.jsonl.tmp"] = f.Fs.File.ReadAllText(monthDecember + ".tmp");
+                break;
+            }
+
+            case "index":
+                expected["index.json"] = f.Fs.File.ReadAllText(f.Rows.IndexPath);
+                break;
+            case "unknown-property":
+            {
+                var line = f.Fs.File.ReadAllLines(monthNovember).Single();
+                f.Fs.File.WriteAllText(monthNovember, line[..^1] + ",\"addedByHand\":1}\n");
+                f.Rows.Stored("2026-11").ShouldHaveSingleItem("the store still reads the row, so parsing alone would call the file whole");
+                expected["2026-11.jsonl"] = f.Fs.File.ReadAllText(monthNovember);
+                break;
+            }
+
+            case "duplicate-key":
+            {
+                var line = f.Fs.File.ReadAllLines(monthNovember).Single();
+                var second = JsonNode.Parse(line)!.AsObject();
+                second["inputTokens"] = 12345;
+                f.Fs.File.WriteAllText(monthNovember, line + "\n" + second.ToJsonString() + "\n");
+                var read = await f.Snapshots.ReadAsync(Ct);
+                read.Health.ShouldBe(SnapshotHealth.Ok);
+                read.Rows.Count(r => r.SessionId == "s2").ShouldBe(1, "the store keeps one row for the key");
+                expected["2026-11.jsonl"] = f.Fs.File.ReadAllText(monthNovember);
+                break;
+            }
+
+            default:
+                f.Fs.File.Exists(f.Rows.JournalPath).ShouldBeFalse("no journal in the control");
+                f.Fs.File.Exists(f.Rows.IndexPath).ShouldBeTrue();
+                expected["index.json"] = f.Fs.File.ReadAllText(f.Rows.IndexPath);
+                break;
+        }
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        var listed = Items(export, "otherStoreFiles").Select(i => (string)i["name"]!).ToList();
+        foreach (var (name, text) in expected)
+        {
+            ((string)FileEntry(export, "otherStoreFiles", name)["text"]!).ShouldBe(text);
+        }
+
+        if (state == "control")
+        {
+            listed.ShouldBe(["index.json"], "only the index: every month and name file is exported whole by the rows and name rows");
+        }
+        else if (state == "exclusion-stopped")
+        {
+            Items(export, "rows").ShouldNotContain(r => (string)r["sessionId"]! == "s1" && (string)r["source"]! == "claude", "the excluded rows are in no other field");
+        }
+        else if (state == "name-file-bad-line")
+        {
+            Items(export, "nameRows").Count.ShouldBe(nameRowsBefore, "the good lines are still in the name rows");
+        }
+    }
+
     /// <summary>Every directory and every file of the mock file system with its bytes, read around the hooks.</summary>
     private static Dictionary<string, string> Image(ConsentFixture f)
     {

@@ -34,6 +34,17 @@ public sealed record GetTrendsQuery(string? From = null, string? To = null, stri
             return "from must not be after to.";
         }
 
+        // Whole weeks only (#660): a shorter range would give figures per day, which the API does not have (ADR-0029).
+        if (ParseDay(From) is { DayOfWeek: not DayOfWeek.Monday })
+        {
+            return "from must be a Monday.";
+        }
+
+        if (ParseDay(To) is { DayOfWeek: not DayOfWeek.Sunday })
+        {
+            return "to must be a Sunday.";
+        }
+
         if (Source is not null && !Source.Equals("copilot", StringComparison.OrdinalIgnoreCase) && !Source.Equals("claude", StringComparison.OrdinalIgnoreCase))
         {
             return "source must be 'copilot' or 'claude'.";

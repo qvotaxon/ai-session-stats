@@ -76,6 +76,7 @@ public sealed class TrendsEndpointTests(TrendsHostFactory factory) : IClassFixtu
     [Theory]
     [InlineData("?from=yesterday")]
     [InlineData("?from=2026-12-02&to=2026-12-01")]
+    [InlineData("?from=2026-12-01")]
     [InlineData("?source=cursor")]
     [InlineData("?project=app")]
     public async Task Get_BadQuery_Returns400ProblemDetails(string query)
@@ -212,6 +213,18 @@ public sealed class TrendNamesEndpointTests(TrendNamesHostFactory factory) : ICl
         using var client = await ClientAsync();
 
         var response = await client.GetAsync(Path + "?source=cursor", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        ShouldNotBeStored(response);
+    }
+
+    [Fact]
+    public async Task Get_NotAWholeWeek_Returns400ProblemDetails()
+    {
+        using var client = await ClientAsync();
+
+        var response = await client.GetAsync(Path + "?to=2026-12-05", Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");

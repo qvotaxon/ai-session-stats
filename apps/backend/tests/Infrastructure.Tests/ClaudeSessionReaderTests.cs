@@ -1,6 +1,8 @@
+using System;
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using SessionInsights.Domain.Reports;
@@ -15,6 +17,8 @@ public sealed class ClaudeSessionReaderTests
     private readonly MockFileSystem fs = new();
 
     private ClaudeSessionReader Reader() => new(fs, Options(), NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
+
+    private ClaudeSessionReader Reader(ListLogger<ClaudeSessionReader> logger) => new(fs, Options(), logger, System.TimeProvider.System, new SessionInsights.Application.Snapshots.ContributionIdBuilder());
 
     private static string User(int minute, string text, string kind = "human", string extra = "") =>
         $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","cwd":"C:\\work\\demo","origin":{"kind":"{{{kind}}}"}{{{extra}}},"message":{"role":"user","content":"{{{text}}}"}}""";
@@ -918,5 +922,39 @@ public sealed class ClaudeSessionReaderTests
 
         session.ShouldNotBeNull();
         session.Tokens.Output.ShouldBe(10);
+    }
+
+    [Fact]
+    public void Parse_UnreadableTranscript_LogsTypeOnly()
+    {
+        const string sentinel = "sentinel-user-4f2a";
+        var id = NewId();
+        var path = $@"C:\Users\{sentinel}\.claude\projects\proj\{id}.jsonl";
+        WriteLines(fs, path, [User(0, "Review the diff")]);
+        fs.GetFile(path).AllowedFileShare = FileShare.None;
+        path.ShouldContain(sentinel);
+        var logger = new ListLogger<ClaudeSessionReader>();
+
+        var result = Reader(logger).Parse(new SessionFileGroup(id, "", [path]), Now);
+
+        result.ShouldBeNull();
+        var entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Exception.ShouldBeNull(); // an exception object would put the transcript path and user name in the log
+        entry.Properties["ExceptionType"].ShouldBe(nameof(IOException));
+        logger.AllText().ShouldNotContain(text => text.Contains(sentinel, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parse_ReadableTranscript_LogsNoWarning()
+    {
+        var id = NewId();
+        var path = $@"C:\Users\sentinel-user-4f2a\.claude\projects\proj\{id}.jsonl";
+        WriteLines(fs, path, [User(0, "Review the diff")]);
+        var logger = new ListLogger<ClaudeSessionReader>();
+
+        Reader(logger).Parse(new SessionFileGroup(id, "", [path]), Now).ShouldNotBeNull();
+
+        logger.Entries.ShouldBeEmpty();
     }
 }

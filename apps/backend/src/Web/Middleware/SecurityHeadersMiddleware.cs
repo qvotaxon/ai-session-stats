@@ -21,16 +21,25 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
             && (context.Request.Path.StartsWithSegments("/scalar", StringComparison.OrdinalIgnoreCase)
                 || context.Request.Path.StartsWithSegments("/openapi", StringComparison.OrdinalIgnoreCase));
 
+        // Usage history figures must not stay in the browser's cache after a withdrawal or a Clear (#550). Set here so that the
+        // answers of the other middleware (401, 403, 500, 503) carry it too.
+        var noStore = context.Request.Path.StartsWithSegments("/api/v1/trends", StringComparison.OrdinalIgnoreCase);
+
         context.Response.OnStarting(static state =>
         {
-            var (response, csp) = ((HttpResponse, string))state;
+            var (response, csp, noStore) = ((HttpResponse, string, bool))state;
             var headers = response.Headers;
             headers["Content-Security-Policy"] = csp;
             headers["Referrer-Policy"] = "no-referrer";
             headers["X-Content-Type-Options"] = "nosniff";
             headers["X-Frame-Options"] = "DENY";
+            if (noStore)
+            {
+                headers.CacheControl = "no-store";
+            }
+
             return Task.CompletedTask;
-        }, (context.Response, docsPage ? DocsContentSecurityPolicy : ContentSecurityPolicy));
+        }, (context.Response, docsPage ? DocsContentSecurityPolicy : ContentSecurityPolicy, noStore));
 
         return next(context);
     }

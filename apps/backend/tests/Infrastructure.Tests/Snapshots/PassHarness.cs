@@ -91,6 +91,8 @@ internal sealed class RecordingStore(ISnapshotStore inner) : ISnapshotStore
         ExclusiveCalls++;
         return inner.RunExclusiveAsync(body, cancellationToken);
     }
+
+    public Task<T> ReadForExportAsync<T>(Func<SnapshotExportRead, T> alongside, CancellationToken cancellationToken) => inner.ReadForExportAsync(alongside, cancellationToken);
 }
 
 /// <summary>The sessions the index says are excluded; empty unless a test adds one.</summary>

@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();
         services.AddSingleton<IUsageHistoryProjectKey, UsageHistoryProjectKey>();
+        services.AddSingleton<IUsageHistoryExport, UsageHistoryExport>();
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();
         services.AddSingleton<SkillAnalysisActivity>();

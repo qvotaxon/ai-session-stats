@@ -482,8 +482,21 @@ internal sealed class SnapshotStore : ISnapshotStore
                 return alongside(new SnapshotExportRead(new SnapshotRead([], [], SnapshotHealth.Ok), [], []));
             }
 
+            // A read leaves nothing behind: a lock file that this call creates is deleted again while this call still holds it, also when
+            // the read throws. A failed delete is logged by type only and never replaces the exception or the result.
+            var lockExisted = fs.File.Exists(LockPath);
             using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
-            return alongside(new SnapshotExportRead(Read(), UnreadableFiles(), []));
+            try
+            {
+                return alongside(new SnapshotExportRead(Read(), UnreadableFiles(), []));
+            }
+            finally
+            {
+                if (!lockExisted)
+                {
+                    TryCleanup(() => fs.File.Delete(LockPath));
+                }
+            }
         }
         finally
         {

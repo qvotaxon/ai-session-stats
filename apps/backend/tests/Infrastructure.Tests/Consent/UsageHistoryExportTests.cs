@@ -548,4 +548,174 @@ public sealed class UsageHistoryExportTests
 
         Items(export, "asideConsentFiles").ShouldBeEmpty();
     }
+
+    /// <summary>Every directory and every file of the mock file system with its bytes, read around the hooks.</summary>
+    private static Dictionary<string, string> Image(ConsentFixture f)
+    {
+        var mock = f.Rows.Mock!;
+        var image = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var directory in mock.AllDirectories)
+        {
+            image["dir:" + directory] = string.Empty;
+        }
+
+        foreach (var file in mock.AllFiles)
+        {
+            image["file:" + file] = Convert.ToBase64String(mock.File.ReadAllBytes(file));
+        }
+
+        return image;
+    }
+
+    private static async Task StopClearAsync(ConsentFixture f)
+    {
+        f.Rows.Hooked!.BeforeDelete = path =>
+        {
+            if (path.StartsWith(f.Folder, StringComparison.Ordinal))
+            {
+                throw new IOException("delete failed");
+            }
+        };
+        (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Failed);
+        f.Rows.Hooked.BeforeDelete = null;
+    }
+
+    private static string LockOf(ConsentFixture f) => f.Fs.Path.Combine(f.Root, "snapshots.lock");
+
+    [Theory]
+    [InlineData("no-data-root")]
+    [InlineData("consent-record-only")]
+    [InlineData("data-present")]
+    [InlineData("folder-present-lock-deleted")]
+    [InlineData("paused")]
+    [InlineData("index-unreadable")]
+    [InlineData("clear-pending")]
+    [InlineData("consents-unreadable-in-place")]
+    [InlineData("clear-stopped-index-gone")]
+    public async Task Export_WritesNothingToDisk(string state)
+    {
+        var f = new ConsentFixture();
+        switch (state)
+        {
+            case "no-data-root":
+                f.Fs.Directory.Exists(f.Root).ShouldBeFalse("there is no data root");
+                break;
+            case "consent-record-only":
+                f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)));
+                f.Fs.File.Exists(f.ConsentsPath).ShouldBeTrue();
+                f.Fs.Directory.Exists(f.Folder).ShouldBeFalse("there is no snapshots folder");
+                f.Fs.File.Exists(LockOf(f)).ShouldBeFalse("there is no lock file");
+                break;
+            case "data-present":
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                f.Fs.File.Exists(LockOf(f)).ShouldBeTrue("the lock file exists");
+                break;
+            case "folder-present-lock-deleted":
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                f.Rows.Mock!.File.Delete(LockOf(f));
+                f.Fs.Directory.Exists(f.Folder).ShouldBeTrue();
+                f.Fs.File.Exists(LockOf(f)).ShouldBeFalse("the lock file is gone");
+                break;
+            case "paused":
+                await f.GiveHistoryAsync();
+                await SeededAsync(f);
+                f.Fs.File.Delete(f.Rows.SaltPath);
+                f.Fs.File.Exists(f.Rows.SaltPath).ShouldBeFalse("the salt is missing");
+                break;
+            case "index-unreadable":
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                f.Fs.File.WriteAllText(f.Rows.IndexPath, "{ index garbage");
+                (await f.Snapshots.ReadAsync(Ct)).Health.ShouldBe(SnapshotHealth.IndexUnreadable);
+                break;
+            case "clear-pending":
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                await StopClearAsync(f);
+                f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeTrue("the Clear left its marker");
+                break;
+            case "consents-unreadable-in-place":
+                f.WriteRoot("consents.json", "{\"schemaVersion\":1,\"kinds\":{\"usage-history\":");
+                f.Store.Load().Health.ShouldBe(ConsentFileHealth.Unreadable);
+                f.AsideFiles().ShouldBeEmpty("nothing is renamed aside");
+                break;
+            case "clear-stopped-index-gone":
+                await f.GiveBothAsync();
+                await SeededAsync(f);
+                await StopClearAsync(f);
+                f.Rows.Mock!.File.Delete(f.Rows.IndexPath);
+                f.Fs.File.Exists(f.Rows.IndexPath).ShouldBeFalse("the index is gone");
+                f.Fs.File.Exists(f.Rows.MarkerPath).ShouldBeTrue("the marker is kept");
+                LinesOf(f, f.Folder).ShouldNotBeEmpty("the month files are still there");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(state), state, null);
+        }
+
+        var before = Image(f);
+        List<string> calls = [];
+        f.Rows.Hooked!.BeforeDelete = path => calls.Add("delete:" + f.Fs.Path.GetFileName(path));
+        f.Rows.Hooked.BeforeMove = (source, destination) => calls.Add("move:" + source + ">" + destination);
+        f.Rows.HookedDir!.BeforeDirectoryDelete = path => calls.Add("directory-delete:" + path);
+
+        await f.NewExport().BuildAsync(Ct);
+
+        f.Rows.Hooked.BeforeDelete = null;
+        f.Rows.Hooked.BeforeMove = null;
+        f.Rows.HookedDir.BeforeDirectoryDelete = null;
+        var after = Image(f);
+        after.Keys.Order(StringComparer.Ordinal).ShouldBe(before.Keys.Order(StringComparer.Ordinal), "the same files and directories");
+        foreach (var (path, bytes) in before)
+        {
+            after[path].ShouldBe(bytes, path + " is unchanged");
+        }
+
+        calls.ShouldBe(state == "folder-present-lock-deleted" ? ["delete:snapshots.lock"] : [], "no move, no directory delete, and a delete only of the lock the export itself created");
+    }
+
+    [Theory]
+    [InlineData("lock-present")]
+    [InlineData("lock-deleted")]
+    [InlineData("control-no-failure")]
+    public async Task Export_StoreReadFails_Throws(string state)
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await SeededAsync(f);
+        if (state == "lock-deleted")
+        {
+            f.Rows.Mock!.File.Delete(LockOf(f));
+            f.Fs.File.Exists(LockOf(f)).ShouldBeFalse("the lock file is gone");
+        }
+
+        f.Fs.Directory.Exists(f.Folder).ShouldBeTrue();
+        var fired = 0;
+        if (state != "control-no-failure")
+        {
+            f.Rows.Hooked!.BeforeReadAllLines = path =>
+            {
+                if (path.StartsWith(f.Folder, StringComparison.Ordinal) && path.EndsWith(".jsonl", StringComparison.Ordinal))
+                {
+                    fired++;
+                    throw new IOException("read failed");
+                }
+            };
+        }
+
+        var before = Image(f);
+        if (state == "control-no-failure")
+        {
+            var export = await f.NewExport().BuildAsync(Ct);
+            Items(export, "rows").Count.ShouldBe(7, "without a failing read the export is made");
+            return;
+        }
+
+        await Should.ThrowAsync<IOException>(() => f.NewExport().BuildAsync(Ct));
+
+        fired.ShouldBeGreaterThan(0, "the failing read happened");
+        f.Fs.File.Exists(LockOf(f)).ShouldBe(state == "lock-present", "a lock the export created is removed, one that was there stays");
+        Image(f).Keys.Order(StringComparer.Ordinal).ShouldBe(before.Keys.Order(StringComparer.Ordinal), "the file system is as it was");
+    }
 }

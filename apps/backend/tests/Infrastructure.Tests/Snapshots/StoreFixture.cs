@@ -50,10 +50,18 @@ internal sealed class HookedFile(MockFileSystem fileSystem) : MockFile(fileSyste
 
     public Action<string>? BeforeReadAllBytes { get; set; }
 
+    public Action<string>? BeforeReadAllLines { get; set; }
+
     public override string ReadAllText(string path)
     {
         BeforeReadAllText?.Invoke(path);
         return base.ReadAllText(path);
+    }
+
+    public override string[] ReadAllLines(string path)
+    {
+        BeforeReadAllLines?.Invoke(path);
+        return base.ReadAllLines(path);
     }
 
     public override byte[] ReadAllBytes(string path)

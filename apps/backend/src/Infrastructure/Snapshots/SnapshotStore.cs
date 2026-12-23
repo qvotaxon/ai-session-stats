@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -268,23 +269,97 @@ internal sealed class SnapshotStore : ISnapshotStore
         var at = existing == FileState.Ok && stored!.ClearedAt > clearedAt ? stored.ClearedAt : clearedAt;
         WriteAtomic(ClearedPath, SnapshotJson.Serialize(new ClearedFile { ClearedAt = at, SchemaVersion = CurrentSchemaVersion }));
 
-        // The month rows, the index, the name files and the journal all go; only the salt and the watermark stay.
-        foreach (var file in fs.Directory.GetFiles(Folder))
+        // The month rows, the index, the name files and the journal all go; only the salt and the watermark stay, and every file that
+        // is not the app's own (issue #695). A Clear stops at the first delete that fails: the marker pauses the store and the repeat
+        // finishes it.
+        foreach (var file in SnapshotFiles.OwnFilesIn(fs, Folder, OwnSnapshotFiles.Place.Root, checkContent: true))
         {
             var name = fs.Path.GetFileName(file);
-            if (name is not (SaltFileName or ClearedFileName))
+            if (!string.Equals(name, SaltFileName, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(name, ClearedFileName, StringComparison.OrdinalIgnoreCase))
             {
                 fs.File.Delete(file);
             }
         }
 
-        foreach (var directory in fs.Directory.GetDirectories(Folder))
+        foreach (var file in SnapshotFiles.OwnFilesIn(fs, NamesFolder, OwnSnapshotFiles.Place.Names, checkContent: true))
         {
-            fs.Directory.Delete(directory, recursive: true);
+            fs.File.Delete(file);
         }
+
+        DeleteWhenEmpty(NamesFolder);
+        LogKept(CountKept(SaltPath, ClearedPath));
 
         return restricted ? SnapshotStoreResult.Written : SnapshotStoreResult.ClearedWithoutAccessRule;
     }
+
+    /// <summary>
+    /// The delete step of a withdrawal in one folder of the store (issue #695): the files of ours go, one by one, and it goes on after
+    /// one that cannot be deleted, so that as little of ours as possible stays. The first failure is kept for the caller to throw.
+    /// </summary>
+    private void DeleteOwnFiles(string folder, OwnSnapshotFiles.Place place, ref Exception? failure)
+    {
+        try
+        {
+            foreach (var file in SnapshotFiles.OwnFilesIn(fs, folder, place, checkContent: true))
+            {
+                TryDelete(file, ref failure);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The folder cannot be listed, for instance a link whose target is gone: our data can still be there.
+            failure ??= ex;
+        }
+    }
+
+    private void TryDelete(string file, ref Exception? failure)
+    {
+        try
+        {
+            fs.File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            failure ??= ex;
+        }
+    }
+
+    private static void ThrowIfFailed(Exception? failure)
+    {
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
+    }
+
+    /// <summary>
+    /// A folder goes only when a listing just before it shows no entry at all, never recursively: a non-recursive delete of a link also
+    /// succeeds with files behind it.
+    /// </summary>
+    private void DeleteWhenEmpty(string folder)
+    {
+        if (fs.Directory.Exists(folder) && fs.Directory.GetFileSystemEntries(folder).Length == 0)
+        {
+            fs.Directory.Delete(folder);
+        }
+    }
+
+    /// <summary>What stays in <c>snapshots/</c> and <c>names/</c> after the deletes, without the files that are kept on purpose.</summary>
+    private int CountKept(params string[] ownOnPurpose) =>
+        EntriesOf(Folder).Count(entry => !ownOnPurpose.Append(NamesFolder).Contains(entry, StringComparer.OrdinalIgnoreCase))
+        + EntriesOf(NamesFolder).Length;
+
+    /// <summary>One line with a count, never a name, when something stays in the store's folders that the deletes did not take.</summary>
+    private void LogKept(int kept)
+    {
+        if (kept > 0)
+        {
+            logger.LogInformation("Kept {Count} files or folders in the history folder that were not written by this app", kept);
+        }
+    }
+
+    private string[] EntriesOf(string folder) => fs.Directory.Exists(folder) ? fs.Directory.GetFileSystemEntries(folder) : [];
 
     public async Task<SnapshotStoreResult> RemoveSessionsAsync(IReadOnlyList<SessionKeyRef> sessions, CancellationToken cancellationToken)
     {
@@ -352,11 +427,15 @@ internal sealed class SnapshotStore : ISnapshotStore
         await LockedAsync(
             () => DeleteNamesLocked(deleteUnreadableJournal: true),
             cancellationToken,
-            guard: () => fs.Directory.Exists(NamesFolder) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath) ? null : true).ConfigureAwait(false);
+            // By name only: the guard runs before the file lock, so it opens nothing.
+            guard: () => SnapshotFiles.HoldsNamesData(fs, root, checkContent: false) || fs.File.Exists(JournalPath) || fs.File.Exists(JournalTempPath)
+                ? null
+                : true).ConfigureAwait(false);
 
-    /// <summary>True when there is a names folder, or a journal that can be read and holds name parts: what a finished names withdrawal would still have to delete.</summary>
+    /// <summary>True when the names folder holds a file of ours or nothing, or a journal that can be read holds name parts: what a finished names withdrawal would still have to delete.</summary>
     private bool HasNameDataLocked() =>
-        fs.Directory.Exists(NamesFolder) || (ReadFile<JournalFile>(JournalPath, out var journal) == FileState.Ok && journal!.Names is not null);
+        SnapshotFiles.HoldsNamesData(fs, root, checkContent: true)
+        || (ReadFile<JournalFile>(JournalPath, out var journal) == FileState.Ok && journal!.Names is not null);
 
     private bool UnreadableJournalWrittenBeforeLocked(DateTimeOffset instant) =>
         fs.File.Exists(JournalPath)
@@ -370,10 +449,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private bool DeleteNamesLocked(bool deleteUnreadableJournal)
     {
-        if (fs.Directory.Exists(NamesFolder))
-        {
-            fs.Directory.Delete(NamesFolder, recursive: true);
-        }
+        Exception? failure = null;
+        DeleteOwnFiles(NamesFolder, OwnSnapshotFiles.Place.Names, ref failure);
 
         // The name parts of a present journal go too, so a roll-forward can never bring a name row back. ReadFile has already
         // tried a failed read a second time, so a transient failure is read and stripped like any other journal. A journal that
@@ -383,10 +460,11 @@ internal sealed class SnapshotStore : ISnapshotStore
         // while a name part is left.
         // A temp file of the journal holds the same name parts until its move (a write killed before it leaves it behind), and
         // recovery, which removes temp files, does not run while the store is paused. The other temp files hold no names: those
-        // under names/ go with that folder, and month and index files carry none. A failed delete throws here too.
-        if (fs.File.Exists(JournalTempPath))
+        // under names/ went above, and month and index files carry none. A failed delete throws here too. A journal or temp file
+        // that is provably somebody else's stays.
+        if (fs.File.Exists(JournalTempPath) && SnapshotFiles.IsOwnFile(fs, JournalTempPath, OwnSnapshotFiles.Place.Root, checkContent: true))
         {
-            fs.File.Delete(JournalTempPath);
+            TryDelete(JournalTempPath, ref failure);
         }
 
         switch (ReadFile<JournalFile>(JournalPath, out var journal))
@@ -394,13 +472,17 @@ internal sealed class SnapshotStore : ISnapshotStore
             case FileState.Ok when journal!.Names is not null:
                 WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
                 break;
-            case FileState.Unreadable when deleteUnreadableJournal:
+            case FileState.Unreadable when deleteUnreadableJournal
+                && SnapshotFiles.IsOwnFile(fs, JournalPath, OwnSnapshotFiles.Place.Root, checkContent: true):
                 fs.File.Delete(JournalPath);
                 break;
             default:
                 break;
         }
 
+        ThrowIfFailed(failure);
+        DeleteWhenEmpty(NamesFolder);
+        LogKept(EntriesOf(NamesFolder).Length);
         return true;
     }
 
@@ -653,10 +735,15 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private void DeleteHistoryLocked()
     {
-        if (fs.Directory.Exists(Folder))
-        {
-            fs.Directory.Delete(Folder, recursive: true);
-        }
+        Exception? failure = null;
+        DeleteOwnFiles(NamesFolder, OwnSnapshotFiles.Place.Names, ref failure);
+        DeleteOwnFiles(Folder, OwnSnapshotFiles.Place.Root, ref failure);
+
+        // Before the marker and the lock are touched, so that the withdrawal is never reported as done with data of ours left.
+        ThrowIfFailed(failure);
+        DeleteWhenEmpty(NamesFolder);
+        DeleteWhenEmpty(Folder);
+        LogKept(CountKept());
 
         // A withdrawal deletes both copies of the Clear watermark that live beside the folder: the marker and the temp file that a
         // killed marker write leaves.
@@ -740,7 +827,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         public void DeleteClearMarker() => store.DeleteClearMarkerLocked();
 
-        public bool HasSnapshotsFolder() => store.fs.Directory.Exists(store.Folder);
+        public bool HasSnapshotsFolder() => SnapshotFiles.HoldsSnapshotsData(store.fs, store.root, checkContent: true);
     }
 
     private static SnapshotUpsertResult Refused(SnapshotStoreResult result) => new(result, []);
@@ -1248,8 +1335,8 @@ internal sealed class SnapshotStore : ISnapshotStore
     /// </summary>
     private SnapshotStoreResult? Prepare(out IndexFile index, bool applyNames)
     {
-        DeleteTempFiles(Folder);
-        DeleteTempFiles(NamesFolder);
+        DeleteTempFiles(Folder, OwnSnapshotFiles.Place.Root);
+        DeleteTempFiles(NamesFolder, OwnSnapshotFiles.Place.Names);
         if (!TryReadIndex(out index))
         {
             return SnapshotStoreResult.IndexUnreadable;
@@ -1361,14 +1448,9 @@ internal sealed class SnapshotStore : ISnapshotStore
             health);
     }
 
-    private void DeleteTempFiles(string folder)
+    private void DeleteTempFiles(string folder, OwnSnapshotFiles.Place place)
     {
-        if (!fs.Directory.Exists(folder))
-        {
-            return;
-        }
-
-        foreach (var file in fs.Directory.GetFiles(folder, "*.tmp"))
+        foreach (var file in OwnTempFiles(folder, place).Where(path => SnapshotFiles.IsOwnFile(fs, path, place, checkContent: true)))
         {
             try
             {

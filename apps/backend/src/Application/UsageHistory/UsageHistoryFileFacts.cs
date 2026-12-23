@@ -13,7 +13,7 @@ public sealed record AsideFileFact(string Name, long Bytes);
 /// <param name="StoreBytes">The total size of every file under <c>snapshots/</c>.</param>
 /// <param name="NamesHeld">A name file exists.</param>
 /// <param name="SaltExists"><c>salt.json</c> exists.</param>
-/// <param name="SnapshotsFolderExists">The <c>snapshots/</c> folder exists.</param>
+/// <param name="SnapshotsFolderExists">The <c>snapshots/</c> folder holds a file under one of the app's names, or nothing at all. A folder with only other files does not count.</param>
 /// <param name="DataFolder">The effective data root.</param>
 /// <param name="FolderFlags">The folder flags.</param>
 public sealed record UsageHistoryFileFacts(

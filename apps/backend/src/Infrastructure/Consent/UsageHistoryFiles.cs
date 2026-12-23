@@ -28,7 +28,7 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
             folderExists ? fs.Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Sum(path => SizeOf(path) ?? 0) : 0,
             NamesHeld(folder),
             fs.File.Exists(fs.Path.Combine(folder, SnapshotFiles.SaltFileName)),
-            folderExists,
+            SnapshotFiles.HoldsSnapshotsData(fs, consents.Root, checkContent: false),
             consents.Root,
             flags.Read());
     }

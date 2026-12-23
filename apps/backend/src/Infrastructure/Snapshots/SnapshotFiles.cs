@@ -64,6 +64,76 @@ internal static class SnapshotFiles
 
     private static bool HasRowFiles(IFileSystem fs, string folder) => MonthFilesIn(fs, folder).Any();
 
+    /// <summary>
+    /// The files directly in <paramref name="folder"/> that are the app's own (<see cref="IsOwnFile"/>). The folder is listed once and
+    /// the names are matched here, never with a search pattern; a missing folder has none.
+    /// </summary>
+    public static IEnumerable<string> OwnFilesIn(IFileSystem fs, string folder, OwnSnapshotFiles.Place place, bool checkContent) =>
+        fs.Directory.Exists(folder)
+            ? fs.Directory.GetFiles(folder).Where(path => IsOwnFile(fs, path, place, checkContent))
+            : [];
+
+    /// <summary>
+    /// The rule of <see cref="OwnSnapshotFiles"/> for one file. With <paramref name="checkContent"/> a listed file is opened, so the
+    /// caller holds the store lock; it is shared for writing and deleting and closed before this returns. Without it the name alone
+    /// decides, which can only say "ours" too often. A file that cannot be opened is ours.
+    /// </summary>
+    public static bool IsOwnFile(IFileSystem fs, string path, OwnSnapshotFiles.Place place, bool checkContent)
+    {
+        if (OwnSnapshotFiles.Find(place, fs.Path.GetFileName(path)) is not { } kind)
+        {
+            return false;
+        }
+
+        if (!checkContent)
+        {
+            return true;
+        }
+
+        try
+        {
+            using var content = fs.FileStream.New(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return !kind.IsProvablyForeign(content);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// True when <c>snapshots/</c> holds something of ours: a file of ours, or <c>names/</c> with one, or an empty one of the two folders,
+    /// which an unfinished withdrawal can leave. A folder that holds only files of somebody else's does not count. A folder that
+    /// cannot be listed (a link whose target is gone) counts, so that it is never reported as deleted.
+    /// </summary>
+    public static bool HoldsSnapshotsData(IFileSystem fs, string root, bool checkContent)
+    {
+        var folder = fs.Path.Combine(root, FolderName);
+        return HoldsOwnData(fs, folder, OwnSnapshotFiles.Place.Root, checkContent)
+            || HoldsNamesData(fs, root, checkContent);
+    }
+
+    /// <summary>The same for <c>names/</c> alone: it holds a file of ours, or nothing at all.</summary>
+    public static bool HoldsNamesData(IFileSystem fs, string root, bool checkContent) =>
+        HoldsOwnData(fs, fs.Path.Combine(root, FolderName, NamesFolderName), OwnSnapshotFiles.Place.Names, checkContent);
+
+    private static bool HoldsOwnData(IFileSystem fs, string folder, OwnSnapshotFiles.Place place, bool checkContent)
+    {
+        if (!fs.Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        try
+        {
+            return fs.Directory.GetFileSystemEntries(folder).Length == 0 || OwnFilesIn(fs, folder, place, checkContent).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>What the journal and its temp file hold, each when present. Their rows stay on disk while consent is not given.</summary>
     private static IEnumerable<(bool Usage, bool Names)> PendingJournals(IFileSystem fs, string folder)
     {

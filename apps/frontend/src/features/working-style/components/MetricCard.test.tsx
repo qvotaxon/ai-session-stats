@@ -92,8 +92,11 @@ afterEach(() => vi.useRealTimers());
 
 const slot = (container: HTMLElement, name: string) => container.querySelector<HTMLElement>(`[data-slot="${name}"]`);
 const lineCount = (container: HTMLElement) => container.querySelectorAll(".recharts-line").length;
-const rows = (container: HTMLElement) =>
-  [...container.querySelectorAll('[data-slot="week-table"] tbody tr')].map((row) => row.textContent);
+/** The table is closed until asked for, so it is opened before its rows are read. */
+const openRows = async (container: HTMLElement) => {
+  await userEvent.setup().click(screen.getByRole("button", { name: "Figures per week" }));
+  return [...container.querySelectorAll('[data-slot="week-table"] tbody tr')].map((row) => row.textContent);
+};
 
 describe("MetricCard states of a series card", () => {
   it("shows the signed difference with its basis and sample", () => {
@@ -269,21 +272,60 @@ describe("the chart", () => {
     }
   });
 
-  it("gives a week below its minimum a table row that says what is missing, and every other row its sample", () => {
+  it("gives a week below its minimum a table row that says what is missing, and every other row its sample", async () => {
     const { container } = renderCard(
       contextSize,
       seriesView(contextSize, [week(46, 10), thin(47, 7), week(48, 14), week(49, 16), week(50, 30, 23)]),
     );
-    const all = rows(container);
+    const all = await openRows(container);
     expect(all).toContain(`Week of 16 Nov${formatTooLittleData({ have: 7, need: 20, sampleUnit: "prompts" })}`);
     expect(all.filter((r) => r?.includes("prompts"))).toHaveLength(5);
   });
 
-  it("adds the median and the week in progress to the table as labelled rows", () => {
+  it("adds the median and the week in progress to the table as labelled rows", async () => {
     const { container } = renderCard(contextSize, seriesView(contextSize, [...fiveWeeks, current(8, 40, true)]));
-    const all = rows(container);
+    const all = await openRows(container);
     expect(all).toContain("Your median of 4 earlier weeks13 tokens");
     expect(all.some((r) => r?.startsWith("This week so far, 14 to 16 Dec"))).toBe(true);
+  });
+
+  it("offers the figures under a closed trigger that the keyboard reaches and opens", async () => {
+    const user = userEvent.setup();
+    const { container } = renderCard(contextSize, seriesView(contextSize, fiveWeeks));
+    const trigger = screen.getByRole("button", { name: "Figures per week" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // Closed, there is no table and so no scroll container that a browser could make a focus stop.
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(slot(container, "table-container")).toBeNull();
+
+    await user.tab();
+    expect(screen.getByRole("button", { name: "About Context size per prompt" })).toHaveFocus();
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const table = screen.getByRole("table", { name: "Context size per prompt, by week" });
+    expect(table.closest(".sr-only")).toBeNull();
+    for (const name of ["Week", "Figure", "Sample"])
+      expect(within(table).getByRole("columnheader", { name })).toBeInTheDocument();
+    expect(within(table).getByRole("rowheader", { name: "Week of 7 Dec" })).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/(success|warning)-|data-slot="badge"/);
+  });
+
+  it("draws no chart when no week has a value, and keeps the line that says why and the table", async () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, [thin(49, 7), thin(50, 12)]));
+    expect(slot(container, "series-chart")).toBeNull();
+    expect(container.textContent).not.toContain("median");
+    expect(slot(container, "empty-line")).toHaveTextContent("too little data, 12 of 20 prompts");
+    expect(await openRows(container)).toHaveLength(2);
+  });
+
+  it("offers no figures table when it would have no row", () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, []));
+    expect(slot(container, "empty-line")).toHaveTextContent("No complete week yet.");
+    expect(screen.queryByRole("button", { name: "Figures per week" })).toBeNull();
+    expect(slot(container, "week-table")).toBeNull();
   });
 
   it("has no point for the week in progress in the chart data", () => {
@@ -492,6 +534,13 @@ describe("the chart and the empty state", () => {
     const entry = metric("permission-waits");
     const { container } = renderCard(entry, seriesView(entry, fiveWeeks));
     expect(chartText(slot(container, "series-chart") as HTMLElement)).not.toContain("median");
+  });
+
+  it("holds no focus stop inside the chart, which is hidden from assistive technology", () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, fiveWeeks));
+    const chart = slot(container, "series-chart") as HTMLElement;
+    expect(chart.querySelector("svg.recharts-surface")).not.toBeNull();
+    expect(chart.querySelectorAll('[tabindex]:not([tabindex="-1"])')).toHaveLength(0);
   });
 
   it("centres the empty state in the card", () => {

@@ -149,7 +149,7 @@ Use Recharts through `components/ui/chart.tsx`.
 
 ## Chart with a figures table
 
-For a series over time whose every value must be reachable, such as the trend cards (`features/trends`, #70). The reason: a chart alone puts values in a tooltip only, and `ChartCard` puts `role="img"` around its content, which hides a table from assistive technology (#505).
+For a series over time whose every value must be reachable, such as the trend cards (`features/trends`, #70) and the working-style series cards (`features/working-style`, #666). The reason: a chart alone puts values in a tooltip only, and `ChartCard` puts `role="img"` around its content, which hides a table from assistive technology (#505).
 
 - The chart is `aria-hidden`, so it holds no focus stop: set `accessibilityLayer={false}` on the Recharts chart, which otherwise gives the svg `tabindex="0"`.
 - Under it a [Collapsible](components.md#collapsible--collapsibletsx) "Figures per week" holds a real table with a caption and header cells, closed until asked for. The card is a plain `Card`, not `ChartCard`.
@@ -159,6 +159,11 @@ For a series over time whose every value must be reachable, such as the trend ca
 - When a chart would have no point at all, one line says why instead of an empty chart, and the table stays.
 - One chart never mixes Claude and Copilot: each provider gets its own chart and axis, under its name.
 - No median, trend line or change between periods, unless `docs/metrics.md` defines one for the figure.
+
+The working-style series cards use the same closed table (`FiguresTable`), with the columns Week, Figure and Sample. Where the median is drawn, the table has a row for it. With no row at all (no complete week and nothing yet this week), the card has no table and no trigger. They differ from the list above in two points:
+
+- Their chart has no legend: the dashed median line is labelled on the line.
+- The week in progress is not plotted, but it is also named in a "This week so far" line under the chart.
 
 ## Keyboard
 

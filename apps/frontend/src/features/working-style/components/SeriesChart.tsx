@@ -22,7 +22,7 @@ const MedianLabel = ({ x, y, index, last }: MedianLabelProps) =>
 /**
  * Complete weeks only. The value line has a gap where a week is below its minimum, and the median is one flat dashed
  * line that exists only when the card compares. The week in progress is not plotted. The figures are read from the
- * table next to it, so the chart itself is hidden from assistive technology. The unit is on the axis and in the
+ * card's figures table, so the chart itself is hidden from assistive technology. The unit is on the axis and in the
  * tooltip, and the median line is labelled on the line.
  */
 export const SeriesChart = ({ chart, unit }: { chart: SeriesState["chart"]; unit: string }) => {
@@ -30,7 +30,7 @@ export const SeriesChart = ({ chart, unit }: { chart: SeriesState["chart"]; unit
   return (
     <div aria-hidden="true" data-slot="series-chart">
       <ChartContainer config={config} className="aspect-auto h-32 w-full">
-        <LineChart data={data} margin={{ left: 4, right: 8, top: 4 }}>
+        <LineChart accessibilityLayer={false} data={data} margin={{ left: 4, right: 8, top: 4 }}>
           <CartesianGrid vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" />
           <YAxis

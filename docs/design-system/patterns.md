@@ -102,7 +102,7 @@ System status escalates in steps and disappears when it clears:
 
 Thresholds are user settings with documented defaults, shown on the page they govern.
 
-**Paused storing of usage history** has the banner on Home and no status chip in the top bar (#555). Leaving the chip out is a deviation from step 2 above that the owner has not agreed to yet; the question is open on #555.
+**Paused storing of usage history** has the banner on Home and no status chip in the top bar (#555). Leaving the chip out is a deviation from step 2 above that the owner agreed to (#555): the chip does not exist yet, and #371 builds it.
 
 ## Start-up screen
 

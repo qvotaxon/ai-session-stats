@@ -65,10 +65,10 @@ may persist its own session history and may send prompts to the AI provider it i
 `200 {"status":"starting"}` while restoring report history and indexing sessions, then
 `200 {"status":"ready"}`. Initialization failures return `{"status":"failed"}` and are
 logged; initialization retries on the index refresh interval. Responses are not cached.
-When a configured folder option is refused at start (see "The four folder options" below), the answer is
+When a configured folder option or an inherited folder variable is refused at start (see "The four folder options" below), the answer is
 `200 {"status":"configuration-error","refused":[{"option":"ClaudeRoot","reason":"outside-profile"}]}`. `option` is one of
-`ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir` and `CopilotHome`; `reason` is one of `not-fully-qualified`, `not-local`,
-`outside-profile`, `other-owner` and `owner-unknown`. The body never holds the configured value, a path, a SID or a user name.
+`ClaudeRoot`, `CopilotRoot`, `ClaudeConfigDir`, `CopilotHome`, `CLAUDE_CONFIG_DIR` and `COPILOT_HOME`; `reason` is one of `not-fully-qualified`, `not-local`,
+`outside-profile`, `other-owner` and `owner-unknown`. The body never holds the configured or inherited value, a path, a SID or a user name.
 In that state `/health` still answers `200`, every `/api/**` request answers `404`, and there is no token.
 The web server and static frontend are available during initialization. Authenticated
 `/api/**` requests return 503 with `Retry-After: 1` until ready. `/health` remains a
@@ -349,15 +349,14 @@ Administrators group while the user's token holds that group (enabled or deny-on
 folder they lead to is checked. A folder that does not exist yet is accepted when the nearest existing parent passes and
 is not itself a link. A folder that cannot be opened, or whose owner cannot be read, is refused.
 
-This is checked once, at start. When a configured value fails, the server does not start the dashboard: it starts only a small
-error host that answers `/health`, `/startup` (described above) and the static frontend, so the start-up screen names the option and
-what to change. The uninstaller's `--remove-claude-protection` mode prints one fixed sentence, changes nothing and exits with 1.
-Inherited `CLAUDE_CONFIG_DIR`/`COPILOT_HOME` values and the defaults are not refused by this check.
+This is checked once, at start. When a configured value or an inherited `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` fails, the server does not start the dashboard: it starts only a small
+error host that answers `/health`, `/startup` (described above) and the static frontend, so the start-up screen names the option or the environment variable and
+what to change. The uninstaller's `--remove-claude-protection` mode is refused only when the Claude Code config folder it would write to is refused (`ClaudeConfigDir`, or `CLAUDE_CONFIG_DIR` when that option is not set). It then prints one fixed sentence, changes nothing and exits with 1. A refused `ClaudeRoot`, `CopilotRoot`, `CopilotHome` or `COPILOT_HOME` does not stop it, because the removal reads and writes only that folder's `settings.json`.
+An inherited `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is checked at start too when its option (`ClaudeConfigDir`, `CopilotHome`) is not set; an option of only white space counts as not set. It is refused when the folder belongs to another account or group (also Administrators, outside the profile), when its owner cannot be read, when it is not on a local fixed drive or cannot be resolved, or when it is not a full path. An own folder outside the profile on a local fixed drive is accepted. The CLIs that the app starts inherit the checked value. The defaults are not refused; a default folder that is not own raises the folder flag.
 
-This limit covers the configured values of the four options only. It does not yet cover an inherited `CLAUDE_CONFIG_DIR` or
-`COPILOT_HOME` that points outside the user's profile, nor a link below an accepted folder (for example a `projects` folder
+This limit does not cover a link below an accepted folder (for example a `projects` folder
 under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
-folder are not validated at start. Both are planned follow-up work, not yet filed.
+folder are not validated at start. That is follow-up work (#659).
 
 #### The own-sessions confirmation of a usage-history give (server side, issue #657)
 When the resolved source folders are not all known to be the user's own, a source folder flag is raised. The consent layer then

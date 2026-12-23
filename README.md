@@ -89,7 +89,7 @@ What isn't covered yet:
 
 ### What is stored, and for how long
 
-Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsights`.
+Session Insights keeps its data in one folder: `%LOCALAPPDATA%\SessionInsights`, or the data folder you configured instead.
 
 | Stored | Kept until |
 |---|---|
@@ -99,12 +99,16 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | Copies of earlier app versions, one per update (no personal data) | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
 | Your [Windows notifications](#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
+| [Usage history](docs/user-guide.md#usage-history), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, versions, a session id and the project as a code), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
+| The names of agents, subagents, skills and plugins you use, only with a second, separate permission | You **Clear** the history, switch names or usage history off, or uninstall |
+| With usage history: the key that turns a project into its code, and the time of your last **Clear** | You switch usage history off or uninstall. A **Clear** keeps them |
+| A record of your answers to those two questions and, if you confirmed session folders, the key that makes the folder codes | You uninstall |
 
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 
 Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. For [Windows notifications](#windows-notifications), Setup also writes two keys in the registry for your Windows account only, under `HKEY_CURRENT_USER\Software\Classes`: `session-insights` (the link a notification click uses, pointing at the launcher `SessionInsights.Open.exe` in the app folder, which sits inside the data folder) and `Applications\SessionInsights.Open.exe` (the name **Session Insights**, which browsers show when they ask whether to open the link). It also gives the Start Menu shortcut an application id, so Windows attributes the notifications to Session Insights. Once notifications have been shown, Windows keeps its own settings entry for that application id, under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`. The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once. When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
 
-Uninstalling deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
+Uninstalling deletes the whole `%LOCALAPPDATA%\SessionInsights` folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are. Uninstalling does not remove a data folder that you configured elsewhere.
 
 ### What goes over the network by itself
 
@@ -121,10 +125,11 @@ None of these sends your prompts or session data. The dashboard loads no outside
 Full GDPR compliance is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md) of this project: a change that can't meet it doesn't ship. In practice:
 
 - **Data minimisation:** it reads your sessions and nobody else's, and stores only what's listed above.
-- **Purpose limitation:** your data is used to show you your own sessions, and for nothing else.
+- **Purpose limitation:** your data is used to show you your own sessions and your own usage, and for nothing else.
+- **Your permission:** usage history and names are off until you give permission, and you can take it back in **Settings** at any time.
 - **Transparency:** this page says what goes where, and the source code is here to check it.
-- **Access and portability:** reports are Markdown files and the rest is ordinary files in your own folder.
-- **Deletion:** delete a file, or uninstall and it's all gone.
+- **Access and portability:** reports are Markdown files, **Export** in **Settings** saves the stored usage history and your answers as a JSON file, and the rest is ordinary files in the data folder.
+- **Deletion:** **Clear** deletes the stored usage history, and switching it off also withdraws your permission. Uninstalling deletes the `%LOCALAPPDATA%\SessionInsights` folder. None of these reaches copies you saved, backups, or copies that a sync or backup program made.
 
 ## Install it
 

@@ -87,7 +87,9 @@ Installs that predate the tools have no verifier. Their first update after this 
 
 **Home** shows four headline figures (sessions active in the last 7 days, sessions indexed, tokens
 recorded and tool failures), the three most recently active sessions, the Claude allowance, a
-warning when the status line is changed, and a banner when a harness update is available. Each
+warning when the status line is changed, a warning while [storing usage history is
+paused](#when-storing-is-paused), and banners when an update of Session Insights or of the harness is
+available. Each
 figure and its threshold is defined in [metrics.md](metrics.md). **Harness** (`/harness`) shows
 local installed-plugin inventories, observed harness versions, supporting sessions, and attributed
 tool/hook failure rates.
@@ -221,6 +223,119 @@ configured to use, which Session Insights does not check; Session Insights itsel
 local analysis and are not returned as such by the Session Insights API, but the session titles it returns
 as evidence can contain the first message of an untitled session. The CLI may retain its own
 session history. Evolve does not create or install skill files.
+
+## Usage history
+
+Usage history is a stored record of figures about your own Claude Code and Copilot CLI sessions, so that
+they stay after the CLIs remove old transcripts. It is off until you give permission, and the app works
+without it. It never holds prompts, answers, file contents or paths. Keeping the names of agents,
+subagents, skills and plugins is a second, separate permission. The text you are shown before you answer
+says exactly what is stored, and **More information** under it has the details.
+
+### The question
+
+Session Insights asks about usage history in a dialog that opens by itself, once any other dialog is
+closed and before the note about what is new.
+
+- Choose **Keep** or **Do not keep**. Neither is chosen in advance. **Close** and Esc count as **Do not
+  keep**. A click beside the dialog does nothing.
+- After **Keep** it asks about the names, in the same way.
+- It asks again only when the text has changed in a way that needs a new answer, or when the record of
+  your answer is missing or cannot be read while something is stored. When something is stored, the
+  dialog shows the folder, the months and the size beside the text.
+- If your answer cannot be saved, the dialog says why and offers **Try again**. If you close it then,
+  nothing is recorded and it asks at the next load.
+- It does not open while a session folder cannot be checked; **Settings** says why.
+
+If Session Insights cannot tell that every session folder it reads is yours, the dialog shows a box that
+is not ticked: **The session folders Session Insights reads hold only my own sessions.** **Keep** records
+nothing without it.
+
+### The Settings card
+
+**Settings** has a **Usage history** card. It shows the state of both permissions and has:
+
+- **Keep usage history** and **Keep names of agents, skills and plugins.** Switching one on shows the
+  text first, with **Keep** and **Cancel**. Switching one off asks for confirmation, withdraws that
+  permission and deletes what it covered. Switching usage history off also switches names off.
+- **Withdraw and delete**, when usage history is off and something may still be stored or waiting for an
+  answer. **Delete names**, when names are still stored while their permission is off.
+- **Stored usage history:** the folder, months, rows and size. It can also say that some sessions are no
+  longer updated, so that nothing is counted twice, or that a file of the history cannot be read.
+- **Clear** deletes the stored history and keeps your permission. Usage from before a Clear is not
+  added again. A Clear keeps the project key, so rows stored after it can be linked by project to copies
+  made before it. If a Clear does not finish, the card offers **Try again** and, if that fails, the steps
+  to delete the files yourself.
+- **Export** saves a copy of what is stored, with your answers, as a JSON file. The project key is not in
+  it. Session Insights cannot protect a saved file.
+- **Project key.** If the key is missing, **Start a new project key** makes a new one. Rows stored after
+  it are not linked by project to the rows stored before.
+
+After you switch usage history off and on again, everything that the transcripts still hold is stored
+again, also what you cleared earlier.
+
+### When storing is paused
+
+Storing pauses when Session Insights cannot tell that a session folder it reads is yours and you have not
+confirmed it, for example after a folder or its setting changed. **Home**
+shows **Storing usage history is paused** with **Open Settings**. Nothing new is stored and the pause
+deletes nothing. On the card:
+
+- If the folders can be checked, choose **Resume**, read the text again and confirm the folders.
+- If a folder cannot be checked, the card says what a folder needs for that. Change the folder or the
+  setting and start Session Insights again.
+- **Clear** and switching off work during a pause.
+
+### Where the files are and who can read them
+
+The history is in the `snapshots` folder of the data folder, and the record of your answers is the file
+`consents.json` next to it. The files are plain readable text.
+
+If a file of yours in the `snapshots` folder has one of the app's own file names, and its content shows
+that the app did not write it, Session Insights renames it in the same folder when it needs that name,
+for example to `index.not-from-session-insights.json`. It leaves the content as it is and shows no
+message. A damaged or empty file with such a name counts as the app's own and can be overwritten or
+deleted.
+
+- **Sync and backup programs.** A program that copies the data folder also copies these files. **Clear**,
+  switching off and uninstalling do not remove those copies; remove them in that program.
+- **Managed computers.** On a computer that your employer or someone else manages, administrators and
+  backup tools can usually read the files. **Clear** and withdrawing do not reach backups.
+
+### Deleting the files yourself
+
+Use this when a Clear does not finish.
+
+1. Close programs that may have the files open, such as an editor. Pause your sync or backup program.
+   Close a second Session Insights.
+2. Open the `snapshots` folder in the data folder of Session Insights.
+3. Delete the app's files in it, including those in `names`, **except `cleared.json` and `salt.json`**,
+   and keep the folder itself. `cleared.json` makes sure that what you cleared does not come back.
+   `salt.json` keeps the history of a project together. If one of the two is not there, go on. Files that
+   you put there yourself can stay.
+4. Leave the files outside this folder alone, and empty the Recycle Bin.
+5. Choose **Try again** in **Settings**. That finishes the Clear, and also clears usage since your last
+   try. Restarting Session Insights finishes it too, and keeps that usage.
+
+## Using Session Insights at work
+
+Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a
+team, and it sends your usage history to nobody.
+
+If an employer deploys it, or reads the files it stores or a copy you exported, the employer does its own
+processing of personal data. That is the employer's responsibility and likely needs its own data
+protection impact assessment (DPIA). On a managed computer, administrators and backup tools can usually
+read the files.
+
+## Consent text history
+
+Each change of a consent text is listed here with its class (material: you are asked again; editorial: you
+are not) and the reason.
+
+| Text | Version | Class | Reason | Date |
+|---|---|---|---|---|
+| Usage history, with the box about your session folders | 1 | Initial | Initial text | Not released yet |
+| Names of agents, skills and plugins | 1 | Initial | Initial text | Not released yet |
 
 ## Troubleshooting
 

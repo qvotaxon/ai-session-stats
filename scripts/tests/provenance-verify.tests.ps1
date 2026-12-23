@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $PSScriptRoot 'TestProcessCleanup.ps1')
 
 function Get-ParsedScript([string] $path) {
     $tokens = $null
@@ -276,19 +277,26 @@ try {
     # 10. A gh that stalls is killed after the timeout and the update is not applied; it never hangs.
     $env:GH_MOCK_EXIT = '0'
     $env:GH_MOCK_SLEEP = '4'
+    $pingBaseline = Get-MockPingBaseline
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond'
+    # The timeout kills the stand-in's cmd.exe, not its ping child: stop it, also when the case fails.
+    try { Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond' }
+    finally { Stop-MockPing $pingBaseline }
     $stopwatch.Stop()
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh was not stopped by the timeout.'
+    Assert-NoMockPing $pingBaseline 'A stalled gh'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
 
     # 10b. The same stall on the pinned-root path with the real process runner.
     Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
     $env:GH_MOCK_SLEEP = '4'
+    $pingBaseline = Get-MockPingBaseline
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond'
+    try { Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond' }
+    finally { Stop-MockPing $pingBaseline }
     $stopwatch.Stop()
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh with a pinned root was not stopped by the timeout.'
+    Assert-NoMockPing $pingBaseline 'A stalled gh with a pinned root'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $pinnedRoot
 

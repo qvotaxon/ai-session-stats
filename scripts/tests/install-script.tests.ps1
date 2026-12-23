@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'use-windows-powershell-modules.ps1')
+. (Join-Path $PSScriptRoot 'TestProcessCleanup.ps1')
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $installScript = Join-Path $root 'scripts/install.ps1'
 
@@ -373,10 +374,16 @@ try {
             $psi.CreateNoWindow = $true
             return [System.Diagnostics.Process]::Start($psi)
         }
+        $pingBaseline = Get-MockPingBaseline
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $warnings = Start-Setup $fakeSetup 3>&1
+        # The stand-in starts a longer-lived ping on purpose and exits: stop it, also when Start-Setup fails.
+        try { $warnings = Start-Setup $fakeSetup 3>&1 }
+        finally {
+            Remove-Item -LiteralPath Function:\Start-Process
+            Stop-MockPing $pingBaseline
+        }
         $clock.Stop()
-        Remove-Item -LiteralPath Function:\Start-Process
+        Assert-NoMockPing $pingBaseline 'The stand-in Setup'
         Assert ($clock.Elapsed.TotalSeconds -lt 10) 'Start-Setup waited for a process that Setup started instead of Setup itself.'
         Assert (($warnings | Out-String) -like '*exited with code 3*') 'A non-zero Setup exit code should be reported.'
     }

@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { cloneElement, useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
+import { usageHistoryApi } from "@/features/usage-history/api";
+import { ApiError } from "@/infrastructure/api";
 import { createQueryClient } from "@/infrastructure/api/queryClient";
 import { trendsApi, trendsKey, type TrendsData } from "../api";
 import { DEFAULT_TRENDS_SEARCH, type TrendsSearch } from "../searchParams";
@@ -380,4 +382,164 @@ describe("TrendsView names card", () => {
     await card("Sessions");
     expect(screen.queryByText("release-notes")).toBeNull();
   }, 10_000);
+});
+
+describe("TrendsView after a Clear that did not finish", () => {
+  const tryAgain = async () => userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  it("tryAgain_Works_LoadsAgainAndKeepsTheFocusedMessage", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "clear").mockImplementation(async () => {
+      get.mockResolvedValue(answer({ ...nothing, heldSessions: 0 }));
+      return "done";
+    });
+    renderTrends();
+
+    await tryAgain();
+
+    expect(await screen.findByText("No figures yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/^The Clear is not finished/)).toBeNull();
+    expect(screen.getByText("Your usage history is cleared.").closest('[role="status"]')).toHaveFocus();
+  });
+
+  it("tryAgain_FailsAgain_KeepsTheStepsAndTheFocusOnTheButton", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(
+      new ApiError("Developer text.", 409, "Conflict", null, "clear-not-finished"),
+    );
+    renderTrends();
+    await screen.findByRole("button", { name: "Try again" });
+    // The second answer comes late, so the notice and its focused button leave the screen for a while.
+    get.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(answer({ clearPending: true })), 150)),
+    );
+
+    await tryAgain();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).toBeNull());
+
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(1));
+    expect(await screen.findByRole("heading", { name: "Delete the files yourself" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    noFigures();
+  });
+
+  it("tryAgain_NoAnswer_KeepsTheNoticeWithTheReason", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(
+      new ApiError("Cannot reach the Session Insights service", null, "Cannot reach", null, null, true),
+    );
+    renderTrends();
+
+    await tryAgain();
+
+    expect(await screen.findByText("Cannot reach the Session Insights service")).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  const failWith = (code: string) =>
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(new ApiError("Developer text.", 409, "Conflict", null, code));
+
+  it.each([
+    ["clear-failed", { clearPending: false }, "Nothing was cleared, because a file could not be changed."],
+    [
+      "withdrawal-not-finished",
+      { usageHistory: "withdrawn" },
+      "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.",
+    ],
+  ] as const)("tryAgain_%s_NoticeGone_StillShowsTheReasonWithFocus", async (code, next, reason) => {
+    const get = respond(answer({ clearPending: true }));
+    failWith(code).mockImplementation(async () => {
+      get.mockResolvedValue(answer(next));
+      throw new ApiError("Developer text.", 409, "Conflict", null, code);
+    });
+    renderTrends();
+
+    await tryAgain();
+
+    const alert = (await screen.findByText(reason)).closest('[role="status"]');
+    expect(alert).toHaveTextContent("Try again did not finish.");
+    expect(alert).toHaveFocus();
+    expect(screen.queryByText(/^The Clear is not finished/)).toBeNull();
+  });
+
+  it("filterChange_AfterAFailureWithoutNotice_KeepsTheReasonAndTakesNoFocus", async () => {
+    const get = respond(answer({ clearPending: true }));
+    failWith("clear-failed").mockImplementation(async () => {
+      get.mockResolvedValue(answer());
+      throw new ApiError("Developer text.", 409, "Conflict", null, "clear-failed");
+    });
+    const { go } = renderTrends();
+    await tryAgain();
+    const reason = await screen.findByText("Nothing was cleared, because a file could not be changed.");
+    get.mockImplementation(() => new Promise(() => {}));
+    screen.getByRole("radio", { name: "Both" }).focus();
+
+    go({ range: "4w" });
+
+    await waitFor(() => expect(document.querySelector('[data-slot="trends-loading"]')).not.toBeNull());
+    expect(reason).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Both" })).toHaveFocus();
+  });
+
+  it("tryAgain_ClearedAfterADecline_PromisesNoNewHistory", async () => {
+    const get = respond(answer({ usageHistory: "declined", clearPending: true }));
+    vi.spyOn(usageHistoryApi, "clear").mockImplementation(async () => {
+      get.mockResolvedValue(answer({ usageHistory: "declined" }));
+      return "done";
+    });
+    renderTrends();
+
+    await tryAgain();
+
+    await screen.findByText("Usage history is off, so no trends are shown.");
+    expect(screen.getByText("Your usage history is cleared.")).toBeInTheDocument();
+    expect(screen.queryByText(/restart Session Insights/)).toBeNull();
+  });
+
+  it("laterUnfinishedClear_AfterASuccess_DropsTheSuccessText", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "clear").mockImplementation(async () => {
+      get.mockResolvedValue(answer());
+      return "done";
+    });
+    const { queryClient } = renderTrends();
+    await tryAgain();
+    await screen.findByText("Your usage history is cleared.");
+    await card("Sessions");
+
+    get.mockResolvedValue(answer({ clearPending: true }));
+    await act(() => queryClient.invalidateQueries({ queryKey: trendsKey }));
+
+    expect(await screen.findByText(/^The Clear is not finished/)).toBeInTheDocument();
+    expect(screen.queryByText("Your usage history is cleared.")).toBeNull();
+  });
+
+  it.each([
+    [
+      "clear-not-finished",
+      new ApiError("Developer text.", 409, "Conflict", null, "clear-not-finished"),
+      "The Clear still did not finish.",
+    ],
+    [
+      "no answer",
+      new ApiError("Cannot reach the Session Insights service", null, "Cannot reach", null, null, true),
+      "Cannot reach the Session Insights service",
+    ],
+  ])("tryAgain_%s_ThenFinishedElsewhere_ShowsNoFailure", async (_, error, reason) => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(error);
+    const { queryClient } = renderTrends();
+    await tryAgain();
+    await screen.findByText(reason);
+
+    // A restart finished the Clear; the page asks again, for example when its window gets focus.
+    get.mockResolvedValue(answer());
+    await act(() => queryClient.invalidateQueries({ queryKey: trendsKey }));
+
+    await card("Sessions");
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(screen.queryByText(/Try again/)).toBeNull();
+  });
 });

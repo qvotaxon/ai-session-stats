@@ -31,9 +31,15 @@ function Test-SameFolder([string] $First, [string] $Second) {
     return [System.IO.Path]::GetFullPath($First).TrimEnd($separators) -eq [System.IO.Path]::GetFullPath($Second).TrimEnd($separators)
 }
 
+# The folder as a notice shows it. A broken value can be longer than the command line that takes a notice to its box.
+function Limit-FolderText([string] $Folder) {
+    if ($Folder.Length -le 1000) { return $Folder }
+    return $Folder.Substring(0, 1000) + '...'
+}
+
 # The text of the box: at most 20 names and 3,000 characters, then "and N more", because the text goes to the box on a command line.
 function New-OwnDataNotice([string] $Folder, [string[]] $Left) {
-    if ($Folder.Length -gt 1000) { $Folder = $Folder.Substring(0, 1000) + '...' }
+    $Folder = Limit-FolderText $Folder
     if (-not $Left) {
         return "Session Insights is uninstalled, but it could not reach the data folder you configured, $Folder. " +
             'Files of Session Insights can still be there. Delete them yourself if you do not need them.'
@@ -116,7 +122,7 @@ function Remove-OwnData([string] $ExePath, [string] $NoticeFile, [int] $TimeoutM
         else {
             # Whether a folder is configured is not known: appsettings.json can name one too.
             $notice = 'Session Insights is uninstalled. If you configured another data folder, files of Session Insights can still be there.'
-            if ($env:SessionInsights__DataRoot) { $notice += " The folder is $env:SessionInsights__DataRoot." }
+            if ($env:SessionInsights__DataRoot) { $notice += " The folder is $(Limit-FolderText $env:SessionInsights__DataRoot)." }
             $script:ownDataSummary = 'If you configured another data folder, files of Session Insights can still be there.'
         }
 

@@ -255,7 +255,7 @@ function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch]
     #    from it and run against stub executables in the scratch folder, and its trap against a cut-off copy.
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($uninstallText, [ref] $null, [ref] $null)
     $functions = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
-    foreach ($name in @('Test-SameFolder', 'New-OwnDataNotice', 'New-NoticeScript', 'Remove-OwnData', 'Invoke-OwnDataRemoval')) {
+    foreach ($name in @('Test-SameFolder', 'Limit-FolderText', 'New-OwnDataNotice', 'New-NoticeScript', 'Remove-OwnData', 'Invoke-OwnDataRemoval')) {
         $definition = $functions | Where-Object { $_.Name -eq $name }
         Assert ($null -ne $definition) "uninstall-task.ps1 has no function $name."
         Invoke-Expression $definition.Extent.Text
@@ -375,6 +375,41 @@ function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch]
         finally { Pop-Location }
         Assert ([System.IO.File]::ReadAllText($shown, [System.Text.Encoding]::UTF8) -ceq $text) 'The text did not arrive literally.'
         Assert (-not (Test-Path -LiteralPath (Join-Path $own 'ran.txt'))) 'A file name ran as a command.'
+
+        # 9j. The box itself: Start-Process is replaced by a function that records the call, so that a start with a wrong
+        #     program, parameter or command line fails here. A very long value of the variable is cut, as the folder is in the
+        #     other notice: an uncut one gives a command line that Windows refuses.
+        $started = New-Object System.Collections.ArrayList
+        function Start-Process {
+            [CmdletBinding()]
+            param([string] $FilePath, [string[]] $ArgumentList, [System.Diagnostics.ProcessWindowStyle] $WindowStyle)
+            [void] $started.Add(@{ FilePath = $FilePath; Arguments = $ArgumentList; WindowStyle = "$WindowStyle" })
+        }
+        try {
+            $long = 'D:\' + ($letter * 6000)
+            $cut = $long.Substring(0, 1000) + '...'
+            foreach ($case in @(
+                    @{ Name = 'A named file'; Variable = $null; Exe = { New-OwnStub '{"result":"incomplete","folder":"D:\\data","left":["token"]}' 1 }; Expected = 'D:\data: token' },
+                    @{ Name = 'The general notice'; Variable = $long; Exe = { Join-Path $ownApp 'missing.exe' }; Expected = "The folder is $cut." })) {
+                $started.Clear()
+                if ($case.Variable) { $env:SessionInsights__DataRoot = $case.Variable }
+                Remove-OwnData -ExePath (& $case.Exe) -NoticeFile ''
+                Remove-Item Env:\SessionInsights__DataRoot -ErrorAction SilentlyContinue
+                Assert ($started.Count -eq 1) "$($case.Name): the box was not started once."
+                $call = $started[0]
+                Assert ((Split-Path -Leaf $call.FilePath) -eq 'powershell.exe' -and (Test-Path -LiteralPath $call.FilePath -PathType Leaf)) "$($case.Name): no such program: $($call.FilePath)"
+                Assert ($call.WindowStyle -eq 'Hidden') "$($case.Name): the window is not hidden."
+                Assert ($call.Arguments[-2] -eq '-EncodedCommand') "$($case.Name): no encoded command: $($call.Arguments)"
+                $length = ($call.FilePath + ' ' + ($call.Arguments -join ' ')).Length
+                Assert ($length -lt 32767) "$($case.Name): the command line is $length characters."
+                $sent = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($call.Arguments[-1]))
+                Assert ($sent -match "FromBase64String\('([^']+)'\)") "$($case.Name): the command holds no text."
+                $text = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+                Assert ($sent -ceq (New-NoticeScript $text)) "$($case.Name): the command is not the notice script."
+                Assert ($text.Contains($case.Expected) -and $text.Length -le 3000) "$($case.Name): wrong text of $($text.Length) characters."
+            }
+        }
+        finally { Remove-Item Function:\Start-Process }
 
         # 9h. When it runs: only the installed script, not with -KeepClaudeProtection or -WhatIf, once, also after an earlier
         #     step threw, and the error still comes out. The copy is cut off before anything that removes something.

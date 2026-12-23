@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { cloneElement, useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
+import { usageHistoryApi } from "@/features/usage-history/api";
+import { ApiError } from "@/infrastructure/api";
 import { createQueryClient } from "@/infrastructure/api/queryClient";
 import { trendsApi, trendsKey, type TrendsData } from "../api";
 import { DEFAULT_TRENDS_SEARCH, type TrendsSearch } from "../searchParams";
@@ -380,4 +382,52 @@ describe("TrendsView names card", () => {
     await card("Sessions");
     expect(screen.queryByText("release-notes")).toBeNull();
   }, 10_000);
+});
+
+describe("TrendsView after a Clear that did not finish", () => {
+  const tryAgain = async () => userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  it("tryAgain_Works_LoadsAgainAndKeepsTheFocusedMessage", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "clear").mockImplementation(async () => {
+      get.mockResolvedValue(answer({ ...nothing, heldSessions: 0 }));
+      return "done";
+    });
+    renderTrends();
+
+    await tryAgain();
+
+    expect(await screen.findByText("No figures yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/^The Clear is not finished/)).toBeNull();
+    expect(screen.getByText("Your usage history is cleared.").closest('[role="status"]')).toHaveFocus();
+  });
+
+  it("tryAgain_FailsAgain_KeepsTheStepsAndTheFocusOnTheButton", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(
+      new ApiError("Developer text.", 409, "Conflict", null, "clear-not-finished"),
+    );
+    renderTrends();
+
+    await tryAgain();
+
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(1));
+    expect(await screen.findByRole("heading", { name: "Delete the files yourself" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus());
+    noFigures();
+  });
+
+  it("tryAgain_NoAnswer_KeepsTheNoticeWithTheReason", async () => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(
+      new ApiError("Cannot reach the Session Insights service", null, "Cannot reach", null, null, true),
+    );
+    renderTrends();
+
+    await tryAgain();
+
+    expect(await screen.findByText("Cannot reach the Session Insights service")).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
 });

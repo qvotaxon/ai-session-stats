@@ -1,0 +1,145 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithQuery } from "@/common/testSetup/renderHelpers";
+import { ApiError } from "@/infrastructure/api";
+import { usageHistoryApi } from "../api";
+import { useClearRetry } from "../useClearRetry";
+import { ClearPendingNotice, ClearResultAlert } from "./ClearPendingNotice";
+
+const FOLDER = "C:\\Example\\SessionInsights";
+
+const Host = () => {
+  const retry = useClearRetry();
+  return (
+    <>
+      {retry.result && <ClearResultAlert result={retry.result} />}
+      <ClearPendingNotice retry={retry} />
+    </>
+  );
+};
+
+const refusal = (code: string | null, status = 409) => new ApiError("Developer text.", status, "Conflict", null, code);
+
+const tryAgain = () => userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+const steps = () => screen.queryByRole("heading", { name: "Delete the files yourself" });
+
+beforeEach(() => {
+  vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: FOLDER });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("ClearPendingNotice", () => {
+  it("render_NotTried_ShowsTheWarningAtTheButtonAndAsksNoFolder", () => {
+    renderWithQuery(<Host />);
+
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveAccessibleDescription(
+      "This also clears usage since your last try.",
+    );
+    expect(steps()).toBeNull();
+    expect(usageHistoryApi.get).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain(FOLDER);
+  });
+
+  it("tryAgain_WhileNoAnswerYet_SendsOneDeleteAndIsBusy", async () => {
+    const clear = vi.spyOn(usageHistoryApi, "clear").mockImplementation(() => new Promise(() => {}));
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+    await tryAgain();
+
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("tryAgain_ClearNotFinished_ShowsTheStepsWithTheFolderAndBothFileNames", async () => {
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(refusal("clear-not-finished"));
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+
+    expect(await screen.findByText(`${FOLDER}\\snapshots`)).toBeInTheDocument();
+    expect(screen.getByText("The Clear did not finish again.")).toBeInTheDocument();
+    const list = screen.getByRole("list");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    expect(list).toHaveTextContent("except cleared.json and salt.json, and keep the folder itself");
+    expect(screen.getByText(/Copies made by a sync or backup program are not removed\./)).toBeInTheDocument();
+  });
+
+  it("tryAgain_ClearNotFinishedWithoutAFolderAnswer_NamesTheSnapshotsFolderInWords", async () => {
+    vi.spyOn(usageHistoryApi, "get").mockRejectedValue(refusal(null, 500));
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(refusal("clear-not-finished"));
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+
+    await waitFor(() => expect(usageHistoryApi.get).toHaveBeenCalled());
+    expect(screen.getByRole("list")).toHaveTextContent(
+      "Open the snapshots folder in the data folder of Session Insights.",
+    );
+  });
+
+  it.each([
+    [
+      "withdrawal-not-finished",
+      refusal("withdrawal-not-finished"),
+      "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.",
+    ],
+    ["clear-failed", refusal("clear-failed"), "Nothing was cleared, because a file could not be changed."],
+    ["500", refusal(null, 500), "Session Insights reported an error."],
+    [
+      "no answer",
+      new ApiError("Cannot reach the Session Insights service", null, "Cannot reach", null, null, true),
+      "Cannot reach the Session Insights service",
+    ],
+  ])("tryAgain_%s_ShowsTheReasonAndNoSteps", async (_, error, reason) => {
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(error);
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(steps()).toBeNull();
+    expect(usageHistoryApi.get).not.toHaveBeenCalled();
+  });
+
+  it("tryAgain_OtherAnswerAfterTheSteps_ClosesThem", async () => {
+    vi.spyOn(usageHistoryApi, "clear")
+      .mockRejectedValueOnce(refusal("clear-not-finished"))
+      .mockRejectedValueOnce(refusal(null, 500));
+    renderWithQuery(<Host />);
+    await tryAgain();
+    await screen.findByRole("heading", { name: "Delete the files yourself" });
+
+    await tryAgain();
+
+    await screen.findByText("Session Insights reported an error.");
+    expect(steps()).toBeNull();
+  });
+
+  it.each(["done", "done-without-access-rule"] as const)("tryAgain_%s_SaysTheHistoryIsCleared", async (result) => {
+    vi.spyOn(usageHistoryApi, "clear").mockResolvedValue(result);
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+
+    const alert = (await screen.findByText("Your usage history is cleared.")).closest('[role="status"]');
+    expect(alert).toHaveTextContent("If no new history appears, restart Session Insights.");
+    expect(alert).toHaveFocus();
+  });
+
+  it("tryAgain_NothingToClear_ClaimsNothingWasCleared", async () => {
+    vi.spyOn(usageHistoryApi, "clear").mockResolvedValue("nothing-to-clear");
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+
+    const alert = (await screen.findByText("There was nothing to clear.")).closest('[role="status"]');
+    expect(alert).toHaveFocus();
+    expect(screen.queryByText("Your usage history is cleared.")).toBeNull();
+  });
+});

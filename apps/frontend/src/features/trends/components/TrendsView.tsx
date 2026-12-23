@@ -1,10 +1,11 @@
-import { CalendarOff, CircleSlash, TriangleAlert } from "lucide-react";
+import { CalendarOff, CircleSlash } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ClearPendingNotice, ClearResultAlert } from "@/features/usage-history/components/ClearPendingNotice";
+import { useClearRetry } from "@/features/usage-history/useClearRetry";
 import { EmptyLine } from "@/features/working-style/components/EmptyLine";
 import { cn } from "@/lib/utils";
 import { useKeptLists, useTrends, type SourceId, type TrendsData, type TrendsParams } from "../api";
@@ -150,6 +151,8 @@ export const TrendsView = ({
   }, [data, keep]);
   const lists = data ? (state === "figures" ? data : null) : kept;
 
+  const clearRetry = useClearRetry();
+
   const body = () => {
     // An error replaces the figures, also after an earlier good answer.
     if (error) {
@@ -166,17 +169,7 @@ export const TrendsView = ({
     }
     switch (pageState(data)) {
       case "clearPending":
-        return (
-          <Alert variant="warning">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>
-              <p>
-                The Clear is not finished, so no figures are shown. A file could not be changed or deleted; another
-                program may have it open.
-              </p>
-            </AlertDescription>
-          </Alert>
-        );
+        return <ClearPendingNotice retry={clearRetry} />;
       case "off":
         return (
           <Instead title="Usage history is off, so no trends are shown.">
@@ -216,6 +209,7 @@ export const TrendsView = ({
     <div className="space-y-3">
       <PageHeader title="Trends" description="Weekly figures from the usage history kept on this computer." />
       {lists && <TrendsFilters search={search} onSearchChange={onSearchChange} lists={lists} />}
+      {clearRetry.result && <ClearResultAlert result={clearRetry.result} />}
       {body()}
     </div>
   );

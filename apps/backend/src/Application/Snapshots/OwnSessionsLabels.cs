@@ -25,4 +25,38 @@ public static class OwnSessionsLabels
         OwnFolderResult.OtherOwner => "other-owner",
         _ => "owner-unknown",
     };
+
+    public static bool TryParse(string? label, out OwnSessionsSource source)
+    {
+        foreach (var candidate in Enum.GetValues<OwnSessionsSource>())
+        {
+            if (string.Equals(Of(candidate), label, StringComparison.Ordinal))
+            {
+                source = candidate;
+                return true;
+            }
+        }
+
+        source = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Only a kind that raises the flag can be read: <c>Of</c> gives <c>Own</c> and <c>Missing</c> the label of <c>OwnerUnknown</c>,
+    /// and a confirmation of a kind that raises nothing is refused.
+    /// </summary>
+    public static bool TryParse(string? label, out OwnFolderResult kind)
+    {
+        foreach (var candidate in Enum.GetValues<OwnFolderResult>())
+        {
+            if (OwnFolderRules.RaisesFlag(candidate) && string.Equals(Of(candidate), label, StringComparison.Ordinal))
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        kind = default;
+        return false;
+    }
 }

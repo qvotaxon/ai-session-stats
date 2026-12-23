@@ -19,4 +19,13 @@ public static class UsageHistoryCodes
 
     /// <summary>The reason of an unavailable Clear, and the result value of a DELETE that found nothing to clear.</summary>
     public const string NothingToClear = "nothing-to-clear";
+
+    // The refusals of a consent answer (#555). "withdrawal-not-finished" and "folder-not-restricted" above serve it too.
+    public const string TextOutdated = "text-outdated";
+    public const string AlreadyGiven = "already-given";
+    public const string ConsentRequired = "consent-required";
+    public const string FolderConfirmationRequired = "folder-confirmation-required";
+    public const string FolderNotConfirmable = "folder-not-confirmable";
+    public const string AnswerNotSaved = "answer-not-saved";
+    public const string NamesWithdrawalNotFinished = "names-withdrawal-not-finished";
 }

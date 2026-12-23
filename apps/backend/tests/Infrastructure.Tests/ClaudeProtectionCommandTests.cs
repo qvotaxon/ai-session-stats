@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Shouldly;
 using SessionInsights.Application.Common;
 using SessionInsights.Infrastructure.Claude;
+using SessionInsights.Infrastructure.Common;
 using Xunit;
 
 namespace SessionInsights.Infrastructure.Tests;
@@ -104,4 +105,24 @@ public sealed class ClaudeProtectionCommandTests
         output.ToString().ShouldNotContain(@":\");
         output.ToString().ShouldNotContain("Claude" + "Root");
     }
+
+    [Theory]
+    [InlineData("ClaudeConfigDir", true)]
+    [InlineData("CLAUDE_CONFIG_DIR", true)]
+    [InlineData("ClaudeRoot", false)]
+    [InlineData("CopilotRoot", false)]
+    [InlineData("CopilotHome", false)]
+    [InlineData("COPILOT_HOME", false)]
+    [InlineData("SomeFutureFolder", true)]
+    public void BlocksUninstall_EachOptionName(string option, bool blocks) =>
+        ClaudeProtectionCommand.BlocksUninstall([new OwnFolderFailure(option, "other-owner")]).ShouldBe(blocks);
+
+    [Fact]
+    public void BlocksUninstall_CopilotRefusedAndClaudeRefused_Blocks() =>
+        ClaudeProtectionCommand.BlocksUninstall(
+            [new OwnFolderFailure("COPILOT_HOME", "other-owner"), new OwnFolderFailure("ClaudeConfigDir", "not-local")]).ShouldBeTrue();
+
+    [Fact]
+    public void BlocksUninstall_NoFailure_DoesNotBlock() =>
+        ClaudeProtectionCommand.BlocksUninstall([]).ShouldBeFalse();
 }

@@ -160,6 +160,12 @@ For a series over time whose every value must be reachable, such as the trend ca
 - One chart never mixes Claude and Copilot: each provider gets its own chart and axis, under its name.
 - No median, trend line or change between periods, unless `docs/metrics.md` defines one for the figure.
 
+The working-style series cards use the same closed table (`FiguresTable`), with the columns Week, Figure and Sample. Where the median is drawn, the table has a row for it. They differ from the list above in three points:
+
+- Their chart has no legend: the dashed median line is labelled on the line.
+- The week in progress is not plotted, but it is also named in a "This week so far" line under the chart.
+- The chart is drawn whenever the range has a complete week, also when every week is below its minimum and it has no point.
+
 ## Keyboard
 
 Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only while its component has focus, or the user can turn it off.

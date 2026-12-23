@@ -1,11 +1,24 @@
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatTooLittleData, type SeriesState } from "../comparison";
+import { FiguresTable } from "../../trends/components/FiguresTable";
+import type { CardModel, TableRowModel } from "../../trends/figures";
+import { formatTooLittleData, type InProgress, type Row, type SeriesState } from "../comparison";
 import { formatSample, formatWithUnit } from "../format";
 import { formatWeekOf, formatWeekSpan } from "../weeks";
 
+/** A week with a figure fills both columns; a week below its minimum says what is missing across them. */
+const tableRow = (
+  key: string,
+  week: string,
+  data: Row | InProgress,
+  unit: string,
+  sampleUnit: string,
+): TableRowModel =>
+  data.kind === "value"
+    ? { key, week, note: null, cells: [formatWithUnit(data.value, unit), formatSample(data.sample, sampleUnit)] }
+    : { key, week, note: formatTooLittleData(data), cells: [] };
+
 /**
- * What the chart shows, as a table for assistive technology: every complete week of the range with its value and its
- * sample, or what is missing, the median where it is drawn, and the week in progress as its own row.
+ * What the chart shows, behind "Figures per week": every complete week of the range with its value and its sample, or
+ * what is missing, the median where it is drawn, and the week in progress as its own row.
  */
 export const WeekTable = ({
   caption,
@@ -19,49 +32,27 @@ export const WeekTable = ({
   sampleUnit: string;
   state: SeriesState;
   today: Date;
-}) => (
-  <Table className="sr-only" data-slot="week-table">
-    <TableCaption>{caption}</TableCaption>
-    <TableHeader>
-      <TableRow>
-        <TableHead>Week</TableHead>
-        <TableHead>Figure</TableHead>
-        <TableHead>Sample</TableHead>
-      </TableRow>
-    </TableHeader>
-    <TableBody>
-      {state.rows.map((row) => (
-        <TableRow key={row.weekId}>
-          <TableCell>{formatWeekOf(row.weekId)}</TableCell>
-          {row.kind === "value" ? (
-            <>
-              <TableCell>{formatWithUnit(row.value, unit)}</TableCell>
-              <TableCell>{formatSample(row.sample, sampleUnit)}</TableCell>
-            </>
-          ) : (
-            <TableCell colSpan={2}>{formatTooLittleData(row)}</TableCell>
-          )}
-        </TableRow>
-      ))}
-      {state.chart.median !== null && state.compared.kind === "comparison" && (
-        <TableRow>
-          <TableCell>{`Your median of ${state.compared.basis.earlierWeeks} earlier weeks`}</TableCell>
-          <TableCell colSpan={2}>{formatWithUnit(state.chart.median, unit)}</TableCell>
-        </TableRow>
-      )}
-      {state.inProgress && (
-        <TableRow>
-          <TableCell>{`This week so far, ${formatWeekSpan(state.inProgress.weekId, today)}`}</TableCell>
-          {state.inProgress.kind === "value" ? (
-            <>
-              <TableCell>{formatWithUnit(state.inProgress.value, unit)}</TableCell>
-              <TableCell>{formatSample(state.inProgress.sample, sampleUnit)}</TableCell>
-            </>
-          ) : (
-            <TableCell colSpan={2}>{formatTooLittleData(state.inProgress)}</TableCell>
-          )}
-        </TableRow>
-      )}
-    </TableBody>
-  </Table>
-);
+}) => {
+  const table: CardModel["table"] = {
+    columns: ["Figure", "Sample"],
+    rows: state.rows.map((row) => tableRow(row.weekId, formatWeekOf(row.weekId), row, unit, sampleUnit)),
+  };
+  if (state.chart.median !== null && state.compared.kind === "comparison") {
+    table.rows.push({
+      key: "median",
+      week: `Your median of ${state.compared.basis.earlierWeeks} earlier weeks`,
+      note: formatWithUnit(state.chart.median, unit),
+      cells: [],
+    });
+  }
+  if (state.inProgress) {
+    const week = `This week so far, ${formatWeekSpan(state.inProgress.weekId, today)}`;
+    table.rows.push(tableRow("in-progress", week, state.inProgress, unit, sampleUnit));
+  }
+
+  return (
+    <div data-slot="week-table">
+      <FiguresTable caption={caption} table={table} />
+    </div>
+  );
+};

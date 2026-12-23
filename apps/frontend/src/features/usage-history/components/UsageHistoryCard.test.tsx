@@ -609,6 +609,38 @@ describe("UsageHistoryCard, notices", () => {
     expect(showToast).toHaveBeenCalledWith("success", "Usage history is on.");
   });
 
+  it("Resume_AfterAKeep_MovesTheFocusToTheHistorySwitch", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }, {}, paused()));
+    // The answer ends the pause, so the button that opened the text is gone when the dialog closes.
+    vi.spyOn(usageHistoryApi, "answerConsent").mockImplementation(() => {
+      vi.spyOn(usageHistoryApi, "consent").mockResolvedValue(view({ state: "given" }));
+      return Promise.resolve({ deleted: null });
+    });
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await (await card()).findByRole("button", { name: "Resume" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("checkbox"));
+    await user.click(button("Keep"));
+
+    await gone();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument());
+    expect(await toggle(HISTORY)).toHaveFocus();
+  });
+
+  it("Resume_Cancelled_ReturnsTheFocusToResume", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }, {}, paused()));
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await (await card()).findByRole("button", { name: "Resume" }));
+    await screen.findByRole("dialog");
+    await user.click(button("Cancel"));
+
+    await gone();
+    expect(button("Resume")).toHaveFocus();
+  });
+
   it.each([
     ["history not given", view({ state: "declined" }, {}, cannotCheck("declined"))],
     ["history given, names off", view({ state: "given" }, {}, cannotCheck("given"))],

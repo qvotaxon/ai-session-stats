@@ -19,6 +19,8 @@ interface ConsentCardDialogProps {
   kind: ConsentAnswer["kind"];
   /** The control that opened the text: the focus returns to it. */
   opener: HTMLElement | null;
+  /** Gets the focus after a Keep in place of the opener, which a Keep can remove ("Resume"). */
+  afterKeep: HTMLElement | null;
   onClose: () => void;
 }
 
@@ -26,7 +28,7 @@ interface ConsentCardDialogProps {
  * A consent text opened from the Settings card (#555). The same view as the prompt, with "Keep" and "Cancel": the user
  * already has an answer, so closing in any way sends nothing. Mount it only while the text is open.
  */
-export function ConsentCardDialog({ kind, opener, onClose }: ConsentCardDialogProps) {
+export function ConsentCardDialog({ kind, opener, afterKeep, onClose }: ConsentCardDialogProps) {
   const { data, refetch } = useUsageHistoryConsent();
   const { mutate } = useAnswerConsent();
   const [sending, setSending] = useState(false);
@@ -34,6 +36,7 @@ export function ConsentCardDialog({ kind, opener, onClose }: ConsentCardDialogPr
   const [askedAgain, setAskedAgain] = useState(0);
   // A second click or Esc can arrive before the render that shows the answer as being sent.
   const inFlight = useRef(false);
+  const kept = useRef(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const view = data?.[KEPT[kind].field];
@@ -65,6 +68,7 @@ export function ConsentCardDialog({ kind, opener, onClose }: ConsentCardDialogPr
       },
       {
         onSuccess: () => {
+          kept.current = true;
           showToast("success", KEPT[kind].toast);
           onClose();
         },
@@ -94,7 +98,7 @@ export function ConsentCardDialog({ kind, opener, onClose }: ConsentCardDialogPr
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          opener?.focus();
+          (kept.current ? afterKeep : opener)?.focus();
         }}
       >
         <div className="flex items-start justify-between gap-2 p-4 pb-3">

@@ -9,6 +9,7 @@ import { AppUpdateBanner } from "@/features/app-update/AppUpdateBanner";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { StatusLineWarning } from "@/features/overview/StatusLineWarning";
+import { UsageHistoryPausedBanner } from "@/features/usage-history/components/UsageHistoryPausedBanner";
 import { useOverview } from "@/features/overview/api";
 import {
   failureRateText,
@@ -69,6 +70,7 @@ const DashboardPage = () => {
         title="Home"
         description="What needs your attention now, and your recent work. Analysis stays on this machine."
       />
+      <UsageHistoryPausedBanner />
       <AppUpdateBanner />
       <PluginUpdateBanner />
       {query.isPending ? (

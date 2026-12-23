@@ -30,6 +30,11 @@ type Confirming = "history" | "names" | "held-names";
 
 const CARD_ID = "usage-history";
 
+const SWITCH_IDS: Record<Kind, string> = {
+  "usage-history": "usage-history-switch",
+  "agent-names": "usage-history-names",
+};
+
 const DELETED: Record<Kind, string> = {
   "usage-history": "Usage history is off and the stored history is deleted.",
   "agent-names": "Stored names are deleted.",
@@ -113,7 +118,7 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
   const usage = useUsageHistory();
   const { mutate, isPending } = useAnswerConsent();
   const [confirming, setConfirming] = useState<Confirming | null>(null);
-  const [opened, setOpened] = useState<{ kind: Kind; opener: HTMLElement } | null>(null);
+  const [opened, setOpened] = useState<{ kind: Kind; opener: HTMLElement; afterKeep: HTMLElement | null } | null>(null);
   const [failure, setFailure] = useState<{ kind: Kind; problem: ConsentProblem } | null>(null);
   // The control that opened a confirmation: the focus returns to it.
   const opener = useRef<HTMLElement | null>(null);
@@ -167,7 +172,8 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
   const openText = (kind: Kind, control: HTMLElement) => {
     setFailure(null);
     setConfirming(null);
-    setOpened({ kind, opener: control });
+    // "Resume" is gone once the pause is over, so a Keep leaves the focus on the switch of that kind.
+    setOpened({ kind, opener: control, afterKeep: document.getElementById(SWITCH_IDS[kind]) });
   };
 
   const toggle = (kind: Kind, isOn: boolean, control: HTMLElement) => {
@@ -219,7 +225,7 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
       )}
       {folders.length > 0 && <Notice lines={folders} />}
       <KindRow
-        id="usage-history-switch"
+        id={SWITCH_IDS["usage-history"]}
         title="Keep usage history"
         description={[
           STATE_WORDS[history],
@@ -238,7 +244,7 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
         {confirmation("history", "usage-history", historyConfirmation(usage.data))}
       </KindRow>
       <KindRow
-        id="usage-history-names"
+        id={SWITCH_IDS["agent-names"]}
         title="Keep names of agents, skills and plugins"
         description={[
           STATE_WORDS[consent.agentNames.state],
@@ -263,7 +269,7 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
           <ConsentPromptProblem problem={failure.problem} busy={isPending} onTryAgain={() => withdraw(failure.kind)} />
         </div>
       )}
-      {opened && <ConsentCardDialog kind={opened.kind} opener={opened.opener} onClose={() => setOpened(null)} />}
+      {opened && <ConsentCardDialog {...opened} onClose={() => setOpened(null)} />}
     </SettingsCard>
   );
 };

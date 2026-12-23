@@ -20,15 +20,14 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
     {
         var record = consents.Load();
         var folder = fs.Path.Combine(consents.Root, SnapshotFiles.FolderName);
-        var folderExists = fs.Directory.Exists(folder);
         return new UsageHistoryFileFacts(
             AnswersOf(record, ConsentKinds.UsageHistory),
             AnswersOf(record, ConsentKinds.AgentNames),
             [.. AsideFileFacts()],
-            folderExists ? fs.Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Sum(path => SizeOf(path) ?? 0) : 0,
+            OwnBytes(folder),
             NamesHeld(folder),
             fs.File.Exists(fs.Path.Combine(folder, SnapshotFiles.SaltFileName)),
-            folderExists,
+            SnapshotFiles.HoldsSnapshotsData(fs, consents.Root, checkContent: false),
             consents.Root,
             flags.Read());
     }
@@ -44,6 +43,12 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
             }
         }
     }
+
+    /// <summary>The size of the files with one of the app's names (issue #695), by name only: no file is opened.</summary>
+    private long OwnBytes(string folder) =>
+        SnapshotFiles.OwnFilesIn(fs, folder, OwnSnapshotFiles.Place.Root, checkContent: false)
+            .Concat(SnapshotFiles.OwnFilesIn(fs, fs.Path.Combine(folder, SnapshotFiles.NamesFolderName), OwnSnapshotFiles.Place.Names, checkContent: false))
+            .Sum(path => SizeOf(path) ?? 0);
 
     /// <summary>The size of a file; null when it vanished between the listing and now (another program removed it), which is not a failure.</summary>
     private long? SizeOf(string path)
@@ -61,9 +66,5 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
     private static IReadOnlyList<ConsentAnswer> AnswersOf(ConsentRecord record, string kind) =>
         record.Health == ConsentFileHealth.Ok ? record.Answers(kind) : [];
 
-    private bool NamesHeld(string folder)
-    {
-        var names = fs.Path.Combine(folder, SnapshotFiles.NamesFolderName);
-        return fs.Directory.Exists(names) && fs.Directory.GetFiles(names, "*.jsonl", SearchOption.TopDirectoryOnly).Length > 0;
-    }
+    private bool NamesHeld(string folder) => SnapshotFiles.MonthFilesIn(fs, fs.Path.Combine(folder, SnapshotFiles.NamesFolderName)).Any();
 }

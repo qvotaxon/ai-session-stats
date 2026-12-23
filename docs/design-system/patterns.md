@@ -138,7 +138,8 @@ A question for permission that the app asks by itself: usage history, and after 
 - **The words are the server's.** Title, text and folder warnings are shown unchanged. Figures about stored data stand beside the text, never in it.
 - **Two equal answers.** "Keep" and "Do not keep" are both `outline` and the same size. Neither is primary or chosen in advance, and focus starts on the heading. A box that records a confirmation is never ticked in advance.
 - **Closing declines.** **Close** and Esc send one decline; a click beside the dialog does nothing (see Dialog in [components.md](components.md#dialog--alert-dialogtsx-and-radix-dialog)). After a failed save they send nothing, and the question returns at the next load.
-- **No nagging.** A closed question does not return in the same load, and nothing in the app is closed to a user who did not agree.
+- **No nagging.** A closed question does not return in the same load, and nothing in the app is closed to a user who did not agree. After an answer in Settings the prompt asks nothing more in that load.
+- **From Settings.** A text opened from the usage history card is the same view with **Keep** and **Cancel**, both `outline` and the same size. Cancel, **Close**, Esc and a click beside it send nothing, because the user already has an answer.
 
 ## Gated features
 

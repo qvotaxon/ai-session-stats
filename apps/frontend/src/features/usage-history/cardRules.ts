@@ -1,0 +1,63 @@
+import { formatInteger, formatSize } from "@/lib/format";
+import type { UsageHistory, UsageHistoryConsent } from "./api";
+
+type State = UsageHistoryConsent["usageHistory"]["state"];
+
+/** The state of a kind of consent in words, on its row of the Settings card. */
+export const STATE_WORDS: Record<State, string> = {
+  given: "On: you gave permission.",
+  "not-asked": "Off: you have not answered yet.",
+  declined: "Off: you chose not to keep this.",
+  withdrawn: "Off: you withdrew your permission.",
+  "new-text-pending": "Off: the text has changed and waits for your answer.",
+  "new-text-declined": "Off: you did not accept the changed text.",
+  "record-missing": "Off: the record of your permission cannot be found.",
+  "record-unreadable": "Off: the record of your permission cannot be read.",
+};
+
+const counted = (count: number, one: string): string => `${formatInteger(count)} ${one}${count === 1 ? "" : "s"}`;
+
+/** Whether anything of the usage history is stored, or may be: what is not known counts as held. */
+const holdsSomething = (usage: UsageHistory | undefined): boolean => {
+  const summary = usage?.summary;
+  if (!summary) return true;
+  return (
+    (summary.rows ?? 0) > 0 ||
+    (summary.nameRows ?? 0) > 0 ||
+    summary.namesHeld ||
+    summary.bytes > 0 ||
+    (usage.asideConsentFiles?.length ?? 0) > 0
+  );
+};
+
+/**
+ * Whether the card offers "Withdraw and delete" besides the switch, which is off in every state but `given` and so
+ * cannot withdraw there (ADR-0021, amendment of #543).
+ */
+export const offersWithdraw = (state: State, usage: UsageHistory | undefined): boolean => {
+  if (state === "given" || state === "withdrawn") return false;
+  return state === "new-text-pending" || state === "new-text-declined" || holdsSomething(usage);
+};
+
+export const historyConfirmation = (usage: UsageHistory | undefined): string => {
+  const summary = usage?.summary;
+  const figures =
+    summary && summary.months !== null && summary.rows !== null
+      ? `: ${counted(summary.months, "month")}, ${counted(summary.rows, "row")}, ${formatSize(summary.bytes)}`
+      : "";
+  return `This withdraws your permission and deletes all stored usage history${figures}. It cannot be undone.`;
+};
+
+const storedNames = (usage: UsageHistory | undefined): string => {
+  const rows = usage?.summary?.nameRows;
+  return rows === null || rows === undefined ? "all stored names" : counted(rows, "stored name row");
+};
+
+export const namesConfirmation = (usage: UsageHistory | undefined): string =>
+  `This withdraws your permission for names and deletes ${storedNames(usage)}. It cannot be undone.`;
+
+export const heldNamesText = (usage: UsageHistory | undefined): string => {
+  const rows = usage?.summary?.nameRows;
+  if (rows === null || rows === undefined) return "Stored names are held.";
+  return `${counted(rows, "stored name row")} ${rows === 1 ? "is" : "are"} held.`;
+};

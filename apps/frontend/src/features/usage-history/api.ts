@@ -165,6 +165,9 @@ export const usageHistoryKey = ["usage-history"] as const;
  */
 export const consentKey = ["usage-history-consent"] as const;
 
+/** Set once an answer is given in Settings: the prompt then asks nothing more in this load (#555). */
+export const answeredInSettingsKey = ["usage-history-answered-in-settings"] as const;
+
 /** The answer holds a local path (`dataFolder`), so it is not kept once no screen shows it. */
 export const useUsageHistory = () =>
   useQuery({

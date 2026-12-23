@@ -110,7 +110,7 @@ Underline tabs with a 2 px `--brand` indicator that slides to the active tab (`T
 
 ## Switch — new, Radix `Switch`
 
-34 × 20 px, with a hit area of at least 24 px high (SC 2.5.8); off: `--input` outline; on: `--primary` fill. Always in a settings row with a title (weight 500) and a one- or two-sentence description that says exactly what changes and what does not. Changing a switch saves at once and confirms with a toast.
+34 × 20 px, with a hit area of at least 24 px high (SC 2.5.8); off: `--input` outline; on: `--primary` fill. Always in a settings row with a title (weight 500) and a one- or two-sentence description that says exactly what changes and what does not. Changing a switch saves at once and confirms with a toast. A switch for a permission (the usage history card of Settings) does not, because a permission is given on its text and withdrawing it deletes data: on opens the text, off asks the inline confirmation of "Destructive actions" in `patterns.md`.
 
 ## Checkbox — `checkbox.tsx`
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { useDialogOpen } from "@/common/keyboard/useDialogOpen";
 import { useUpdateRestartWaiting } from "@/common/updateRestart/updateRestartContext";
@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useConsentPrompt } from "../useConsentPrompt";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
-import { ConsentTextView } from "./ConsentTextView";
-import { StoredHistoryFacts } from "./StoredHistoryFacts";
+import { useOwnSessionsTick } from "../useOwnSessionsTick";
+import { ConsentQuestionBody } from "./ConsentQuestionBody";
 
 const MAIN_CONTENT_ID = "main-content";
 
@@ -29,21 +29,12 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
   const { holding, question, view, ownSessions, sending, problem, askedAgain, answer, dismiss } = useConsentPrompt(
     blocked || otherOpen || restarting,
   );
-  const [confirmed, setConfirmed] = useState(false);
-  const [confirmRequired, setConfirmRequired] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const stopped = problem?.kind === "stop";
 
-  // A tick holds for the folders and the text it was made under: it goes when either changes.
-  const tickedFor = JSON.stringify([question, askedAgain, ownSessions?.raised.map((f) => [f.source, f.kind])]);
-  const [seen, setSeen] = useState(tickedFor);
-  if (seen !== tickedFor) {
-    setSeen(tickedFor);
-    setConfirmed(false);
-    setConfirmRequired(false);
-  }
+  const tick = useOwnSessionsTick(JSON.stringify([question, askedAgain]), ownSessions);
 
   useEffect(() => onHoldingChange?.(holding), [holding, onHoldingChange]);
 
@@ -58,15 +49,8 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
   }, [stopped]);
 
   const keep = () => {
-    if (ownSessions && !confirmed) {
-      setConfirmRequired(true);
-      bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
-      return;
-    }
-    answer(
-      "give",
-      ownSessions?.raised.map(({ source, kind }) => ({ source, kind })),
-    );
+    const confirmed = tick.confirm(bodyRef.current);
+    if (confirmed) answer("give", confirmed.ownSessions);
   };
 
   const busy = sending !== null;
@@ -100,27 +84,7 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
                 </Button>
               )}
             </div>
-            <div ref={bodyRef} className="min-h-0 space-y-3 overflow-y-auto px-4 pb-3">
-              {view.form === "stored-data" && <StoredHistoryFacts />}
-              <ConsentTextView
-                key={question}
-                text={view.text}
-                ownSessions={
-                  ownSessions?.block
-                    ? {
-                        block: ownSessions.block,
-                        raised: ownSessions.raised,
-                        confirmed,
-                        onConfirmedChange: (next) => {
-                          setConfirmed(next);
-                          setConfirmRequired(false);
-                        },
-                        confirmRequired,
-                      }
-                    : undefined
-                }
-              />
-            </div>
+            <ConsentQuestionBody ref={bodyRef} view={view} ownSessions={ownSessions} tick={tick} />
             <div className="space-y-3 border-t px-4 py-3">
               {problem && (
                 <ConsentPromptProblem

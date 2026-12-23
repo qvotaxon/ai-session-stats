@@ -1,26 +1,13 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toApiError } from "@/infrastructure/api";
-import { useUsageHistoryConsent, type ConsentAnswer, type UsageHistoryConsent } from "./api";
-import { usageHistoryErrorText } from "./codeTexts";
+import { answeredInSettingsKey, useUsageHistoryConsent, type ConsentAnswer, type UsageHistoryConsent } from "./api";
+import { readRefusal, type ConsentProblem, type ConsentTextAction as Action } from "./consentProblem";
 import { useAnswerConsent } from "./useUsageHistoryActions";
 
 export type ConsentQuestion = ConsentAnswer["kind"];
-
-type Action = "give" | "decline";
-
-/** Why the last answer was not saved, as the dialog has to show it. */
-export type ConsentProblem =
-  /** A failed save: the same answer can be tried again, and closing leaves without an answer. */
-  | { kind: "failed"; action: Action; message: string }
-  /** Something changed: the same question is asked again with what is true now. */
-  | { kind: "ask-again"; message: string }
-  /** The question cannot be answered now: all that is left is to close. */
-  | { kind: "stop"; messages: string[] };
+export type { ConsentProblem };
 
 const FIELD = { "usage-history": "usageHistory", "agent-names": "agentNames" } as const;
-
-/** The notices that say why a session folder cannot be confirmed. */
-const CANNOT_CHECK_NOTICES = new Set(["cannot-switch-on", "cannot-check"]);
 
 type Step = "waiting" | ConsentQuestion | "closed";
 
@@ -49,12 +36,22 @@ export const useConsentPrompt = (blocked: boolean) => {
   // A second click or Esc can arrive before the render that shows the answer as being sent.
   const inFlight = useRef(false);
 
+  // Only read from the cache: `useAnswerConsent` writes it.
+  const { data: answeredInSettings } = useQuery({
+    queryKey: answeredInSettingsKey,
+    queryFn: () => false,
+    initialData: false,
+    enabled: false,
+    gcTime: Infinity,
+  });
+
   const due: ConsentQuestion | null = data?.usageHistory.asks
     ? "usage-history"
     : data?.agentNames.asks
       ? "agent-names"
       : null;
-  if (step === "waiting" && due && !blocked) setStep(due);
+  if (step === "waiting" && answeredInSettings) setStep("closed");
+  else if (step === "waiting" && due && !blocked) setStep(due);
 
   const question = step === "waiting" || step === "closed" ? null : step;
 
@@ -78,40 +75,15 @@ export const useConsentPrompt = (blocked: boolean) => {
     return !read.isError && names && (names.state === "not-asked" || names.asks) ? "agent-names" : "closed";
   };
 
-  /** What a refused or failed answer leaves on screen. A refusal is shown with a new reading of the view. */
+  /** What a refused or failed answer leaves on screen. */
   const handleFailure = async (action: Action, error: unknown) => {
-    const failure = toApiError(error);
-    const message = usageHistoryErrorText(failure);
-    const failed: ConsentProblem = { kind: "failed", action, message };
-
-    switch (failure.code) {
-      case "already-given":
-        await refetch();
-        finish("closed");
-        return;
-      case "text-outdated":
-      case "folder-confirmation-required": {
-        const read = await refetch();
-        // Without a new reading there is nothing new to ask about.
-        setProblem(read.isError ? failed : { kind: "ask-again", message });
-        setAskedAgain((count) => count + 1);
-        break;
-      }
-      case "folder-not-confirmable": {
-        const read = await refetch();
-        const notices = (read.data?.ownSessions.notices ?? [])
-          .filter((notice) => CANNOT_CHECK_NOTICES.has(notice.id))
-          .map((notice) => notice.text);
-        setProblem({ kind: "stop", messages: notices.length > 0 ? notices : [message] });
-        break;
-      }
-      case "consent-required":
-        await refetch();
-        setProblem({ kind: "stop", messages: [message] });
-        break;
-      default:
-        setProblem(failed);
+    const refusal = await readRefusal(action, error, refetch);
+    if (!refusal.problem) {
+      finish("closed");
+      return;
     }
+    setProblem(refusal.problem);
+    if (refusal.askedAgain) setAskedAgain((count) => count + 1);
     release();
   };
 

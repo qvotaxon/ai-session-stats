@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { trendsKey } from "@/features/trends/api";
-import { consentKey, usageHistoryApi, usageHistoryKey, type ConsentAnswer } from "./api";
+import { answeredInSettingsKey, consentKey, usageHistoryApi, usageHistoryKey, type ConsentAnswer } from "./api";
 
 /**
  * Call after every consent change, Clear and new project key. The trends are reset, not only marked stale: no withdrawn
@@ -20,6 +20,9 @@ export const useAnswerConsent = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (answer: ConsentAnswer) => usageHistoryApi.answerConsent(answer),
+    onMutate: (answer) => {
+      if (answer.surface === "settings") queryClient.setQueryData(answeredInSettingsKey, true);
+    },
     onSettled: () => refreshUsageHistory(queryClient),
   });
 };

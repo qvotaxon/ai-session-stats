@@ -201,6 +201,33 @@ describe("the consent prompt in the app", () => {
   });
 });
 
+describe("a text opened from the Settings card", () => {
+  it("ConsentPromptInApp_KeepFromTheCard_AsksNothingMore", async () => {
+    const user = userEvent.setup();
+    const closed = view({ state: "declined", asks: false });
+    const read = consent().mockResolvedValue(closed);
+    // With history now given, the server reports the names question as due.
+    vi.mocked(usageHistoryApi.answerConsent).mockImplementation(async () => {
+      read.mockResolvedValue({
+        ...closed,
+        usageHistory: { ...closed.usageHistory, state: "given" },
+        agentNames: { ...closed.agentNames, state: "not-asked", asks: true },
+      });
+      return { deleted: null };
+    });
+    // Nothing else may open over the page.
+    window.localStorage.setItem("si-whats-new-seen", "1.9.0");
+    await app("/settings");
+
+    await user.click(await screen.findByRole("switch", { name: "Keep usage history" }));
+    await user.click(await screen.findByRole("button", { name: "Keep" }));
+
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Keep usage history" })).toBeChecked());
+    await wait(100);
+    expect(queryDialog(NAMES_TITLE)).not.toBeInTheDocument();
+  });
+});
+
 describe("every page with usage history not given (GDPR Art. 7(4))", () => {
   const PAGES = [
     ["/", "Home"],

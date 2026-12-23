@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { vi } from "vitest";
 import { appUpdateApi } from "@/features/app-update/api";
 import { usageHistoryApi } from "@/features/usage-history/api";
-import { makeConsentView } from "@/features/usage-history/testData";
+import { makeConsentView, makeUsageHistory } from "@/features/usage-history/testData";
 import { UpdateRestartProvider } from "@/common/updateRestart/UpdateRestartProvider";
 import { ThemeProvider } from "@/common/theme/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -29,6 +29,11 @@ export const renderApp = (initialPath: string) => {
   // view mocks usageHistoryApi.consent itself before rendering.
   if (!vi.isMockFunction(usageHistoryApi.consent)) {
     vi.spyOn(usageHistoryApi, "consent").mockResolvedValue(makeConsentView());
+  }
+  // The usage history card of Settings reads this; a test that needs other figures mocks usageHistoryApi.get itself
+  // before rendering.
+  if (!vi.isMockFunction(usageHistoryApi.get)) {
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue(makeUsageHistory());
   }
   const router = createTestRouter(initialPath);
   const view = render(

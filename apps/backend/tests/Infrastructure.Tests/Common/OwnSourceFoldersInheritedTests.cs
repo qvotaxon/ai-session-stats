@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using SessionInsights.Application.Common;
+using SessionInsights.Infrastructure.Claude;
 using SessionInsights.Infrastructure.Common;
 using Shouldly;
 using Xunit;
@@ -137,4 +138,54 @@ public sealed class OwnSourceFoldersInheritedTests
     public void Inherited_InputRulesWithRealProbe_RefusedBeforeDisk(string value, string reason) =>
         OwnSourceFolders.Validate(new SessionInsightsOptions(), OwnFolderProbe.Check, Environment((Claude, value)))
             .ShouldHaveSingleItem().ShouldBe(new OwnFolderFailure(Claude, reason));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BlocksUninstall_RefusedClaudeConfigFolderAlwaysBlocks(bool configured)
+    {
+        // The folder the removal writes is the one whose refusal blocks, whether it is configured or inherited.
+        var options = configured ? new SessionInsightsOptions { ClaudeConfigDir = @"D:\claude-config" } : new SessionInsightsOptions();
+        var environment = configured ? Environment() : Environment((Claude, @"D:\claude-config"));
+        var refused = options.ResolveClaudeConfigDir(environment);
+
+        var failures = OwnSourceFolders.Validate(options, path => path == refused ? OwnFolderResult.OtherOwner : OwnFolderResult.Own, environment);
+
+        failures.ShouldHaveSingleItem();
+        ClaudeProtectionCommand.BlocksUninstall(failures).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("configured-copilot-home")]
+    [InlineData("inherited-copilot-home")]
+    [InlineData("configured-copilot-root")]
+    [InlineData("configured-claude-root")]
+    public void BlocksUninstall_OnlyFoldersTheRemovalNeverUsesRefused_DoesNotBlock(string row)
+    {
+        var options = new SessionInsightsOptions { ClaudeConfigDir = @"D:\claude-config" };
+        var environment = Environment();
+        string refused;
+        switch (row)
+        {
+            case "configured-copilot-home":
+                refused = options.CopilotHome = @"D:\copilot-home";
+                break;
+            case "inherited-copilot-home":
+                refused = @"D:\inherited-copilot-home";
+                environment = Environment((Copilot, refused));
+                break;
+            case "configured-copilot-root":
+                refused = options.CopilotRoot = @"D:\copilot-root";
+                break;
+            default:
+                refused = options.ClaudeRoot = @"D:\claude-root";
+                break;
+        }
+
+        // The probe tells the folders apart: it refuses exactly this row's value and accepts the Claude config folder.
+        var failures = OwnSourceFolders.Validate(options, path => path == refused ? OwnFolderResult.OtherOwner : OwnFolderResult.Own, environment);
+
+        failures.ShouldHaveSingleItem();
+        ClaudeProtectionCommand.BlocksUninstall(failures).ShouldBeFalse();
+    }
 }

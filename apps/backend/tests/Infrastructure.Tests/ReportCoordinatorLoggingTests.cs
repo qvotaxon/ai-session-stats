@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.IO.Abstractions;
 using System.Linq;
 using System.IO.Abstractions.TestingHelpers;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Reports;
@@ -131,5 +134,86 @@ public sealed class ReportCoordinatorLoggingTests
         _ = Coordinator(logger);
 
         logger.Entries.ShouldBeEmpty();
+    }
+
+    private static string ReportFolder => ReportActivityTracker.WorkingDirectory;
+
+    private async Task<ListLogger<ReportCoordinator>> RunRefusedCopilotAsync(IFileSystem? system = null)
+    {
+        var session = new Session { Id = NewId(), Source = SessionSource.Copilot, Cwd = Cwd, Title = "Title", Recap = "Recap" };
+        index.FindAsync(session.Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(session));
+        locator.Locate(Arg.Any<string>()).Returns(@"C:\bin\copilot.exe");
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = new ReportCoordinator(
+            system ?? fs,
+            index,
+            Substitute.For<IExcludedSessions>(),
+            runner,
+            locator,
+            new ReportActivityTracker(),
+            Substitute.For<IEvolveSessionCleanup>(),
+            Substitute.For<ICopilotReportDigestBuilder>(),
+            Microsoft.Extensions.Options.Options.Create(new SessionInsightsOptions { DataRoot = DataRoot, ReportTimeout = TimeSpan.FromMinutes(10) }),
+            TimeProvider.System,
+            logger);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        return logger;
+    }
+
+    // Only the folder check's own warning is judged here: the "Report run failed" warning carries the refusal message, which is #691.
+    private static void ShouldHoldNoFolderPath(ListLogger<ReportCoordinator> logger)
+    {
+        var refusal = logger.Entries.Where(e => e.Level == LogLevel.Warning && e.Template.StartsWith("Report working folder", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        refusal.Exception.ShouldBeNull();
+        new[] { refusal.Template, refusal.Message }.Concat(refusal.Properties.Values.Select(value => value?.ToString() ?? string.Empty)).ShouldNotContain(text =>
+            text.Contains(ReportFolder, StringComparison.OrdinalIgnoreCase)
+            || text.Contains(Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+            || text.Contains("ai-session-stats-report", StringComparison.OrdinalIgnoreCase)
+            || text.Contains(Sentinel, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Execute_ReportFolderIsALink_LogsNoFolderPath()
+    {
+        fs.AddDirectory(ReportFolder);
+        fs.File.SetAttributes(ReportFolder, FileAttributes.Directory | FileAttributes.ReparsePoint);
+
+        var logger = await RunRefusedCopilotAsync();
+
+        ShouldHoldNoFolderPath(logger);
+    }
+
+    [Fact]
+    public async Task Execute_ReportFolderIsNotEmpty_LogsEntryCountAndNoFolderPath()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, "leftover.txt"), new MockFileData("x"));
+
+        var logger = await RunRefusedCopilotAsync();
+
+        ShouldHoldNoFolderPath(logger);
+        logger.Entries.ShouldContain(e => Equals(e.Properties.GetValueOrDefault("EntryCount"), 1));
+    }
+
+    [Fact]
+    public async Task Execute_ReportFolderCannotBeListed_LogsTypeAndNoFolderPath()
+    {
+        var failure = new IOException($@"denied for C:\Users\{Sentinel}\secret");
+        var directory = Substitute.For<IDirectory>();
+        directory.CreateDirectory(Arg.Any<string>()).Returns(call => fs.Directory.CreateDirectory(call.Arg<string>()));
+        directory.EnumerateFileSystemEntries(Arg.Any<string>()).Throws(failure);
+        var system = Substitute.For<IFileSystem>();
+        system.Path.Returns(fs.Path);
+        system.File.Returns(fs.File);
+        system.FileInfo.Returns(fs.FileInfo);
+        system.DirectoryInfo.Returns(fs.DirectoryInfo);
+        system.Directory.Returns(directory);
+
+        var logger = await RunRefusedCopilotAsync(system);
+
+        ShouldHoldNoFolderPath(logger);
+        logger.Entries.ShouldContain(e => Equals(e.Properties.GetValueOrDefault("ExceptionType"), nameof(IOException)));
     }
 }

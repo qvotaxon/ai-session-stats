@@ -750,8 +750,59 @@ public sealed class SkillAnalyzerTests
         analyzerLog.AllText().ShouldNotContain(text => text.Contains(secretName, StringComparison.Ordinal));
     }
 
+    private void AssertNoFolderPathLogged()
+    {
+        var refusal = analyzerLog.Entries.Where(entry => entry.Level == LogLevel.Warning).ShouldHaveSingleItem();
+        refusal.Exception.ShouldBeNull();
+        analyzerLog.AllText().ShouldNotContain(text =>
+            text.Contains(EvolveFolder, StringComparison.OrdinalIgnoreCase)
+            || text.Contains(Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+            || text.Contains("ai-session-stats-evolve", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("sentinel-user-9c1e", StringComparison.Ordinal));
+    }
+
     [Fact]
-    public async Task The_refusal_logs_the_entry_count_and_the_folder_and_no_entry_name()
+    public async Task A_working_folder_that_is_a_link_logs_no_folder_path()
+    {
+        fs.AddDirectory(EvolveFolder);
+        fs.File.SetAttributes(EvolveFolder, FileAttributes.Directory | FileAttributes.ReparsePoint);
+
+        await AnalyzeAndExpectRefusalAsync(SessionSource.Claude);
+
+        AssertNoFolderPathLogged();
+    }
+
+    [Fact]
+    public async Task A_non_empty_working_folder_logs_no_folder_path()
+    {
+        fs.AddFile(fs.Path.Combine(EvolveFolder, "leftover.json"), new MockFileData("{}"));
+
+        await AnalyzeAndExpectRefusalAsync(SessionSource.Claude);
+
+        AssertNoFolderPathLogged();
+        analyzerLog.Entries.ShouldContain(item => Equals(item.Properties.GetValueOrDefault("EntryCount"), 1));
+    }
+
+    [Fact]
+    public async Task A_working_folder_that_cannot_be_listed_logs_the_type_and_no_folder_path()
+    {
+        var file = Substitute.For<IFile>();
+        file.GetAttributes(Arg.Any<string>()).Returns(FileAttributes.Directory);
+        var directory = Substitute.For<IDirectory>();
+        directory.EnumerateFileSystemEntries(Arg.Any<string>())
+            .Returns(_ => throw new IOException(@"denied for C:\Users\sentinel-user-9c1e\secret"));
+        var system = Substitute.For<IFileSystem>();
+        system.File.Returns(file);
+        system.Directory.Returns(directory);
+
+        await AnalyzeAndExpectRefusalAsync(SessionSource.Claude, system);
+
+        AssertNoFolderPathLogged();
+        analyzerLog.Entries.ShouldContain(item => Equals(item.Properties.GetValueOrDefault("Failure"), nameof(IOException)));
+    }
+
+    [Fact]
+    public async Task The_refusal_logs_the_entry_count_and_no_entry_name()
     {
         fs.AddFile(fs.Path.Combine(EvolveFolder, "one-name.json"), new MockFileData("{}"));
         fs.AddFile(fs.Path.Combine(EvolveFolder, "two-name.json"), new MockFileData("{}"));
@@ -761,7 +812,6 @@ public sealed class SkillAnalyzerTests
 
         var entry = analyzerLog.Entries.Single(item => item.Properties.ContainsKey("EntryCount"));
         entry.Properties["EntryCount"].ShouldBe(3);
-        entry.Properties["Folder"].ShouldBe(EvolveFolder);
         analyzerLog.AllText().ShouldNotContain(text => text.Contains("-name", StringComparison.Ordinal));
         analyzerLog.Entries.ShouldContain(item => Equals(item.Properties.GetValueOrDefault("Outcome"), "folder-refused"));
     }
@@ -776,7 +826,7 @@ public sealed class SkillAnalyzerTests
 
         await AnalyzeAndExpectRefusalAsync(cli);
 
-        analyzerLog.Entries.ShouldContain(item => Equals(item.Properties.GetValueOrDefault("Folder"), EvolveFolder));
+        analyzerLog.Entries.ShouldContain(item => item.Level == LogLevel.Warning);
     }
 
     [Theory]

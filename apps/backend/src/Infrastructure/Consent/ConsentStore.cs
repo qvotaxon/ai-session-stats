@@ -20,6 +20,7 @@ internal interface IConsentFileAccess
 /// <summary>The file <c>consents.json</c> in the data root (ADR-0021 amendments of #543 and #562).</summary>
 internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptions> options, IConsentFileAccess access)
 {
+    internal const string FileName = "consents.json";
     private const string AsidePattern = "consents.unreadable-*.json";
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
@@ -30,7 +31,7 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
 
     public bool Exists => fs.File.Exists(Path);
 
-    public string Path => fs.Path.Combine(Root, "consents.json");
+    public string Path => fs.Path.Combine(Root, FileName);
 
     /// <summary>Reads the file. A file that cannot be read, or whose schema version is not this one, is <see cref="ConsentFileHealth.Unreadable"/>.</summary>
     public ConsentRecord Load()

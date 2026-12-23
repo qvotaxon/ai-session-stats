@@ -1,0 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Abstractions;
+using System.Linq;
+using System.Runtime.Versioning;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using SessionInsights.Application.Common;
+using SessionInsights.Application.Sessions;
+using SessionInsights.Application.Snapshots;
+using SessionInsights.Application.Terminals;
+using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Common;
+using SessionInsights.Infrastructure.Consent;
+using SessionInsights.Infrastructure.Notifications;
+using SessionInsights.Infrastructure.Reports;
+using SessionInsights.Infrastructure.Security;
+using SessionInsights.Infrastructure.Sessions;
+using SessionInsights.Infrastructure.Snapshots;
+using SessionInsights.Infrastructure.Terminals;
+using SessionInsights.Infrastructure.Tests.Consent;
+using Shouldly;
+using Xunit;
+using static SessionInsights.Infrastructure.Tests.Common.OwnDataRemovalFixture;
+
+namespace SessionInsights.Infrastructure.Tests.Common;
+
+/// <summary>On a real disk, Windows only, and only inside a new folder under the temp folder.</summary>
+[SupportedOSPlatform("windows")]
+public sealed class OwnDataRemovalDiskTests : IDisposable
+{
+    private readonly string temp = Path.Combine(Path.GetTempPath(), "si-removal-" + Guid.NewGuid().ToString("N"));
+    private readonly List<string> junctions = [];
+
+    private string Root => Path.Combine(temp, "data");
+
+    public void Dispose()
+    {
+        // The junctions first, each as itself: nothing is ever deleted through one.
+        foreach (var junction in junctions.Where(Directory.Exists))
+        {
+            Directory.Delete(junction);
+        }
+
+        if (Directory.Exists(temp))
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    private OwnDataRemovalResult Run(string? root = null)
+    {
+        var fs = new FileSystem();
+        return new OwnDataRemoval(
+            fs, new SessionInsightsOptions { DataRoot = root ?? Root }, Path.Combine(temp, "default"), new EntryLinks(fs), _ => { }).Run();
+    }
+
+    private static void Write(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    private void Junction(string link, string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+        {
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
+        process.WaitForExit();
+        process.ExitCode.ShouldBe(0, "the junction could not be made");
+        junctions.Add(link);
+    }
+
+    private static void SkipUnlessWindows() => Assert.SkipUnless(OperatingSystem.IsWindows(), "Junctions and file sharing are Windows behaviour.");
+
+    [Theory]
+    [InlineData("snapshots")]
+    [InlineData(@"snapshots\names")]
+    [InlineData("reports")]
+    [InlineData(@"reports\" + SessionId)]
+    [InlineData("logs")]
+    public void Run_JunctionToFilesThatPassOurRules_LeavesTheTargetAndNamesTheLink(string link)
+    {
+        SkipUnlessWindows();
+        var target = Path.Combine(temp, "target");
+        (string Path, string Content)[] files = link switch
+        {
+            "snapshots" => [("salt.json", Salt), ("2026-12.jsonl", ContributionLine), (@"names\2026-12.jsonl", NameLine)],
+            @"snapshots\names" => [("2026-12.jsonl", NameLine)],
+            "reports" => [(SessionId + @"\v1.json", Report), (SessionId + @"\v1.md", "r")],
+            "logs" => [("session-insights-20261223.log", "x")],
+            _ => [("v1.json", Report), ("v1.md", "r")],
+        };
+        foreach (var (path, content) in files)
+        {
+            Write(Path.Combine(target, path), content);
+        }
+
+        Write(Path.Combine(Root, "consents.json"), Consents);
+        if (link == @"snapshots\names")
+        {
+            Write(Path.Combine(Root, "snapshots", "salt.json"), Salt);
+        }
+
+        Junction(Path.Combine(Root, link), target);
+
+        var result = Run();
+
+        result.Left.ShouldBe([link]);
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Incomplete);
+        foreach (var (path, content) in files)
+        {
+            File.ReadAllText(Path.Combine(target, path)).ShouldBe(content);
+        }
+
+        Directory.Exists(Path.Combine(Root, link)).ShouldBeTrue();
+        File.Exists(Path.Combine(Root, "consents.json")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Run_RootThatIsAJunction_Works()
+    {
+        SkipUnlessWindows();
+        var target = Path.Combine(temp, "target");
+        Write(Path.Combine(target, "snapshots", "salt.json"), Salt);
+        Junction(Root, target);
+
+        var result = Run();
+
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Removed);
+        Directory.GetFileSystemEntries(target).ShouldBeEmpty();
+        Directory.Exists(Root).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Run_FileHeldOpen_IsNamed()
+    {
+        SkipUnlessWindows();
+        var log = Path.Combine(Root, "logs", "session-insights-20261223.log");
+        Write(log, "x");
+        using var held = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        var result = Run();
+
+        result.Left.ShouldBe([@"logs\session-insights-20261223.log"]);
+        File.Exists(log).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Run_AfterTheRealStoresWrote_LeavesAnEmptyFolder()
+    {
+        SkipUnlessWindows();
+        var ct = TestContext.Current.CancellationToken;
+        var options = Options.Create(new SessionInsightsOptions { DataRoot = Root });
+        var fs = new FileSystem();
+
+        // Consent record, store folder, salt, lock, month file, name file and index.
+        var consent = new ConsentFixture(fs, Root, new UserOnlyFileAccess(), new UserOnlyFolderAccess());
+        await consent.GiveBothAsync();
+        await consent.Rows.RefreshHasherAsync();
+        var row = consent.Rows.Slice("main.jsonl", new DateOnly(2026, 12, 1));
+        (await consent.Snapshots.UpsertAsync(
+            [row], [new NameRecord(row.ContributionId, NameKinds.Skill, "review", 1)], Snapshots.StoreFixture.SessionsOf([row]), Snapshots.StoreFixture.Built, ct))
+            .Result.ShouldBe(SnapshotStoreResult.Written);
+        await consent.NewClear().ClearAsync(ct);
+        new FolderConfirmationKey(fs, options, new UserOnlyFileAccess()).Ensure().ShouldNotBeNull();
+
+        _ = new ApiTokenProvider(options, NullLogger<ApiTokenProvider>.Instance).Token;
+        new TerminalSettingsStore(fs, options, NullLogger<TerminalSettingsStore>.Instance).SetTerminal(TerminalOptions.Cmd);
+        new NotificationSettingsStore(fs, options, NullLogger<NotificationSettingsStore>.Instance).SetEnabled(true);
+        new ExcludedSessionsStore(fs, options, NullLogger<ExcludedSessionsStore>.Instance).Add(SessionId);
+        await WriteReportAsync(fs, options);
+        Directory.GetFileSystemEntries(Root, "*", SearchOption.AllDirectories).Length.ShouldBeGreaterThan(10);
+
+        var result = Run();
+
+        result.Left.ShouldBeEmpty();
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Removed);
+        Directory.GetFileSystemEntries(Root).ShouldBeEmpty();
+    }
+
+    private static async Task WriteReportAsync(IFileSystem fs, IOptions<SessionInsightsOptions> options)
+    {
+        var index = Substitute.For<ISessionIndex>();
+        var session = new Session { Id = SessionId, Source = SessionSource.Claude, Cwd = @"C:\work", Title = "t" };
+        index.FindAsync(SessionId, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(session));
+        var coordinator = new ReportCoordinator(
+            fs, index, Substitute.For<IExcludedSessions>(), null!, null!, new ReportActivityTracker(), null!, null!, options, TimeProvider.System,
+            NullLogger<ReportCoordinator>.Instance);
+        await coordinator.StartAsync(SessionId, TestContext.Current.CancellationToken);
+    }
+}

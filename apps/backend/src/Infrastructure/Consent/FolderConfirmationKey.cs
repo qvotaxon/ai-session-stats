@@ -25,7 +25,7 @@ internal enum FolderConfirmationKeyState
 /// </summary>
 internal sealed class FolderConfirmationKey(IFileSystem fs, IOptions<SessionInsightsOptions> options, IConsentFileAccess access)
 {
-    private const string FileName = "folder-confirmation.key";
+    internal const string FileName = "folder-confirmation.key";
     private const int KeyLength = 32;
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 

@@ -142,6 +142,21 @@ describe("ConsentTextView", () => {
     expect(onChange.mock.calls).toEqual([[true], [false]]);
   });
 
+  it("says at the box that it must be ticked, only when the caller asks for it", () => {
+    const value = { ...ownSessions, confirmed: false, onConfirmedChange: () => {} };
+    const { rerender } = render(<ConsentTextView text={text} ownSessions={value} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    rerender(<ConsentTextView text={text} ownSessions={{ ...value, confirmRequired: true }} />);
+
+    const box = screen.getByRole("checkbox");
+    expect(screen.getByRole("alert")).toHaveTextContent("Tick this box to keep your usage history.");
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(box).toHaveAccessibleDescription(
+      "Tick this box to keep your usage history. A made-up consequence. A made-up record.",
+    );
+  });
+
   it.each(["not-local", "not-fully-qualified"])("never puts the %s reason beside the box", (kind) => {
     render(
       <View

@@ -77,3 +77,17 @@ export const formatTime = (iso: string): string => {
     ? NO_VALUE
     : new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(date);
 };
+
+const sizeFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+const BYTES_PER_MB = 1024 * 1024;
+
+/**
+ * A size as docs/design-system/writing.md has it: MB below 1 GB, one decimal below 100 and whole numbers above. A size
+ * that would round to 0.0 MB reads "under 0.1 MB".
+ */
+export const formatSize = (bytes: number): string => {
+  const mb = bytes / BYTES_PER_MB;
+  if (mb < 0.1) return "under 0.1 MB";
+  const [value, unit] = mb < 1024 ? [mb, "MB"] : [mb / 1024, "GB"];
+  return `${sizeFormat.format(value < 100 ? value : Math.round(value))} ${unit}`;
+};

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { TriangleAlert } from "lucide-react";
+import { OctagonAlert, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -21,7 +21,12 @@ export interface OwnSessions {
 interface ConsentTextViewProps {
   text: ConsentText;
   /** Only while a session folder is raised and can be confirmed. The caller starts with `confirmed: false`. */
-  ownSessions?: OwnSessions & { confirmed: boolean; onConfirmedChange: (confirmed: boolean) => void };
+  ownSessions?: OwnSessions & {
+    confirmed: boolean;
+    onConfirmedChange: (confirmed: boolean) => void;
+    /** Set when the text was to be kept without the tick: the box then says that it must be ticked. */
+    confirmRequired?: boolean;
+  };
 }
 
 /** The labels of the API with the names the consent texts use. */
@@ -68,11 +73,13 @@ function OwnSessionsBlock({
   raised,
   confirmed,
   onConfirmedChange,
+  confirmRequired = false,
 }: NonNullable<ConsentTextViewProps["ownSessions"]>) {
   const id = useId();
   const headingId = `${id}-heading`;
   const consequenceId = `${id}-consequence`;
   const recordId = `${id}-record`;
+  const requiredId = `${id}-required`;
   const reasons = raised.filter((folder) => !CANNOT_CHECK.has(folder.kind));
 
   return (
@@ -98,10 +105,17 @@ function OwnSessionsBlock({
           className="mt-1"
           checked={confirmed}
           onChange={(event) => onConfirmedChange(event.target.checked)}
-          aria-describedby={`${consequenceId} ${recordId}`}
+          aria-describedby={[confirmRequired && requiredId, consequenceId, recordId].filter(Boolean).join(" ")}
+          aria-invalid={confirmRequired || undefined}
         />
         <span className="font-medium">{block.confirmation}</span>
       </label>
+      {confirmRequired && (
+        <p id={requiredId} role="alert" className="flex items-center gap-1.5 text-destructive">
+          <OctagonAlert aria-hidden="true" className="size-3.5 shrink-0" />
+          Tick this box to keep your usage history.
+        </p>
+      )}
       <p id={consequenceId} className="text-muted-foreground">
         {block.consequence}
       </p>

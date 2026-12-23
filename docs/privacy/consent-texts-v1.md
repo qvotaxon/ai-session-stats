@@ -2,7 +2,7 @@
 
 > **AI-assisted wording, not legal advice.** An AI agent wrote these texts (#634). This page is not the review of #653 (F1), and it makes no statement that consent is enough or that the app meets any law.
 
-This page is rendered from the code, and shows the code of the same commit as this file: the test `ConsentTextAppendix_EqualsTheCode` fails when the two differ. No screen shows these texts yet (#555).
+This page is rendered from the code, and shows the code of the same commit as this file: the test `ConsentTextAppendix_EqualsTheCode` fails when the two differ. The consent prompt and the Usage history card in Settings show these texts (#555).
 
 Contents: the 24 consent texts (2 kinds, 6 variants, 2 forms), each with the prompt and the "More information" layer; the own-sessions block; and six status messages.
 

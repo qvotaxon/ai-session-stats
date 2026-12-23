@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Info } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { anyDialogOpen } from "@/common/keyboard/useGlobalShortcuts";
+import { useEffect, useState } from "react";
+import { useDialogOpen } from "@/common/keyboard/useDialogOpen";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LAST_SEEN_KEY, isPlainVersion, readLastSeen } from "./lastSeen";
@@ -11,20 +11,15 @@ import { useWhatsNew } from "./useWhatsNew";
 
 type Phase = { kind: "waiting" } | { kind: "open"; summary: Summary; version: string } | { kind: "closed" };
 
-/** Whether a dialog is in the document, one that is still closing included. Dialogs are portalled into the body. */
-const subscribeToDialogs = (onChange: () => void) => {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.body, { childList: true, subtree: true });
-  return () => observer.disconnect();
-};
-const useOtherDialogOpen = () => useSyncExternalStore(subscribeToDialogs, anyDialogOpen, () => false);
-
 const MAIN_CONTENT_ID = "main-content";
 
 interface WhatsNewDialogProps {
   /** The page in view: the Changelog page already lists everything, so the dialog never opens over it. */
   pathname: string;
-  /** True while the command palette or the shortcut help is open: a dialog never stacks on a dialog. */
+  /**
+   * True while the command palette or the shortcut help is open (a dialog never stacks on a dialog), and while a consent
+   * question comes first.
+   */
   blocked: boolean;
 }
 
@@ -34,7 +29,7 @@ interface WhatsNewDialogProps {
  */
 export const WhatsNewDialog = ({ pathname, blocked }: WhatsNewDialogProps) => {
   const { summary, version, markShown, drop } = useWhatsNew(pathname);
-  const otherOpen = useOtherDialogOpen();
+  const otherOpen = useDialogOpen();
   const [phase, setPhase] = useState<Phase>({ kind: "waiting" });
 
   const ready = summary !== null && version !== null && !blocked && !otherOpen && phase.kind === "waiting";

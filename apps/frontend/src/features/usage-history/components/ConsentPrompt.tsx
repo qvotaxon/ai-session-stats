@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { useDialogOpen } from "@/common/keyboard/useDialogOpen";
+import { useUpdateRestartWaiting } from "@/common/updateRestart/updateRestartContext";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useConsentPrompt } from "../useConsentPrompt";
@@ -9,13 +11,24 @@ import { StoredHistoryFacts } from "./StoredHistoryFacts";
 
 const MAIN_CONTENT_ID = "main-content";
 
+interface ConsentPromptProps {
+  /** True while the command palette or the shortcut help is open, which may not be in the document yet. */
+  blocked?: boolean;
+  /** Told whether other dialogs that open by themselves have to wait for this one. */
+  onHoldingChange?: (holding: boolean) => void;
+}
+
 /**
  * The consent questions of usage history and of names, one dialog that opens by itself (#555). "Keep" and "Do not
  * keep" look the same, and neither is chosen in advance. Closing an open question declines; a click beside it does
- * nothing.
+ * nothing. It waits to open while another dialog is open or an update restart runs, so dialogs never stack.
  */
-export function ConsentPrompt() {
-  const { question, view, ownSessions, sending, problem, askedAgain, answer, dismiss } = useConsentPrompt();
+export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromptProps) {
+  const otherOpen = useDialogOpen();
+  const restarting = useUpdateRestartWaiting();
+  const { holding, question, view, ownSessions, sending, problem, askedAgain, answer, dismiss } = useConsentPrompt(
+    blocked || otherOpen || restarting,
+  );
   const [confirmed, setConfirmed] = useState(false);
   const [confirmRequired, setConfirmRequired] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -31,6 +44,8 @@ export function ConsentPrompt() {
     setConfirmed(false);
     setConfirmRequired(false);
   }
+
+  useEffect(() => onHoldingChange?.(holding), [holding, onHoldingChange]);
 
   // The names question replaces the history question in the same dialog, so focus goes to its heading.
   useEffect(() => {

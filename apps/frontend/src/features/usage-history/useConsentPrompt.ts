@@ -35,9 +35,11 @@ const settledElsewhere = (question: ConsentQuestion, view: UsageHistoryConsent) 
  * answer of the consent query changes the words of the question, not which question it is. It closes by itself only
  * when the question was settled elsewhere, never while an answer is being sent or while the user has a refusal to read.
  * Once closed it stays closed for this load.
+ *
+ * While `blocked` it does not open. An open question is not affected.
  */
-export const useConsentPrompt = () => {
-  const { data, refetch } = useUsageHistoryConsent();
+export const useConsentPrompt = (blocked: boolean) => {
+  const { data, isPending, refetch } = useUsageHistoryConsent();
   const { mutate } = useAnswerConsent();
   const [step, setStep] = useState<Step>("waiting");
   const [sending, setSending] = useState<Action | null>(null);
@@ -47,10 +49,12 @@ export const useConsentPrompt = () => {
   // A second click or Esc can arrive before the render that shows the answer as being sent.
   const inFlight = useRef(false);
 
-  if (step === "waiting" && data) {
-    if (data.usageHistory.asks) setStep("usage-history");
-    else if (data.agentNames.asks) setStep("agent-names");
-  }
+  const due: ConsentQuestion | null = data?.usageHistory.asks
+    ? "usage-history"
+    : data?.agentNames.asks
+      ? "agent-names"
+      : null;
+  if (step === "waiting" && due && !blocked) setStep(due);
 
   const question = step === "waiting" || step === "closed" ? null : step;
 
@@ -148,6 +152,8 @@ export const useConsentPrompt = () => {
   };
 
   return {
+    /** True while a question is open or due, or the first reading is not in yet: other self-opening dialogs wait. */
+    holding: question !== null || (step === "waiting" && (isPending || due !== null)),
     question,
     view: question && data ? data[FIELD[question]] : null,
     // The session folders are confirmed with the history, never with the names.

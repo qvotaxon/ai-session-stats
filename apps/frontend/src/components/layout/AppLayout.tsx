@@ -9,6 +9,7 @@ import {
   useSingleKeyShortcutsSwitch,
 } from "@/common/preferences/preferences";
 import { useTheme } from "@/common/theme/useTheme";
+import { ConsentPrompt } from "@/features/usage-history/components/ConsentPrompt";
 import { WhatsNewDialog } from "@/features/whats-new/WhatsNewDialog";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { CommandPalette, type PaletteAction } from "./CommandPalette";
@@ -34,6 +35,8 @@ export const AppLayout = () => {
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // True until the consent prompt says otherwise: it comes before "what is new".
+  const [consentHolds, setConsentHolds] = useState(true);
 
   // A dialog never stacks on another dialog: opening one closes the other.
   const togglePalette = () => {
@@ -128,7 +131,8 @@ export const AppLayout = () => {
           onSingleKeyChange={changeSingleKey}
           narrow={narrow}
         />
-        <WhatsNewDialog pathname={pathname} blocked={paletteOpen || helpOpen} />
+        <ConsentPrompt blocked={paletteOpen || helpOpen} onHoldingChange={setConsentHolds} />
+        <WhatsNewDialog pathname={pathname} blocked={paletteOpen || helpOpen || consentHolds} />
       </div>
     </>
   );

@@ -130,6 +130,16 @@ The screen the user sees before the app shell exists, while the server starts or
   - **No file name.** The app does not know after a reload which file blocked the Clear. The notice says that a file could not be changed or deleted, and after a failed retry it gives the steps to delete the files by hand.
   - **Form of the alert,** a deviation from [Alert banner](components.md#alert-banner--alerttsx): "Try again" stands under the text, with its warning, and after a failed retry the heading "Delete the files yourself" with numbered steps opens inside the alert. Reason: a warning next to the button and five steps do not fit one row.
 
+## Consent prompt
+
+A question for permission that the app asks by itself: usage history, and after it the names of agents, skills and plugins (ADR-0021). The one dialog for this is `ConsentPrompt`; Settings holds the same choices afterwards.
+
+- **Once, and first.** It opens when the server says a question is due, one question at a time in the same dialog. It comes before "what is new", and waits for any other dialog and for an update restart.
+- **The words are the server's.** Title, text and folder warnings are shown unchanged. Figures about stored data stand beside the text, never in it.
+- **Two equal answers.** "Keep" and "Do not keep" are both `outline` and the same size. Neither is primary or chosen in advance, and focus starts on the heading. A box that records a confirmation is never ticked in advance.
+- **Closing declines.** **Close** and Esc send one decline; a click beside the dialog does nothing (see Dialog in [components.md](components.md#dialog--alert-dialogtsx-and-radix-dialog)). After a failed save they send nothing, and the question returns at the next load.
+- **No nagging.** A closed question does not return in the same load, and nothing in the app is closed to a user who did not agree.
+
 ## Gated features
 
 Features that send data to an AI service are gated by licence and consent (#244, #258). When a gate blocks:

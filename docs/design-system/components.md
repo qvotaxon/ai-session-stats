@@ -158,13 +158,17 @@ Shown only while a system status is at warning or critical, for example "98 GB f
 
 Centered near the top (12 vh), `--card`, `--radius-xl`, `--shadow-overlay`, on the backdrop. Title with icon, a lead sentence, the body, and a footer with actions right-aligned (primary last). Closes with Esc and on a backdrop click (unless it holds unsaved input), and returns focus to the element that opened it. Use for short forms (add a finding) and for confirmations that cannot happen inline. Never stack a dialog on a dialog.
 
-**What's new dialog — an agreed deviation (#480).** It is the one dialog that opens by itself, on load, after an update, which departs from "short forms and confirmations" and from "come to the user only when it matters". The reason: the owner asked for a popup in #480 so that a user sees what changed without looking for it, and agreed to this deviation on 2026-12-17. It is built from `Dialog` and `Button` (`WhatsNewDialog.tsx`) and stays within these limits:
+**What's new dialog — an agreed deviation (#480).** It is one of the two dialogs that open by themselves (the other is the consent prompt below): it opens on load, after an update, which departs from "short forms and confirmations" and from "come to the user only when it matters". The reason: the owner asked for a popup in #480 so that a user sees what changed without looking for it, and agreed to this deviation on 2026-12-17. It is built from `Dialog` and `Button` (`WhatsNewDialog.tsx`) and stays within these limits:
 
 - It opens once per version, on load, and then not again. The version is recorded as it opens, and it does not open if that cannot be recorded.
-- It never opens over another dialog (the command palette, the shortcut help or any other) and waits until they are closed. It never opens on the Changelog page, which already lists everything.
+- It never opens over another dialog (the command palette, the shortcut help or any other) and waits until they are closed. The consent prompt comes first: it also waits while a consent question is due or open. It never opens on the Changelog page, which already lists everything.
 - It is shown in one browser tab only: when another tab of the same profile records the version, a waiting tab does not open it and an open one closes it (`si-whats-new-seen`, see [patterns](patterns.md)).
 - Nothing opened it, so focus does not return to a trigger: it moves to the main content when the dialog closes. It closes with Esc, a backdrop click, **Close** or **Open the changelog**, and holds no input.
 - It adds no animation beyond what `Dialog` already has.
+
+**Consent prompt (#555).** The other dialog that opens by itself (`features/usage-history/components/ConsentPrompt.tsx`, see "Consent prompt" in [patterns](patterns.md#consent-prompt)). Built from `Dialog`, `Button`, `Alert` and the consent text view; its body scrolls and its footer stays.
+
+**Agreed deviation: a click beside the consent prompt does not close it (#555).** A dialog closes on a backdrop click; this one stays. Closing it declines, and a click beside a dialog is easily made by accident, so it would record an answer nobody chose. **Close** and Esc are deliberate, and they count as closing. Agreed by the owner on 2026-12-23.
 
 ## Info dialog — `info-dialog.tsx`
 

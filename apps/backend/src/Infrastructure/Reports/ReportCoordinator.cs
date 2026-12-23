@@ -362,20 +362,20 @@ internal sealed class ReportCoordinator : IReportCoordinator
             fs.Directory.CreateDirectory(folder);
             if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
             {
-                logger.LogWarning("Report working folder {Folder} is a reparse point", folder);
+                logger.LogWarning("Report working folder is a reparse point");
                 throw new ReportFailure(ReportFolderRefusal());
             }
 
             var entryCount = fs.Directory.EnumerateFileSystemEntries(folder).Count();
             if (entryCount > 0)
             {
-                logger.LogWarning("Report working folder {Folder} holds {EntryCount} entries", folder, entryCount);
+                logger.LogWarning("Report working folder holds {EntryCount} entries", entryCount);
                 throw new ReportFailure(ReportFolderRefusal());
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning("Report working folder {Folder} could not be checked ({ExceptionType})", folder, ex.GetType().Name);
+            logger.LogWarning("Report working folder could not be checked ({ExceptionType})", ex.GetType().Name);
             throw new ReportFailure(ReportFolderRefusal());
         }
     }

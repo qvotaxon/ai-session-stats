@@ -638,7 +638,7 @@ public sealed class ReportCoordinatorTests
     }
 
     [Fact]
-    public async Task Copilot_run_logs_only_the_entry_count_and_folder_when_it_refuses()
+    public async Task Copilot_run_logs_only_the_entry_count_when_it_refuses()
     {
         const string entryName = "planted-entry-name.json";
         fs.AddFile(fs.Path.Combine(ReportFolder, entryName), new MockFileData("secret-contents"));
@@ -647,7 +647,9 @@ public sealed class ReportCoordinatorTests
         await AssertCopilotRunRefusedAsync(logger: logger);
 
         logger.AllText().ShouldNotContain(text => text.Contains("planted-entry") || text.Contains("secret-contents"));
-        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("EntryCount") && Equals(entry.Properties["EntryCount"], 1) && Equals(entry.Properties["Folder"], ReportFolder));
+        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("EntryCount") && Equals(entry.Properties["EntryCount"], 1));
+        logger.Entries.Where(entry => entry.Template.StartsWith("Report working folder", StringComparison.Ordinal))
+            .ShouldNotContain(entry => entry.Message.Contains(ReportFolder, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

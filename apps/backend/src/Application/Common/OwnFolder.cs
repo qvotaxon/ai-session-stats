@@ -208,6 +208,12 @@ public static class OwnFolderRules
     /// <summary>A configured folder is used only for these results (the hard limit).</summary>
     public static bool AcceptedWhenConfigured(OwnFolderResult result) => result is OwnFolderResult.Own or OwnFolderResult.Missing;
 
+    /// <summary>
+    /// An inherited CLAUDE_CONFIG_DIR or COPILOT_HOME is used only for the results that do not raise the folder flag (issue #658): it is
+    /// refused for exactly what raises the flag. An own folder outside the profile on a local fixed drive stays accepted.
+    /// </summary>
+    public static bool AcceptedWhenInherited(OwnFolderResult result) => !RaisesFlag(result);
+
     /// <summary>A folder that is resolved, not configured, raises the source folder flag for every result except these.</summary>
     public static bool RaisesFlag(OwnFolderResult result) =>
         result is not (OwnFolderResult.Own or OwnFolderResult.Missing or OwnFolderResult.OutsideProfile);

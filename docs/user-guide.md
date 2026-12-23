@@ -133,7 +133,7 @@ Claude Code's status-line input. To enable it, add a `statusLine` command to
 ```
 
 Replace `YOUR_NAME` with the Windows account folder name and restart Claude Code. If
-`CLAUDE_CONFIG_DIR` is set, add the setting to that directory's `settings.json` instead.
+`CLAUDE_CONFIG_DIR` is set, add the setting to that directory's `settings.json` instead. That folder must be one of your own folders: if it is not, Session Insights does not start and its start screen names the variable to change.
 The script saves only the current limit percentages, reset times, and update time under
 `%LOCALAPPDATA%\SessionInsights`; the dashboard refreshes every 15 seconds and marks data
 older than 15 minutes as stale. Limits appear when Claude Code supplies them (typically

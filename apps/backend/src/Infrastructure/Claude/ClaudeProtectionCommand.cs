@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
+using System.Linq;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Infrastructure.Common;
 
 namespace SessionInsights.Infrastructure.Claude;
 
@@ -20,11 +23,31 @@ public static class ClaudeProtectionCommand
     public const int SettingsChanged = 2;
     public const int Unexpected = 3;
 
-    /// <summary>The one sentence the uninstaller prints when a folder setting is not an own folder (issue #511); it names no option, path or user.</summary>
-    public const string RefusedText = "Claude Code settings: not changed. A folder setting of Session Insights is not a folder in your own user profile, on a local drive, owned by your Windows account, so it is not used.";
+    /// <summary>
+    /// The one sentence the uninstaller prints, only when the Claude Code settings folder it would write to is refused (issues #511
+    /// and #658); it names no option, variable, path or user.
+    /// </summary>
+    public const string RefusedText = "Claude Code settings: not changed. The Claude Code settings folder that Session Insights would use is not one of your own folders on a local drive, so it is not used.";
 
     /// <summary>
-    /// The refusal when a folder setting is not an own folder (issue #511). It runs before <see cref="InstallLayout"/>, touches no file
+    /// Folders the uninstaller's removal never reads or writes: it touches only the settings.json of the resolved Claude Code
+    /// config folder. If the removal ever reads or writes one of these folders, remove its name from this list.
+    /// Fail closed protects against a new option, not against the removal starting to use one of these.
+    /// </summary>
+    private static readonly string[] NotUsedByRemoval =
+    [
+        nameof(SessionInsightsOptions.ClaudeRoot),
+        nameof(SessionInsightsOptions.CopilotRoot),
+        nameof(SessionInsightsOptions.CopilotHome),
+        SessionInsightsOptions.CopilotHomeVariable,
+    ];
+
+    /// <summary>True when a refused folder is one the removal could use. Fail closed: every option not in the list above blocks.</summary>
+    public static bool BlocksUninstall(IReadOnlyList<OwnFolderFailure> failures) =>
+        failures.Any(f => !NotUsedByRemoval.Contains(f.Option, StringComparer.Ordinal));
+
+    /// <summary>
+    /// The refusal when the Claude Code settings folder is not an own folder (issues #511 and #658). It runs before <see cref="InstallLayout"/>, touches no file
     /// and prints one fixed sentence that covers every reason, so no option name, path or user name can reach the uninstaller log.
     /// </summary>
     public static int Refused(TextWriter output)

@@ -70,6 +70,73 @@ describe("StartupGate", () => {
       expect(alert.textContent).not.toMatch(/[A-Za-z]:\\/);
     });
 
+    const variableBody = (variables: { option: string; reason: string }[]) => ({
+      ok: true,
+      json: async () => ({ status: "configuration-error", refused: variables }),
+    });
+
+    it.each([
+      ["other-owner", /another Windows account owns/],
+      ["owner-unknown", /owner of the folder could not be read/],
+      ["not-local", /not on a local drive, or it could not be checked/],
+      ["not-fully-qualified", /not a full folder path/],
+    ])(
+      "names the environment variable and the reason when an inherited variable is refused (%s)",
+      async (reason, text) => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(variableBody([{ option: "CLAUDE_CONFIG_DIR", reason }])));
+        renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+        expect(await screen.findByText("Session Insights did not start")).toBeInTheDocument();
+        const line = screen.getByText(/The environment variable CLAUDE_CONFIG_DIR is not used/);
+        expect(line).toHaveTextContent(text);
+        expect(line.textContent).not.toContain("SessionInsights:");
+      },
+    );
+
+    it("tells the user how to change an environment variable", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(variableBody([{ option: "COPILOT_HOME", reason: "other-owner" }])),
+      );
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("The environment variable COPILOT_HOME is not used");
+      expect(alert).toHaveTextContent(
+        "Change or remove the environment variable in your Windows user or system environment variables.",
+      );
+      expect(alert).toHaveTextContent("choose Restart server in the tray icon menu, then Open dashboard");
+      expect(alert).not.toHaveTextContent("Change or remove the setting.");
+    });
+
+    it("shows what to do for both a setting and a variable when both are refused", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          variableBody([
+            { option: "ClaudeRoot", reason: "outside-profile" },
+            { option: "COPILOT_HOME", reason: "not-local" },
+          ]),
+        ),
+      );
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("The setting SessionInsights:ClaudeRoot is not used");
+      expect(alert).toHaveTextContent("The environment variable COPILOT_HOME is not used");
+      expect(alert).toHaveTextContent("Change or remove the setting.");
+      expect(alert).toHaveTextContent(
+        "Change or remove the environment variable in your Windows user or system environment variables.",
+      );
+    });
+
+    it("shows no folder path for a refused variable", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(variableBody([{ option: "CLAUDE_CONFIG_DIR", reason: "other-owner" }])),
+      );
+      renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).not.toMatch(/[A-Za-z]:\\/);
+    });
+
     it("stops polling", async () => {
       const fetchStatus = vi.fn().mockResolvedValue(refusedBody("outside-profile"));
       vi.stubGlobal("fetch", fetchStatus);

@@ -1,6 +1,6 @@
-import { CircleCheck, Info, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ApiError } from "@/infrastructure/api";
 import { useUsageHistory, type ClearResult } from "../api";
@@ -10,14 +10,14 @@ import type { ClearRetryState } from "../useClearRetry";
 const reason = (error: ApiError): string => {
   switch (error.code) {
     case "clear-not-finished":
-      return "The Clear did not finish again.";
+      return "The Clear still did not finish.";
     case "withdrawal-not-finished":
       return "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.";
     case "clear-failed":
       return "Nothing was cleared, because a file could not be changed.";
     default:
-      // No answer at all, or a 401: the client's own message says what to do.
-      return error.status === null || error.status === 401 ? error.message : "Session Insights reported an error.";
+      // No answer at all, or a 401: the client's own message says what to do. Any other message is technical.
+      return error.unreachable || error.status === 401 ? error.message : "Session Insights reported an error.";
   }
 };
 
@@ -71,8 +71,9 @@ const HandSteps = () => {
 };
 
 /**
- * A Clear that did not finish (#70), for the Trends page and the usage history card of Settings. The host calls
- * `useClearRetry`, shows this while `clearPending` is true, and shows `ClearResultAlert` once `result` is set.
+ * A Clear that did not finish (#70), for the Trends page and the usage history card of Settings. The contract of the host:
+ * call `useClearRetry` above every state that replaces the notice; render this only while `clearPending` is true; and
+ * render `ClearOutcome` always, outside those states, so that no answer of "Try again" gets lost with the notice.
  */
 export const ClearPendingNotice = ({ retry }: { retry: ClearRetryState }) => {
   const warningId = useId();
@@ -89,10 +90,8 @@ export const ClearPendingNotice = ({ retry }: { retry: ClearRetryState }) => {
     <Alert variant="warning">
       <TriangleAlert aria-hidden="true" />
       <AlertDescription className="text-foreground">
-        <p>
-          The Clear is not finished, so no figures are shown. A file could not be changed or deleted; another program
-          may have it open.
-        </p>
+        <p className="font-semibold">The Clear is not finished, so no figures are shown.</p>
+        <p>A file could not be changed or deleted; another program may have it open.</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button
             ref={button}
@@ -105,9 +104,7 @@ export const ClearPendingNotice = ({ retry }: { retry: ClearRetryState }) => {
           >
             Try again
           </Button>
-          <span id={warningId} className="text-muted-foreground">
-            This also clears usage since your last try.
-          </span>
+          <span id={warningId}>This also clears usage since your last try.</span>
         </div>
         {error && <p>{reason(error)}</p>}
         {error?.code === "clear-not-finished" && <HandSteps />}
@@ -116,8 +113,7 @@ export const ClearPendingNotice = ({ retry }: { retry: ClearRetryState }) => {
   );
 };
 
-/** What "Try again" did. The host keeps it while the page is open; it takes the focus of the button that is gone. */
-export const ClearResultAlert = ({ result }: { result: ClearResult }) => {
+const ClearResultAlert = ({ result, historyKept }: { result: ClearResult; historyKept: boolean }) => {
   const alert = useRef<HTMLDivElement>(null);
   useEffect(() => alert.current?.focus(), []);
   const nothing = result === "nothing-to-clear";
@@ -131,10 +127,55 @@ export const ClearResultAlert = ({ result }: { result: ClearResult }) => {
         ) : (
           <>
             <p>Your usage history is cleared.</p>
-            <p>If no new history appears, restart Session Insights.</p>
+            {historyKept && <p>If no new history appears, restart Session Insights.</p>}
           </>
         )}
       </AlertDescription>
     </Alert>
   );
+};
+
+/** A failed try whose notice is gone: the state on disk was newer than the page. */
+const ClearFailureAlert = ({ error }: { error: ApiError }) => {
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => alert.current?.focus(), []);
+
+  return (
+    <Alert ref={alert} role="status" tabIndex={-1} variant="destructive">
+      <CircleAlert aria-hidden="true" />
+      <AlertTitle>{error.unreachable ? "No answer to Try again." : "Try again did not finish."}</AlertTitle>
+      <AlertDescription>
+        <p>{reason(error)}</p>
+      </AlertDescription>
+    </Alert>
+  );
+};
+
+/**
+ * What "Try again" did, for as long as the host's page is open; it takes the focus of the button that is gone. `notice`
+ * says whether `ClearPendingNotice` is on screen, or `loading` while that is not known. `historyKept` is whether new
+ * history is being stored (`usageHistory` is `given`).
+ */
+export const ClearOutcome = ({
+  retry,
+  notice,
+  historyKept,
+}: {
+  retry: ClearRetryState;
+  notice: "shown" | "gone" | "loading";
+  historyKept: boolean;
+}) => {
+  // While the host loads again, the last known answer counts: an alert that is on screen stays, and keeps its place.
+  const [gone, setGone] = useState(notice === "gone");
+  if (notice !== "loading" && gone !== (notice === "gone")) setGone(notice === "gone");
+
+  // A success followed by a notice belongs to an earlier Clear.
+  const { result, error, forgetResult } = retry;
+  const superseded = result !== undefined && notice === "shown";
+  useEffect(() => {
+    if (superseded) forgetResult();
+  }, [superseded, forgetResult]);
+
+  if (result) return superseded ? null : <ClearResultAlert result={result} historyKept={historyKept} />;
+  return error && gone ? <ClearFailureAlert error={error} /> : null;
 };

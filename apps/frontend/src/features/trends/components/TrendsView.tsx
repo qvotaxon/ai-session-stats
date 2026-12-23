@@ -4,7 +4,7 @@ import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ClearPendingNotice, ClearResultAlert } from "@/features/usage-history/components/ClearPendingNotice";
+import { ClearOutcome, ClearPendingNotice } from "@/features/usage-history/components/ClearPendingNotice";
 import { useClearRetry } from "@/features/usage-history/useClearRetry";
 import { EmptyLine } from "@/features/working-style/components/EmptyLine";
 import { cn } from "@/lib/utils";
@@ -209,7 +209,11 @@ export const TrendsView = ({
     <div className="space-y-3">
       <PageHeader title="Trends" description="Weekly figures from the usage history kept on this computer." />
       {lists && <TrendsFilters search={search} onSearchChange={onSearchChange} lists={lists} />}
-      {clearRetry.result && <ClearResultAlert result={clearRetry.result} />}
+      <ClearOutcome
+        retry={clearRetry}
+        notice={error ? "gone" : !data ? "loading" : state === "clearPending" ? "shown" : "gone"}
+        historyKept={data?.usageHistory === "given"}
+      />
       {body()}
     </div>
   );

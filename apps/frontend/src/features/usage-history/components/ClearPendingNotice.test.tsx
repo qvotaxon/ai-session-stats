@@ -1,20 +1,27 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
 import { ApiError } from "@/infrastructure/api";
-import { usageHistoryApi } from "../api";
+import { usageHistoryApi, usageHistoryKey } from "../api";
 import { useClearRetry } from "../useClearRetry";
-import { ClearPendingNotice, ClearResultAlert } from "./ClearPendingNotice";
+import { ClearOutcome, ClearPendingNotice } from "./ClearPendingNotice";
 
 const FOLDER = "C:\\Example\\SessionInsights";
 
-const Host = () => {
+/**
+ * Behaves like a real host: after an answer that means nothing is pending any more (docs/api-contract.md: a success,
+ * `clear-failed`, and as a rule `withdrawal-not-finished`), the notice is not on screen.
+ */
+const Host = ({ historyKept = true }: { historyKept?: boolean }) => {
   const retry = useClearRetry();
+  const code = retry.error?.code;
+  const gone = retry.result !== undefined || code === "clear-failed" || code === "withdrawal-not-finished";
   return (
     <>
-      {retry.result && <ClearResultAlert result={retry.result} />}
-      <ClearPendingNotice retry={retry} />
+      <ClearOutcome retry={retry} notice={gone ? "gone" : "shown"} historyKept={historyKept} />
+      {!gone && <ClearPendingNotice retry={retry} />}
     </>
   );
 };
@@ -63,10 +70,11 @@ describe("ClearPendingNotice", () => {
     await tryAgain();
 
     expect(await screen.findByText(`${FOLDER}\\snapshots`)).toBeInTheDocument();
-    expect(screen.getByText("The Clear did not finish again.")).toBeInTheDocument();
+    expect(screen.getByText("The Clear still did not finish.")).toBeInTheDocument();
     const list = screen.getByRole("list");
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
     expect(list).toHaveTextContent("except cleared.json and salt.json, and keep the folder itself");
+    expect(list).toHaveTextContent("Leave the files outside this folder alone, and empty the Recycle Bin.");
     expect(screen.getByText(/Copies made by a sync or backup program are not removed\./)).toBeInTheDocument();
   });
 
@@ -141,5 +149,56 @@ describe("ClearPendingNotice", () => {
     const alert = (await screen.findByText("There was nothing to clear.")).closest('[role="status"]');
     expect(alert).toHaveFocus();
     expect(screen.queryByText("Your usage history is cleared.")).toBeNull();
+  });
+
+  it("tryAgain_AnswerThatIsNotTheContract_ShowsNoTechnicalText", async () => {
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(new Error('[ { "code": "invalid_value" } ]'));
+    renderWithQuery(<Host />);
+
+    await tryAgain();
+
+    expect(await screen.findByText("Session Insights reported an error.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("invalid_value");
+  });
+
+  it("tryAgain_ClearedWhileNoHistoryIsKept_PromisesNoNewHistory", async () => {
+    vi.spyOn(usageHistoryApi, "clear").mockResolvedValue("done");
+    renderWithQuery(<Host historyKept={false} />);
+
+    await tryAgain();
+
+    await screen.findByText("Your usage history is cleared.");
+    expect(screen.queryByText(/restart Session Insights/)).toBeNull();
+  });
+
+  it("tryAgain_ClearNotFinishedTwice_AsksTheFolderAgain", async () => {
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(refusal("clear-not-finished"));
+    renderWithQuery(<Host />);
+    await tryAgain();
+    await screen.findByText(`${FOLDER}\\snapshots`);
+
+    await tryAgain();
+
+    await waitFor(() => expect(usageHistoryApi.get).toHaveBeenCalledTimes(2));
+  });
+
+  it("steps_Closed_KeepNoFolderInTheCache", async () => {
+    vi.spyOn(usageHistoryApi, "clear")
+      .mockRejectedValueOnce(refusal("clear-not-finished"))
+      .mockRejectedValueOnce(refusal(null, 500));
+    // The client's own default keeps an unused answer for five minutes.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <Host />
+      </QueryClientProvider>,
+    );
+    await tryAgain();
+    await screen.findByText(`${FOLDER}\\snapshots`);
+
+    await tryAgain();
+    await screen.findByText("Session Insights reported an error.");
+
+    await waitFor(() => expect(client.getQueryCache().find({ queryKey: usageHistoryKey })).toBeUndefined());
   });
 });

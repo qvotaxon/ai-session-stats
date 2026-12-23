@@ -67,6 +67,13 @@ describe("TrendsView figures", () => {
     expect(sessions.querySelectorAll('[data-slot="week-chart"]')).toHaveLength(2);
   });
 
+  it("render_PageHeader_SaysFiguresComeFromTheStoredUsageHistory", async () => {
+    respond(answer());
+    renderTrends();
+
+    expect(await screen.findByText("Weekly figures from your stored usage history.")).toBeInTheDocument();
+  });
+
   it("figuresTable_Opened_IsOutsideAnyHiddenOrImageContainer", async () => {
     respond(answer({ sources: [source([week(), gap("2026-W50")])] }));
     renderTrends();

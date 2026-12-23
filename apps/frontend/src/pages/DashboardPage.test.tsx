@@ -142,6 +142,12 @@ describe("Home and harness", () => {
     expect(screen.queryByRole("status", { name: "Application update" })).not.toBeInTheDocument();
   });
 
+  it("describes Home without a claim about where analysis runs", async () => {
+    renderApp("/");
+
+    expect(await screen.findByText("What needs your attention now, and your recent work.")).toBeInTheDocument();
+  });
+
   it("uses the root for Home, labels the basis of every figure, and links to sessions", async () => {
     renderApp("/");
     expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();

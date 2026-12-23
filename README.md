@@ -8,7 +8,7 @@
 
 You asked for a one-line fix. Forty minutes, three subagents and a heroic number of tokens later, you got one. What happened in there?
 
-Session Insights is a Windows dashboard that answers that for your **Claude Code** and **GitHub Copilot CLI** sessions. It reads the session files those tools already keep on your machine and turns them into something you'd want to look at.
+Session Insights is a Windows dashboard that answers that for your **Claude Code** and **GitHub Copilot CLI** sessions. It reads the session files those tools already keep and turns them into something you'd want to look at.
 
 It has no account, no cloud and no telemetry. [Your prompts are your business](#your-prompts-are-your-business).
 
@@ -54,14 +54,14 @@ The numbers try to be honest. Each figure on Home and Harness is [defined](docs/
 
 A tool that reads your AI sessions deserves some suspicion. Here is the short version:
 
-- **Browsing your sessions stays on your machine.** The dashboard runs locally and makes no AI calls.
+- **Browsing your sessions makes no AI calls.** The dashboard runs on your computer.
 - **Your prompts go to AI only when you ask.** Reports and Evolve do that, through the CLI you already use. There is no Session Insights server for them to pass through.
 - **Nobody else is in it.** Session Insights reads your own sessions, never those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md).
 - **It helps you and never judges you.** Session Insights describes your sessions, your repositories and your setup. It gives no score, rank or target for you, and has no report to print or share ([ADR-0029](docs/adr/0029-session-insights-helps-the-developer-and-never-evaluates-them.md)).
 
 ```mermaid
 flowchart LR
-    subgraph pc["Your computer"]
+    subgraph pc["Session Insights and your session files"]
         files["Claude Code and<br/>Copilot CLI session files"] --> app["Session Insights"]
         app --> dash["Dashboard in your browser"]
         app -. "only when you start<br/>a report or Evolve" .-> cli["Your own CLI"]

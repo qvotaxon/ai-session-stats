@@ -66,10 +66,7 @@ const DashboardPage = () => {
   const query = useOverview();
   return (
     <div className="space-y-3">
-      <PageHeader
-        title="Home"
-        description="What needs your attention now, and your recent work. Analysis stays on this machine."
-      />
+      <PageHeader title="Home" description="What needs your attention now, and your recent work." />
       <UsageHistoryPausedBanner />
       <AppUpdateBanner />
       <PluginUpdateBanner />

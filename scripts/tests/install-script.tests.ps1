@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'use-windows-powershell-modules.ps1')
+. (Join-Path $PSScriptRoot 'TestProcessCleanup.ps1')
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $installScript = Join-Path $root 'scripts/install.ps1'
 
@@ -362,7 +363,7 @@ try {
     # longer-lived child and exits with code 3, which is reported as a warning).
     if ($env:OS -eq 'Windows_NT') {
         $fakeSetup = Join-Path $configDir 'fake-setup.cmd'
-        Set-Content -LiteralPath $fakeSetup -Value "@echo off`r`nstart `"`" /b ping -n 16 127.0.0.1 > nul`r`nexit /b 3" -Encoding ASCII
+        Set-Content -LiteralPath $fakeSetup -Value "@echo off`r`nstart `"`" /b ping -n 16 $MockPingAddress > nul`r`nexit /b 3" -Encoding ASCII
         # Start-Process would open a visible console window for this .cmd stand-in on every run. Replace it, for this case
         # only, with a hidden launch that gives the same semantics: a process object that is waited for, with its exit code.
         function Start-Process {
@@ -374,9 +375,15 @@ try {
             return [System.Diagnostics.Process]::Start($psi)
         }
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $warnings = Start-Setup $fakeSetup 3>&1
+        # The stand-in starts a longer-lived ping on purpose and exits: stop it, also when Start-Setup fails.
+        try { $warnings = Start-Setup $fakeSetup 3>&1 }
+        finally {
+            Remove-Item -LiteralPath Function:\Start-Process
+            $stoppedPings = Stop-MockPing
+        }
         $clock.Stop()
-        Remove-Item -LiteralPath Function:\Start-Process
+        Assert ($stoppedPings -ge 1) 'The stand-in Setup started no ping, so the check proves nothing.'
+        Assert-NoMockPing 'The stand-in Setup'
         Assert ($clock.Elapsed.TotalSeconds -lt 10) 'Start-Setup waited for a process that Setup started instead of Setup itself.'
         Assert (($warnings | Out-String) -like '*exited with code 3*') 'A non-zero Setup exit code should be reported.'
     }

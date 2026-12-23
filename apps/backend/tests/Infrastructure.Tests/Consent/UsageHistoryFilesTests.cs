@@ -49,7 +49,7 @@ public sealed class UsageHistoryFilesTests
     }
 
     [Fact]
-    public void Read_StoreBytes_SumOfEveryFileUnderSnapshotsRecursive()
+    public void Read_StoreBytes_SumOfTheAppsOwnFilesOnly()
     {
         var f = new ConsentFixture();
         Put(f, "consents.json", 1000);
@@ -59,7 +59,7 @@ public sealed class UsageHistoryFilesTests
         Put(f, "snapshots/names/2026-12.jsonl", 7);
         Put(f, "snapshots/names/deeper/other.bin", 3);
 
-        FilesOf(f).Read().StoreBytes.ShouldBe(140);
+        FilesOf(f).Read().StoreBytes.ShouldBe(137);
     }
 
     [Fact]

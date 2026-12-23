@@ -10,7 +10,7 @@ public sealed record AsideFileFact(string Name, long Bytes);
 /// <param name="UsageHistoryAnswers">The answers of <c>usage-history</c>; empty for a missing or unreadable record.</param>
 /// <param name="AgentNamesAnswers">The answers of <c>agent-names</c>; empty for a missing or unreadable record.</param>
 /// <param name="AsideFiles">The consent files renamed aside, in any order.</param>
-/// <param name="StoreBytes">The total size of every file under <c>snapshots/</c>.</param>
+/// <param name="StoreBytes">The total size of the files under <c>snapshots/</c> that have one of the app's own names (issue #695), by name only.</param>
 /// <param name="NamesHeld">A name file exists.</param>
 /// <param name="SaltExists"><c>salt.json</c> exists.</param>
 /// <param name="SnapshotsFolderExists">The <c>snapshots/</c> folder holds a file under one of the app's names, or nothing at all. A folder with only other files does not count.</param>

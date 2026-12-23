@@ -113,9 +113,31 @@ internal static class SnapshotFiles
             || HoldsNamesData(fs, root, checkContent);
     }
 
-    /// <summary>The same for <c>names/</c> alone: it holds a file of ours, or nothing at all.</summary>
+    /// <summary>
+    /// The same for <c>names/</c> alone: it holds a file of ours, or nothing at all. Also true when <c>snapshots/</c> exists and cannot be
+    /// listed (a link whose target is gone), because <c>names/</c> then looks absent while it may still hold names.
+    /// </summary>
     public static bool HoldsNamesData(IFileSystem fs, string root, bool checkContent) =>
-        HoldsOwnData(fs, fs.Path.Combine(root, FolderName, NamesFolderName), OwnSnapshotFiles.Place.Names, checkContent);
+        CannotBeListed(fs, fs.Path.Combine(root, FolderName))
+        || HoldsOwnData(fs, fs.Path.Combine(root, FolderName, NamesFolderName), OwnSnapshotFiles.Place.Names, checkContent);
+
+    private static bool CannotBeListed(IFileSystem fs, string folder)
+    {
+        if (!fs.Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = fs.Directory.GetFileSystemEntries(folder);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     private static bool HoldsOwnData(IFileSystem fs, string folder, OwnSnapshotFiles.Place place, bool checkContent)
     {

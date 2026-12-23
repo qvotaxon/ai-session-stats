@@ -449,6 +449,10 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private bool DeleteNamesLocked(bool deleteUnreadableJournal)
     {
+        // A link on snapshots/ whose target is gone hides names/ and the journal, so both would look absent. Listing the store folder
+        // itself first throws then, and the withdrawal is not reported as done.
+        _ = EntriesOf(Folder);
+
         Exception? failure = null;
         DeleteOwnFiles(NamesFolder, OwnSnapshotFiles.Place.Names, ref failure);
 

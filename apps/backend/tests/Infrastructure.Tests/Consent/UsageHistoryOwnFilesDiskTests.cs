@@ -76,6 +76,7 @@ public sealed class UsageHistoryOwnFilesDiskTests : IDisposable
     [InlineData("snapshots", "usage-history")]
     [InlineData("names", "usage-history")]
     [InlineData("names", "agent-names")]
+    [InlineData("snapshots", "agent-names")]
     public async Task Withdrawal_LinkTargetGone_FailsAndTheAnswerStaysRecorded(string linked, string kind)
     {
         RequireWindows();
@@ -89,6 +90,11 @@ public sealed class UsageHistoryOwnFilesDiskTests : IDisposable
         if (kind == "usage-history")
         {
             fixture.Reader.HasStartupWork().ShouldBeTrue("the next start repeats it");
+        }
+        else
+        {
+            // A give does not record itself over names that may still be there: it finishes the withdrawal first, and that fails too.
+            await Should.ThrowAsync<IOException>(() => fixture.Service.GiveAsync(kind, Ct));
         }
     }
 

@@ -539,7 +539,7 @@ The query and its `400` rules are those of `GET /api/v1/trends`. The range is on
 - A name's `invocations` is the sum of its name rows whose contribution row is in the range, and its `sessions` counts the distinct sessions of those rows. `name: null` stands for invocations the CLI recorded no name for.
 - Names are listed most used first, then A to Z.
 
-### The stored usage history: GET, DELETE, GET export and POST project-key on /api/v1/usage-history
+### The stored usage history: GET, GET consent, DELETE, GET export and POST project-key on /api/v1/usage-history
 
 What is stored, what the user can do with it, and what is left unfinished ([ADR-0008](adr/0008-usage-snapshot-store.md), [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)). No route here takes a body or a parameter, and none imports anything: the confirmation before a Clear is the screen's, and the list of routes under this path is closed. Every response, errors included (401, 403, 409, 500), carries `Cache-Control: no-store`. A `409` has a fixed kebab-case `code` and a `detail` of developer text; no answer carries a path other than `dataFolder` below, and none names a file other than the leaf names in `asideConsentFiles` (the export also lists the leaf names of the store files it holds, see its section).
 
@@ -588,6 +588,49 @@ Where a code is said to mean the request "conflicts with the current state of a 
 **`actions`.** One entry per action, `{ "available": bool, "reason": string | null }`, with `reason` `null` when `available` is `true`. A client shows the two actions differently, and the contract says so on purpose: the **Clear button is always shown and is disabled, with its reason, when `actions.clear.available` is `false`**, and the **"start a new project key" button is replaced by its refusal text when `actions.newProjectKey.available` is `false`**. Export is always available, so it has no entry.
 - `clear`: `available: false` means a Clear now would delete nothing and record nothing; the only reason is `nothing-to-clear`. The DELETE is still accepted then and answers `200` `nothing-to-clear`. The rule follows the Clear itself: (1) an unfinished Clear is available (trying again); (2) when the latest non-decline `usage-history` answer is a `withdraw`, `nothing-to-clear` only when there is no history folder, no unfinished Clear and no set-aside consent file, else available (the DELETE then finishes the withdrawal); (3) otherwise `nothing-to-clear` when there is no history folder and the latest non-decline answer is not a `give`; (4) else available. **The Clear rule turns on the latest non-decline `usage-history` answer being `give`, not on a state:** while it is a `give`, Clear is enabled, also with no stored rows and also when that give has an outdated text version, because a Clear then still records its time in `consents.json`, and in the Clear time file of the history folder when that folder exists. That recorded time stops a later back-fill from bringing earlier transcripts back.
 - `newProjectKey`: `available: false` means starting a new project key would be refused now, with `reason` one of the codes of that refusal, in this order: `history-not-recording` (the usage history is not being recorded: no `give`, or writing is paused), `clear-not-finished`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable` (the time of the last Clear cannot be read; a read that throws is "not known" and gives no refusal). `available: true` is no promise: the write can still be refused (`folder-not-restricted`, `project-key-failed`), or the state can have changed. The route of that action is [`POST /api/v1/usage-history/project-key`](#post-apiv1usage-historyproject-key).
+
+#### GET /api/v1/usage-history/consent
+
+The consent questions, the texts to show and what the own sessions need ([ADR-0021](adr/0021-consent-as-basis-for-retained-usage-data.md)). It takes no parameter and writes nothing. Nulls are written as `null`.
+
+```json
+{
+  "usageHistory": {
+    "state": "not-asked",
+    "asks": true,
+    "version": 1,
+    "revision": 1,
+    "variant": "default-folder",
+    "form": "normal",
+    "text": {
+      "title": "...",
+      "versionLabel": "Version 1",
+      "parts": [ { "label": null, "text": "..." }, { "label": "What it covers", "text": "..." } ],
+      "moreInformation": [ { "heading": "...", "text": "..." } ]
+    }
+  },
+  "agentNames": { "state": "not-asked", "asks": false, "version": 1, "revision": 1, "variant": "default-folder", "form": "normal", "text": { "...": "..." } },
+  "ownSessions": {
+    "flagRaised": false,
+    "confirmable": true,
+    "paused": false,
+    "raised": [],
+    "block": null,
+    "banner": null,
+    "notices": []
+  }
+}
+```
+
+- `usageHistory` and `agentNames` hold one consent kind each. `state` has the values of the consent states above. `version`, `revision`, `variant` and `form` name the text in `text`: the current version and revision, the location variant (`default-folder`, `configured-folder`, `synchronised-folder`, `synchronised-default-folder`, `network-folder`, `network-default-folder`) and the form (`normal`, or `stored-data` while rows of that kind are stored, in every state).
+- `text`: the first layer is `title`, `versionLabel` and `parts`, the second layer ("More information") is `moreInformation`. A screen shows every part, with `label` in front when it is not `null`.
+- `asks` says whether the consent prompt opens for this kind. It is `false` for both kinds while a source folder is raised that cannot be confirmed. For `agentNames` it is `true` only while the usage history is `given` or itself asks. It decides opening only, not whether an open question stays.
+- `ownSessions.flagRaised` and `confirmable` say whether a `give` of the usage history needs a confirmation of the session folders, and whether one can be made. `raised` holds one entry per source (`claude`, `copilot`) and kind (`other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`), with the `reason` as the screen says it; it is empty when the folders could not be read at all.
+- `block` (`heading`, `warning`, `confirmation`, `consequence`, `record`) is the text of the confirmation, given only while the flag is raised and confirmable.
+- `paused` is `true` while the usage history is `given`, a folder is raised and the latest confirmation does not cover it: nothing new is stored. `banner` (`title`, `context`) is given only then.
+- `notices` is a list of `{ "id", "text" }` in the order to show them: `cannot-switch-on`, `cannot-check`, `paused`, `resume`, `not-while-paused` (shown in the place of the new project key action, only while the key is missing) and `stored-without-record` (usage history is stored and no `give` is on record; shown muted beside the delete actions, not as an alert).
+
+The form is read under the store lock. When the lock cannot be taken (after about 10 seconds), or a file cannot be read, the whole request is a generic `500` that names no file: no form is ever guessed.
 
 #### DELETE /api/v1/usage-history
 

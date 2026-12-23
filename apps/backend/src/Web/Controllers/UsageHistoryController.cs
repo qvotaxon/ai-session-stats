@@ -15,6 +15,11 @@ public sealed class UsageHistoryController(IMediator mediator) : ControllerBase
     public async Task<ActionResult<UsageHistoryDto>> Get(CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new GetUsageHistoryQuery(), cancellationToken));
 
+    /// <summary>The consent questions, their texts and what the own sessions need (#555). It writes nothing.</summary>
+    [HttpGet("consent")]
+    public async Task<ActionResult<ConsentViewDto>> GetConsent(CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new GetUsageHistoryConsentQuery(), cancellationToken));
+
     /// <summary>The Clear: no body and no confirmation token, the confirmation is the screen's (#554, D11).</summary>
     [HttpDelete]
     public async Task<ActionResult<ResultDto>> Clear(CancellationToken cancellationToken) =>

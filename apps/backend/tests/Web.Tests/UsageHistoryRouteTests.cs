@@ -26,6 +26,7 @@ public sealed class UsageHistoryRouteTests(UsageHistoryReadHostFactory factory) 
     [
         "DELETE api/v1/usage-history",
         "GET api/v1/usage-history",
+        "GET api/v1/usage-history/consent",
         "GET api/v1/usage-history/export",
         "POST api/v1/usage-history/project-key",
     ];

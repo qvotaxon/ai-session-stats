@@ -30,6 +30,9 @@ public enum ConsentTextVariant
 /// <summary>One section of the second layer of a consent text, shown under "More information".</summary>
 public sealed record ConsentTextSection(string Heading, string Text);
 
+/// <summary>One paragraph of the first layer of a consent text; <see cref="Label"/> is null for a paragraph without one.</summary>
+public sealed record ConsentTextPart(string? Label, string Text);
+
 /// <summary>
 /// One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543), in two layers: the prompt
 /// and the "More information" sections. Both layers belong to the same version, revision, variant and form.
@@ -56,21 +59,22 @@ public sealed record ConsentText(
     /// <summary>The second layer. The app shows it on request, under "More information".</summary>
     public IReadOnlyList<ConsentTextSection> MoreInformation { get; init; } = [];
 
+    /// <summary>The paragraphs of the first layer below the title and the version label, in order. An empty paragraph is left out.</summary>
+    public IReadOnlyList<ConsentTextPart> Parts => new ConsentTextPart[]
+    {
+        new(null, Opening),
+        new("What it covers", Covers),
+        new("Where it is kept", Where),
+        new("How long it is kept", HowLong),
+        new("What it is used for", UsedFor),
+        new("The consequence of granting it", ConsequenceOfGranting),
+        new("The consequence of not granting it", ConsequenceOfNotGranting),
+        new("Switching it off", SwitchOff),
+        new(null, Extra ?? string.Empty),
+    }.Where(part => part.Text.Length > 0).ToList();
+
     /// <summary>The first layer: the text as the prompt shows it. An empty part is left out.</summary>
-    public string Prompt => Join(
-        [
-            Title,
-            VersionLabel,
-            Opening,
-            "What it covers: " + Covers,
-            "Where it is kept: " + Where,
-            HowLong.Length > 0 ? "How long it is kept: " + HowLong : string.Empty,
-            "What it is used for: " + UsedFor,
-            "The consequence of granting it: " + ConsequenceOfGranting,
-            "The consequence of not granting it: " + ConsequenceOfNotGranting,
-            "Switching it off: " + SwitchOff,
-            Extra ?? string.Empty,
-        ]);
+    public string Prompt => Join([Title, VersionLabel, .. Parts.Select(part => part.Label is null ? part.Text : $"{part.Label}: {part.Text}")]);
 
     /// <summary>Both layers as one string: what the text pins hash, so that a change in either layer breaks a pin.</summary>
     public string Full => MoreInformation.Count == 0

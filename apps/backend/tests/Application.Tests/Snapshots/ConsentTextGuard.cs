@@ -32,6 +32,8 @@ internal static class ConsentTextGuard
     public static string RecordHash(ConsentTextEntry entry) =>
         Sha256Hex($"{entry.Class}|{entry.Reason}|{entry.Confirmation ?? string.Empty}|{entry.Released ?? string.Empty}");
 
+    public static string BlockHash(ConsentTextEntry entry) => Sha256Hex(entry.OwnSessions!.Full);
+
     private static readonly Regex ReasonCode = new(@"^(Initial|E[1-6]|M10|M[1-9])(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
     private static readonly Regex ConfirmationFormat = new(@"\A#[0-9]+ [0-9]{4}-[0-9]{2}-[0-9]{2}\z", RegexOptions.CultureInvariant);
     private static readonly Regex ReleasedFormat = new(@"\A[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant);
@@ -39,7 +41,8 @@ internal static class ConsentTextGuard
     public static List<string> Violations(
         IReadOnlyList<ConsentTextEntry> history,
         IReadOnlyDictionary<string, string> textPins,
-        IReadOnlyDictionary<string, string> recordPins)
+        IReadOnlyDictionary<string, string> recordPins,
+        IReadOnlyDictionary<string, string>? blockPins = null)
     {
         var found = new List<string>();
         var textKeys = new HashSet<string>();
@@ -58,7 +61,41 @@ internal static class ConsentTextGuard
         }
 
         CheckOrder(history, found);
+        if (blockPins is not null)
+        {
+            CheckBlocks(history, blockPins, found);
+        }
+
         return found;
+    }
+
+    /// <summary>The own-sessions block of an entry has one pin, under the entry's record key, with the same release rule as a text.</summary>
+    private static void CheckBlocks(IReadOnlyList<ConsentTextEntry> history, IReadOnlyDictionary<string, string> blockPins, List<string> found)
+    {
+        var keys = new HashSet<string>();
+        foreach (var entry in history.Where(entry => entry.OwnSessions is not null))
+        {
+            var key = RecordKey(entry);
+            keys.Add(key);
+            var actual = BlockHash(entry);
+            if (!blockPins.TryGetValue(key, out var pin))
+            {
+                found.Add($"G1: {key} has no block pin. Add the pin {actual}.");
+            }
+            else if (pin != actual && entry.Released is not null)
+            {
+                found.Add($"G2: the released own-sessions block of {key} changed. A released block is never edited: add a revision or a version. Actual hash {actual}.");
+            }
+            else if (pin != actual)
+            {
+                found.Add($"G3: the unreleased own-sessions block of {key} changed and its pin was not updated. If the change is deliberate, set the pin to {actual}.");
+            }
+        }
+
+        foreach (var key in blockPins.Keys.Where(key => !keys.Contains(key)))
+        {
+            found.Add($"G1: the block pin {key} has no block in the history. Remove the pin, or restore the block.");
+        }
     }
 
     private static void CheckPins(

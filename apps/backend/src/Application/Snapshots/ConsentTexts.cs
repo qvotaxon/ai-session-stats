@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SessionInsights.Application.Common;
 
 namespace SessionInsights.Application.Snapshots;
 
@@ -26,7 +27,13 @@ public enum ConsentTextVariant
     NetworkDefaultFolder,
 }
 
-/// <summary>One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543).</summary>
+/// <summary>One section of the second layer of a consent text, shown under "More information".</summary>
+public sealed record ConsentTextSection(string Heading, string Text);
+
+/// <summary>
+/// One consent text, in the parts that every text must have (decision 11 of the ADR-0021 amendment of #543), in two layers: the prompt
+/// and the "More information" sections. Both layers belong to the same version, revision, variant and form.
+/// </summary>
 public sealed record ConsentText(
     string Title,
     string Covers,
@@ -37,41 +44,54 @@ public sealed record ConsentText(
     string SwitchOff,
     string? Extra)
 {
-    /// <summary>The whole text as the prompt shows it.</summary>
-    public string Full => string.Join(
-        "\n\n",
-        new[]
-        {
+    /// <summary>The line that shows the reader which version of the text this is.</summary>
+    public string VersionLabel { get; init; } = string.Empty;
+
+    /// <summary>The first words of the prompt: what is asked, and by whom.</summary>
+    public string Opening { get; init; } = string.Empty;
+
+    /// <summary>How long the data is kept.</summary>
+    public string HowLong { get; init; } = string.Empty;
+
+    /// <summary>The second layer. The app shows it on request, under "More information".</summary>
+    public IReadOnlyList<ConsentTextSection> MoreInformation { get; init; } = [];
+
+    /// <summary>The first layer: the text as the prompt shows it. An empty part is left out.</summary>
+    public string Prompt => Join(
+        [
             Title,
+            VersionLabel,
+            Opening,
             "What it covers: " + Covers,
             "Where it is kept: " + Where,
+            HowLong.Length > 0 ? "How long it is kept: " + HowLong : string.Empty,
             "What it is used for: " + UsedFor,
             "The consequence of granting it: " + ConsequenceOfGranting,
             "The consequence of not granting it: " + ConsequenceOfNotGranting,
             "Switching it off: " + SwitchOff,
             Extra ?? string.Empty,
-        }.Where(part => part.Length > 0));
+        ]);
+
+    /// <summary>Both layers as one string: what the text pins hash, so that a change in either layer breaks a pin.</summary>
+    public string Full => MoreInformation.Count == 0
+        ? Prompt
+        : Join([Prompt, "More information", .. MoreInformation.Select(section => $"{section.Heading}: {section.Text}")]);
+
+    private static string Join(IEnumerable<string> parts) => string.Join("\n\n", parts.Where(part => part.Length > 0));
 }
 
 /// <summary>
-/// The consent texts. Every <c>textVersion</c> of every kind maps to one immutable text (per location variant); a changed wording is a
-/// new version, never an edit. Each claim is true and testable: nothing says the metric files are encrypted, and nothing says the app
-/// never connects (it has an update check).
+/// The consent texts, one per kind, version, revision, location variant and form. A text is immutable from the first non-preview release
+/// in which a screen shows it; until then it may be edited, with its pin updated. After that a material change is a new version and an
+/// editorial change is a new revision (ADR-0021 amendment of #611). Nothing says the metric files are encrypted, and nothing says the
+/// app never connects (it has an update check).
 /// </summary>
 public static class ConsentTexts
 {
-    private const string NotSent = " Your usage history is not sent anywhere and not shared.";
-    private const string DefaultWhere = "on your computer, in your own user folder." + NotSent;
-    private const string ConfiguredWhere = "on your computer, in the folder you configured." + NotSent;
-    private const string SynchronisedTail =
-        " That folder looks synchronised: the sync client you use copies the files in it to its cloud. Session Insights sends none of these files.";
-    private const string SynchronisedWhere = "on your computer, in the folder you configured." + SynchronisedTail;
-    private const string SynchronisedDefaultWhere = "on your computer, in your own user folder." + SynchronisedTail;
-    private const string NetworkTail =
-        " That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else."
-        + " If another program, such as a sync client, copies files from that folder, they also go where that program sends them.";
-    private const string NetworkWhere = "in the folder you configured." + NetworkTail;
-    private const string NetworkDefaultWhere = "in your own user folder." + NetworkTail;
+    private const string OwnChoice = "This is your own choice. For use at work, see \"Using Session Insights at work\" in the user guide.";
+    private const string BeforeYouAgreed =
+        "Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.";
+    private const string RecordIsKeptToo = "A record of your answers is kept too; \"What stays after deleting\" says what it holds.";
 
     /// <summary>The variant for a data root: a network one, else a synchronised-looking one, else a configured one, else the default.</summary>
     public static ConsentTextVariant VariantFor(FolderFlags flags) =>
@@ -80,22 +100,14 @@ public static class ConsentTexts
         : flags.DataRootConfigured ? ConsentTextVariant.ConfiguredFolder
         : ConsentTextVariant.DefaultFolder;
 
-    private static string NotGranted(string text, ConsentTextVariant variant, bool storedDataExists)
-    {
-        if (!storedDataExists)
-        {
-            return text;
-        }
-
-        var place = variant is ConsentTextVariant.NetworkFolder or ConsentTextVariant.NetworkDefaultFolder ? "in that folder" : "on your computer";
-        return $"{text} What is already stored stays {place} until you clear it or switch it off.";
-    }
-
     /// <summary>Every text of every consent kind, oldest first. A kind has its own versions; a revision is an editorial wording of a version.</summary>
     public static IReadOnlyList<ConsentTextEntry> History { get; } =
     [
         new(ConsentKinds.UsageHistory, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
-            (variant, form) => BuildV1(ConsentKinds.UsageHistory, variant, form == ConsentTextForm.StoredData)),
+            (variant, form) => BuildV1(ConsentKinds.UsageHistory, variant, form == ConsentTextForm.StoredData))
+        {
+            OwnSessions = OwnSessionsV1(),
+        },
         new(ConsentKinds.AgentNames, 1, 1, ConsentTextClass.Initial, "Initial text", null, null,
             (variant, form) => BuildV1(ConsentKinds.AgentNames, variant, form == ConsentTextForm.StoredData)),
     ];
@@ -110,41 +122,187 @@ public static class ConsentTexts
         History.Where(entry => entry.Kind == consentKind && entry.Version == textVersion).MaxBy(entry => entry.Revision)
             ?.Text(variant, storedDataExists ? ConsentTextForm.StoredData : ConsentTextForm.Normal);
 
-    private static ConsentText BuildV1(string consentKind, ConsentTextVariant variant, bool storedDataExists)
-    {
-        var where = variant switch
-        {
-            ConsentTextVariant.ConfiguredFolder => ConfiguredWhere,
-            ConsentTextVariant.SynchronisedFolder => SynchronisedWhere,
-            ConsentTextVariant.SynchronisedDefaultFolder => SynchronisedDefaultWhere,
-            ConsentTextVariant.NetworkFolder => NetworkWhere,
-            ConsentTextVariant.NetworkDefaultFolder => NetworkDefaultWhere,
-            _ => DefaultWhere,
-        };
+    private static OwnSessionsText OwnSessionsV1() => new(
+        "Are these your own sessions?",
+        "Session Insights cannot tell that every session folder it reads is yours.",
+        [
+            new(OwnFolderResult.OtherOwner, "The folder, or the nearest folder above it that exists, belongs to another user or group."),
+            new(OwnFolderResult.OwnerUnknown, "The owner of the folder, or of the nearest folder above it that exists, could not be read."),
+            new(OwnFolderResult.NotLocal, "The folder is not on a built-in (fixed) drive, or Session Insights could not open or check it."),
+            new(OwnFolderResult.NotFullyQualified, "Session Insights cannot use the path of the folder, because it is not a full path on a drive."),
+        ],
+        "The session folders Session Insights reads hold only my own sessions.",
+        "Without this confirmation, Session Insights stores no new usage history. If a session folder changes later and Session Insights cannot tell that it is yours, storing pauses until it can tell or you confirm again. The pause deletes nothing.",
+        "If you confirm, Session Insights adds to the record of your answers which CLI each folder it asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. That record and the key that makes the codes stay after you switch usage history off, until you uninstall Session Insights.");
 
-        return consentKind switch
+    private static bool IsNetwork(ConsentTextVariant variant) =>
+        variant is ConsentTextVariant.NetworkFolder or ConsentTextVariant.NetworkDefaultFolder;
+
+    private static bool IsSynchronised(ConsentTextVariant variant) =>
+        variant is ConsentTextVariant.SynchronisedFolder or ConsentTextVariant.SynchronisedDefaultFolder;
+
+    private static bool IsDefault(ConsentTextVariant variant) => variant is ConsentTextVariant.DefaultFolder
+        or ConsentTextVariant.SynchronisedDefaultFolder or ConsentTextVariant.NetworkDefaultFolder;
+
+    /// <summary>Where the stored data is, as a sentence says it. A network folder is not "on your computer".</summary>
+    private static string Place(ConsentTextVariant variant) => IsNetwork(variant) ? "in that folder" : "on your computer";
+
+    private static ConsentText BuildV1(string consentKind, ConsentTextVariant variant, bool storedDataExists) => consentKind switch
+    {
+        ConsentKinds.UsageHistory => UsageHistoryV1(variant, storedDataExists),
+        ConsentKinds.AgentNames => AgentNamesV1(variant, storedDataExists),
+        _ => throw new ArgumentOutOfRangeException(nameof(consentKind)),
+    };
+
+    private static ConsentText UsageHistoryV1(ConsentTextVariant variant, bool storedDataExists)
+    {
+        var nothingNew = storedDataExists
+            ? "No new usage history is stored; only your answer is recorded."
+            : "No usage history is stored; only your answer is recorded.";
+
+        return new ConsentText(
+            "Keep your usage history",
+            "Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, costs as Copilot CLI reports them, turns, tool calls and failures, hook runs and failures, permission denials, how often skills and subagents ran, whether a harness plugin was in use on that day for that model and its version, and the version of the CLI. "
+                + "For Copilot CLI it also holds totals for each session. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. "
+                + BeforeYouAgreed,
+            "To show how your own usage changes over time on the Trends page. That page does not show every figure that is kept; More information says which. Session Insights does not use it to score or evaluate you.",
+            Where(variant, "It is kept", "Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it."),
+            "The Trends page shows your figures per week. They stay there when Claude Code or Copilot CLI removes old transcripts.",
+            NotGranted("The rest of the app works fully, and the Trends page shows no history. " + nothingNew, variant, storedDataExists),
+            SwitchOff(variant, "history"),
+            "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.")
         {
-            ConsentKinds.UsageHistory => new ConsentText(
-                "Keep your usage history",
-                "Numbers for each session, transcript file, day and model from your own Claude Code and Copilot CLI transcripts: tokens, costs, turns, tool calls and failures, hooks, permission denials, how often skills and subagents ran, whether a harness plugin was in use on that day for that model and its version, and the version of the CLI. "
-                    + "A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths.",
-                "To show how your own usage changes over time on the trend pages.",
-                "It is kept " + where,
-                "The trend pages show figures about your own sessions that go back further than the transcripts that still exist.",
-                NotGranted("The app works fully, and the trend pages show no history. Nothing new is stored.", variant, storedDataExists),
-                "You can switch it off and delete everything it stored in one action.",
-                "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names."),
-            ConsentKinds.AgentNames => new ConsentText(
-                "Keep the names of agents, skills and plugins",
-                "The names of the agents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model, and exactly as written, "
-                    + "including the names of your own custom agents and skills.",
-                "To show which agents, skills and plugins you use, instead of only how many.",
-                "It is kept " + where,
-                "The trend pages can name the agents, skills and plugins. A name you chose yourself is stored as written, so a name that holds a personal or customer name is stored too.",
-                NotGranted("Only counts are stored, without names. No new names are stored.", variant, storedDataExists),
-                "You can switch it off and delete the names in one action.",
-                "Do not use personal names, customer names or health, religious or similar terms in the names of your own agents and skills."),
-            _ => throw new ArgumentOutOfRangeException(nameof(consentKind)),
+            VersionLabel = "Version 1",
+            Opening = "Session Insights asks for your permission to keep figures about your own usage. " + OwnChoice,
+            HowLong = "There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.",
+            MoreInformation =
+            [
+                new("Everything that is kept",
+                    "For each session, transcript file, day and model: the CLI, the session id, the project as a code, the day, the model name, the tokens (input, output, cache read, cache write and reasoning), turns (yours, the assistant's and those of subagents), tool calls and failures, skill and subagent runs, hook runs and failures, permission denials, premium requests, whether the harness plugin was in use and its version, and the version of the CLI. "
+                        + "For each Copilot CLI session: the totals of tokens and requests for each model, and of premium requests and usage units, that Copilot CLI reports. Technical fields keep a row from being counted twice, and say which format a row has, whether the transcript was read completely, whether a cost was reported, and which key made the project's code. For Claude Code, no costs are kept. If you use Clear, the time of that Clear is kept. " + RecordIsKeptToo),
+                new("What the Trends page shows",
+                    "Tokens by type, models, sessions, tool calls and failures, skills and subagents, and harness use. The other figures are kept too. No page shows their stored history in this version; they are in the copy you can save."),
+                new("The harness plugin",
+                    "A plugin that adds instructions and checks to Claude Code or Copilot CLI. Session Insights looks for the plugin named in its configuration, which is msdc-harness by default."),
+                .. CommonSections(
+                    variant,
+                    "figures",
+                    "If you confirmed that session folders hold only your own sessions, it also says which CLI each folder that Session Insights asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. The key that makes those codes stays too. The record and that key are deleted when you uninstall Session Insights."),
+            ],
         };
+    }
+
+    private static ConsentText AgentNamesV1(ConsentTextVariant variant, bool storedDataExists)
+    {
+        return new ConsentText(
+            "Keep the names of agents, skills and plugins",
+            "The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. "
+                + "The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. "
+                + "Besides the names, no prompts, answers, file contents or paths are kept. "
+                + BeforeYouAgreed,
+            "To show on the Trends page which skills, subagents and plugins you use. Session Insights does not use the names to score or evaluate you.",
+            Where(variant, "They are kept", "Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them."),
+            "The Trends page can name the skills, subagents and plugins in your sessions.",
+            NotGranted("Only counts are stored, without names. No new names are stored.", variant, storedDataExists),
+            SwitchOff(variant, "names"),
+            "This works only while usage history is on. Switching usage history off also switches this off and deletes the names.")
+        {
+            VersionLabel = "Version 1",
+            Opening = "Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. " + OwnChoice,
+            HowLong = "There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.",
+            MoreInformation =
+            [
+                new("Everything that is kept",
+                    "The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. "
+                        + "The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, \"unknown\" is stored. " + RecordIsKeptToo),
+                .. CommonSections(variant, "names", "It is deleted when you uninstall Session Insights."),
+            ],
+        };
+    }
+
+    /// <summary>
+    /// The "Where it is kept" sentences. The network and synchronised ones speak of the files, so they are the same for both kinds apart
+    /// from the subject; <paramref name="stays"/> is what a folder on this computer says about sending.
+    /// </summary>
+    private static string Where(ConsentTextVariant variant, string subject, string stays)
+    {
+        var folder = IsDefault(variant) ? "in your own user folder." : "in the folder you configured.";
+
+        if (IsNetwork(variant))
+        {
+            return $"{subject} {folder} That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else."
+                + " If another program, such as a sync client, copies files from that folder, they also go where that program sends them."
+                + " The makers of Session Insights do not receive them and have no online storage for them.";
+        }
+
+        var local = $"{subject} on your computer, {folder} ";
+        if (IsSynchronised(variant))
+        {
+            return local + "That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud."
+                + " Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.";
+        }
+
+        return variant == ConsentTextVariant.ConfiguredFolder
+            ? local + stays + " If another program copies or shares that folder, the files also go where that program sends them."
+            : local + stays;
+    }
+
+    private static string NotGranted(string text, ConsentTextVariant variant, bool storedDataExists) => storedDataExists
+        ? $"{text} What is already stored stays {Place(variant)} until you delete it in Settings."
+        : text;
+
+    private static string SwitchOff(ConsentTextVariant variant, string deleted) =>
+        $"You can take back this permission at any time by switching it off in Settings. That deletes the stored {deleted} {Place(variant)} in one action."
+        + " Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.";
+
+    /// <summary>
+    /// The sections of the second layer that both kinds have. <paramref name="kept"/> names what is stored;
+    /// <paramref name="recordStays"/> is what this kind says about the record of answers and how long it stays.
+    /// </summary>
+    private static IEnumerable<ConsentTextSection> CommonSections(ConsentTextVariant variant, string kept, string recordStays)
+    {
+        var isDefault = IsDefault(variant);
+
+        yield return new(
+            "Which sessions are included",
+            "If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again."
+                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, it is removed the next time Session Insights stores usage history; while storing is paused, it stays.");
+
+        var where = isDefault
+            ? "The user folder is that of the Windows account that runs Session Insights."
+            : "Session Insights uses the folder in its configuration.";
+        if (variant == ConsentTextVariant.DefaultFolder)
+        {
+            where += " If another program copies files from that folder, they also go where that program sends them.";
+        }
+
+        yield return new("Where it is kept", where);
+
+        var howLong = "Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.";
+        if (!isDefault)
+        {
+            howLong += " Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.";
+        }
+
+        yield return new("How long it is kept", howLong);
+        yield return new("Save a copy", $"You can save a copy of the stored {kept} and your answers in Settings. Session Insights does not delete that copy.");
+
+        var readers = IsNetwork(variant)
+            ? "The people who manage the computer or device that holds that folder, and its backup tools, can usually read them."
+            : "On a computer that your employer or someone else manages, administrators and backup tools can usually read them.";
+        if (IsSynchronised(variant))
+        {
+            readers += " Whoever can open or manage the sync account can usually read the copies there.";
+        }
+
+        yield return new("Who can read the files", "The files are plain readable text. " + readers);
+
+        var stays = "Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. "
+            + recordStays;
+
+        yield return new("What stays after deleting", stays + " After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.");
+        yield return new(
+            "Why Session Insights asks",
+            $"Session Insights keeps these {kept} only after you give your permission. That permission is meant as consent under Article 6(1)(a) of the GDPR. This text does not say whether consent is enough.");
     }
 }

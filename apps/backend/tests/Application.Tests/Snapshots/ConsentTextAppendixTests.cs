@@ -1,0 +1,114 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using SessionInsights.Application.Snapshots;
+using Shouldly;
+using Xunit;
+
+namespace SessionInsights.Application.Tests.Snapshots;
+
+/// <summary>
+/// The appendix <c>docs/privacy/consent-texts-v1.md</c> is rendered from the code (#634). When a text changes, this test writes the new
+/// rendering to the test output folder: copy that file over the document, never retype it.
+/// </summary>
+public sealed class ConsentTextAppendixTests
+{
+    private const string Document = "consent-texts-v1.md";
+    private const string Rendered = "consent-texts-v1.rendered.md";
+
+    [Fact]
+    public void ConsentTextAppendix_EqualsTheCode()
+    {
+        var rendered = Render();
+        var document = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, Document)).ReplaceLineEndings("\n");
+
+        if (document != rendered)
+        {
+            var target = Path.Combine(AppContext.BaseDirectory, Rendered);
+            File.WriteAllText(target, rendered);
+            Assert.Fail($"docs/privacy/{Document} differs from the code. Copy {target} over it.");
+        }
+
+        document.ShouldBe(rendered);
+    }
+
+    private static string Render()
+    {
+        var page = new StringBuilder();
+        void Add(string block) => page.Append(block).Append("\n\n");
+
+        Add("# Consent texts `usage-history` v1 and `agent-names` v1");
+        Add("> **AI-assisted wording, not legal advice.** An AI agent wrote these texts (#634). This page is not the review of #653 (F1), "
+            + "and it makes no statement that consent is enough or that the app meets any law.");
+        Add("This page is rendered from the code, and shows the code of the same commit as this file: the test "
+            + "`ConsentTextAppendix_EqualsTheCode` fails when the two differ. No screen shows these texts yet (#555).");
+        Add("Contents: the 24 consent texts (2 kinds, 6 variants, 2 forms), each with the prompt and the \"More information\" layer; "
+            + "the own-sessions block; and six status messages.");
+
+        foreach (var entry in ConsentTexts.History)
+        {
+            Add($"## `{entry.Kind}`, version {entry.Version}, revision {entry.Revision}");
+            foreach (var variant in Enum.GetValues<ConsentTextVariant>())
+            {
+                foreach (var form in Enum.GetValues<ConsentTextForm>())
+                {
+                    Add($"### `{entry.Kind}`: {variant}, {form}");
+                    Add($"Shown when {Condition(variant)}, and {Condition(form)}.");
+                    Add("---");
+                    Add(entry.Text(variant, form).Full);
+                    Add("---");
+                }
+            }
+        }
+
+        foreach (var entry in ConsentTexts.History.Where(entry => entry.OwnSessions is not null))
+        {
+            Add($"## Own-sessions block of `{entry.Kind}`, version {entry.Version}, revision {entry.Revision}");
+            Add("Shown with that text, apart from \"Keep\", only while a session folder raises a flag. It is not part of the texts above. "
+                + "The confirmation is unticked. A reason is shown only for a folder it applies to; the word before its colon is the "
+                + "name of the case in the code and is not shown.");
+            Add("---");
+            Add(entry.OwnSessions!.Full);
+            Add("---");
+        }
+
+        Add("## Status messages");
+        Add("They are not consent texts: no answer is recorded for them and they have no version.");
+        Message("CannotSwitchOn", "when a flag is raised, a folder cannot be confirmed and the state is not given", UsageHistoryMessages.CannotSwitchOn);
+        Message("CannotCheck", "when a flag is raised and a folder cannot be confirmed, in any state; no confirmation box is shown", UsageHistoryMessages.CannotCheck);
+        Message("Paused", "when the state is given, a flag is raised and the latest confirmation does not cover it", UsageHistoryMessages.Paused);
+        Message("Resume", "with `Paused`, when the raised folders can be confirmed", UsageHistoryMessages.Resume);
+        Message("NotWhilePaused", "beside \"Start a new project key\", while paused", UsageHistoryMessages.NotWhilePaused);
+        Message("StoredWithoutRecord", "when usage history is stored and there is no consent record", UsageHistoryMessages.StoredWithoutRecord);
+
+        return page.ToString().TrimEnd('\n') + "\n";
+
+        void Message(string name, string shownWhen, string text)
+        {
+            Add($"### `{name}`");
+            Add($"Shown {shownWhen}.");
+            Add("---");
+            Add(text);
+            Add("---");
+        }
+    }
+
+    private static string Condition(ConsentTextVariant variant) => variant switch
+    {
+        ConsentTextVariant.DefaultFolder => "the data is in the default folder",
+        ConsentTextVariant.ConfiguredFolder => "the data is in a configured folder",
+        ConsentTextVariant.SynchronisedFolder => "the data is in a configured folder that looks synchronised",
+        ConsentTextVariant.SynchronisedDefaultFolder => "the data is in the default folder and that folder looks synchronised",
+        ConsentTextVariant.NetworkFolder => "the data is in a configured folder on a network location",
+        ConsentTextVariant.NetworkDefaultFolder => "the data is in the default folder and that folder is on a network location",
+        _ => throw new ArgumentOutOfRangeException(nameof(variant)),
+    };
+
+    private static string Condition(ConsentTextForm form) => form switch
+    {
+        ConsentTextForm.Normal => "no data of this kind is stored yet",
+        ConsentTextForm.StoredData => "data of this kind is already stored",
+        _ => throw new ArgumentOutOfRangeException(nameof(form)),
+    };
+}

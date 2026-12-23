@@ -30,4 +30,8 @@ public sealed record ConsentTextEntry(
     string Reason,
     string? Confirmation,
     string? Released,
-    Func<ConsentTextVariant, ConsentTextForm, ConsentText> Text);
+    Func<ConsentTextVariant, ConsentTextForm, ConsentText> Text)
+{
+    /// <summary>The own-sessions block that belongs to this version and revision, or null for a kind that has none.</summary>
+    public OwnSessionsText? OwnSessions { get; init; }
+}

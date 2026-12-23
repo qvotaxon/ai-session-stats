@@ -110,7 +110,7 @@ public sealed class OwnSourceFoldersTests
     {
         var seen = new List<string>();
         var before = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-        // Nothing is configured, so no probe call happens whatever the inherited variable is; reading it is the flag's job (step 5).
+        // This overload takes no environment, so nothing is configured and no inherited variable is read: no probe call happens. The start check of inherited variables (issue #658) is tested in OwnSourceFoldersInheritedTests.
         Validate(new SessionInsightsOptions(), OwnFolderResult.OutsideProfile, seen).ShouldBeEmpty();
 
         seen.ShouldBeEmpty();

@@ -20,6 +20,14 @@ public sealed class UsageHistoryController(IMediator mediator) : ControllerBase
     public async Task<ActionResult<ConsentViewDto>> GetConsent(CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new GetUsageHistoryConsentQuery(), cancellationToken));
 
+    /// <summary>
+    /// The answer to a consent question (#555), the one route here with a body: it names the question and the text the screen showed.
+    /// Only a withdrawal deletes, and it answers with the counts.
+    /// </summary>
+    [HttpPut("consent")]
+    public async Task<ActionResult<ConsentAnswerDto>> AnswerConsent([FromBody] AnswerConsentCommand command, CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(command, cancellationToken));
+
     /// <summary>The Clear: no body and no confirmation token, the confirmation is the screen's (#554, D11).</summary>
     [HttpDelete]
     public async Task<ActionResult<ResultDto>> Clear(CancellationToken cancellationToken) =>

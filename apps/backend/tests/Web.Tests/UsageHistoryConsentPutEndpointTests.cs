@@ -120,14 +120,6 @@ public sealed class UsageHistoryConsentPutRefusedTests(UsageHistoryConsentPutRef
     [InlineData(Give + ",\"ownSessions\":[{\"source\":\"claude\",\"kind\":\"own\"}]}")]
     [InlineData(Give + ",\"ownSessions\":[null]}")]
     [InlineData("{}")]
-    // The next rows are refused by the framework before the handler runs: nothing, the literal null, broken JSON and wrong JSON types.
-    [InlineData("")]
-    [InlineData("null")]
-    [InlineData("{\"kind\":")]
-    [InlineData("{\"kind\":1,\"action\":\"withdraw\",\"surface\":\"settings\"}")]
-    [InlineData("{\"kind\":\"usage-history\",\"action\":\"give\",\"surface\":\"prompt\",\"textVersion\":\"one\"}")]
-    [InlineData("{\"kind\":\"usage-history\",\"action\":\"withdraw\",\"surface\":\"settings\",\"ownSessions\":{}}")]
-    [InlineData("[]")]
     public async Task ConsentPut_BadRequest_Returns400AndWritesNothing(string body)
     {
         using var client = await UsageHistoryWeb.ClientAsync(factory, Ct);
@@ -138,6 +130,33 @@ public sealed class UsageHistoryConsentPutRefusedTests(UsageHistoryConsentPutRef
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, text);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
         UsageHistoryWeb.ShouldNotBeStored(response);
+        File.Exists(ConsentPutWeb.Record(factory)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A body the framework cannot bind never reaches the handler. Its answer is the framework's validation problem, with an
+    /// <c>errors</c> member and no <c>code</c>, sent as <c>application/json</c> because the controller says so.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{\"kind\":")]
+    [InlineData("{\"kind\":1,\"action\":\"withdraw\",\"surface\":\"settings\"}")]
+    [InlineData("{\"kind\":\"usage-history\",\"action\":\"give\",\"surface\":\"prompt\",\"textVersion\":\"one\"}")]
+    [InlineData("{\"kind\":\"usage-history\",\"action\":\"withdraw\",\"surface\":\"settings\",\"ownSessions\":{}}")]
+    public async Task ConsentPut_UnreadableBody_Returns400ValidationProblemAndWritesNothing(string body)
+    {
+        using var client = await UsageHistoryWeb.ClientAsync(factory, Ct);
+
+        var response = await client.PutAsync(ConsentPutWeb.Path, new StringContent(body, Encoding.UTF8, "application/json"), Ct);
+
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, text);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/json");
+        UsageHistoryWeb.ShouldNotBeStored(response);
+        using var problem = JsonDocument.Parse(text);
+        problem.RootElement.GetProperty("errors").ValueKind.ShouldBe(JsonValueKind.Object);
         text.ShouldNotContain(System.IO.Path.GetFileName(factory.Root));
         File.Exists(ConsentPutWeb.Record(factory)).ShouldBeFalse();
     }

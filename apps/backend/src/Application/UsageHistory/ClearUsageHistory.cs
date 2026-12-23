@@ -29,9 +29,12 @@ public sealed class ClearUsageHistoryCommandHandler(
         var withdrawalRecorded = result == ClearResult.Failed && ClearAnswer.WithdrawalRecorded(files.Read().UsageHistoryAnswers);
 
         var answer = ClearAnswer.From(result, markerAfter, withdrawalRecorded);
-        return answer.Code is null
-            ? new ResultDto(answer.Result!)
-            : throw new ConflictException(answer.Detail!, answer.Code);
+        return answer switch
+        {
+            { Code: { } code, Detail: { } detail } => throw new ConflictException(detail, code),
+            { Result: { } done } => new ResultDto(done),
+            _ => throw new InvalidOperationException("A Clear answer holds a result or a refusal."),
+        };
     }
 
     private async Task<ClearMarkerRead> ReadMarkerAsync(CancellationToken cancellationToken)

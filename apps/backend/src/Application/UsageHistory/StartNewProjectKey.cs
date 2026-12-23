@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
@@ -14,8 +15,11 @@ public sealed class StartNewProjectKeyCommandHandler(IUsageHistoryProjectKey pro
     public async ValueTask<ResultDto> Handle(StartNewProjectKeyCommand command, CancellationToken cancellationToken)
     {
         var answer = ProjectKeyAnswer.From(await projectKey.StartNewProjectKeyAsync(cancellationToken));
-        return answer.Code is null
-            ? new ResultDto(answer.Result!)
-            : throw new ConflictException(answer.Detail!, answer.Code);
+        return answer switch
+        {
+            { Code: { } code, Detail: { } detail } => throw new ConflictException(detail, code),
+            { Result: { } created } => new ResultDto(created),
+            _ => throw new InvalidOperationException("A project key answer holds a result or a refusal."),
+        };
     }
 }

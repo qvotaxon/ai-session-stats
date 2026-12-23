@@ -24,13 +24,25 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
         return new UsageHistoryFileFacts(
             AnswersOf(record, ConsentKinds.UsageHistory),
             AnswersOf(record, ConsentKinds.AgentNames),
-            [.. consents.AsideFiles().Select(path => (Name: fs.Path.GetFileName(path), Bytes: SizeOf(path))).Where(file => file.Bytes is not null).Select(file => new AsideFileFact(file.Name, file.Bytes!.Value))],
+            [.. AsideFileFacts()],
             folderExists ? fs.Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Sum(path => SizeOf(path) ?? 0) : 0,
             NamesHeld(folder),
             fs.File.Exists(fs.Path.Combine(folder, SnapshotFiles.SaltFileName)),
             folderExists,
             consents.Root,
             flags.Read());
+    }
+
+    /// <summary>The set-aside consent files with their size; a file that vanished between the listing and now is left out.</summary>
+    private IEnumerable<AsideFileFact> AsideFileFacts()
+    {
+        foreach (var path in consents.AsideFiles())
+        {
+            if (SizeOf(path) is { } bytes)
+            {
+                yield return new AsideFileFact(fs.Path.GetFileName(path), bytes);
+            }
+        }
     }
 
     /// <summary>The size of a file; null when it vanished between the listing and now (another program removed it), which is not a failure.</summary>

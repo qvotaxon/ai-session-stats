@@ -526,3 +526,131 @@ describe("UsageHistoryCard, held names", () => {
     expect(screen.queryByRole("button", { name: "Delete names" })).not.toBeInTheDocument();
   });
 });
+
+const PAUSED = "A made-up paused notice.";
+const RESUME = "A made-up resume notice.";
+const NOT_WHILE_PAUSED = "A made-up not-while-paused notice.";
+const WITHOUT_RECORD = "A made-up stored-without-record notice.";
+
+const paused = (confirmable = true): Partial<UsageHistoryConsent["ownSessions"]> => ({
+  ...raisedFolder,
+  confirmable,
+  block: confirmable ? raisedFolder.block : null,
+  paused: true,
+  raised: [
+    { source: "claude", kind: "other-owner", reason: "Another owner." },
+    { source: "copilot", kind: "owner-unknown", reason: "Unknown owner." },
+  ],
+  notices: [
+    { id: "paused", text: PAUSED },
+    ...(confirmable ? [{ id: "resume", text: RESUME }] : []),
+    { id: "not-while-paused", text: NOT_WHILE_PAUSED },
+    { id: "stored-without-record", text: WITHOUT_RECORD },
+  ],
+});
+
+const timesShown = async (text: string) =>
+  (await screen.findByRole("region", { name: "Usage history" })).textContent.split(text).length - 1;
+
+describe("UsageHistoryCard, notices", () => {
+  it("Notices_Paused_SaysSoAndHowToResume", async () => {
+    serve(view({ state: "given" }, {}, paused()));
+    renderWithQuery(<UsageHistoryCard />);
+
+    const note = await (await card()).findByRole("note");
+
+    expect(note).toHaveTextContent(PAUSED);
+    expect(note).toHaveTextContent(RESUME);
+    expect(within(note).getByRole("button", { name: "Resume" })).toBeEnabled();
+  });
+
+  it("Notices_PausedWithAFolderThatCannotBeChecked_HaveNoResumeButton", async () => {
+    serve(view({ state: "given" }, {}, paused(false)));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await (await card()).findByRole("note")).toHaveTextContent(PAUSED);
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
+
+  it("Notices_ShownElsewhereOnTheCard_AreLeftOut", async () => {
+    serve(view({ state: "given" }, {}, paused()));
+    renderWithQuery(<UsageHistoryCard />);
+    await (await card()).findByRole("note");
+
+    expect(await timesShown(NOT_WHILE_PAUSED)).toBe(0);
+    expect(await timesShown(WITHOUT_RECORD)).toBe(0);
+  });
+
+  it("Resume_OpensTheWholeTextAndSendsANewGiveWithEveryRaisedKind", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }, {}, paused()));
+    const put = answered();
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await (await card()).findByRole("button", { name: "Resume" }));
+    const dialog = within(await screen.findByRole("dialog", { name: TEXT_TITLE }));
+    expect(dialog.getByText("An example paragraph.")).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("checkbox"));
+    await user.click(button("Keep"));
+
+    await gone();
+    expect(put).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        kind: "usage-history",
+        action: "give",
+        surface: "settings",
+        ownSessions: [
+          { source: "claude", kind: "other-owner" },
+          { source: "copilot", kind: "owner-unknown" },
+        ],
+      }),
+    );
+    expect(showToast).toHaveBeenCalledWith("success", "Usage history is on.");
+  });
+
+  it.each([
+    ["history not given", view({ state: "declined" }, {}, cannotCheck("declined"))],
+    ["history given, names off", view({ state: "given" }, {}, cannotCheck("given"))],
+    ["history and names given", view({ state: "given" }, { state: "given" }, cannotCheck("given"))],
+  ])("Notices_CannotCheck_With_%s_IsSaidOnce", async (_name, consent) => {
+    serve(consent, nothingHeld);
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    expect(await timesShown(CANNOT_CHECK)).toBe(1);
+  });
+
+  it.each([
+    ["dataRootConfigured", "The data folder is a folder you configured, not the default one."],
+    [
+      "dataRootSynchronised",
+      "The data folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud.",
+    ],
+    [
+      "dataRootNetwork",
+      "The data folder is a network location, so its files are written to the computer or device that holds it.",
+    ],
+    [
+      "sourceOrConfigFolderConfigured",
+      "A session or configuration folder that Session Insights reads is set to another place than the default one.",
+    ],
+    [
+      "processUserDiffersFromSourceOwner",
+      "Session Insights runs under another Windows account than the one that owns a session folder it reads.",
+    ],
+  ] as const)("Folder_%s_IsSaidOnTheCard", async (flag, words) => {
+    serve(view(), { folderFlags: { ...makeUsageHistory().folderFlags, [flag]: true } });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await (await card()).findByRole("note")).toHaveTextContent(words);
+  });
+
+  it("Notices_NothingRaised_ShowsNone", async () => {
+    serve(view({ state: "given" }));
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});

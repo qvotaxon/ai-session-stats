@@ -140,6 +140,7 @@ A question for permission that the app asks by itself: usage history, and after 
 - **Closing declines.** **Close** and Esc send one decline; a click beside the dialog does nothing (see Dialog in [components.md](components.md#dialog--alert-dialogtsx-and-radix-dialog)). After a failed save they send nothing, and the question returns at the next load.
 - **No nagging.** A closed question does not return in the same load, and nothing in the app is closed to a user who did not agree. After an answer in Settings the prompt asks nothing more in that load.
 - **From Settings.** A text opened from the usage history card is the same view with **Keep** and **Cancel**, both `outline` and the same size. Cancel, **Close**, Esc and a click beside it send nothing, because the user already has an answer.
+- **Notices on the usage history card.** At the top of the card, above the switches, a `warning` Alert with `role="note"` and a `TriangleAlert` holds the notices of the server, unchanged: one `Alert` for the state (paused, a folder that cannot be checked) and one for where the data and the session folders are (a configured, synchronised or network data folder, a configured session or configuration folder, another Windows account). The second one's words are the app's and describe the setup, never the person. While a pause can be ended, the first one carries the action **Resume**, which opens the whole text as under "From Settings". A reason that a disabled switch already gives is not repeated in a notice.
 
 ## Gated features
 

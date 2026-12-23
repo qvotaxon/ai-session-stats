@@ -39,6 +39,26 @@ export const offersWithdraw = (state: State, usage: UsageHistory | undefined): b
   return state === "new-text-pending" || state === "new-text-declined" || holdsSomething(usage);
 };
 
+type FolderFlag = Exclude<keyof UsageHistory["folderFlags"], "needsOwnSessionsConfirmation">;
+
+/** What the card says about where the data and the session folders are (ADR-0021, decision 9 and finding F3). */
+const FOLDER_NOTICES: Record<FolderFlag, string> = {
+  dataRootConfigured: "The data folder is a folder you configured, not the default one.",
+  dataRootSynchronised:
+    "The data folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud.",
+  dataRootNetwork:
+    "The data folder is a network location, so its files are written to the computer or device that holds it.",
+  sourceOrConfigFolderConfigured:
+    "A session or configuration folder that Session Insights reads is set to another place than the default one.",
+  processUserDiffersFromSourceOwner:
+    "Session Insights runs under another Windows account than the one that owns a session folder it reads.",
+};
+
+export const folderNotices = (usage: UsageHistory | undefined): string[] =>
+  Object.entries(FOLDER_NOTICES)
+    .filter(([flag]) => usage?.folderFlags[flag as FolderFlag])
+    .map(([, text]) => text);
+
 export const historyConfirmation = (usage: UsageHistory | undefined): string => {
   const summary = usage?.summary;
   const figures =

@@ -1,13 +1,22 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { showToast } from "@/common/toast";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
 import { toApiError } from "@/infrastructure/api";
 import { useUsageHistory, useUsageHistoryConsent, type ConsentAnswer, type UsageHistoryConsent } from "../api";
-import { heldNamesText, historyConfirmation, namesConfirmation, offersWithdraw, STATE_WORDS } from "../cardRules";
+import {
+  folderNotices,
+  heldNamesText,
+  historyConfirmation,
+  namesConfirmation,
+  offersWithdraw,
+  STATE_WORDS,
+} from "../cardRules";
 import { usageHistoryErrorText } from "../codeTexts";
 import { cannotCheckReasons, type ConsentProblem } from "../consentProblem";
 import { useAnswerConsent } from "../useUsageHistoryActions";
@@ -52,6 +61,26 @@ const Confirm = ({ question, onYes, onNo }: { question: string; onYes: () => voi
     </div>
   );
 };
+
+/** The notices of the server that this card shows elsewhere: beside the delete actions and the project key. */
+const SHOWN_ELSEWHERE = new Set(["stored-without-record", "not-while-paused"]);
+/** The notices that are the reason of a disabled switch. */
+const CANNOT_CHECK_IDS = new Set(["cannot-switch-on", "cannot-check"]);
+
+/** One warning on the card, with at most one action. It is part of the page, so it is a note and not announced. */
+const Notice = ({ lines, action }: { lines: string[]; action?: ReactNode }) => (
+  <div className="px-3 py-2.5">
+    <Alert variant="warning" role="note" className={action ? "flex items-center gap-3" : undefined}>
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription className="flex-1">
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </AlertDescription>
+      {action}
+    </Alert>
+  </div>
+);
 
 interface KindRowProps {
   id: string;
@@ -101,6 +130,13 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
   const historyReason = historyOn ? "" : blockedReason;
   const namesReason = namesOn ? "" : historyOn ? blockedReason : "Switch usage history on first.";
   const namesHeld = !namesOn && usage.data?.summary?.namesHeld === true;
+  // Said once: where a disabled switch already gives the reason, it is not repeated as a notice.
+  const reasonInRow = blocked && (historyReason !== "" || namesReason === blockedReason);
+  const notices = ownSessions.notices.filter(
+    (notice) => !SHOWN_ELSEWHERE.has(notice.id) && !(reasonInRow && CANNOT_CHECK_IDS.has(notice.id)),
+  );
+  const canResume = notices.some((notice) => notice.id === "resume");
+  const folders = folderNotices(usage.data);
 
   const withdraw = (kind: Kind) => {
     setFailure(null);
@@ -128,14 +164,15 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
     setConfirming(of);
   };
 
+  const openText = (kind: Kind, control: HTMLElement) => {
+    setFailure(null);
+    setConfirming(null);
+    setOpened({ kind, opener: control });
+  };
+
   const toggle = (kind: Kind, isOn: boolean, control: HTMLElement) => {
-    if (isOn) {
-      ask(kind === "usage-history" ? "history" : "names", control);
-    } else {
-      setFailure(null);
-      setConfirming(null);
-      setOpened({ kind, opener: control });
-    }
+    if (isOn) ask(kind === "usage-history" ? "history" : "names", control);
+    else openText(kind, control);
   };
 
   const closeConfirmation = () => {
@@ -164,6 +201,23 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
           onRetry={() => void usage.refetch()}
         />
       )}
+      {notices.length > 0 && (
+        <Notice
+          lines={notices.map((notice) => notice.text)}
+          action={
+            canResume && (
+              <Button
+                variant="outline"
+                disabled={isPending}
+                onClick={(event) => openText("usage-history", event.currentTarget)}
+              >
+                Resume
+              </Button>
+            )
+          }
+        />
+      )}
+      {folders.length > 0 && <Notice lines={folders} />}
       <KindRow
         id="usage-history-switch"
         title="Keep usage history"

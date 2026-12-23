@@ -207,7 +207,7 @@ export const TrendsView = ({
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Trends" description="Weekly figures from the usage history kept on this computer." />
+      <PageHeader title="Trends" description="Weekly figures from your usage history." />
       {lists && <TrendsFilters search={search} onSearchChange={onSearchChange} lists={lists} />}
       <ClearOutcome
         retry={clearRetry}

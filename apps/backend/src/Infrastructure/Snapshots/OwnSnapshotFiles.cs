@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -20,6 +21,9 @@ internal static partial class OwnSnapshotFiles
     private const string TempSuffix = ".tmp";
 
     private static readonly Kind MonthFile = new(lines: true, "contributionId");
+
+    // The parser stops at 64 levels by default, and a deeper file of somebody else's would then read as damaged and count as ours.
+    private static readonly JsonDocumentOptions AnyDepth = new() { MaxDepth = int.MaxValue };
 
     // schemaVersion is on no list: it is a common field name and every version of these files also wrote one of the fields below.
     private static readonly Dictionary<string, Kind> RootFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -56,6 +60,19 @@ internal static partial class OwnSnapshotFiles
     /// <summary>True for the whole name of a month file or name file, ignoring case; never for its temp file.</summary>
     public static bool IsMonthFile(string fileName) => MonthFileName().IsMatch(fileName);
 
+    /// <summary>
+    /// The name that a file of somebody else's gets when the app needs its name: <c>.not-from-session-insights</c> before the last
+    /// extension, with <c>-2</c>, <c>-3</c> and so on from the second attempt. It is never on the list, so no later read or delete takes
+    /// the file.
+    /// </summary>
+    public static string AsideName(string fileName, int attempt)
+    {
+        var dot = fileName.LastIndexOf('.');
+        var end = dot < 0 ? fileName.Length : dot;
+        var counter = attempt == 1 ? string.Empty : "-" + attempt.ToString(CultureInfo.InvariantCulture);
+        return fileName[..end] + ".not-from-session-insights" + counter + fileName[end..];
+    }
+
     [GeneratedRegex(@"\A[0-9]{4}-(0[1-9]|1[0-2])\.jsonl\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MonthFileName();
 
@@ -84,7 +101,7 @@ internal static partial class OwnSnapshotFiles
 
         private bool IsForeignDocument(string text)
         {
-            using var document = JsonDocument.Parse(text);
+            using var document = JsonDocument.Parse(text, AnyDepth);
             var root = document.RootElement;
             return root.ValueKind switch
             {
@@ -104,7 +121,7 @@ internal static partial class OwnSnapshotFiles
                     continue;
                 }
 
-                using var document = JsonDocument.Parse(line);
+                using var document = JsonDocument.Parse(line, AnyDepth);
                 var row = document.RootElement;
                 if (row.ValueKind != JsonValueKind.Object || HasOwnField(row))
                 {

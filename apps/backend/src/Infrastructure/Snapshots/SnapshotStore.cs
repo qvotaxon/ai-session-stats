@@ -1308,6 +1308,12 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         foreach (var month in work.DirtyNameMonths)
         {
+            // A file called names is never ours and would make every write of names fail.
+            if (fs.File.Exists(NamesFolder))
+            {
+                Rename(NamesFolder);
+            }
+
             fs.Directory.CreateDirectory(NamesFolder);
             WriteLines(NamesPath(month), work.NameMonths[month].Values.Select(n => SnapshotJson.Serialize(n)));
         }
@@ -1733,7 +1739,8 @@ internal sealed class SnapshotStore : ISnapshotStore
         var text = string.Concat(lines.Select(l => l + "\n"));
         if (text.Length == 0)
         {
-            if (fs.File.Exists(path))
+            // A month with no lines left loses its file, but never a file of somebody else's (a month name is listed in both folders).
+            if (fs.File.Exists(path) && SnapshotFiles.IsOwnFile(fs, path, OwnSnapshotFiles.Place.Names, checkContent: true))
             {
                 fs.File.Delete(path);
             }
@@ -1744,17 +1751,74 @@ internal sealed class SnapshotStore : ISnapshotStore
         WriteAtomic(path, text);
     }
 
-    /// <summary>Temp, flush to disk, replace. The temp file sits beside the target, so it is inside <c>snapshots/</c> or <c>snapshots/names/</c>; a failure leaves the previous file intact.</summary>
+    /// <summary>
+    /// Temp, flush to disk, replace. The temp file sits beside the target, so it is inside <c>snapshots/</c> or <c>snapshots/names/</c>; a
+    /// failure leaves the previous file intact. Every write of the store comes through here, so what somebody else has under either name is
+    /// renamed first (<see cref="SetAside"/>); when that fails, nothing is replaced.
+    /// </summary>
     private void WriteAtomic(string path, string text)
     {
         var temp = path + ".tmp";
+        SetAside(temp);
         using (var stream = fs.FileStream.New(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             stream.Write(Utf8.GetBytes(text));
             stream.Flush(flushToDisk: true);
         }
 
+        SetAside(path);
         fs.File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>
+    /// Renames what a write would destroy at <paramref name="path"/> (issue #695): a file that is provably somebody else's, or a folder
+    /// on a file name, which is never ours. Only inside <c>snapshots/</c> and <c>names/</c>; the Clear marker is beside them.
+    /// </summary>
+    private void SetAside(string path)
+    {
+        // Full paths, because a data root written with forward slashes must not hide that the file sits in a folder of the store.
+        var parent = fs.Path.GetFullPath(fs.Path.GetDirectoryName(path)!);
+        OwnSnapshotFiles.Place? place =
+            string.Equals(parent, fs.Path.GetFullPath(Folder), StringComparison.OrdinalIgnoreCase) ? OwnSnapshotFiles.Place.Root
+            : string.Equals(parent, fs.Path.GetFullPath(NamesFolder), StringComparison.OrdinalIgnoreCase) ? OwnSnapshotFiles.Place.Names
+            : null;
+        if (place is not { } at)
+        {
+            return;
+        }
+
+        var theirs = fs.File.Exists(path)
+            ? !SnapshotFiles.IsOwnFile(fs, path, at, checkContent: true)
+            : fs.Directory.Exists(path);
+        if (theirs)
+        {
+            Rename(path);
+        }
+    }
+
+    /// <summary>A rename in the same folder, never over another entry; the content, times and attributes stay.</summary>
+    private void Rename(string path)
+    {
+        var folder = fs.Path.GetDirectoryName(path)!;
+        var name = fs.Path.GetFileName(path);
+        var attempt = 1;
+        string aside;
+        do
+        {
+            aside = fs.Path.Combine(folder, OwnSnapshotFiles.AsideName(name, attempt++));
+        }
+        while (fs.File.Exists(aside) || fs.Directory.Exists(aside));
+
+        if (fs.Directory.Exists(path))
+        {
+            fs.Directory.Move(path, aside);
+        }
+        else
+        {
+            fs.File.Move(path, aside, overwrite: false);
+        }
+
+        logger.LogInformation("A file or folder in the history folder that was not written by this app was renamed, so that the app can use its name");
     }
 
     private sealed class Work

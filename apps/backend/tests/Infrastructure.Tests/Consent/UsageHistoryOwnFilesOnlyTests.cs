@@ -92,14 +92,12 @@ public sealed class UsageHistoryOwnFilesOnlyTests
             ["salt.json"] = "{\"other\":1}",
             ["2026-11.jsonl"] = "{\"other\":1}\n",
             ["names/2026-11.jsonl"] = "{\"other\":1}\n",
+            ["cleared.json"] = "{\"other\":2}",
+            ["cleared.json.tmp"] = "{\"other\":3}",
+            ["salt.json.tmp"] = "{\"other\":4}",
         };
-        if (!clears)
-        {
-            // A Clear writes the Clear time over cleared.json, through cleared.json.tmp (6.1 of the issue's plan).
-            foreign["cleared.json"] = "{\"other\":1}";
-            foreign["cleared.json.tmp"] = "{\"other\":1}";
-            foreign["salt.json.tmp"] = "{\"other\":1}";
-        }
+        // A Clear writes the Clear time to cleared.json, through cleared.json.tmp, so the other files under those names are renamed first.
+        string NameAfter(string name) => clears && name.StartsWith("cleared.json", StringComparison.Ordinal) ? OwnSnapshotFiles.AsideName(name, 1) : name;
 
         foreach (var (name, text) in foreign)
         {
@@ -118,13 +116,13 @@ public sealed class UsageHistoryOwnFilesOnlyTests
         string[] expected = path switch
         {
             "withdraw-names" => [.. foreign.Keys, "2026-12.jsonl", "2026-12.jsonl.tmp"],
-            "clear" or "startup-pending-clear" => [.. foreign.Keys, "cleared.json"],
+            "clear" or "startup-pending-clear" => [.. foreign.Keys.Select(NameAfter), "cleared.json"],
             _ => [.. foreign.Keys],
         };
         FilesUnderFolder(f).ShouldBe(expected, ignoreOrder: true);
         foreach (var (name, text) in foreign)
         {
-            f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, name)).ShouldBe(text, name);
+            f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, NameAfter(name))).ShouldBe(text, name);
         }
 
         var messages = f.SnapshotsLogger.Entries.Select(e => e.Message).ToList();

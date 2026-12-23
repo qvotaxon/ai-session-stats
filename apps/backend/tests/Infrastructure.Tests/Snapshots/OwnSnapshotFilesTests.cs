@@ -120,10 +120,38 @@ public sealed class OwnSnapshotFilesTests
                 data.Add(false, name, "[1]");
                 data.Add(false, name, "[{\"rows\":1}]");
             }
+
+            // Deeper than the 64 levels that the parser allows by default: still complete and valid.
+            data.Add(false, name, "{\"other\":" + new string('[', 200) + new string(']', 200) + "}");
         }
 
         data.Add(true, "2026-12.jsonl", "{\"other\":1}\n");
         return data;
+    }
+
+    [Theory]
+    [InlineData("salt.json", 1, "salt.not-from-session-insights.json")]
+    [InlineData("salt.json.tmp", 1, "salt.json.not-from-session-insights.tmp")]
+    [InlineData("cleared.json", 1, "cleared.not-from-session-insights.json")]
+    [InlineData("cleared.json.tmp", 1, "cleared.json.not-from-session-insights.tmp")]
+    [InlineData("index.json", 1, "index.not-from-session-insights.json")]
+    [InlineData("index.json", 2, "index.not-from-session-insights-2.json")]
+    [InlineData("index.json.tmp", 3, "index.json.not-from-session-insights-3.tmp")]
+    [InlineData("write-pending.json", 1, "write-pending.not-from-session-insights.json")]
+    [InlineData("write-pending.json.tmp", 1, "write-pending.json.not-from-session-insights.tmp")]
+    [InlineData("replace-pending.json", 1, "replace-pending.not-from-session-insights.json")]
+    [InlineData("replace-pending.json.tmp", 1, "replace-pending.json.not-from-session-insights.tmp")]
+    [InlineData("2026-12.jsonl", 1, "2026-12.not-from-session-insights.jsonl")]
+    [InlineData("2026-12.jsonl.tmp", 2, "2026-12.jsonl.not-from-session-insights-2.tmp")]
+    [InlineData("names", 1, "names.not-from-session-insights")]
+    [InlineData("names", 2, "names.not-from-session-insights-2")]
+    public void AsideName_IsNeverOnTheList(string name, int attempt, string expected)
+    {
+        var aside = OwnSnapshotFiles.AsideName(name, attempt);
+
+        aside.ShouldBe(expected);
+        OwnSnapshotFiles.Find(OwnSnapshotFiles.Place.Root, aside).ShouldBeNull();
+        OwnSnapshotFiles.Find(OwnSnapshotFiles.Place.Names, aside).ShouldBeNull();
     }
 
     [Theory]

@@ -11,30 +11,47 @@ internal static class ConsentTextPins
     /// <summary>Key: <c>kind|version|revision|variant|form</c>.</summary>
     public static readonly IReadOnlyDictionary<string, string> Text = new Dictionary<string, string>
     {
-        ["usage-history|1|1|DefaultFolder|normal"] = "b158a1f4a718dc25a9023d70360efc8e62f7adc546f58d904a0a4b0cf1c3f39d",
-        ["usage-history|1|1|DefaultFolder|stored-data"] = "7237e7a6e852f77d55582bf479f8861f570766708624dd23b68507d792c213b9",
-        ["usage-history|1|1|ConfiguredFolder|normal"] = "3b64219deb87f40fade5c911ef8a77335f09fec5f7b9e2d8838c1e0f873713a6",
-        ["usage-history|1|1|ConfiguredFolder|stored-data"] = "d96f06c4a8f6234b704e08b71d5e8c73ad60c881a99bcc5e6771534fefec133c",
-        ["usage-history|1|1|SynchronisedFolder|normal"] = "711a84210eb97506cce553ba6e0d9664ff6f19628af508a69dae505b158f4bb7",
-        ["usage-history|1|1|SynchronisedFolder|stored-data"] = "5fd42504434dd1e0560ec6bdc62bfacea536e3c6e8d8be33b53917c5c019bec6",
-        ["usage-history|1|1|SynchronisedDefaultFolder|normal"] = "f5484832188e7704b488f1ed4d2f89bf8f8a67d5e963b5539d5b27672981fd20",
-        ["usage-history|1|1|SynchronisedDefaultFolder|stored-data"] = "7b3a5e8f3f5ec99b5b6ce2160d6b7fff7e0cf999eb6b235b907b355ea5b62bbb",
-        ["usage-history|1|1|NetworkFolder|normal"] = "ca7711965e98969f3e668c5951eb723c88dc1d562e46c8f171190fb7f26da1a2",
-        ["usage-history|1|1|NetworkFolder|stored-data"] = "26a9c67849725d0c5912cf3cefb71efb3ea3af77e5b939823093a587a00e9fa3",
-        ["usage-history|1|1|NetworkDefaultFolder|normal"] = "b8e3ed826012914e0b15db583cc23cb1148373ef0b30be1b93b5ed1456e7740e",
-        ["usage-history|1|1|NetworkDefaultFolder|stored-data"] = "4468a8ef5a1a30aa4fd04688a6f02caaa6358b93ce758ce0cdc46eb2a2d16c8b",
-        ["agent-names|1|1|DefaultFolder|normal"] = "ad23f3ae45a766573d41371a16c2c26ad2a7d3b30d753dffcae138eddf19cb16",
-        ["agent-names|1|1|DefaultFolder|stored-data"] = "4f3bf01259207e5d6fc00749e02759d06f5eade0b16f429f141c104ffa9bc0ba",
-        ["agent-names|1|1|ConfiguredFolder|normal"] = "778e17048ef66e439df21f9810dda3bd767af783a1b506332be8aced07a25dfd",
-        ["agent-names|1|1|ConfiguredFolder|stored-data"] = "21cd3f978f58c7299b8fbe398deff52c323d80fa7787cdf7f6b0fa4d758e5a69",
-        ["agent-names|1|1|SynchronisedFolder|normal"] = "bd45b59f21ae6c69e6e33477c3a9cc67723fb53227356d1666ceb25532afabfb",
-        ["agent-names|1|1|SynchronisedFolder|stored-data"] = "72921a74025f6ba956d343c176fcd1ba598099b56af6ca0aa4adf87545f509c8",
-        ["agent-names|1|1|SynchronisedDefaultFolder|normal"] = "b87373684da328a449a8e363e953ed29417e557b947df76445004fba6cde5922",
-        ["agent-names|1|1|SynchronisedDefaultFolder|stored-data"] = "175f47f5fb8c9c6b6e390e55c957d5c3c423d8b13d5f187b97f673766292a6d6",
-        ["agent-names|1|1|NetworkFolder|normal"] = "2552de3ec634d307ae6dada0fa785d347e287b203caa7a5b624f851b9fb37f8b",
-        ["agent-names|1|1|NetworkFolder|stored-data"] = "5ae1837ee73bfd42bbd050dfcba6ad8f2400e28e308cd5a3166fff4fe8bc6719",
-        ["agent-names|1|1|NetworkDefaultFolder|normal"] = "fb3620562cc6dd85e1ba5d08e2dce961f9052783f2aa2543a80ffc696d44bae0",
-        ["agent-names|1|1|NetworkDefaultFolder|stored-data"] = "39b01510768e48dc02199e213a234104c7492824ee117cacb35e326dd452d4e5",
+        ["usage-history|1|1|DefaultFolder|normal"] = "eccfbe02731eec7ad9fe934454b8d35e0c51db47be11f18a4b15e3c9eca481f3",
+        ["usage-history|1|1|DefaultFolder|stored-data"] = "f69f4bfc5b03f8fa77238d546fa58dc1aaaa749c5056d36e8d0802f1a1e08092",
+        ["usage-history|1|1|ConfiguredFolder|normal"] = "f6911aae754ba72ee0e3a5db94b39c346e4f3983dd9daa397bcfd68f50cc9f16",
+        ["usage-history|1|1|ConfiguredFolder|stored-data"] = "1eabc3f433380f7c30cf395853ee343ea0a6568f4a276340ea62468a3bb82127",
+        ["usage-history|1|1|SynchronisedFolder|normal"] = "6be49a3301d78ccc05a826b48052b93ebd69c00128a48c5457f1c40df057b688",
+        ["usage-history|1|1|SynchronisedFolder|stored-data"] = "c2d21de946db5c3bdf45fd0b8549174d97ff4b37043710ca71a14a269c284831",
+        ["usage-history|1|1|SynchronisedDefaultFolder|normal"] = "225609b563f9090b7bd07bbdd6a2ceb90f9cdac48e756f04f4e5a80582c3c4a0",
+        ["usage-history|1|1|SynchronisedDefaultFolder|stored-data"] = "f10e3c7f667a66a38fefcf45fdd80c0064fbf152046f940db9218d265df5a845",
+        ["usage-history|1|1|NetworkFolder|normal"] = "685e3f011323835533ee88aefabfbccf3783e460b1a61bd1d350530c966919fa",
+        ["usage-history|1|1|NetworkFolder|stored-data"] = "beb874e410234ce8af926a7c65e0037da018dc950fe4ec884043dd35247cc720",
+        ["usage-history|1|1|NetworkDefaultFolder|normal"] = "ccf95dfd16ed0872484cb365d41972f7b3f7c326e94278bf537c0a6f3b1e3319",
+        ["usage-history|1|1|NetworkDefaultFolder|stored-data"] = "545861dca5069438f665fd6acf3ca7e898fa276c7fb63e35cace382d3c3ee89c",
+        ["agent-names|1|1|DefaultFolder|normal"] = "398b09ec3eae1c24b85f376bc2643186822d932654ed4003dd4bcfe4bc6a9ef6",
+        ["agent-names|1|1|DefaultFolder|stored-data"] = "7c785ad274690d3387988df963c239415aed8ce093d6a1e634f275387eb21aa2",
+        ["agent-names|1|1|ConfiguredFolder|normal"] = "ef34eaccc7c42ad9a347cfbea94fb14816305d3384fdd27e474ee7b3aba67df5",
+        ["agent-names|1|1|ConfiguredFolder|stored-data"] = "0891586d65fa1efac7bc6bc8e2b1deb200e461b25104ed1e18846f180780daa4",
+        ["agent-names|1|1|SynchronisedFolder|normal"] = "9b7b73c6b55f70fcf0e544d818495f8556f5140a1db643ec535c6c8a14d142db",
+        ["agent-names|1|1|SynchronisedFolder|stored-data"] = "1eb8e5c1e357b158af6670c7d3bf80c7ae37463d72dc04e8e108e819867f63d3",
+        ["agent-names|1|1|SynchronisedDefaultFolder|normal"] = "aefe1e729083ec0b6ee6e9ac7cfeb211166e64826748d74b59a8bfca49a0db1d",
+        ["agent-names|1|1|SynchronisedDefaultFolder|stored-data"] = "32ca13e1a26d64b1c7714831a52f57d0bfc0b90ec0d4e7f0c56be64b1b0ace8b",
+        ["agent-names|1|1|NetworkFolder|normal"] = "26a39d962a6e3aa4a42b058b8fbb10fa4fb923e2fcf6d209223c3e59d164d47b",
+        ["agent-names|1|1|NetworkFolder|stored-data"] = "68e61cbb3654d1720217afb59d076d81d463310aab871d97d506b2628c2292e4",
+        ["agent-names|1|1|NetworkDefaultFolder|normal"] = "05cb2474114ab36e3db1fd1ab4e9098a9f1508fdbedff3f02b429cea9ef8f2fd",
+        ["agent-names|1|1|NetworkDefaultFolder|stored-data"] = "1f824c089a52556383822e2338530064587e8ac961db425332b863513d9f9435",
+    };
+
+    /// <summary>Key: <c>kind|version|revision</c>. Value: SHA-256 of the <c>Full</c> string of the own-sessions block of that entry.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Blocks = new Dictionary<string, string>
+    {
+        ["usage-history|1|1"] = "079c8663e043a3d600802a09fe5b65058f84280fe73ab3ec0304a12351c83c78",
+    };
+
+    /// <summary>Key: the name of a constant of <c>UsageHistoryMessages</c>. Not consent texts: no version and no release rule.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Messages = new Dictionary<string, string>
+    {
+        ["CannotSwitchOn"] = "ff4569ad746a48187d0f192f7213f37e67d96d2704b1c8d8fd9802266370e42a",
+        ["CannotCheck"] = "3e6041048788ef7ba271e25a43f515b746d9ed17a77ca42c12f921b4e43df3ab",
+        ["Paused"] = "4a59aaa740fe6f80d784edb101f26fa3b628ee74257ceb7b22be56d421d047d0",
+        ["Resume"] = "68cc7fca4b21d7b4d150c1e07ccb5a1506271bb7480083f5b708398a754c6eda",
+        ["NotWhilePaused"] = "aec61c8376b621cfd8cb1f095625ee6678f7d7aada16dcc8f5fbf28505a41ffa",
+        ["StoredWithoutRecord"] = "444fd1a7b211ea46023fbf8bb32564d222b5822a55d59a82b4ed8dbe75c6e516",
     };
 
     /// <summary>

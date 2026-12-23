@@ -38,6 +38,8 @@ const RULES = {
     'scripts/tests/update-version-vectors.json',
     'scripts/tests/fixtures/launcher-vectors.json',
     'scripts/tray.ps1',
+    // A backend test compares this appendix with the consent texts in the code.
+    'docs/privacy/consent-texts-v1.md',
   ],
   frontend: [
     'apps/frontend/',

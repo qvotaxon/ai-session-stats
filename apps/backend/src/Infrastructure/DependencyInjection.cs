@@ -10,6 +10,7 @@ using SessionInsights.Infrastructure.Claude;
 using SessionInsights.Infrastructure.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Application.UsageHistory;
 using SessionInsights.Infrastructure.Logs;
 using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
@@ -29,18 +30,28 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IFileSystem, FileSystem>();
         services.AddSingleton<ApplicationReadiness>();
-        services.AddSingleton<IFolderFlagsReader>(sp => new FolderFlagsReader(
+        services.AddSingleton(sp => FolderFlagsReader.FromInspection(
             sp.GetRequiredService<IOptions<SessionInsightsOptions>>(),
-            OwnFolderProbe.Check,
+            OwnFolderProbe.Inspect,
             NetworkFolderProbe.IsNetwork,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FolderFlagsReader>>()));
+        services.AddSingleton<IFolderFlagsReader>(sp => sp.GetRequiredService<FolderFlagsReader>());
+        services.AddSingleton<IOwnSessionsFolders>(sp => sp.GetRequiredService<FolderFlagsReader>());
         services.AddSingleton<IApplicationLog, ApplicationLogReader>();
 
         services.AddSingleton(ConsentCatalogue.Default);
         services.AddSingleton<IConsentFileAccess, UserOnlyFileAccess>();
         services.AddSingleton<ConsentStore>();
         services.AddSingleton<ConsentStateReader>();
-        services.AddSingleton<IConsentGate, ConsentGate>();
+        services.AddSingleton<FolderConfirmationKey>();
+        services.AddSingleton<IOwnSessionsStatus, OwnSessionsStatusReader>();
+        services.AddSingleton<ConsentGate>();
+        services.AddSingleton<IConsentGate>(sp => new OwnSessionsConsentGate(
+            sp.GetRequiredService<ConsentGate>(),
+            sp.GetRequiredService<ConsentStore>(),
+            sp.GetRequiredService<IOwnSessionsFolders>(),
+            sp.GetRequiredService<FolderConfirmationKey>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OwnSessionsConsentGate>>()));
         services.AddSingleton<ConsentService>();
         services.AddSingleton<IConsentService>(sp => sp.GetRequiredService<ConsentService>());
         services.AddSingleton<ConsentStartupState>();
@@ -85,6 +96,7 @@ public static class DependencyInjection
         services.AddHostedService<SessionIndexWarmer>();
         services.AddSingleton<HeldSessionTracker>();
         services.AddSingleton<IHeldSessionCount>(sp => sp.GetRequiredService<HeldSessionTracker>());
+        services.AddSingleton<IUsageHistoryFiles, UsageHistoryFiles>();
         services.AddSingleton<UsageHistoryPass>();
         services.AddHostedService<UsageHistoryWriter>();
 

@@ -19,31 +19,37 @@ namespace SessionInsights.Infrastructure.Common;
 public static class OwnFolderProbe
 {
     /// <summary>The result for <paramref name="path"/>. Every expected failure (I/O, access, invalid state or argument, a native error, a security exception) is a refusal kind; any other exception type is a defect and is not caught.</summary>
-    public static OwnFolderResult Check(string path)
+    public static OwnFolderResult Check(string path) => Inspect(path).Kind;
+
+    /// <summary>
+    /// The result of <see cref="Check"/> and the final path of the folder itself (issue #657), from one observation. The same failures
+    /// are refusal kinds with no final path.
+    /// </summary>
+    public static OwnFolderInspection Inspect(string path)
     {
         if (OwnFolderRules.CheckInput(path) is { } refused)
         {
-            return refused;
+            return new OwnFolderInspection(refused);
         }
 
         if (!OperatingSystem.IsWindows())
         {
-            return OwnFolderResult.OwnerUnknown;
+            return new OwnFolderInspection(OwnFolderResult.OwnerUnknown);
         }
 
         try
         {
-            return CheckOnWindows(path);
+            return InspectOnWindows(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
             or ExternalException or SecurityException)
         {
-            return OwnFolderResult.NotLocal;
+            return new OwnFolderInspection(OwnFolderResult.NotLocal);
         }
     }
 
     [SupportedOSPlatform("windows")]
-    private static OwnFolderResult CheckOnWindows(string path)
+    private static OwnFolderInspection InspectOnWindows(string path)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User?.Value;
@@ -53,7 +59,9 @@ public static class OwnFolderProbe
         var profile = Observe(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         var profileFinalPath = profile.Entry == OwnFolderEntry.Opened ? profile.FinalPath : null;
 
-        return OwnFolderRules.Classify(ObserveWithAncestor(path), profileFinalPath, user, administrators);
+        var observation = ObserveWithAncestor(path);
+        var result = OwnFolderRules.Classify(observation, profileFinalPath, user, administrators);
+        return OwnFolderInspection.From(observation, profileFinalPath, result);
     }
 
     [SupportedOSPlatform("windows")]

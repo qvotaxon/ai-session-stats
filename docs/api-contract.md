@@ -359,6 +359,30 @@ This limit covers the configured values of the four options only. It does not ye
 under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
 folder are not validated at start. Both are planned follow-up work, not yet filed.
 
+#### The own-sessions confirmation of a usage-history give (server side, issue #657)
+When the resolved source folders are not all known to be the user's own, a source folder flag is raised. The consent layer then
+asks for a confirmation on every `usage-history` give, and pauses the storing of usage history when the confirmation no longer covers the folders. The prompt, the
+409 response at the consent PUT and the wording belong to the consent screens; this is the server side they call.
+- **Input.** `ConsentShown.Confirmation` carries the kinds the user confirmed per source (`claude`, `copilot`). The kinds are the results
+  that raise the flag: `other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`. It is sent on every `usage-history` give while a
+  flag is raised, a re-confirmation included (a re-confirmation is a new give; there is no separate action). It is ignored when no flag is
+  raised, and by decline, withdraw and `agent-names`.
+- **Refusals, before the lock and before anything is written** (a refused give leaves no file, no lock and no data root).
+  `FolderNotConfirmable` when a raised folder has no final path (a network location, a folder that cannot be opened, a missing folder
+  below a folder owned by someone else, an unresolved user profile, or a reading that failed): no box can be shown. A change of the
+  folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
+- **Record.** The answer gets an optional field `folderConfirmation`: `{"folders":[{"source":"claude","kind":"other-owner","hash":"<64 hex>"}]}`.
+  The hash is an HMAC-SHA256 of the folder's final path (as the system resolves it, never the configured text), made with a key kept in
+  `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt, is kept by withdraw and Clear and is
+  removed only at uninstall. It is never exported. The field is additive and optional, `schemaVersion` stays 1, and an answer without it reads as before.
+  A value of the wrong type, or a folder without `source`, `kind` or `hash`, makes the record unreadable like any other malformed answer.
+- **Pause.** While the state is `given`, a flag is raised and the latest give does not cover every raised folder (same source, same kind, same hash
+  of the current final path, under the current key), the `usage-history` gate answers false: the writer, recovery at start, the removal of excluded
+  sessions and "start a new project key" refuse and delete nothing. `agent-names` follows the consent state only. Clear and withdraw stay available.
+  The pause ends at the next gate call after a give that carries a covering confirmation, or when the flag is no longer raised. The sessions of the pause are then back-filled.
+- **Status.** `IOwnSessionsStatus.Read()` returns `FlagRaised`, `Confirmable`, `CoveredByLatestGive` (true only when a flag is raised and covered) and
+  `RaisedKinds`, with no path or hash, and creates no file. A paused store is `given && FlagRaised && !CoveredByLatestGive`.
+
 ### Harness updates
 - `GET /api/v1/harness/updates` returns one maintenance state per provider.
 - `POST /api/v1/harness/updates/check` queues a marketplace check.
@@ -514,6 +538,105 @@ The query and its `400` rules are those of `GET /api/v1/trends`. The range is on
 - `invocations` of a kind is the stored counter over the rows in range, so the names can add up to less (names were not kept for part of the history). It is `null` for plugins, which have no counter, and when no row holds a value.
 - A name's `invocations` is the sum of its name rows whose contribution row is in the range, and its `sessions` counts the distinct sessions of those rows. `name: null` stands for invocations the CLI recorded no name for.
 - Names are listed most used first, then A to Z.
+
+### The stored usage history: GET, DELETE, GET export and POST project-key on /api/v1/usage-history
+
+What is stored, what the user can do with it, and what is left unfinished ([ADR-0008](adr/0008-usage-snapshot-store.md), [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)). No route here takes a body or a parameter, and none imports anything: the confirmation before a Clear is the screen's, and the list of routes under this path is closed. Every response, errors included (401, 403, 409, 500), carries `Cache-Control: no-store`. A `409` has a fixed kebab-case `code` and a `detail` of developer text; no answer carries a path other than `dataFolder` below, and none names a file other than the leaf names in `asideConsentFiles` (the export also lists the leaf names of the store files it holds, see its section).
+
+Where a code is said to mean the request "conflicts with the current state of a local file", it can succeed later. A failure that is not an `IOException` or `UnauthorizedAccessException` is a generic `500` that names no file.
+
+#### GET /api/v1/usage-history
+
+```json
+{
+  "usageHistory": "given",
+  "agentNames": "not-asked",
+  "usageHistoryText": { "current": 1, "given": 1 },
+  "agentNamesText": { "current": 1, "given": null },
+  "clearPending": false,
+  "storeUnreadable": false,
+  "heldSessions": 0,
+  "projectKey": "present",
+  "summary": { "months": 3, "earliestDay": "2026-10-05", "rows": 1200, "bytes": 345678, "namesHeld": true, "nameRows": 40 },
+  "asideConsentFiles": [ { "name": "consents.unreadable-20261220T101500Z.json", "bytes": 812 } ],
+  "dataFolder": "the effective data folder",
+  "folderFlags": {
+    "dataRootConfigured": false,
+    "dataRootSynchronised": false,
+    "dataRootNetwork": false,
+    "sourceOrConfigFolderConfigured": false,
+    "processUserDiffersFromSourceOwner": false,
+    "needsOwnSessionsConfirmation": false
+  },
+  "actions": {
+    "clear": { "available": true, "reason": null },
+    "newProjectKey": { "available": false, "reason": "project-key-present" }
+  }
+}
+```
+
+- `usageHistory` and `agentNames` are the consent states, with the values of [`GET /api/v1/trends`](#get-apiv1trends) (`given`, `new-text-pending`, `new-text-declined`, `not-asked`, `declined`, `withdrawn`, `record-missing`, `record-unreadable`). `usageHistoryText` and `agentNamesText` give the current text version and the version of the latest `give` (`null` when there is none). For `agent-names`, only answers after the latest withdrawal of the usage history count.
+- `heldSessions` is the writer's count of held sessions, left out until the first pass and while `clearPending` is true. `0` is a value.
+- `projectKey` is `present`, `missing` (no key file) or `unreadable` (the file exists and cannot be used).
+- `summary` describes the stored history: `months` (distinct months of the stored days), `earliestDay` (`null` without rows), `rows`, `nameRows`, `bytes` (every file in the history folder, the key file and the Clear time included) and `namesHeld`. The four figures `months`, `earliestDay`, `rows` and `nameRows` are `null` ("not known", never `0`) only when reading the stored rows threw (for example a month file that another program holds); `storeUnreadable` is then `false`, and `bytes` and `namesHeld` are still given. When the index or the journal cannot be read (`storeUnreadable` is `true`) the summary is filled with what could be read, and the Clear, the export and the aside list stay available.
+- `asideConsentFiles` lists the leaf names and sizes of the copies of an unreadable consent record that were set aside, in ordinal order of the name.
+- `dataFolder` is the effective data folder, a local path the user can open. It is the only path in any answer of this resource.
+- `folderFlags` holds the six flags of the setup. `needsOwnSessionsConfirmation` says that a source folder flag is raised; it does not say that writing is paused (a give that covers the folders keeps writing going). The pause shows as `usageHistory: "given"` with `actions.newProjectKey.reason` `history-not-recording`.
+
+**While a Clear is not finished** (`clearPending` is `true`) the same object is returned with `"storeUnreadable": false`, `"summary": null`, `"asideConsentFiles": null` and no `heldSessions`: no figure and no name is read or returned, also when the unfinished Clear was found only by the second read of this request. The states, text versions, `projectKey`, `dataFolder`, `folderFlags` and `actions` are still given. `actions.clear` is `{ "available": true, "reason": null }` (trying the Clear again) and `actions.newProjectKey` is `{ "available": false, "reason": "clear-not-finished" }` (`history-not-recording` instead when the usage history is not being recorded, which is checked first).
+
+**`actions`.** One entry per action, `{ "available": bool, "reason": string | null }`, with `reason` `null` when `available` is `true`. A client shows the two actions differently, and the contract says so on purpose: the **Clear button is always shown and is disabled, with its reason, when `actions.clear.available` is `false`**, and the **"start a new project key" button is replaced by its refusal text when `actions.newProjectKey.available` is `false`**. Export is always available, so it has no entry.
+- `clear`: `available: false` means a Clear now would delete nothing and record nothing; the only reason is `nothing-to-clear`. The DELETE is still accepted then and answers `200` `nothing-to-clear`. The rule follows the Clear itself: (1) an unfinished Clear is available (trying again); (2) when the latest non-decline `usage-history` answer is a `withdraw`, `nothing-to-clear` only when there is no history folder, no unfinished Clear and no set-aside consent file, else available (the DELETE then finishes the withdrawal); (3) otherwise `nothing-to-clear` when there is no history folder and the latest non-decline answer is not a `give`; (4) else available. **The Clear rule turns on the latest non-decline `usage-history` answer being `give`, not on a state:** while it is a `give`, Clear is enabled, also with no stored rows and also when that give has an outdated text version, because a Clear then still records its time in `consents.json`, and in the Clear time file of the history folder when that folder exists. That recorded time stops a later back-fill from bringing earlier transcripts back.
+- `newProjectKey`: `available: false` means starting a new project key would be refused now, with `reason` one of the codes of that refusal, in this order: `history-not-recording` (the usage history is not being recorded: no `give`, or writing is paused), `clear-not-finished`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable` (the time of the last Clear cannot be read; a read that throws is "not known" and gives no refusal). `available: true` is no promise: the write can still be refused (`folder-not-restricted`, `project-key-failed`), or the state can have changed. The route of that action is [`POST /api/v1/usage-history/project-key`](#post-apiv1usage-historyproject-key).
+
+#### DELETE /api/v1/usage-history
+
+The Clear. No body, no confirmation token. It deletes the stored history (rows, names, index) and, unless stated below, keeps the key file, the Clear time file and the set-aside consent copies, and records the time of the Clear.
+
+| Answer | `code` | When |
+|---|---|---|
+| `200` `{ "result": "done" }` | | The Clear finished. |
+| `200` `{ "result": "done-without-access-rule" }` | | The Clear finished; the folder access rule could not be set. A client may show the normal success text. |
+| `200` `{ "result": "nothing-to-clear" }` | | There was nothing to delete and nothing to record. |
+| `409` | `withdrawal-not-finished` | The latest non-decline `usage-history` answer is a `withdraw` and the deletes of that withdrawal did not finish. Detail: "The withdrawal is not finished. The next start finishes it." |
+| `409` | `clear-not-finished` | A Clear failed and left its marker (or the marker cannot be read). Detail: "The Clear is not finished." |
+| `409` | `clear-failed` | A Clear failed before it changed anything: "Nothing was cleared. A file could not be changed." |
+
+- **The recorded withdrawal wins over the marker.** The Clear takes its withdrawal branch whenever the latest non-decline answer is a `withdraw`, whether or not an unfinished-Clear marker exists, so a failed DELETE in that case is always `withdrawal-not-finished`. In every other case the marker decides: marker missing is `clear-failed`; marker present, unreadable or not readable at all is `clear-not-finished`.
+- **The withdrawal branch deletes more.** When the Clear finishes a recorded withdrawal it deletes the whole history folder, the key file and the Clear time file included, and the set-aside consent copies. In every other Clear those are kept.
+- **Pick the text from the 409 code, not from `clearPending`.** `withdrawal-not-finished` usually comes with `clearPending` `false` (the next GET shows `usageHistory: "withdrawn"`, usually with `summary.bytes` above `0`), and with `clearPending` `true` when a marker was left by an earlier failed Clear. `clear-not-finished` comes with `clearPending` `true` on the next GET. The hand steps of an unfinished Clear keep the key file and the Clear time file; they are wrong for a withdrawal, which is why the two have their own codes. After a reload, `usageHistory` is `declined` instead of `withdrawn` when a decline followed the withdrawal.
+- A decline after a withdrawal does not make the withdrawal "not recorded": the rule reads the answer list, not the state.
+- Known limits, both in the safe direction (the user is told data remains when it may not): a start-up that finishes a marker that is already durable reports a failure with no marker when another program holds the marker's temporary file at that moment; and a recorded withdrawal with nothing left, where the store lock could not be taken, answers `withdrawal-not-finished`. The next start finds nothing to do.
+- A failure that is not a file failure is a generic `500` that names no file.
+
+#### GET /api/v1/usage-history/export
+
+The user's copy of everything stored, as a download: `200`, `application/json`, `Content-Disposition: attachment` with the file name `usage-history-export-YYYY-MM-DD.json`, where the date is the **local** date of the machine. The JSON is indented UTF-8 with the members `exportedAt` (UTC), `schemaVersion`, `consents` (the consent answers as written, `folderConfirmation` hashes included), `asideConsentFiles`, `rows`, `nameRows`, `unreadableStoreFiles` and `otherStoreFiles`. It holds neither the key of the folder hashes nor the project key salt.
+
+The export is available in every consent state and while a Clear is not finished or the stored index is unreadable: there is no refusal for those states. A file that cannot be read gives `409` with `code` `export-failed` and detail "The copy could not be made. A file could not be read."; it names no file.
+
+#### POST /api/v1/usage-history/project-key
+
+Starts a new project key: it writes a new key file while the usage history is given and no key file exists. It changes no consent answer, deletes nothing and keeps the Clear time. No body, no confirmation token: the choice is the screen's. It runs only when called.
+
+| Answer | `code` | When |
+|---|---|---|
+| `200` `{ "result": "created" }` | | A new key was written. |
+| `409` | `history-not-recording` | The usage history is not being recorded, so no key can be started. This is also the answer while writing is paused although `usageHistory` is `given`, so the code says "not recording" and a client tells the pause apart from the GET (`usageHistory` is `given` and `actions.newProjectKey.reason` is `history-not-recording`). Detail: "Usage history is not being recorded, so no project key can be started." |
+| `409` | `clear-not-finished` | A Clear is not finished (its marker exists); the next start finishes it. The notice and hand steps of the Clear apply. Detail: "The Clear is not finished." |
+| `409` | `project-key-present` | There is already a key that can be read, so there is nothing to replace. Detail: "There is already a project key." |
+| `409` | `project-key-unreadable` | The key file exists and cannot be read. Replacing it would end the link between stored rows and their projects for good, so nothing is written. This route does not start a new key then: the action for an unreadable key is not part of this contract. Detail: "The project key cannot be read, so no new key is started." |
+| `409` | `clear-time-unreadable` | The file with the time of the last Clear cannot be read. A new key could bring back what the user cleared, so nothing is written. Detail: "The time of the last Clear cannot be read, so no new key is started." |
+| `409` | `folder-not-restricted` | The history folder could not be limited to the user's account. Nothing is written. Detail: "The usage history folder could not be limited to your user account." |
+| `409` | `project-key-failed` | A file could not be written. No key was started, and trying again is safe. Detail: "A file could not be written. No project key was started; trying again is safe." |
+
+- Every refusal is a `409` with `application/problem+json`, a fixed `code` and a `detail` of developer text, never a path or a file name. These are the codes that `actions.newProjectKey.reason` uses.
+- `available: true` in `actions.newProjectKey` of the GET is no promise: this route can still answer `folder-not-restricted` or `project-key-failed` (known only at the write), or any code when the state changed in between.
+- A failure that is not a file failure is a generic `500` that names no file.
+
+#### Codes of this resource
+
+All `code` values are kebab-case and are constants in one place in the backend: `clear-not-finished`, `withdrawal-not-finished`, `clear-failed`, `export-failed`, `history-not-recording`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable`, `folder-not-restricted`, `project-key-failed`, and `nothing-to-clear` (also the `result` of a DELETE). The codes of the project key action serve as `actions.newProjectKey.reason` too, so one set of codes maps to one set of texts. The words the user sees belong to the screens, not to this contract. A code describes the setup, never the person.
 
 ## Ownership
 - Backend agent owns: `apps/backend/**`, `Directory.*.props`, solution file, `docs/adr/**`, `scripts/**`, `.editorconfig`.

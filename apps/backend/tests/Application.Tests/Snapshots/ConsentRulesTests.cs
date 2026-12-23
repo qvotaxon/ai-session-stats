@@ -178,7 +178,9 @@ public sealed class ConsentRulesTests
         foreach (var variant in new[] { ConsentTextVariant.DefaultFolder, ConsentTextVariant.ConfiguredFolder })
         {
             var text = ConsentTexts.Get(kind, 1, variant)!.Full;
-            text.ShouldContain("not sent anywhere and not shared");
+            text.ShouldContain(kind == ConsentKinds.UsageHistory
+                ? "Session Insights sends it to nobody and shares it with nobody"
+                : "Session Insights sends these names to nobody and shares them with nobody");
             text.ShouldNotContain("cloud");
         }
     }

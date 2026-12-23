@@ -84,6 +84,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
     private string ClearMarkerTempPath => ClearMarkerPath + ".tmp";
 
+    private string ReplacePendingPath => fs.Path.Combine(Folder, OwnSnapshotFiles.ReplacePendingFileName);
+
     private string SaltPath => fs.Path.Combine(Folder, SaltFileName);
 
     private string ClearedPath => fs.Path.Combine(Folder, ClearedFileName);
@@ -522,8 +524,9 @@ internal sealed class SnapshotStore : ISnapshotStore
     }
 
     /// <summary>
-    /// Other stored files that no other field holds whole: the Clear time, the Clear marker, every crash temp file (never the salt's), and the
-    /// files of <see cref="FilesNoFieldHolds"/>.
+    /// Other stored files that no other field holds whole: the Clear time, the Clear marker, <c>replace-pending.json</c> of the first store
+    /// version, every crash temp file of a listed name (<see cref="OwnSnapshotFiles"/>; never the salt's), and the files of
+    /// <see cref="FilesNoFieldHolds"/>.
     /// A name is the leaf name, relative to <c>snapshots/</c> where the file sits under it.
     /// </summary>
     private List<StoreFileText> OtherFiles()
@@ -534,16 +537,14 @@ internal sealed class SnapshotStore : ISnapshotStore
         if (fs.Directory.Exists(Folder))
         {
             AddIfExists(paths, ClearedPath);
+            AddIfExists(paths, ReplacePendingPath);
             paths.AddRange(FilesNoFieldHolds());
-            paths.AddRange(fs.Directory.GetFiles(Folder, "*.tmp"));
-            if (fs.Directory.Exists(NamesFolder))
-            {
-                paths.AddRange(fs.Directory.GetFiles(NamesFolder, "*.tmp"));
-            }
+            paths.AddRange(OwnTempFiles(Folder, OwnSnapshotFiles.Place.Root));
+            paths.AddRange(OwnTempFiles(NamesFolder, OwnSnapshotFiles.Place.Names));
         }
 
         return [.. paths
-            .Where(path => fs.Path.GetFileName(path) != SaltFileName + ".tmp")
+            .Where(path => !string.Equals(fs.Path.GetFileName(path), SaltFileName + ".tmp", StringComparison.OrdinalIgnoreCase))
             .Select(path => new StoreFileText(NameOf(path), TextOf(path)))
             .OrderBy(file => file.Name, StringComparer.Ordinal)];
     }
@@ -574,11 +575,8 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         paths.AddRange(MonthFiles().Where(file =>
             monthsLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfRow)));
-        if (fs.Directory.Exists(NamesFolder))
-        {
-            paths.AddRange(fs.Directory.GetFiles(NamesFolder, "*.jsonl").Where(file =>
-                namesLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfName)));
-        }
+        paths.AddRange(SnapshotFiles.MonthFilesIn(fs, NamesFolder).Where(file =>
+            namesLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfName)));
 
         return paths;
     }
@@ -1314,12 +1312,9 @@ internal sealed class SnapshotStore : ISnapshotStore
             Rows(work, fs.Path.GetFileNameWithoutExtension(file));
         }
 
-        if (fs.Directory.Exists(NamesFolder))
+        foreach (var file in SnapshotFiles.MonthFilesIn(fs, NamesFolder))
         {
-            foreach (var file in fs.Directory.GetFiles(NamesFolder, "*.jsonl"))
-            {
-                NameRows(work, fs.Path.GetFileNameWithoutExtension(file));
-            }
+            NameRows(work, fs.Path.GetFileNameWithoutExtension(file));
         }
 
         // The journal that can be read lies over the files in memory: no state shows a partial write.
@@ -1492,8 +1487,13 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
-    private IEnumerable<string> MonthFiles() =>
-        fs.Directory.Exists(Folder) ? fs.Directory.GetFiles(Folder, "*.jsonl") : [];
+    private IEnumerable<string> MonthFiles() => SnapshotFiles.MonthFilesIn(fs, Folder);
+
+    private IEnumerable<string> OwnTempFiles(string folder, OwnSnapshotFiles.Place place) =>
+        fs.Directory.Exists(folder)
+            ? fs.Directory.GetFiles(folder).Where(path =>
+                path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && OwnSnapshotFiles.Find(place, fs.Path.GetFileName(path)) is not null)
+            : [];
 
     private string MonthPath(string month) => fs.Path.Combine(Folder, month + ".jsonl");
 

@@ -60,6 +60,15 @@ public sealed class OwnSnapshotFilesTests
     public void Find_OtherName_IsNotOnTheList(bool inNames, string name) =>
         OwnSnapshotFiles.Find(PlaceOf(inNames), name).ShouldBeNull();
 
+    [Theory]
+    [InlineData("2026-12.jsonl", true)]
+    [InlineData("2026-01.JSONL", true)]
+    [InlineData("2026-12.jsonl.tmp", false)]
+    [InlineData("salt.json", false)]
+    [InlineData("notes.jsonl", false)]
+    public void IsMonthFile_WholeMonthNameOnly_NeverItsTempFile(string name, bool expected) =>
+        OwnSnapshotFiles.IsMonthFile(name).ShouldBe(expected);
+
     public static TheoryData<bool, string, string> OwnContent()
     {
         var data = new TheoryData<bool, string, string>();

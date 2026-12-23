@@ -33,7 +33,7 @@ internal static class SnapshotFiles
         return fs.File.Exists(fs.Path.Combine(folder, SaltFileName))
             || fs.File.Exists(fs.Path.Combine(folder, IndexFileName))
             || fs.File.Exists(fs.Path.Combine(folder, ClearedFileName))
-            || fs.Directory.GetFiles(folder, "*.jsonl", SearchOption.TopDirectoryOnly).Any();
+            || MonthFilesIn(fs, folder).Any();
     }
 
     /// <summary>
@@ -53,8 +53,16 @@ internal static class SnapshotFiles
         return HasRowFiles(fs, fs.Path.Combine(folder, NamesFolderName)) || PendingJournals(fs, folder).Any(journal => journal.Names);
     }
 
-    private static bool HasRowFiles(IFileSystem fs, string folder) =>
-        fs.Directory.Exists(folder) && fs.Directory.GetFiles(folder, "*.jsonl", SearchOption.TopDirectoryOnly).Any();
+    /// <summary>
+    /// The files directly in <paramref name="folder"/> with the whole name of a month file (<see cref="OwnSnapshotFiles.IsMonthFile"/>):
+    /// the month files of <c>snapshots/</c> or the name files of <c>names/</c>. By name only, no file is opened; a missing folder has none.
+    /// </summary>
+    public static IEnumerable<string> MonthFilesIn(IFileSystem fs, string folder) =>
+        fs.Directory.Exists(folder)
+            ? fs.Directory.GetFiles(folder).Where(path => OwnSnapshotFiles.IsMonthFile(fs.Path.GetFileName(path)))
+            : [];
+
+    private static bool HasRowFiles(IFileSystem fs, string folder) => MonthFilesIn(fs, folder).Any();
 
     /// <summary>What the journal and its temp file hold, each when present. Their rows stay on disk while consent is not given.</summary>
     private static IEnumerable<(bool Usage, bool Names)> PendingJournals(IFileSystem fs, string folder)

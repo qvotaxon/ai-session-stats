@@ -15,7 +15,7 @@ namespace SessionInsights.Infrastructure.Snapshots;
 internal static partial class OwnSnapshotFiles
 {
     /// <summary>Written by the first version of the store (#575) and replaced by the journal (#583); only development installs can hold it.</summary>
-    private const string ReplacePendingFileName = "replace-pending.json";
+    public const string ReplacePendingFileName = "replace-pending.json";
 
     private const string TempSuffix = ".tmp";
 
@@ -52,6 +52,9 @@ internal static partial class OwnSnapshotFiles
 
         return place == Place.Root ? RootFiles.GetValueOrDefault(name) : null;
     }
+
+    /// <summary>True for the whole name of a month file or name file, ignoring case; never for its temp file.</summary>
+    public static bool IsMonthFile(string fileName) => MonthFileName().IsMatch(fileName);
 
     [GeneratedRegex(@"\A[0-9]{4}-(0[1-9]|1[0-2])\.jsonl\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MonthFileName();

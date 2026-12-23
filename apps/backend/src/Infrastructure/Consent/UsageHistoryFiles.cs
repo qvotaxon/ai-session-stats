@@ -61,9 +61,5 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
     private static IReadOnlyList<ConsentAnswer> AnswersOf(ConsentRecord record, string kind) =>
         record.Health == ConsentFileHealth.Ok ? record.Answers(kind) : [];
 
-    private bool NamesHeld(string folder)
-    {
-        var names = fs.Path.Combine(folder, SnapshotFiles.NamesFolderName);
-        return fs.Directory.Exists(names) && fs.Directory.GetFiles(names, "*.jsonl", SearchOption.TopDirectoryOnly).Length > 0;
-    }
+    private bool NamesHeld(string folder) => SnapshotFiles.MonthFilesIn(fs, fs.Path.Combine(folder, SnapshotFiles.NamesFolderName)).Any();
 }

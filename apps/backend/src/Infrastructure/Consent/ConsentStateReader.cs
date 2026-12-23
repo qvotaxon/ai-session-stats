@@ -35,7 +35,11 @@ internal sealed class ConsentStateReader(ConsentStore store, IFileSystem fs, Con
     /// </summary>
     public bool DataHeld() => SnapshotFiles.HoldsFirstGrantTestFiles(fs, store.Root);
 
-    public bool HasSnapshotsFolder() => fs.Directory.Exists(fs.Path.Combine(store.Root, SnapshotFiles.FolderName));
+    /// <summary>
+    /// True when <c>snapshots/</c> holds something of ours (<see cref="SnapshotFiles.HoldsSnapshotsData"/>). By name only, so it opens no
+    /// file without the store lock: with a file of somebody else's under one of our names the answer is yes too often, never no.
+    /// </summary>
+    public bool HasSnapshotsFolder() => SnapshotFiles.HoldsSnapshotsData(fs, store.Root, checkContent: false);
 
     /// <summary>True when rows of this kind are on disk; false for any other kind. Read it under the store lock.</summary>
     public bool HoldsRows(string kind) => kind switch
@@ -45,7 +49,7 @@ internal sealed class ConsentStateReader(ConsentStore store, IFileSystem fs, Con
         _ => false,
     };
 
-    /// <summary>True when there is a snapshots folder, a Clear marker or an aside consent file: the only things start-up may have to act on.</summary>
+    /// <summary>True when there is data of ours under <c>snapshots/</c>, a Clear marker or an aside consent file: the only things start-up may have to act on.</summary>
     public bool HasStartupWork() =>
         HasSnapshotsFolder()
         || fs.File.Exists(fs.Path.Combine(store.Root, SnapshotFiles.ClearMarkerFileName))

@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $PSScriptRoot 'TestProcessCleanup.ps1')
 
 function Get-ParsedScript([string] $path) {
     $tokens = $null
@@ -59,13 +60,14 @@ Set-Content -LiteralPath $bundlePath -Value '{}' -NoNewline
 # line does not abort verification before the exit code is read.
 if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     $ghMock = Join-Path $testRoot 'gh-mock.cmd'
-    Set-Content -LiteralPath $ghMock -Value @'
+    # The ping uses this run's own loopback address, so the cleanup finds only the pings this run started.
+    Set-Content -LiteralPath $ghMock -Value (@'
 @echo off
 if defined GH_MOCK_SLEEP ping -n %GH_MOCK_SLEEP% 127.0.0.1 >nul
 if defined GH_MOCK_OUTPUT echo %GH_MOCK_OUTPUT%
 if defined GH_MOCK_STDERR echo %GH_MOCK_STDERR% 1>&2
 exit /b %GH_MOCK_EXIT%
-'@
+'@).Replace('127.0.0.1', $MockPingAddress)
 } else {
     $ghMock = Join-Path $testRoot 'gh-mock.sh'
     Set-Content -LiteralPath $ghMock -Value @'
@@ -277,18 +279,25 @@ try {
     $env:GH_MOCK_EXIT = '0'
     $env:GH_MOCK_SLEEP = '4'
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond'
+    # The timeout kills the stand-in's cmd.exe, not its ping child: stop it, also when the case fails.
+    try { Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond' }
+    finally { $stoppedPings = Stop-MockPing }
     $stopwatch.Stop()
+    Assert ($stoppedPings -ge 1) 'The stand-in of the stalled gh started no ping, so the check proves nothing.'
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh was not stopped by the timeout.'
+    Assert-NoMockPing 'A stalled gh'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
 
     # 10b. The same stall on the pinned-root path with the real process runner.
     Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
     $env:GH_MOCK_SLEEP = '4'
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond'
+    try { Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond' }
+    finally { $stoppedPings = Stop-MockPing }
     $stopwatch.Stop()
+    Assert ($stoppedPings -ge 1) 'The stand-in of the stalled gh with a pinned root started no ping, so the check proves nothing.'
     Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh with a pinned root was not stopped by the timeout.'
+    Assert-NoMockPing 'A stalled gh with a pinned root'
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $pinnedRoot
 

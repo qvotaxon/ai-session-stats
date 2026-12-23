@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Reports;
 
 namespace SessionInsights.Infrastructure.Sessions;
 
@@ -92,7 +93,7 @@ internal sealed class SkillAnalyzer(
         if (executable is null)
         {
             LogAnalysis("cli-error");
-            throw new UnprocessableException($"The {cliName} CLI was not found. Install it or select the other CLI.");
+            throw new UnprocessableException($"The {CliDisplayName.For(cliName)} CLI was not found. Install it or select the other CLI.");
         }
 
         var prompt = BuildPrompt();
@@ -185,7 +186,7 @@ internal sealed class SkillAnalyzer(
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
                     LogAnalysis("cli-error");
-                    throw new UnprocessableException($"Could not run the {cliName} CLI: {ex.Message}");
+                    throw new UnprocessableException($"Could not run the {CliDisplayName.For(cliName)} CLI ({ex.GetType().Name}).");
                 }
             }
 
@@ -204,7 +205,7 @@ internal sealed class SkillAnalyzer(
             // Codes only: stdout and stderr can hold the user's prompts and the model's reply.
             logger.LogWarning("Skill analysis {Cli} CLI exited with code {ExitCode}", cli, result.ExitCode);
             LogAnalysis("cli-error", result.StdOut.Length);
-            throw new UnprocessableException($"The {cliName} CLI exited with code {result.ExitCode}.");
+            throw new UnprocessableException($"The {CliDisplayName.For(cliName)} CLI exited with code {result.ExitCode}.");
         }
 
         SuggestedSkill[] suggestions;
@@ -268,7 +269,7 @@ internal sealed class SkillAnalyzer(
 
     // The CLI loads repo-level hooks and MCP servers from its working directory when that folder is trusted, and
     // the digest goes to whatever it starts. So the folder is created if missing and the run is refused unless it
-    // is empty (hidden entries and subfolders count), is not a link, and can be listed. Counts and the folder path
+    // is empty (hidden entries and subfolders count), is not a link, and can be listed. Counts and the exception type
     // only are logged, never an entry name.
     private void RequireEmptyWorkingFolder()
     {
@@ -280,7 +281,7 @@ internal sealed class SkillAnalyzer(
             fs.Directory.CreateDirectory(folder);
             if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
             {
-                logger.LogWarning("Skill analysis refused: working folder {Folder} is a link", folder);
+                logger.LogWarning("Skill analysis refused: working folder is a link");
                 throw new UnprocessableException(Refused);
             }
 
@@ -288,13 +289,13 @@ internal sealed class SkillAnalyzer(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning("Skill analysis refused: working folder {Folder} could not be checked ({Failure})", folder, ex.GetType().Name);
+            logger.LogWarning("Skill analysis refused: working folder could not be checked ({Failure})", ex.GetType().Name);
             throw new UnprocessableException(Refused);
         }
 
         if (entries > 0)
         {
-            logger.LogWarning("Skill analysis refused: working folder {Folder} holds {EntryCount} entries", folder, entries);
+            logger.LogWarning("Skill analysis refused: working folder holds {EntryCount} entries", entries);
             throw new UnprocessableException(Refused);
         }
     }

@@ -219,7 +219,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
             var session = await index.FindAsync(run.SessionId, linked.Token)
                 ?? throw new ReportFailure("The session is no longer available.");
             var cliName = run.Cli == SessionSource.Claude ? options.Value.ClaudeCliPath : options.Value.CopilotCliPath;
-            var exe = locator.Locate(cliName) ?? throw new ReportFailure($"CLI '{cliName}' was not found.");
+            var exe = locator.Locate(cliName) ?? throw new ReportFailure($"CLI '{CliDisplayName.For(cliName)}' was not found.");
             logger.LogInformation("Report run {RunId} using {Cli} resolved to {ExecutableName}", runId, run.Cli, fs.Path.GetFileName(exe));
 
             ProcessSpec spec;
@@ -362,26 +362,26 @@ internal sealed class ReportCoordinator : IReportCoordinator
             fs.Directory.CreateDirectory(folder);
             if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
             {
-                logger.LogWarning("Report working folder {Folder} is a reparse point", folder);
-                throw new ReportFailure(ReportFolderRefusal(folder));
+                logger.LogWarning("Report working folder is a reparse point");
+                throw new ReportFailure(ReportFolderRefusal());
             }
 
             var entryCount = fs.Directory.EnumerateFileSystemEntries(folder).Count();
             if (entryCount > 0)
             {
-                logger.LogWarning("Report working folder {Folder} holds {EntryCount} entries", folder, entryCount);
-                throw new ReportFailure(ReportFolderRefusal(folder));
+                logger.LogWarning("Report working folder holds {EntryCount} entries", entryCount);
+                throw new ReportFailure(ReportFolderRefusal());
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning("Report working folder {Folder} could not be checked ({ExceptionType})", folder, ex.GetType().Name);
-            throw new ReportFailure(ReportFolderRefusal(folder));
+            logger.LogWarning("Report working folder could not be checked ({ExceptionType})", ex.GetType().Name);
+            throw new ReportFailure(ReportFolderRefusal());
         }
     }
 
-    private static string ReportFolderRefusal(string folder) =>
-        $"The report working folder {folder} is not empty or cannot be read. Delete it and try again.";
+    private static string ReportFolderRefusal() =>
+        $"The report working folder is not empty or cannot be read. Delete the folder named '{Path.GetFileName(ReportActivityTracker.WorkingDirectory)}' inside the system temp folder and try again.";
 
     private Dictionary<string, string>? BuildEnvironment(ReportRun run)
     {

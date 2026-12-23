@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using SessionInsights.Application.Terminals;
 using SessionInsights.Domain.Sessions;
@@ -9,42 +11,26 @@ using SessionInsights.Infrastructure.Snapshots;
 
 namespace SessionInsights.Infrastructure.Common;
 
-/// <summary>Whether the content of a file is what the app writes there. Property names are compared exactly as the app writes them.</summary>
-internal sealed class OwnDataContent(IFileSystem fs, Action<TimeSpan> wait)
+/// <summary>
+/// Whether the content of a file is what the app writes there. Property names are compared exactly as the app writes them. One verdict
+/// per file and check is kept. Content that cannot be read or parsed is not ours. A file that is in use has no verdict yet: it counts as
+/// not ours until <see cref="TryFilesInUseAgain"/> lets it be read again.
+/// </summary>
+internal sealed class OwnDataContent(IFileSystem fs)
 {
-    private const int Retries = 5;
     private const int TokenLength = 43;
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
     private static readonly JsonDocumentOptions NoDuplicateProperties = new() { AllowDuplicateProperties = false };
 
-    /// <summary>
-    /// Runs a check on a file. Content that cannot be read or parsed is not ours. A read that fails because the file is in use is tried
-    /// again, as a delete is.
-    /// </summary>
-    public bool Passes(string path, Func<string, bool> check)
-    {
-        for (var retry = 0; ; retry++)
-        {
-            try
-            {
-                return check(path);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                return false;
-            }
-            catch (IOException) when (retry < Retries)
-            {
-                wait(TimeSpan.FromSeconds(1));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
-                or FormatException or ArgumentException)
-            {
-                return false;
-            }
-        }
-    }
+    private readonly Dictionary<(string Path, string Check), bool> verdicts = [];
+    private readonly HashSet<string> inUse = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool IsEmpty(string path) => fs.FileInfo.New(path).Length == 0;
+    public bool HasFilesInUse => inUse.Count > 0;
+
+    public void TryFilesInUseAgain() => inUse.Clear();
+
+    public bool IsEmpty(string path) => Verdict(path, () => fs.FileInfo.New(path).Length == 0);
 
     public bool IsConsentRecord(string path) => IsJson(path, root =>
         root.ValueKind == JsonValueKind.Object
@@ -52,11 +38,11 @@ internal sealed class OwnDataContent(IFileSystem fs, Action<TimeSpan> wait)
         && Has(root, "kinds", JsonValueKind.Object));
 
     /// <summary>The rule of <c>DataRoot.ValidToken</c> in the launcher.</summary>
-    public bool IsToken(string path)
+    public bool IsToken(string path) => Verdict(path, () =>
     {
         var token = fs.File.ReadAllText(path).Trim();
         return token.Length == TokenLength && token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
-    }
+    });
 
     public bool IsTerminalSettings(string path) => IsJson(path, root =>
         HasExactly(root, "Terminal")
@@ -98,16 +84,47 @@ internal sealed class OwnDataContent(IFileSystem fs, Action<TimeSpan> wait)
         && root.GetProperty("version").TryGetInt32(out var written)
         && written == version);
 
-    public bool HasContributionLine(string path) =>
-        fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _));
+    public bool HasContributionLine(string path) => Verdict(path, () =>
+        fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _)));
 
-    public bool HasNameLine(string path) =>
-        fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.NameRecord? _));
+    public bool HasNameLine(string path) => Verdict(path, () =>
+        fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.NameRecord? _)));
 
-    private bool IsJson(string path, Func<JsonElement, bool> check)
+    private bool IsJson(string path, Func<JsonElement, bool> check, [CallerMemberName] string name = "") => Verdict(
+        path,
+        () =>
+        {
+            using var document = JsonDocument.Parse(fs.File.ReadAllText(path), NoDuplicateProperties);
+            return check(document.RootElement);
+        },
+        name);
+
+    private bool Verdict(string path, Func<bool> read, [CallerMemberName] string check = "")
     {
-        using var document = JsonDocument.Parse(fs.File.ReadAllText(path), NoDuplicateProperties);
-        return check(document.RootElement);
+        if (verdicts.TryGetValue((path, check), out var known))
+        {
+            return known;
+        }
+
+        if (inUse.Contains(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            return verdicts[(path, check)] = read();
+        }
+        catch (IOException ex) when (ex.HResult is SharingViolation or LockViolation)
+        {
+            inUse.Add(path);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
+            or FormatException or ArgumentException)
+        {
+            return verdicts[(path, check)] = false;
+        }
     }
 
     private static bool Has(JsonElement root, string name, JsonValueKind kind) =>

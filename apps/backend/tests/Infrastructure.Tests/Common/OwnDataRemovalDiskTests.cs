@@ -53,11 +53,11 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         }
     }
 
-    private OwnDataRemovalResult Run(string? root = null)
+    private OwnDataRemovalResult Run(string? root = null, Action<TimeSpan>? wait = null)
     {
         var fs = new FileSystem();
         return new OwnDataRemoval(
-            fs, new SessionInsightsOptions { DataRoot = root ?? Root }, Path.Combine(temp, "default"), new EntryLinks(fs), _ => { }).Run();
+            fs, new SessionInsightsOptions { DataRoot = root ?? Root }, Path.Combine(temp, "default"), new EntryLinks(fs), wait ?? (_ => { })).Run();
     }
 
     private static void Write(string path, string content)
@@ -138,6 +138,41 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         result.Outcome.ShouldBe(OwnDataRemovalOutcome.Removed);
         Directory.GetFileSystemEntries(target).ShouldBeEmpty();
         Directory.Exists(Root).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("data")]
+    public void Run_RootOnOrBelowAJunctionWhoseTargetIsGone_IsUnreachable(string below)
+    {
+        SkipUnlessWindows();
+        var target = Path.Combine(temp, "target");
+        var link = Path.Combine(temp, "link");
+        Write(Path.Combine(target, below, "consents.json"), Consents);
+        Junction(link, target);
+        var moved = Path.Combine(temp, "moved");
+        Directory.Move(target, moved);
+        var root = Path.Combine(link, below);
+
+        var result = Run(root);
+
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Unreachable);
+        result.Folder.ShouldBe(root.TrimEnd(Path.DirectorySeparatorChar));
+        File.Exists(Path.Combine(moved, below, "consents.json")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Run_CheckedFileInUseThatIsReleased_IsRemoved()
+    {
+        SkipUnlessWindows();
+        var consents = Path.Combine(Root, "consents.json");
+        Write(consents, Consents);
+        var held = new FileStream(consents, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var result = Run(wait: _ => held.Dispose());
+
+        result.Left.ShouldBeEmpty();
+        File.Exists(consents).ShouldBeFalse();
     }
 
     [Fact]

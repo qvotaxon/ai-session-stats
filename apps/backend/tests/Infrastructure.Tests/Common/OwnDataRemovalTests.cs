@@ -364,15 +364,196 @@ public sealed class OwnDataRemovalTests
         f.Has("consents.json").ShouldBeFalse();
     }
 
+    private static IOException SharingViolation() => new("in use", unchecked((int)0x80070020));
+
+    /// <summary>The mock file system, with reads and folder deletes that fail as the test says, and a count of the reads per file.</summary>
+    private static IFileSystem Faulty(
+        MockFileSystem inner, Func<string, Exception?>? read = null, Func<string, Exception?>? deleteFolder = null, Dictionary<string, int>? reads = null)
+    {
+        T Read<T>(string path, Func<string, T> real)
+        {
+            if (reads is not null)
+            {
+                reads[path] = reads.GetValueOrDefault(path) + 1;
+            }
+
+            return read?.Invoke(path) is { } error ? throw error : real(path);
+        }
+
+        var file = Substitute.For<IFile>();
+        file.GetAttributes(Arg.Any<string>()).Returns(call => inner.File.GetAttributes(call.Arg<string>()));
+        file.Exists(Arg.Any<string>()).Returns(call => inner.File.Exists(call.Arg<string>()));
+        file.ReadAllText(Arg.Any<string>()).Returns(call => Read(call.Arg<string>(), inner.File.ReadAllText));
+        file.ReadLines(Arg.Any<string>()).Returns(call => Read(call.Arg<string>(), inner.File.ReadLines));
+        file.When(f => f.Delete(Arg.Any<string>())).Do(call => inner.File.Delete(call.Arg<string>()));
+        var directory = Substitute.For<IDirectory>();
+        directory.GetFileSystemEntries(Arg.Any<string>()).Returns(call => inner.Directory.GetFileSystemEntries(call.Arg<string>()));
+        directory.Exists(Arg.Any<string>()).Returns(call => inner.Directory.Exists(call.Arg<string>()));
+        directory.When(d => d.Delete(Arg.Any<string>())).Do(call =>
+        {
+            if (deleteFolder?.Invoke(call.Arg<string>()) is { } error)
+            {
+                throw error;
+            }
+
+            inner.Directory.Delete(call.Arg<string>());
+        });
+        var fs = Substitute.For<IFileSystem>();
+        fs.File.Returns(file);
+        fs.Directory.Returns(directory);
+        fs.Path.Returns(inner.Path);
+        fs.FileInfo.Returns(inner.FileInfo);
+        fs.DirectoryInfo.Returns(inner.DirectoryInfo);
+        return fs;
+    }
+
+    private static string[] Months(OwnDataRemovalFixture f)
+    {
+        f.Add(@"snapshots\salt.json", Salt);
+        var names = Enumerable.Range(1, 12).Select(month => $@"snapshots\2026-{month:00}.jsonl").ToArray();
+        foreach (var name in names)
+        {
+            f.Add(name, ContributionLine);
+        }
+
+        return names;
+    }
+
     [Fact]
-    public void Run_ProofFileInUse_IsReadAgain()
+    public void Run_ManyReadsInUse_AreTriedTogetherAtMostFiveTimesAndTheRestGoes()
+    {
+        var f = new OwnDataRemovalFixture();
+        var months = Months(f);
+        f.Add("consents.json", Consents);
+        f.FileSystem = Faulty(f.Fs, path => path.EndsWith(".jsonl", StringComparison.Ordinal) ? SharingViolation() : null);
+
+        var result = f.Run();
+
+        f.Waits.ShouldBe(Enumerable.Repeat(TimeSpan.FromSeconds(1), 5));
+        result.Left.ShouldBe(months, ignoreOrder: true);
+        f.Has("consents.json").ShouldBeFalse();
+        f.Has(@"snapshots\salt.json").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Run_ReadsInUseThatAreReleased_AreAllRemoved()
+    {
+        var f = new OwnDataRemovalFixture();
+        Months(f);
+        f.Add("consents.json", Consents);
+        f.Add("snapshots.lock");
+        f.FileSystem = Faulty(f.Fs, path => f.Waits.Count < 3 && !path.EndsWith("salt.json", StringComparison.Ordinal) ? SharingViolation() : null);
+
+        var result = f.Run();
+
+        result.Left.ShouldBeEmpty();
+        f.Waits.Count.ShouldBe(3);
+        f.Fs.Directory.GetFileSystemEntries(f.Root).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Run_OnlyProofInUseAtFirst_TheDecisionFollowsTheLaterVerdict()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add(@"snapshots\salt.json", Salt);
+        f.Add("snapshots.lock");
+        f.FileSystem = Faulty(f.Fs, _ => f.Waits.Count < 2 ? SharingViolation() : null);
+
+        f.Run().Left.ShouldBeEmpty();
+
+        f.Fs.Directory.GetFileSystemEntries(f.Root).ShouldBeEmpty();
+    }
+
+    public static TheoryData<Exception> OtherReadFailures() => new() { new IOException("cannot fetch"), new UnauthorizedAccessException() };
+
+    [Theory]
+    [MemberData(nameof(OtherReadFailures), DisableDiscoveryEnumeration = true)]
+    public void Run_ReadThatFailsForAnotherReason_IsNotTriedAgain(Exception error)
     {
         var f = new OwnDataRemovalFixture();
         f.Add("consents.json", Consents);
-        f.Fs.GetFile(f.At("consents.json")).AllowedFileShare = FileShare.None;
-        f.OnWait = _ => Release(f, ["consents.json"]);
+        f.FileSystem = Faulty(f.Fs, _ => error);
+
+        var result = f.Run();
+
+        result.Left.ShouldBe(["consents.json"]);
+        f.Waits.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Run_EachFile_IsReadOnce()
+    {
+        var f = new OwnDataRemovalFixture();
+        Months(f);
+        f.Add(@"snapshots\names\2026-12.jsonl", NameLine);
+        f.Add(Reports + @"\v1.json", Report);
+        f.Add(Reports + @"\v1.md", "r");
+        f.Add("token.v2");
+        f.Add("token", Token);
+        var reads = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        f.FileSystem = Faulty(f.Fs, reads: reads);
 
         f.Run().Left.ShouldBeEmpty();
+
+        reads.Where(r => r.Value > 1).ShouldBeEmpty();
+    }
+
+    private static readonly string[] Sessions = [SessionId, "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"];
+
+    private static void AddReports(OwnDataRemovalFixture f)
+    {
+        foreach (var id in Sessions)
+        {
+            f.Add($@"reports\{id}\v1.json", "{\"sessionId\":\"" + id + "\",\"version\":1}");
+        }
+    }
+
+    [Fact]
+    public void Run_ManyFoldersThatCannotBeDeleted_AreTriedTogetherAtMostFiveTimes()
+    {
+        var f = new OwnDataRemovalFixture();
+        AddReports(f);
+        f.FileSystem = Faulty(f.Fs, deleteFolder: path => Sessions.Any(path.EndsWith) ? new IOException("held") : null);
+
+        var result = f.Run();
+
+        f.Waits.Count.ShouldBe(5);
+        result.Left.ShouldBe(Sessions.Select(id => @"reports\" + id), ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Run_FolderReleasedOnARetry_ItsParentGoesToo()
+    {
+        var f = new OwnDataRemovalFixture();
+        AddReports(f);
+        f.FileSystem = Faulty(f.Fs, deleteFolder: path => f.Waits.Count == 0 && path.EndsWith(SessionId, StringComparison.Ordinal) ? new IOException("held") : null);
+
+        f.Run().Left.ShouldBeEmpty();
+
+        f.Has("reports").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Run_EverythingHeldAtOnce_WaitsAtMostFifteenSeconds()
+    {
+        var f = new OwnDataRemovalFixture();
+        var months = Months(f);
+        AddReports(f);
+        foreach (var month in months)
+        {
+            f.Add($@"logs\session-insights-202612{month[^8..^6]}.log", "x");
+        }
+
+        Hold(f, [.. f.Fs.Directory.GetFiles(f.At("logs")).Select(p => f.Fs.Path.GetRelativePath(f.Root, p))]);
+        f.FileSystem = Faulty(
+            f.Fs,
+            path => path.EndsWith(".jsonl", StringComparison.Ordinal) ? SharingViolation() : null,
+            path => Sessions.Any(path.EndsWith) ? new IOException("held") : null);
+        ((IFile)f.FileSystem.File).When(x => x.Delete(Arg.Is<string>(p => p.EndsWith(".log")))).Do(_ => throw new IOException("held"));
+
+        f.Run().Outcome.ShouldBe(OwnDataRemovalOutcome.Incomplete);
+
+        f.Waits.Count.ShouldBe(15);
     }
 
     [Theory]

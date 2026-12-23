@@ -16,14 +16,12 @@ namespace SessionInsights.Infrastructure.Common;
 /// The decision of <see cref="OwnDataRemoval"/>: which files are ours, and which names stay that should be told. It deletes nothing.
 /// No folder goes whole: every file is matched by its full name, ignoring case.
 /// </summary>
-internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root, Action<TimeSpan> wait)
+internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root, OwnDataContent content)
 {
     private const string Reports = "reports";
     private const string Logs = "logs";
     private const string Token = "token";
     private const string TokenMarker = "token.v2";
-
-    private readonly OwnDataContent content = new(fs, wait);
 
     /// <summary>The files to delete.</summary>
     public List<string> Files { get; } = [];
@@ -73,7 +71,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
         {
             var beside = Beside(path, ConsentStore.FileName);
             Candidate(path, p => content.IsEmpty(p)
-                || content.Passes(p, content.IsConsentRecord)
+                || content.IsConsentRecord(p)
                 || IsOurs(beside, content.IsConsentRecord));
         }
         else if (IsUncheckedRootName(name))
@@ -333,7 +331,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
     }
 
     private bool IsOurs(string path, Func<string, bool>? check) =>
-        !links.IsLink(path) && fs.File.Exists(path) && (check is null || content.Passes(path, check));
+        !links.IsLink(path) && fs.File.Exists(path) && (check is null || check(path));
 
     private bool HasTokenMarker(string path) => IsOurs(Beside(path, TokenMarker), content.IsEmpty);
 

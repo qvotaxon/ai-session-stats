@@ -99,16 +99,18 @@ internal sealed class OwnDataRemoval(
         }
         catch (DirectoryNotFoundException)
         {
-            return DriveExists(root) ? new(OwnDataRemovalOutcome.Removed, root, []) : Unreachable(root);
+            // A junction on the way whose target was moved or disconnected also reads as not found, and the data is still there.
+            return DriveExists(root) && !IsLinkOnTheWay(root, fs.Path.GetPathRoot(root)!)
+                ? new(OwnDataRemovalOutcome.Removed, root, [])
+                : Unreachable(root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
         {
             return Unreachable(root);
         }
 
-        var plan = new OwnDataPlan(fs, links, root, wait);
-        plan.Decide(entries);
-        var deleted = Delete(plan, root, plan.Files, TryDeleteFile);
+        var plan = Decide(root, entries);
+        var deleted = Delete(plan, root, plan.Files, (file, _) => TryDeleteFile(file));
 
         var folders = new HashSet<string>(plan.EmptyFolders, StringComparer.OrdinalIgnoreCase);
         foreach (var file in deleted)
@@ -119,14 +121,32 @@ internal sealed class OwnDataRemoval(
             }
         }
 
-        // The deepest first, so that a parent is empty when its turn comes.
-        foreach (var folder in folders.OrderByDescending(f => f.Length))
-        {
-            Delete(plan, root, [folder], TryDeleteFolder);
-        }
+        // The deepest first, so that a parent is empty when its turn comes. All together, so that the retries are five for all of them.
+        Delete(plan, root, [.. folders.OrderByDescending(f => f.Length)], TryDeleteFolder);
 
         var left = plan.Left.Order(StringComparer.OrdinalIgnoreCase).ToList();
         return new(left.Count == 0 ? OwnDataRemovalOutcome.Removed : OwnDataRemovalOutcome.Incomplete, root, left);
+    }
+
+    /// <summary>
+    /// Decides again, all files together, while a file is in use: at most five times, one second apart. A verdict that was read is kept,
+    /// so a file that can be read is read once, and nothing is deleted before the last decision.
+    /// </summary>
+    private OwnDataPlan Decide(string root, IReadOnlyList<string> entries)
+    {
+        var content = new OwnDataContent(fs);
+        for (var retry = 0; ; retry++)
+        {
+            var plan = new OwnDataPlan(fs, links, root, content);
+            plan.Decide(entries);
+            if (!content.HasFilesInUse || retry == Retries)
+            {
+                return plan;
+            }
+
+            wait(RetryDelay);
+            content.TryFilesInUseAgain();
+        }
     }
 
     private bool DriveExists(string root)
@@ -146,8 +166,12 @@ internal sealed class OwnDataRemoval(
         }
     }
 
-    /// <summary>Deletes, and tries what failed again at most five times, one second apart. Returns what is gone.</summary>
-    private List<string> Delete(OwnDataPlan plan, string root, IReadOnlyList<string> paths, Func<string, Attempt> attempt)
+    /// <summary>
+    /// Deletes, and tries what failed again, all together, at most five times, one second apart. Returns what is gone. The attempt is
+    /// told what failed earlier in the same pass.
+    /// </summary>
+    private List<string> Delete(
+        OwnDataPlan plan, string root, IReadOnlyList<string> paths, Func<string, IReadOnlyList<string>, Attempt> attempt)
     {
         var done = new List<string>();
         var pending = paths;
@@ -157,7 +181,7 @@ internal sealed class OwnDataRemoval(
             foreach (var path in pending)
             {
                 // The link test again, just before the delete, on the entry and on every folder between it and the root.
-                switch (IsLinkOnTheWay(path, root) ? Attempt.Link : attempt(path))
+                switch (IsLinkOnTheWay(path, root) ? Attempt.Link : attempt(path, failed))
                 {
                     case Attempt.Done:
                         done.Add(path);
@@ -183,7 +207,8 @@ internal sealed class OwnDataRemoval(
             }
         }
 
-        foreach (var path in pending)
+        // A folder that only waited for one below it is not named: the one below it is.
+        foreach (var path in pending.Where(p => !pending.Any(other => other != p && IsSameOrBelow(other, p))))
         {
             plan.Leave(path);
         }
@@ -222,15 +247,16 @@ internal sealed class OwnDataRemoval(
     }
 
     /// <summary>A folder goes only when it is empty, and never recursively. One that is not empty stays without being a failure.</summary>
-    private Attempt TryDeleteFolder(string path)
+    private Attempt TryDeleteFolder(string path, IReadOnlyList<string> failed)
     {
         try
         {
-            if (fs.Directory.GetFileSystemEntries(path).Length == 0)
+            if (fs.Directory.GetFileSystemEntries(path).Length > 0)
             {
-                fs.Directory.Delete(path);
+                return failed.Any(below => IsSameOrBelow(below, path)) ? Attempt.Failed : Attempt.Done;
             }
 
+            fs.Directory.Delete(path);
             return Attempt.Done;
         }
         catch (DirectoryNotFoundException)

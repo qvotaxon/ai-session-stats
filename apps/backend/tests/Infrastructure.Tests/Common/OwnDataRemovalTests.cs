@@ -646,6 +646,26 @@ public sealed class OwnDataRemovalTests
         f.Has(@"snapshots\names\2026-12.jsonl").ShouldBeTrue();
     }
 
+    [Fact]
+    public void Run_ProofFileInUse_IsReadAgain()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add("consents.json", Consents);
+        f.Fs.GetFile(f.At("consents.json")).AllowedFileShare = FileShare.None;
+        f.OnWait = _ => Release(f, ["consents.json"]);
+
+        f.Run().Left.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Run_MissingFolderBelowTheDefaultWithoutALink_IsNotConfigured()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Root = Default + @"\gone\data";
+
+        f.Run().Outcome.ShouldBe(OwnDataRemovalOutcome.NotConfigured);
+    }
+
     [Theory]
     [InlineData(Default)]
     [InlineData(@"c:\users\U\appdata\local\SESSIONINSIGHTS")]

@@ -158,6 +158,16 @@ boundary for shell commands. All three methods need the API token and are `Cache
   tells the user to remove the rules with `/permissions`. It names no path or rule, is shown by a
   separate process that nobody waits for (so a silent uninstall never blocks), and leaves no file;
   the uninstall log goes with the data folder.
+- A second one-shot mode, `SessionInsights.Web.exe --remove-own-data` (issue #597, no web host, no
+  logger), removes the files Session Insights made in a data root the user configured: the files it
+  knows by their whole name and, where another tool could use the name, by their content. It never
+  deletes the folder itself, follows no link below it, and does nothing for the default folder. It
+  prints one line of ASCII JSON, `{"result":"...","folder":"...","left":["..."]}`: `result` is
+  `notConfigured` (`folder` is `null`), `removed`, `incomplete` (`left` names what stayed, relative
+  to the folder) or `unreachable`. It exits with `0` nothing to do or all removed, `1` something
+  stayed or the folder was not reachable, `3` unexpected, with the line
+  `{"result":"unexpected","error":"<exception type>"}`. It runs before the own-folder check of the
+  source folders, so a refused one does not stop it. The uninstall script does not call it yet.
 - The file is parsed strictly (no comments, trailing commas or duplicate keys), changed through
   `System.Text.Json` nodes and swapped in atomically from a temp file in the same folder, after
   checking that it still has the content that was read. The formatting of the file may change. No

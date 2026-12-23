@@ -52,7 +52,7 @@ internal sealed class OwnDataRemoval(
             var root = fs.Path.GetFullPath(configured);
             if (IsInDefaultFolder(root))
             {
-                return NotConfigured();
+                return IsLostBehindALink(root) ? Unreachable(configured) : NotConfigured();
             }
 
             return fs.Path.IsPathFullyQualified(configured) ? Remove(root) : Unreachable(configured);
@@ -81,6 +81,29 @@ internal sealed class OwnDataRemoval(
         var real = links.FinalPath(root);
         var realDefault = links.FinalPath(defaultFolder);
         return real is null || realDefault is null || IsSameOrBelow(real, realDefault);
+    }
+
+    /// <summary>
+    /// A junction between the default folder and the root whose target was moved or disconnected: its final path reads as inside the
+    /// default folder, and the data is still at the target.
+    /// </summary>
+    private bool IsLostBehindALink(string root)
+    {
+        var folder = fs.Path.TrimEndingDirectorySeparator(root);
+        if (!IsLinkOnTheWay(folder, fs.Path.TrimEndingDirectorySeparator(fs.Path.GetFullPath(defaultFolder))))
+        {
+            return false;
+        }
+
+        try
+        {
+            fs.Directory.GetFileSystemEntries(folder);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return true;
+        }
     }
 
     private bool IsSameOrBelow(string path, string folder) =>

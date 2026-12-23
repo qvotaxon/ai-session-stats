@@ -161,6 +161,25 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         File.Exists(Path.Combine(moved, below, "consents.json")).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("data")]
+    public void Run_RootOnOrBelowADeadJunctionInsideTheDefaultFolder_IsUnreachable(string below)
+    {
+        SkipUnlessWindows();
+        var target = Path.Combine(temp, "target");
+        var link = Path.Combine(temp, "default", "link");
+        Write(Path.Combine(target, below, "consents.json"), Consents);
+        Junction(link, target);
+        var moved = Path.Combine(temp, "moved");
+        Directory.Move(target, moved);
+
+        var result = Run(Path.Combine(link, below));
+
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Unreachable);
+        File.Exists(Path.Combine(moved, below, "consents.json")).ShouldBeTrue();
+    }
+
     [Fact]
     public void Run_CheckedFileInUseThatIsReleased_IsRemoved()
     {

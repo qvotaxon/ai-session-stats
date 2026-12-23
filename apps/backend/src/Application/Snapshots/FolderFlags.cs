@@ -47,7 +47,7 @@ public sealed record FolderFlags(
     {
         var dataRoot = options.ResolveDataRoot();
         var configuredRoot = !string.IsNullOrWhiteSpace(options.DataRoot);
-        var synchronised = IsSynchronised(dataRoot, environment);
+        var synchronised = LooksSynchronised(dataRoot, environment);
         var sourceConfigured = new[] { options.ClaudeRoot, options.CopilotRoot, options.ClaudeConfigDir, options.CopilotHome }
             .Any(value => !string.IsNullOrWhiteSpace(value));
 
@@ -70,7 +70,8 @@ public sealed record FolderFlags(
         };
     }
 
-    private static bool IsSynchronised(string dataRoot, Func<string, string?> environment)
+    /// <summary>The data root looks synchronised, judged from its path text and the OneDrive variables; no disk is read.</summary>
+    public static bool LooksSynchronised(string dataRoot, Func<string, string?> environment)
     {
         var full = Normalise(dataRoot);
         foreach (var variable in SyncVariables)

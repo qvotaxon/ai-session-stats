@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Infrastructure.Tests\NoNetworkScan.cs" Link="NoNetworkScan.cs" />
+    <Compile Include="..\Infrastructure.Tests\TestProcessEnvironment.cs" Link="TestProcessEnvironment.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Web\SessionInsights.Web.csproj" />

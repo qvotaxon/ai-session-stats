@@ -32,7 +32,9 @@ import { ClearHistoryRow } from "./ClearHistoryRow";
 import { ClearOutcome } from "./ClearPendingNotice";
 import { ConsentCardDialog } from "./ConsentCardDialog";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
+import { ExportHistoryRow } from "./ExportHistoryRow";
 import { InlineConfirm } from "./InlineConfirm";
+import { PROJECT_KEY_REASON_ID, ProjectKeyRow } from "./ProjectKeyRow";
 import { UsageHistoryStorage } from "./UsageHistoryStorage";
 
 type Kind = ConsentAnswer["kind"];
@@ -152,6 +154,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
   );
   const canResume = notices.some((notice) => notice.id === "resume");
   const folders = folderNotices(usage.data);
+  const serverText = (id: string) => ownSessions.notices.find((notice) => notice.id === id)?.text;
 
   const withdraw = (kind: Kind) => {
     setFailure(null);
@@ -180,6 +183,14 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         },
       },
     );
+  };
+
+  const afterNewKey = (button: HTMLElement | null) => {
+    focusAfter.current = [
+      () => button,
+      () => document.getElementById(PROJECT_KEY_REASON_ID),
+      () => document.getElementById(CARD_ID),
+    ];
   };
 
   const ask = (of: Confirming, control: HTMLElement) => {
@@ -294,8 +305,12 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         usage={usage.data}
         clear={clear}
         retry={retry}
-        withoutRecord={ownSessions.notices.find((notice) => notice.id === "stored-without-record")?.text}
+        withoutRecord={serverText("stored-without-record")}
       />
+      <ExportHistoryRow />
+      {usage.data && (
+        <ProjectKeyRow usage={usage.data} notWhilePaused={serverText("not-while-paused")} onSettled={afterNewKey} />
+      )}
       {opened && <ConsentCardDialog {...opened} onClose={() => setOpened(null)} />}
     </SettingsCard>
   );
@@ -310,7 +325,8 @@ const useConsentRefresh = ({ result, error }: ClearRetryState) => {
 };
 
 /**
- * The "Usage history" card of Settings (#555): what is kept, in words and switches, what is stored, and the Clear. A
+ * The "Usage history" card of Settings (#555): what is kept, in words and switches, what is stored, the Clear, the
+ * export and the project key. A
  * switch never saves on its own: on shows the text to read first, off asks a confirmation.
  */
 export const UsageHistoryCard = () => {

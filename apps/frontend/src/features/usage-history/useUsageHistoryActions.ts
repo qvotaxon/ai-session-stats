@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { trendsKey } from "@/features/trends/api";
+import { toApiError } from "@/infrastructure/api";
+import { usageHistoryExportErrorText } from "./codeTexts";
+import { chooseExportTarget } from "./exportTarget";
 import { answeredInSettingsKey, consentKey, usageHistoryApi, usageHistoryKey, type ConsentAnswer } from "./api";
 
 /**
@@ -34,3 +37,23 @@ export const useStartNewProjectKey = () => {
     onSettled: () => refreshUsageHistory(queryClient),
   });
 };
+
+/**
+ * A copy of the stored history: first where it goes, then the fetch, so a cancel sends no request. A failure carries the
+ * words for the screen.
+ */
+export const useExportUsageHistory = () =>
+  useMutation({
+    mutationFn: async (): Promise<"cancelled" | "saved" | "downloaded"> => {
+      let chosen = false;
+      try {
+        const target = await chooseExportTarget();
+        if (!target) return "cancelled";
+        chosen = target.chosen;
+        await target.save(await usageHistoryApi.exportCopy());
+        return chosen ? "saved" : "downloaded";
+      } catch (error) {
+        throw new Error(usageHistoryExportErrorText(toApiError(error), chosen), { cause: error });
+      }
+    },
+  });

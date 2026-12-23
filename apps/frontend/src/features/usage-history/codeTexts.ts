@@ -40,3 +40,17 @@ export const usageHistoryCodeText = (code: string | null): string =>
  */
 export const usageHistoryErrorText = (error: ApiError): string =>
   error.unreachable || error.status === 401 ? error.message : usageHistoryCodeText(error.code);
+
+/**
+ * The words for a copy that was not made. The answer to the export is a file, so a `code` in it is not read: its only
+ * 409 is `export-failed`. `fileChosen`: the user chose a file, which can be left empty.
+ */
+export const usageHistoryExportErrorText = (error: ApiError, fileChosen: boolean): string => {
+  const text =
+    error.status === 409
+      ? TEXTS["export-failed"]
+      : error.unreachable || error.status === 401
+        ? `The copy was not made. ${error.message}`
+        : "The copy was not made.";
+  return fileChosen ? `${text} The file you chose may be empty.` : text;
+};

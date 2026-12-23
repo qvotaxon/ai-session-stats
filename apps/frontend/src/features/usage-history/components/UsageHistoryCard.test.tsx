@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
 import { showToast } from "@/common/toast";
 import { ApiError } from "@/infrastructure/api";
+import { saveBlob } from "@/lib/download";
 import { usageHistoryApi, type UsageHistory, type UsageHistoryConsent } from "../api";
 import { makeConsentView, makeUsageHistory } from "../testData";
 import { UsageHistoryCard } from "./UsageHistoryCard";
 
 vi.mock("@/common/toast", () => ({ showToast: vi.fn() }));
+vi.mock("@/lib/download", () => ({ saveBlob: vi.fn() }));
 
 type KindView = UsageHistoryConsent["usageHistory"];
 type State = KindView["state"];
@@ -78,7 +80,10 @@ const toggle = async (name: string) => (await card()).findByRole("switch", { nam
 const button = (name: string) => screen.getByRole("button", { name });
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-beforeEach(() => vi.mocked(showToast).mockReset());
+beforeEach(() => {
+  vi.mocked(showToast).mockReset();
+  vi.mocked(saveBlob).mockReset();
+});
 afterEach(() => {
   vi.restoreAllMocks();
   window.location.hash = "";
@@ -1019,5 +1024,234 @@ describe("UsageHistoryCard, focus after a deletion", () => {
 
     const history = await toggle(HISTORY);
     await waitFor(() => expect(history).toHaveFocus());
+  });
+});
+
+const COPY_NOTE = "A saved file is a copy that Session Insights cannot protect.";
+const EXPORT_NAME = /^usage-history-export-\d{4}-\d{2}-\d{2}\.json$/;
+
+const exportButton = async () => (await card()).findByRole("button", { name: "Export" });
+
+/** A save picker that hands out a made-up file, and what is written to it. */
+const picker = () => {
+  const writable = { write: vi.fn(async () => {}), close: vi.fn(async () => {}), abort: vi.fn(async () => {}) };
+  const file = { createWritable: async () => writable };
+  const show = vi.fn<(options: { suggestedName: string }) => Promise<typeof file>>(async () => file);
+  vi.stubGlobal("showSaveFilePicker", show);
+  return { show, writable };
+};
+const exported = () => vi.spyOn(usageHistoryApi, "exportCopy").mockResolvedValue(new Blob(["{}"]));
+
+describe("UsageHistoryCard, export", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("Export_SaysThatASavedFileIsAnUnprotectedCopy", async () => {
+    serve(view({ state: "given" }));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await exportButton()).toHaveAccessibleDescription(expect.stringContaining(COPY_NOTE));
+  });
+
+  it.each([
+    ["an unreadable store", { storeUnreadable: true, summary: null }],
+    ["an unfinished Clear", { clearPending: true, summary: null }],
+    [
+      "nothing stored",
+      {
+        ...nothingHeld,
+        actions: {
+          clear: { available: false, reason: "nothing-to-clear" },
+          newProjectKey: { available: false, reason: "history-not-recording" },
+        },
+      },
+    ],
+  ])("Export_With_%s_IsAvailable", async (_name, usage) => {
+    serve(view({ state: "given" }), usage);
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await exportButton()).toBeEnabled();
+  });
+
+  it("Export_AsksWhereToSaveBeforeItFetches_ThenWrites", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const { show, writable } = picker();
+    const fetch = exported();
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await exportButton());
+
+    await waitFor(() => expect(writable.close).toHaveBeenCalled());
+    expect(show.mock.invocationCallOrder[0]).toBeLessThan(fetch.mock.invocationCallOrder[0]);
+    expect(show).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ suggestedName: expect.stringMatching(EXPORT_NAME) }),
+    );
+    expect(writable.write).toHaveBeenCalledExactlyOnceWith(expect.any(Blob));
+    expect(saveBlob).not.toHaveBeenCalled();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("success", "The copy is saved."));
+  });
+
+  it("Export_PickerCancelled_SendsNoRequestAndSaysNothing", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const { show } = picker();
+    show.mockRejectedValue(new DOMException("made up", "AbortError"));
+    const fetch = exported();
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await exportButton());
+
+    await waitFor(async () => expect(await exportButton()).not.toHaveAttribute("aria-busy"));
+    expect(show).toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("Export_WithoutAPicker_DownloadsTheFile", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    exported();
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await exportButton());
+
+    await waitFor(() =>
+      expect(saveBlob).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), expect.stringMatching(EXPORT_NAME)),
+    );
+    expect(showToast).toHaveBeenCalledWith("success", "The copy is downloaded.");
+  });
+
+  it.each([
+    [refusal("unused"), "The copy was not made, because a file could not be read."],
+    [new ApiError("made up", 500, "made up", null), "The copy was not made."],
+  ])("Export_Fails_%#_SaysTheChosenFileMayBeEmptyAndCanBeTriedAgain", async (error, words) => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const { show, writable } = picker();
+    const fetch = vi.spyOn(usageHistoryApi, "exportCopy").mockRejectedValue(error);
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await exportButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(`${words} The file you chose may be empty.`);
+    expect(writable.write).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    fetch.mockResolvedValue(new Blob(["{}"]));
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(writable.close).toHaveBeenCalled());
+    expect(show).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("Export_WriteFails_DiscardsTheWrite", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const { writable } = picker();
+    writable.write.mockRejectedValue(new Error("developer text"));
+    exported();
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await exportButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The copy was not made. The file you chose may be empty.");
+    expect(alert).not.toHaveTextContent("developer text");
+    expect(writable.abort).toHaveBeenCalled();
+  });
+
+  it("Export_DownloadFails_MentionsNoChosenFile", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    vi.spyOn(usageHistoryApi, "exportCopy").mockRejectedValue(
+      new ApiError("Cannot reach it.", null, "Cannot reach it.", null, null, true),
+    );
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await exportButton());
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The copy was not made. Cannot reach it.");
+    expect(alert).not.toHaveTextContent("may be empty");
+    expect(saveBlob).not.toHaveBeenCalled();
+  });
+});
+
+const START_KEY = "Start a new project key";
+const KEY_STARTED = "A new project key is started.";
+
+const keyUsage = (projectKey: UsageHistory["projectKey"], reason: string | null): Partial<UsageHistory> => ({
+  projectKey,
+  actions: { clear: { available: true, reason: null }, newProjectKey: { available: reason === null, reason } },
+});
+const keyRow = async () => (await card()).findByRole("group", { name: "Project key" });
+
+describe("UsageHistoryCard, project key", () => {
+  it("ProjectKey_Missing_OffersANewKeyAndSaysWhatItDoes", async () => {
+    serve(view({ state: "given" }), keyUsage("missing", null));
+    renderWithQuery(<UsageHistoryCard />);
+
+    const start = within(await keyRow()).getByRole("button", { name: START_KEY });
+
+    expect(start).toHaveAccessibleDescription(expect.stringContaining("A new key deletes nothing."));
+  });
+
+  it.each([
+    ["present", "project-key-present", "There is already a project key."],
+    ["unreadable", "project-key-unreadable", "The project key cannot be read, so no new key is started."],
+    ["missing", "history-not-recording", "Usage history is not being recorded, so no project key can be started."],
+    ["missing", "clear-not-finished", "The Clear is not finished."],
+    ["missing", "clear-time-unreadable", "The time of the last Clear cannot be read, so no new key is started."],
+  ] as const)("ProjectKey_%s_%s_SaysTheReasonInThePlaceOfTheButton", async (projectKey, reason, words) => {
+    serve(view({ state: "given" }), keyUsage(projectKey, reason));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await keyRow()).toHaveTextContent(words);
+    expect(screen.queryByRole("button", { name: START_KEY })).not.toBeInTheDocument();
+  });
+
+  it("ProjectKey_MissingWhilePaused_SaysTheNoticeInThePlaceOfTheButton", async () => {
+    serve(view({ state: "given" }, {}, paused()), keyUsage("missing", "history-not-recording"));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await keyRow()).toHaveTextContent(NOT_WHILE_PAUSED);
+    expect(await timesShown(NOT_WHILE_PAUSED)).toBe(1);
+    expect(screen.queryByRole("button", { name: START_KEY })).not.toBeInTheDocument();
+    expect(screen.queryByText(/is not being recorded/)).not.toBeInTheDocument();
+  });
+
+  it("ProjectKey_Started_ReadsAgainAndKeepsTheFocusOnTheCard", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }), keyUsage("missing", null));
+    const start = vi.spyOn(usageHistoryApi, "startNewProjectKey").mockImplementation(async () => {
+      vi.mocked(usageHistoryApi.get).mockResolvedValue(makeUsageHistory());
+    });
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(within(await keyRow()).getByRole("button", { name: START_KEY }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("success", KEY_STARTED));
+    const present = await screen.findByText("There is already a project key.");
+    await waitFor(() => expect(present).toHaveFocus());
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["project-key-failed", "No project key was started, because a file could not be written.", true],
+    ["folder-not-restricted", "could not be limited to your account.", true],
+    ["clear-time-unreadable", "The time of the last Clear cannot be read", false],
+  ])("ProjectKey_Refused_%s_SaysWhy", async (code, words, retry) => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }), keyUsage("missing", null));
+    vi.spyOn(usageHistoryApi, "startNewProjectKey").mockRejectedValue(refusal(code));
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(within(await keyRow()).getByRole("button", { name: START_KEY }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(words);
+    expect(within(alert).queryByRole("button", { name: "Try again" }) !== null).toBe(retry);
+    expect(showToast).not.toHaveBeenCalled();
   });
 });

@@ -59,14 +59,34 @@ export const folderNotices = (usage: UsageHistory | undefined): string[] =>
     .filter(([flag]) => usage?.folderFlags[flag as FolderFlag])
     .map(([, text]) => text);
 
-export const historyConfirmation = (usage: UsageHistory | undefined): string => {
+/** The figures of the stored history for a confirmation; empty when they are not known. */
+const storedFigures = (usage: UsageHistory | undefined): string => {
   const summary = usage?.summary;
-  const figures =
-    summary && summary.months !== null && summary.rows !== null
-      ? `: ${counted(summary.months, "month")}, ${counted(summary.rows, "row")}, ${formatSize(summary.bytes)}`
-      : "";
-  return `This withdraws your permission and deletes all stored usage history${figures}. It cannot be undone.`;
+  return summary && summary.months !== null && summary.rows !== null
+    ? `: ${counted(summary.months, "month")}, ${counted(summary.rows, "row")}, ${formatSize(summary.bytes)}`
+    : "";
 };
+
+export const historyConfirmation = (usage: UsageHistory | undefined): string =>
+  `This withdraws your permission and deletes all stored usage history${storedFigures(usage)}. It cannot be undone.`;
+
+export const clearConfirmation = (usage: UsageHistory | undefined): string =>
+  `This deletes all stored usage history${storedFigures(usage)}. Older sessions will not be added later. It cannot be undone.`;
+
+/** `heldSessions` of the writer: nothing is said for 0 or when it is not there. */
+export const heldSessionsText = (count: number | undefined): string => {
+  if (!count) return "";
+  return count === 1
+    ? "1 session is no longer updated, so that none of its usage is counted twice. Its figures up to its last update are kept."
+    : `${formatInteger(count)} sessions are no longer updated, so that none of their usage is counted twice. Their figures up to their last update are kept.`;
+};
+
+export const UNREADABLE_STORE_TEXT =
+  "Usage history cannot be updated because one of its files cannot be read. Nothing was deleted.";
+
+/** A consent record that was put aside (ADR-0021). In `withdrawn` there is nothing left to withdraw: Clear finishes it. */
+export const asideText = (withdrawn: boolean): string =>
+  `A copy of a consent file that was put aside is in the data folder. ${withdrawn ? "Clear deletes it." : "Withdrawing usage history deletes it."}`;
 
 const storedNames = (usage: UsageHistory | undefined): string => {
   const rows = usage?.summary?.nameRows;

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { showToast } from "@/common/toast";
@@ -8,7 +9,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
 import { toApiError } from "@/infrastructure/api";
-import { useUsageHistory, useUsageHistoryConsent, type ConsentAnswer, type UsageHistoryConsent } from "../api";
+import {
+  consentKey,
+  useUsageHistory,
+  useUsageHistoryConsent,
+  type ConsentAnswer,
+  type UsageHistoryConsent,
+} from "../api";
 import {
   folderNotices,
   heldNamesText,
@@ -19,9 +26,14 @@ import {
 } from "../cardRules";
 import { usageHistoryErrorText } from "../codeTexts";
 import { cannotCheckReasons, type ConsentProblem } from "../consentProblem";
+import { useClearRetry, type ClearRetryState } from "../useClearRetry";
 import { useAnswerConsent } from "../useUsageHistoryActions";
+import { ClearHistoryRow } from "./ClearHistoryRow";
+import { ClearOutcome } from "./ClearPendingNotice";
 import { ConsentCardDialog } from "./ConsentCardDialog";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
+import { InlineConfirm } from "./InlineConfirm";
+import { UsageHistoryStorage } from "./UsageHistoryStorage";
 
 type Kind = ConsentAnswer["kind"];
 
@@ -41,31 +53,6 @@ const DELETED: Record<Kind, string> = {
 };
 
 const Loading = () => <Skeleton className="h-20 w-full" role="status" aria-label="Loading usage history" />;
-
-/** The inline confirmation of a withdrawal (patterns.md, "Destructive actions"). */
-const Confirm = ({ question, onYes, onNo }: { question: string; onYes: () => void; onNo: () => void }) => {
-  const questionId = useId();
-  return (
-    <div
-      className="flex max-w-xs flex-col items-end gap-2 text-right"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onNo();
-      }}
-    >
-      <p id={questionId} className="text-xs">
-        {question}
-      </p>
-      <div className="flex gap-2">
-        <Button autoFocus size="sm" variant="destructive" aria-describedby={questionId} onClick={onYes}>
-          Yes, delete
-        </Button>
-        <Button size="sm" variant="outline" onClick={onNo}>
-          No
-        </Button>
-      </div>
-    </div>
-  );
-};
 
 /** The notices of the server that this card shows elsewhere: beside the delete actions and the project key. */
 const SHOWN_ELSEWHERE = new Set(["stored-without-record", "not-while-paused"]);
@@ -114,7 +101,15 @@ const KindRow = ({ id, title, description, checked, disabled, onToggle, children
   </SettingsRow>
 );
 
-const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
+interface RowsProps {
+  consent: UsageHistoryConsent;
+  /** The consent view is being read again. */
+  refreshing: boolean;
+  clear: ClearRetryState;
+  retry: ClearRetryState;
+}
+
+const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
   const usage = useUsageHistory();
   const { mutate, isPending } = useAnswerConsent();
   const [confirming, setConfirming] = useState<Confirming | null>(null);
@@ -122,6 +117,21 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
   const [failure, setFailure] = useState<{ kind: Kind; problem: ConsentProblem } | null>(null);
   // The control that opened a confirmation: the focus returns to it.
   const opener = useRef<HTMLElement | null>(null);
+  // Where the focus may go once a withdrawal is on screen: the button that asked for it can be gone by then.
+  const focusAfter = useRef<(() => HTMLElement | null)[] | null>(null);
+  const settled = !isPending && !usage.isFetching && !refreshing;
+
+  useEffect(() => {
+    const targets = focusAfter.current;
+    if (!targets || !settled) return;
+    focusAfter.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches(":disabled")) return;
+    targets
+      .map((target) => target())
+      .find((element) => element?.isConnected && !element.matches(":disabled"))
+      ?.focus();
+  });
 
   if (usage.isPending) return <Loading />;
 
@@ -145,9 +155,18 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
 
   const withdraw = (kind: Kind) => {
     setFailure(null);
+    const from = opener.current;
     mutate(
       { kind, action: "withdraw", surface: "settings" },
       {
+        onSettled: () => {
+          focusAfter.current = [
+            () => from,
+            () => document.getElementById(SWITCH_IDS[kind]),
+            () => document.getElementById(SWITCH_IDS["usage-history"]),
+            () => document.getElementById(CARD_ID),
+          ];
+        },
         onSuccess: () => showToast("success", DELETED[kind]),
         onError: (error) => {
           const failed = toApiError(error);
@@ -188,8 +207,9 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
 
   const confirmation = (of: Confirming, kind: Kind, question: string) =>
     confirming === of && (
-      <Confirm
+      <InlineConfirm
         question={question}
+        yes="Yes, delete"
         onNo={closeConfirmation}
         onYes={() => {
           closeConfirmation();
@@ -269,29 +289,55 @@ const Rows = ({ consent }: { consent: UsageHistoryConsent }) => {
           <ConsentPromptProblem problem={failure.problem} busy={isPending} onTryAgain={() => withdraw(failure.kind)} />
         </div>
       )}
+      <UsageHistoryStorage usage={usage.data} withdrawn={history === "withdrawn"} />
+      <ClearHistoryRow
+        usage={usage.data}
+        clear={clear}
+        retry={retry}
+        withoutRecord={ownSessions.notices.find((notice) => notice.id === "stored-without-record")?.text}
+      />
       {opened && <ConsentCardDialog {...opened} onClose={() => setOpened(null)} />}
     </SettingsCard>
   );
 };
 
+/** The consent view can change with a Clear, so it is read again after each answer to one (#555). */
+const useConsentRefresh = ({ result, error }: ClearRetryState) => {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (result || (error && !error.unreachable)) void queryClient.invalidateQueries({ queryKey: consentKey });
+  }, [result, error, queryClient]);
+};
+
 /**
- * The "Usage history" card of Settings (#555): what is kept, in words and switches. A switch never saves on its own: on
- * shows the text to read first, off asks a confirmation.
+ * The "Usage history" card of Settings (#555): what is kept, in words and switches, what is stored, and the Clear. A
+ * switch never saves on its own: on shows the text to read first, off asks a confirmation.
  */
 export const UsageHistoryCard = () => {
   const consent = useUsageHistoryConsent();
   const usage = useUsageHistory();
+  // Above the rows: a Clear loads them again, and its answer has to outlive that.
+  const clear = useClearRetry();
+  const retry = useClearRetry();
+  useConsentRefresh(clear);
+  useConsentRefresh(retry);
 
-  // A link to #usage-history brings the card into view once it has its data.
+  // A link to #usage-history brings the card into view once it has its data, and not again when it loads again.
   const ready = consent.data !== undefined && !usage.isPending;
+  const scrolled = useRef(false);
   useEffect(() => {
-    if (ready && window.location.hash === `#${CARD_ID}`) document.getElementById(CARD_ID)?.scrollIntoView();
+    if (!ready || scrolled.current) return;
+    scrolled.current = true;
+    if (window.location.hash === `#${CARD_ID}`) document.getElementById(CARD_ID)?.scrollIntoView();
   }, [ready]);
 
+  const notice = usage.isPending ? "loading" : usage.data?.clearPending ? "shown" : "gone";
+  const historyKept = consent.data?.usageHistory.state === "given";
+
   return (
-    <div id={CARD_ID}>
+    <div id={CARD_ID} tabIndex={-1} className="space-y-3">
       {consent.data ? (
-        <Rows consent={consent.data} />
+        <Rows consent={consent.data} refreshing={consent.isFetching} clear={clear} retry={retry} />
       ) : consent.isError ? (
         <QueryErrorAlert
           title="Could not load the usage history settings"
@@ -301,6 +347,9 @@ export const UsageHistoryCard = () => {
       ) : (
         <Loading />
       )}
+      {/* A first Clear that failed is said by its row, so only its success is an outcome here. */}
+      <ClearOutcome retry={{ ...clear, error: undefined }} notice={notice} historyKept={historyKept} />
+      <ClearOutcome retry={retry} notice={notice} historyKept={historyKept} />
     </div>
   );
 };

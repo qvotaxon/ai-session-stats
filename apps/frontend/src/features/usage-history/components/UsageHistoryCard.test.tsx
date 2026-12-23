@@ -578,7 +578,9 @@ describe("UsageHistoryCard, notices", () => {
     await (await card()).findByRole("note");
 
     expect(await timesShown(NOT_WHILE_PAUSED)).toBe(0);
-    expect(await timesShown(WITHOUT_RECORD)).toBe(0);
+    // Not among the warnings: it stands once, beside Clear.
+    expect(within(await (await card()).findByRole("note")).queryByText(WITHOUT_RECORD)).not.toBeInTheDocument();
+    expect(await timesShown(WITHOUT_RECORD)).toBe(1);
   });
 
   it("Resume_OpensTheWholeTextAndSendsANewGiveWithEveryRaisedKind", async () => {
@@ -684,5 +686,338 @@ describe("UsageHistoryCard, notices", () => {
     await toggle(HISTORY);
 
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
+const HELD_ONE =
+  "1 session is no longer updated, so that none of its usage is counted twice. Its figures up to its last update are kept.";
+const UNREADABLE = "Usage history cannot be updated because one of its files cannot be read. Nothing was deleted.";
+const CLEARED = "Your usage history is cleared.";
+const NOTHING_TO_CLEAR = "There is nothing to clear.";
+const CLEAR_QUESTION =
+  "This deletes all stored usage history: 3 months, 1,200 rows, 0.3 MB. Older sessions will not be added later. It cannot be undone.";
+
+const facts = async () => (await card()).findByLabelText("What is stored");
+const clearButton = async () => (await card()).findByRole("button", { name: "Clear" });
+const cleared = (result: "done" | "nothing-to-clear" = "done") =>
+  vi.spyOn(usageHistoryApi, "clear").mockResolvedValue(result);
+
+/** A muted line says something without asking for anything: no icon, control or status colour. */
+const expectMutedLine = (element: HTMLElement) => {
+  expect(element).toHaveClass("text-muted-foreground");
+  expect(element.querySelector("svg, button, a")).toBeNull();
+  expect(element.closest('[data-slot="alert"]')).toBeNull();
+};
+
+describe("UsageHistoryCard, storage", () => {
+  it.each(["not-asked", "declined", "withdrawn", "given", "new-text-pending", "record-missing"] as const)(
+    "Storage_%s_ShowsFolderMonthsRowsAndSize",
+    async (state) => {
+      serve(view({ state }));
+      renderWithQuery(<UsageHistoryCard />);
+
+      expect(await facts()).toHaveTextContent("FolderD:\\ExampleMonths3Rows1,200Size0.3 MB");
+    },
+  );
+
+  it("Storage_UnknownSummary_SaysNotAvailableAndNeverZero", async () => {
+    serve(view({ state: "given" }), { summary: null });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await facts()).toHaveTextContent("Monthsnot availableRowsnot availableSizenot available");
+  });
+
+  it("HeldSessions_One_SaysSoInAMutedLine", async () => {
+    serve(view({ state: "given" }), { heldSessions: 1 });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expectMutedLine(await (await card()).findByText(HELD_ONE));
+  });
+
+  it("HeldSessions_Several_SayTheirNumber", async () => {
+    serve(view({ state: "given" }), { heldSessions: 1234 });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expectMutedLine(
+      await (
+        await card()
+      ).findByText(
+        "1,234 sessions are no longer updated, so that none of their usage is counted twice. Their figures up to their last update are kept.",
+      ),
+    );
+  });
+
+  it.each([
+    ["0", 0],
+    ["absent", undefined],
+  ])("HeldSessions_%s_ShowNoLine", async (_name, heldSessions) => {
+    serve(view({ state: "given" }), { heldSessions });
+    renderWithQuery(<UsageHistoryCard />);
+    await facts();
+
+    expect(screen.queryByText(/no longer updated/)).not.toBeInTheDocument();
+  });
+
+  it("UnreadableStore_SaysSoAndKeepsClearAndWithdraw", async () => {
+    serve(view({ state: "declined" }), { storeUnreadable: true });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expectMutedLine(await (await card()).findByText(UNREADABLE));
+    expect(await clearButton()).toBeEnabled();
+    expect(button(WITHDRAW)).toBeEnabled();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByText(/trend/i)).not.toBeInTheDocument();
+  });
+
+  it("UnreadableStore_WithAnUnfinishedClear_DoesNotSayNothingWasDeleted", async () => {
+    serve(view({ state: "given" }), { storeUnreadable: true, clearPending: true, summary: null });
+    renderWithQuery(<UsageHistoryCard />);
+    await (await card()).findByRole("button", { name: "Try again" });
+
+    expect(screen.queryByText(UNREADABLE)).not.toBeInTheDocument();
+  });
+
+  it("StoredWithoutRecord_IsOneMutedLine", async () => {
+    serve(view({ state: "record-missing" }, {}, { notices: [{ id: "stored-without-record", text: WITHOUT_RECORD }] }));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expectMutedLine(await (await card()).findByText(WITHOUT_RECORD));
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["declined", "Withdrawing usage history deletes it."],
+    ["given", "Withdrawing usage history deletes it."],
+    ["withdrawn", "Clear deletes it."],
+  ] as const)("AsideFile_%s_IsSaidWithoutAnActionOfItsOwn", async (state, how) => {
+    serve(view({ state }), { asideConsentFiles: [{ name: "consents.aside.json", bytes: 1 }] });
+    renderWithQuery(<UsageHistoryCard />);
+
+    const line = await (
+      await card()
+    ).findByText(`A copy of a consent file that was put aside is in the data folder. ${how}`);
+
+    expectMutedLine(line);
+    expect(screen.queryByText("consents.aside.json")).not.toBeInTheDocument();
+  });
+
+  it("AsideFile_None_ShowsNoLine", async () => {
+    serve(view());
+    renderWithQuery(<UsageHistoryCard />);
+    await facts();
+
+    expect(screen.queryByText(/put aside/)).not.toBeInTheDocument();
+  });
+});
+
+describe("UsageHistoryCard, Clear", () => {
+  it("Clear_SendsDeleteOnlyAfterTheConfirmation", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const clear = cleared();
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await clearButton());
+    expect(screen.getByText(CLEAR_QUESTION)).toBeInTheDocument();
+    expect(button("Yes, clear")).toHaveFocus();
+    expect(clear).not.toHaveBeenCalled();
+
+    await user.click(button("Yes, clear"));
+
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+  });
+
+  it("Clear_UnknownCounts_SaysAllStoredUsageHistory", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }), { summary: null });
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await clearButton());
+
+    expect(
+      screen.getByText(
+        "This deletes all stored usage history. Older sessions will not be added later. It cannot be undone.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["No", (user: ReturnType<typeof userEvent.setup>) => user.click(button("No"))],
+    ["Esc", (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+  ])("Clear_CancelledWith_%s_SendsNothingAndReturnsTheFocus", async (_name, cancel) => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const clear = cleared();
+    renderWithQuery(<UsageHistoryCard />);
+    await user.click(await clearButton());
+
+    await cancel(user);
+
+    expect(screen.queryByRole("button", { name: "Yes, clear" })).not.toBeInTheDocument();
+    expect(clear).not.toHaveBeenCalled();
+    expect(await clearButton()).toHaveFocus();
+  });
+
+  it("Clear_NothingToClear_IsShownDisabledWithItsReason", async () => {
+    serve(view(), {
+      ...nothingHeld,
+      actions: { ...makeUsageHistory().actions, clear: { available: false, reason: "nothing-to-clear" } },
+    });
+    renderWithQuery(<UsageHistoryCard />);
+
+    const clear = await clearButton();
+
+    expect(clear).toBeDisabled();
+    expect(clear).toHaveAccessibleDescription(expect.stringContaining(NOTHING_TO_CLEAR));
+  });
+
+  it.each([
+    ["done", CLEARED],
+    ["nothing-to-clear", "There was nothing to clear."],
+  ] as const)("Clear_%s_SaysSoTakesTheFocusAndReadsConsentAgain", async (result, words) => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    cleared(result);
+    renderWithQuery(<UsageHistoryCard />);
+    await user.click(await clearButton());
+    const reads = vi.mocked(usageHistoryApi.consent).mock.calls.length;
+
+    await user.click(button("Yes, clear"));
+
+    const outcome = (await screen.findByText(words)).closest('[data-slot="alert"]');
+    await waitFor(() => expect(vi.mocked(usageHistoryApi.consent).mock.calls.length).toBeGreaterThan(reads));
+    await facts();
+    expect(outcome).toHaveFocus();
+  });
+
+  it("Clear_Failed_AsksTheSameConfirmationAgain", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const clear = vi
+      .spyOn(usageHistoryApi, "clear")
+      .mockRejectedValueOnce(refusal("clear-failed"))
+      .mockResolvedValue("done");
+    renderWithQuery(<UsageHistoryCard />);
+    await user.click(await clearButton());
+    await user.click(button("Yes, clear"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Nothing was cleared, because a file could not be changed.");
+    await waitFor(() => expect(alert.parentElement).toHaveFocus());
+    await user.click(button("Try again"));
+
+    expect(screen.getByText(CLEAR_QUESTION)).toBeInTheDocument();
+    expect(clear).toHaveBeenCalledTimes(1);
+    await user.click(button("Yes, clear"));
+    expect(await screen.findByText(CLEARED)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("Clear_WithdrawalNotFinished_HasItsOwnTextWithoutHandSteps", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "withdrawn" }));
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(refusal("withdrawal-not-finished"));
+    renderWithQuery(<UsageHistoryCard />);
+    await user.click(await clearButton());
+    await user.click(button("Yes, clear"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The next start of Session Insights finishes it.");
+    expect(screen.queryByRole("heading", { name: "Delete the files yourself" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("Clear_NotFinished_ShowsTheNoticeAndTryAgainClearsWithOneClick", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    const clear = vi.spyOn(usageHistoryApi, "clear").mockImplementationOnce(() => {
+      vi.mocked(usageHistoryApi.get).mockResolvedValue(makeUsageHistory({ clearPending: true, summary: null }));
+      return Promise.reject(refusal("clear-not-finished"));
+    });
+    renderWithQuery(<UsageHistoryCard />);
+    await user.click(await clearButton());
+    await user.click(button("Yes, clear"));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("heading", { name: "Delete the files yourself" })).not.toBeInTheDocument();
+    const reads = vi.mocked(usageHistoryApi.consent).mock.calls.length;
+    clear.mockImplementationOnce(() => {
+      vi.mocked(usageHistoryApi.get).mockResolvedValue(makeUsageHistory());
+      return Promise.resolve("done");
+    });
+
+    await user.click(again);
+
+    const outcome = await screen.findByText(CLEARED);
+    await waitFor(() => expect(vi.mocked(usageHistoryApi.consent).mock.calls.length).toBeGreaterThan(reads));
+    await facts();
+    expect(outcome.closest('[data-slot="alert"]')).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByText("The Clear is not finished.")).not.toBeInTheDocument();
+  });
+});
+
+describe("UsageHistoryCard, focus after a deletion", () => {
+  /** After the answer, the server reports the history as withdrawn and nothing stored. */
+  const deletes = (after: UsageHistoryConsent, usage: Partial<UsageHistory> = nothingHeld) =>
+    vi.spyOn(usageHistoryApi, "answerConsent").mockImplementation(() => {
+      vi.mocked(usageHistoryApi.consent).mockResolvedValue(after);
+      vi.mocked(usageHistoryApi.get).mockResolvedValue(makeUsageHistory(usage));
+      return Promise.resolve({ deleted: null });
+    });
+
+  const confirmAndWaitForGone = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click((await card()).getByRole("button", { name }));
+    await user.click(button("Yes, delete"));
+    await waitFor(() => expect(screen.queryByRole("button", { name })).not.toBeInTheDocument());
+  };
+
+  it("WithdrawAndDelete_MovesTheFocusToTheHistorySwitch", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "declined" }));
+    deletes(view({ state: "withdrawn" }));
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    await confirmAndWaitForGone(user, WITHDRAW);
+
+    const history = await toggle(HISTORY);
+    await waitFor(() => expect(history).toHaveFocus());
+  });
+
+  it("WithdrawAndDelete_WithBothSwitchesOff_MovesTheFocusToTheCard", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "declined" }, {}, cannotCheck("declined")));
+    deletes(view({ state: "withdrawn" }, {}, cannotCheck("withdrawn")));
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    await confirmAndWaitForGone(user, WITHDRAW);
+
+    await waitFor(() => expect(document.getElementById("usage-history")).toHaveFocus());
+  });
+
+  it("DeleteNames_MovesTheFocusToTheNamesSwitch", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }, { state: "declined" }));
+    deletes(view({ state: "given" }, { state: "withdrawn" }));
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    await confirmAndWaitForGone(user, "Delete names");
+
+    const names = await toggle(NAMES);
+    await waitFor(() => expect(names).toHaveFocus());
+  });
+
+  it("DeleteNames_WithHistoryOff_MovesTheFocusToTheHistorySwitch", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "declined" }, { state: "declined" }));
+    deletes(view({ state: "declined" }, { state: "withdrawn" }));
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    await confirmAndWaitForGone(user, "Delete names");
+
+    const history = await toggle(HISTORY);
+    await waitFor(() => expect(history).toHaveFocus());
   });
 });

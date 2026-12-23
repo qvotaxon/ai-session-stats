@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'use-windows-powershell-modules.ps1')
+. (Join-Path $PSScriptRoot 'TestProcessCleanup.ps1')
 $updater = Join-Path (Split-Path -Parent $PSScriptRoot) 'update-release.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsights-lock-test-' + [guid]::NewGuid().ToString('N'))
 $installPath = Join-Path $testRoot 'app'
@@ -145,7 +146,7 @@ try {
         $env:GH_FLOW_EXIT = "$exitCode"
         $env:GH_FLOW_OUTPUT = $output
         if ($env:OS -eq 'Windows_NT') {
-            Set-Content -LiteralPath $ghMock -Value "@echo off`r`nif defined GH_FLOW_SLEEP ping -n %GH_FLOW_SLEEP% 127.0.0.1 >nul`r`nif defined GH_FLOW_OUTPUT echo %GH_FLOW_OUTPUT% 1>&2`r`nexit /b %GH_FLOW_EXIT%"
+            Set-Content -LiteralPath $ghMock -Value "@echo off`r`nif defined GH_FLOW_SLEEP ping -n %GH_FLOW_SLEEP% $MockPingAddress >nul`r`nif defined GH_FLOW_OUTPUT echo %GH_FLOW_OUTPUT% 1>&2`r`nexit /b %GH_FLOW_EXIT%"
         } else {
             Set-Content -LiteralPath $ghMock -Value "#!/bin/sh`n[ -n `"`$GH_FLOW_SLEEP`" ] && sleep `"`$GH_FLOW_SLEEP`"`n[ -n `"`$GH_FLOW_OUTPUT`" ] && echo `"`$GH_FLOW_OUTPUT`" 1>&2`nexit `"`$GH_FLOW_EXIT`""
             & chmod +x $ghMock
@@ -222,11 +223,15 @@ try {
         else { Remove-Item -LiteralPath (Join-Path $toolsDir 'trusted_root.jsonl') -ErrorAction SilentlyContinue }
         Set-FlowVerifier 0 'Verification succeeded!'
         $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-        $log = Invoke-FlowCase "A verifier that stalls (pinned root: $pinned)" $true $true
+        # The verifier is abandoned at the timeout, its ping child is not: stop it, also when the case fails.
+        try { $log = Invoke-FlowCase "A verifier that stalls (pinned root: $pinned)" $true $true }
+        finally { $stoppedPings = Stop-MockPing }
         $stopwatch.Stop()
         Assert ($log -like '*did not respond*the update was not applied*') 'A stalled verifier did not stop the update.'
         Assert ($log -notlike '*Build provenance verified*' -and $log -notlike '*Unexpected assembly load*') 'The update continued although the verifier stalled.'
         Assert ($stopwatch.Elapsed.TotalSeconds -lt 5.5) 'The updater waited for a stalled verifier instead of stopping at the timeout.'
+        Assert ($stoppedPings -ge 1) "The stand-in of the stalled verifier (pinned root: $pinned) started no ping, so the check proves nothing."
+        Assert-NoMockPing "A stalled verifier (pinned root: $pinned)"
     }
     $state.VerifierTimeoutSeconds = 0
     Remove-Item Env:\GH_FLOW_SLEEP -ErrorAction SilentlyContinue

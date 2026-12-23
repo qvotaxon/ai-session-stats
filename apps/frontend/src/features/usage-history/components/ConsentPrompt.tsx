@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useConsentPrompt } from "../useConsentPrompt";
+import { ConsentPromptProblem } from "./ConsentPromptProblem";
 import { ConsentTextView } from "./ConsentTextView";
 import { StoredHistoryFacts } from "./StoredHistoryFacts";
 
@@ -10,19 +11,36 @@ const MAIN_CONTENT_ID = "main-content";
 
 /**
  * The consent questions of usage history and of names, one dialog that opens by itself (#555). "Keep" and "Do not
- * keep" look the same, and neither is chosen in advance. Closing it declines; a click beside it does nothing.
+ * keep" look the same, and neither is chosen in advance. Closing an open question declines; a click beside it does
+ * nothing.
  */
 export function ConsentPrompt() {
-  const { question, view, ownSessions, sending, answer } = useConsentPrompt();
+  const { question, view, ownSessions, sending, problem, askedAgain, answer, dismiss } = useConsentPrompt();
   const [confirmed, setConfirmed] = useState(false);
   const [confirmRequired, setConfirmRequired] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const stopped = problem?.kind === "stop";
+
+  // A tick holds for the folders and the text it was made under: it goes when either changes.
+  const tickedFor = JSON.stringify([question, askedAgain, ownSessions?.raised.map((f) => [f.source, f.kind])]);
+  const [seen, setSeen] = useState(tickedFor);
+  if (seen !== tickedFor) {
+    setSeen(tickedFor);
+    setConfirmed(false);
+    setConfirmRequired(false);
+  }
 
   // The names question replaces the history question in the same dialog, so focus goes to its heading.
   useEffect(() => {
     if (question) titleRef.current?.focus();
   }, [question]);
+
+  // The two answer buttons make way for one that sends nothing, and the focus would be lost with them.
+  useEffect(() => {
+    if (stopped) closeRef.current?.focus();
+  }, [stopped]);
 
   const keep = () => {
     if (ownSessions && !confirmed) {
@@ -39,7 +57,7 @@ export function ConsentPrompt() {
   const busy = sending !== null;
 
   return (
-    <Dialog open={view !== null} onOpenChange={(open) => !open && answer("decline")}>
+    <Dialog open={view !== null} onOpenChange={(open) => !open && dismiss()}>
       <DialogContent
         className="flex max-h-[76vh] flex-col"
         aria-describedby={undefined}
@@ -61,15 +79,11 @@ export function ConsentPrompt() {
               <DialogTitle ref={titleRef} tabIndex={-1} className="leading-snug outline-none">
                 {view.text.title}
               </DialogTitle>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Close"
-                disabled={busy}
-                onClick={() => answer("decline")}
-              >
-                <X aria-hidden="true" />
-              </Button>
+              {!stopped && (
+                <Button variant="ghost" size="icon-sm" aria-label="Close" disabled={busy} onClick={dismiss}>
+                  <X aria-hidden="true" />
+                </Button>
+              )}
             </div>
             <div ref={bodyRef} className="min-h-0 space-y-3 overflow-y-auto px-4 pb-3">
               {view.form === "stored-data" && <StoredHistoryFacts />}
@@ -92,23 +106,42 @@ export function ConsentPrompt() {
                 }
               />
             </div>
-            <div className="flex justify-end gap-2 border-t px-4 py-3">
-              <Button
-                variant="outline"
-                state={sending === "decline" ? "busy" : "idle"}
-                disabled={sending === "give"}
-                onClick={() => answer("decline")}
-              >
-                Do not keep
-              </Button>
-              <Button
-                variant="outline"
-                state={sending === "give" ? "busy" : "idle"}
-                disabled={sending === "decline"}
-                onClick={keep}
-              >
-                Keep
-              </Button>
+            <div className="space-y-3 border-t px-4 py-3">
+              {problem && (
+                <ConsentPromptProblem
+                  problem={problem}
+                  busy={busy}
+                  onTryAgain={() =>
+                    problem.kind === "failed" && problem.action === "give" ? keep() : answer("decline")
+                  }
+                />
+              )}
+              <div className="flex justify-end gap-2">
+                {stopped ? (
+                  <Button ref={closeRef} variant="outline" onClick={dismiss}>
+                    Close
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      state={sending === "decline" ? "busy" : "idle"}
+                      disabled={sending === "give"}
+                      onClick={() => answer("decline")}
+                    >
+                      Do not keep
+                    </Button>
+                    <Button
+                      variant="outline"
+                      state={sending === "give" ? "busy" : "idle"}
+                      disabled={sending === "decline"}
+                      onClick={keep}
+                    >
+                      Keep
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
           </>
         )}

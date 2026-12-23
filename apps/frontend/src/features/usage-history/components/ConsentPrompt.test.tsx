@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
+import { ApiError } from "@/infrastructure/api";
 import { usageHistoryApi, type UsageHistoryConsent } from "../api";
 import { makeConsentView, makeUsageHistory } from "../testData";
 import { ConsentPrompt } from "./ConsentPrompt";
@@ -350,5 +352,324 @@ describe("ConsentPrompt, own sessions", () => {
     await dialog(NAMES_TITLE);
 
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+const refused = (code: string) => new ApiError("made up", 409, "Conflict", null, code);
+const NOT_SAVED = "Your answer was not saved, because a file could not be written. Try again.";
+const CANNOT_CHECK = "A made-up cannot-check message.";
+const CANNOT_SWITCH_ON = "A made-up cannot-switch-on message.";
+
+/** The view once a raised folder cannot be checked: nothing asks, and the notices say why. */
+const cannotCheck = () =>
+  view(
+    { asks: false },
+    {},
+    {
+      flagRaised: true,
+      confirmable: false,
+      notices: [
+        { id: "cannot-switch-on", text: CANNOT_SWITCH_ON },
+        { id: "cannot-check", text: CANNOT_CHECK },
+      ],
+    },
+  );
+
+/** The window gets the focus again, with an answer old enough to be asked for again. */
+const focusAgain = async (read: ReturnType<typeof consent>) => {
+  const calls = read.mock.calls.length;
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 6_000);
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(calls));
+  // Let the new answer reach the screen.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  clock.mockRestore();
+  focusManager.setFocused(undefined);
+};
+
+const staysClosed = () => expect(screen.findByRole("dialog", {}, { timeout: 100 })).rejects.toThrow();
+const footerButtons = () => ["Keep", "Do not keep"].map((name) => screen.queryByRole("button", { name }));
+
+describe("ConsentPrompt, a save that fails", () => {
+  it("ConsentPrompt_SaveFails_ShowsTheReasonAndTryAgainSendsTheSameAnswer", async () => {
+    consent().mockResolvedValue(view());
+    const answer = answered().mockRejectedValueOnce(refused("answer-not-saved"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Do not keep"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_SAVED);
+    await userEvent.click(button("Try again"));
+
+    await gone();
+    expect(answer).toHaveBeenCalledTimes(2);
+    expect(answer.mock.calls[1]).toEqual(answer.mock.calls[0]);
+  });
+
+  it("ConsentPrompt_TryAgainAfterAFailedKeep_SendsTheGiveWithTheTickedFolders", async () => {
+    consent().mockResolvedValue(view({}, {}, raisedFolder));
+    const answer = answered().mockRejectedValue(refused("answer-not-saved"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(button("Keep"));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
+    expect(answer.mock.calls[1]).toEqual(answer.mock.calls[0]);
+    expect(answer.mock.calls[1][0]).toMatchObject({ action: "give", ownSessions: [{ source: "claude" }] });
+  });
+
+  it.each(["Escape", "the Close button"])(
+    "ConsentPrompt_ClosedWith %s AfterAFailedSave, SendsNothingAndDoesNotReopen",
+    async (way) => {
+      const read = consent().mockResolvedValue(view());
+      const answer = answered().mockRejectedValue(refused("folder-not-restricted"));
+      renderPrompt();
+      await dialog(HISTORY_TITLE);
+      await userEvent.click(button("Keep"));
+      await screen.findByRole("alert");
+
+      if (way === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(button("Close"));
+
+      await gone();
+      await focusAgain(read);
+      await staysClosed();
+      expect(answer).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("ConsentPrompt_FailedDecline_ClosingAgainSendsNoSecondDecline", async () => {
+    consent().mockResolvedValue(view());
+    const answer = answered().mockRejectedValue(new ApiError("No answer.", null, "Unreachable", null, null, true));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.keyboard("{Escape}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No answer.");
+    await userEvent.keyboard("{Escape}");
+
+    await gone();
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ConsentPrompt, refusals", () => {
+  it("ConsentPrompt_TextOutdated_ShowsTheNewTextAndAsksAgain", async () => {
+    const changed = view({ version: 2 });
+    changed.usageHistory.text = { ...changed.usageHistory.text, parts: [{ label: null, text: "A newer paragraph." }] };
+    consent().mockResolvedValueOnce(view()).mockResolvedValue(changed);
+    const answer = answered().mockRejectedValueOnce(refused("text-outdated"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Do not keep"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("the text has changed");
+    expect(screen.getByText("A newer paragraph.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    await userEvent.click(button("Do not keep"));
+    await gone();
+    expect(answer.mock.calls[1][0]).toMatchObject({ action: "decline", textVersion: 2 });
+  });
+
+  it("ConsentPrompt_TextOutdatedWithATickedBox_UnticksIt", async () => {
+    consent().mockResolvedValue(view({}, {}, raisedFolder));
+    answered().mockRejectedValue(refused("text-outdated"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(button("Keep"));
+
+    await screen.findByText(/the text has changed/);
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("ConsentPrompt_TextOutdatedAndTheNewTextCannotBeRead_ClosesWithoutSending", async () => {
+    consent().mockResolvedValueOnce(view()).mockRejectedValue(new Error("made up"));
+    const answer = answered().mockRejectedValue(refused("text-outdated"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Keep"));
+    await screen.findByRole("button", { name: "Try again" });
+    await userEvent.click(button("Close"));
+
+    await gone();
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
+  it("ConsentPrompt_AlreadyGiven_ReadsAgainAndCloses", async () => {
+    const read = consent().mockResolvedValue(view());
+    const answer = answered().mockRejectedValue(refused("already-given"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Do not keep"));
+
+    await gone();
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Escape", "the Close button"])(
+    "ConsentPrompt_NamesWhileHistoryIsOff_OffersOnlyCloseAnd %s SendsNothing",
+    async (way) => {
+      consent()
+        .mockResolvedValueOnce(afterKeep({ asks: true }))
+        .mockResolvedValue(view({ state: "withdrawn", asks: false }));
+      const answer = answered().mockRejectedValue(refused("consent-required"));
+      renderPrompt();
+      await dialog(NAMES_TITLE);
+
+      await userEvent.click(button("Keep"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("usage history is off");
+      expect(footerButtons()).toEqual([null, null]);
+      expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+      await waitFor(() => expect(button("Close")).toHaveFocus());
+      if (way === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(button("Close"));
+      await gone();
+      expect(answer).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe("ConsentPrompt, a folder that changes while it is open", () => {
+  it("ConsentPrompt_FolderConfirmationRequired_ShowsAnUntickedBoxAndSaysWhy", async () => {
+    consent()
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({}, {}, raisedFolder));
+    const answer = answered().mockRejectedValueOnce(refused("folder-confirmation-required"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Keep"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Confirm that the session folders");
+    expect(screen.getByRole("checkbox", { name: CONFIRMATION })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(button("Keep"));
+    await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
+    expect(answer.mock.calls[1][0]).toMatchObject({ ownSessions: [{ source: "claude", kind: "other-owner" }] });
+  });
+
+  it.each(["Escape", "the Close button"])(
+    "ConsentPrompt_FolderNotConfirmable_KeepsTheReasonAnd %s SendsNothing",
+    async (way) => {
+      const read = consent().mockResolvedValueOnce(view()).mockResolvedValue(cannotCheck());
+      const answer = answered().mockRejectedValue(refused("folder-not-confirmable"));
+      renderPrompt();
+      await dialog(HISTORY_TITLE);
+
+      await userEvent.click(button("Keep"));
+
+      expect(await screen.findByText(CANNOT_SWITCH_ON)).toBeInTheDocument();
+      expect(screen.getByText(CANNOT_CHECK)).toBeInTheDocument();
+      await focusAgain(read);
+      expect(screen.getByText(CANNOT_CHECK)).toBeInTheDocument();
+      expect(footerButtons()).toEqual([null, null]);
+      expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+      if (way === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(button("Close"));
+      await gone();
+      expect(answer).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("ConsentPrompt_FolderNotConfirmableAndTheViewCannotBeRead_StillSaysWhy", async () => {
+    consent().mockResolvedValueOnce(view()).mockRejectedValue(new Error("made up"));
+    answered().mockRejectedValue(refused("folder-not-confirmable"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Keep"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("a session folder cannot be checked");
+    expect(footerButtons()).toEqual([null, null]);
+  });
+
+  it("ConsentPrompt_RaisedFoldersChange_UnticksTheBox", async () => {
+    const another = {
+      ...raisedFolder,
+      raised: [...raisedFolder.raised!, { source: "copilot", kind: "owner-unknown", reason: "Unknown owner." }],
+    };
+    const read = consent()
+      .mockResolvedValueOnce(view({}, {}, raisedFolder))
+      .mockResolvedValue(view({}, {}, another));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+    await userEvent.click(screen.getByRole("checkbox"));
+
+    await focusAgain(read);
+
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+});
+
+describe("ConsentPrompt, settled elsewhere", () => {
+  it("ConsentPrompt_HistorySettledElsewhere_ClosesAndSendsNothing", async () => {
+    const read = consent()
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ state: "declined", asks: false }));
+    const answer = answered();
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await focusAgain(read);
+
+    await gone();
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the names are answered", afterKeep({ state: "declined", asks: false })],
+    ["history is no longer given", view({ state: "withdrawn", asks: false })],
+  ])("ConsentPrompt_NamesQuestionWhen %s, ClosesAndSendsNothing", async (_case, next) => {
+    const read = consent()
+      .mockResolvedValueOnce(afterKeep({ asks: true }))
+      .mockResolvedValue(next);
+    const answer = answered();
+    renderPrompt();
+    await dialog(NAMES_TITLE);
+
+    await focusAgain(read);
+
+    await gone();
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it("ConsentPrompt_NamesQuestionWhenNothingAsksAnyMore_StaysOpen", async () => {
+    const read = consent()
+      .mockResolvedValueOnce(afterKeep({ asks: true }))
+      .mockResolvedValue(afterKeep({ state: "not-asked", asks: false }));
+    renderPrompt();
+    await dialog(NAMES_TITLE);
+
+    await focusAgain(read);
+
+    expect(screen.getByRole("dialog", { name: NAMES_TITLE })).toBeInTheDocument();
+  });
+
+  it("ConsentPrompt_ViewSettledWhileAKeepIsBeingSent_StaysOpen", async () => {
+    const read = consent()
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ state: "given", asks: false }));
+    vi.spyOn(usageHistoryApi, "answerConsent").mockReturnValue(new Promise(() => {}));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+    await userEvent.click(button("Keep"));
+
+    await focusAgain(read);
+
+    expect(screen.getByRole("dialog", { name: HISTORY_TITLE })).toBeInTheDocument();
   });
 });

@@ -653,7 +653,7 @@ The data root can be a configured folder that already holds a `snapshots/` folde
 
 - A write never replaces or deletes it (the owner's decision). When the app needs the name, it first renames the other file in the same folder and leaves its content unchanged, for example `index.not-from-session-insights.json`. The same holds for a folder on one of the file names, and for a file called `names`.
 - For the store such a file is not there. It does not pause writing, it does not block a new salt at a grant, and it does not count as stored data for the consent text (the owner's decision).
-- Checks that open no file go by name only: whether a history folder exists for the Clear and for start, the size of the history, and the set of temporary files, month index and Clear time file in the export.
+- Checks that open no file go by name only: whether a history folder exists for the Clear and for start, whether stored data is held when the consent record is missing (the `record-missing` state), the size of the history, `namesHeld`, whether `GET /api/v1/usage-history` finds a key file, and the set of temporary files, month index, Clear time file and `replace-pending.json` in the export. So a `salt.json` of somebody else's is reported there as `unreadable`, with the new project key unavailable, although the route of that action treats it as missing; this is left to #651.
 
 ### Passages this changes
 

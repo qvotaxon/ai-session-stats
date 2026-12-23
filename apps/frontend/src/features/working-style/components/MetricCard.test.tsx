@@ -313,6 +313,21 @@ describe("the chart", () => {
     expect(container.innerHTML).not.toMatch(/(success|warning)-|data-slot="badge"/);
   });
 
+  it("draws no chart when no week has a value, and keeps the line that says why and the table", async () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, [thin(49, 7), thin(50, 12)]));
+    expect(slot(container, "series-chart")).toBeNull();
+    expect(container.textContent).not.toContain("median");
+    expect(slot(container, "empty-line")).toHaveTextContent("too little data, 12 of 20 prompts");
+    expect(await openRows(container)).toHaveLength(2);
+  });
+
+  it("offers no figures table when it would have no row", () => {
+    const { container } = renderCard(contextSize, seriesView(contextSize, []));
+    expect(slot(container, "empty-line")).toHaveTextContent("No complete week yet.");
+    expect(screen.queryByRole("button", { name: "Figures per week" })).toBeNull();
+    expect(slot(container, "week-table")).toBeNull();
+  });
+
   it("has no point for the week in progress in the chart data", () => {
     const state = seriesState(contextSize, [...fiveWeeks, current(8, 40, true)]);
     expect(state.chart.points.map((p) => p.weekId)).not.toContain("2026-W51");

@@ -140,7 +140,7 @@ const inProgressState = (weeks: WeekPoint[], input: SeriesInput): InProgress | n
   return belowMinimum(current, input);
 };
 
-/** The state of a series card: the compared week, the chart, the screen-reader rows and the week in progress. */
+/** The state of a series card: the compared week, the chart, the table rows and the week in progress. */
 export const buildSeriesState = (input: SeriesInput): SeriesState => {
   const complete = input.weeks.filter((w) => w.complete).sort(byWeek);
   const inProgress = inProgressState(input.weeks, input);

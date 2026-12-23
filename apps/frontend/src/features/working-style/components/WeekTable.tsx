@@ -50,6 +50,8 @@ export const WeekTable = ({
     table.rows.push(tableRow("in-progress", week, state.inProgress, unit, sampleUnit));
   }
 
+  if (table.rows.length === 0) return null;
+
   return (
     <div data-slot="week-table">
       <FiguresTable caption={caption} table={table} />

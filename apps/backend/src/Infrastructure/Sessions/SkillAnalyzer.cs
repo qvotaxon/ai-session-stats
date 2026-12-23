@@ -268,7 +268,7 @@ internal sealed class SkillAnalyzer(
 
     // The CLI loads repo-level hooks and MCP servers from its working directory when that folder is trusted, and
     // the digest goes to whatever it starts. So the folder is created if missing and the run is refused unless it
-    // is empty (hidden entries and subfolders count), is not a link, and can be listed. Counts and the folder path
+    // is empty (hidden entries and subfolders count), is not a link, and can be listed. Counts and the exception type
     // only are logged, never an entry name.
     private void RequireEmptyWorkingFolder()
     {
@@ -280,7 +280,7 @@ internal sealed class SkillAnalyzer(
             fs.Directory.CreateDirectory(folder);
             if (fs.File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
             {
-                logger.LogWarning("Skill analysis refused: working folder {Folder} is a link", folder);
+                logger.LogWarning("Skill analysis refused: working folder is a link");
                 throw new UnprocessableException(Refused);
             }
 
@@ -288,13 +288,13 @@ internal sealed class SkillAnalyzer(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning("Skill analysis refused: working folder {Folder} could not be checked ({Failure})", folder, ex.GetType().Name);
+            logger.LogWarning("Skill analysis refused: working folder could not be checked ({Failure})", ex.GetType().Name);
             throw new UnprocessableException(Refused);
         }
 
         if (entries > 0)
         {
-            logger.LogWarning("Skill analysis refused: working folder {Folder} holds {EntryCount} entries", folder, entries);
+            logger.LogWarning("Skill analysis refused: working folder holds {EntryCount} entries", entries);
             throw new UnprocessableException(Refused);
         }
     }

@@ -1,10 +1,14 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Infrastructure.Claude;
+using SessionInsights.Infrastructure.Common;
 using Shouldly;
 using Xunit;
 
@@ -23,9 +27,10 @@ public sealed class UninstallerModeTests
     private static readonly string[] RemovedNames =
         ["DOTNET_CONTENTROOT", "ASPNETCORE_CONTENTROOT", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"];
 
-    private static async Task<(int ExitCode, string Output)> RunUninstaller(string temp, Action<System.Collections.Generic.IDictionary<string, string?>> environment)
+    private static async Task<(int ExitCode, string Output)> RunUninstaller(
+        string temp, Action<System.Collections.Generic.IDictionary<string, string?>> environment, string flag = ClaudeProtectionCommand.Flag)
     {
-        var psi = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "SessionInsights.Web.exe"), ClaudeProtectionCommand.Flag)
+        var psi = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "SessionInsights.Web.exe"), flag)
         {
             WorkingDirectory = temp,
             RedirectStandardOutput = true,
@@ -69,6 +74,44 @@ public sealed class UninstallerModeTests
         var temp = Path.Combine(Path.GetTempPath(), "si-uninstaller-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(temp, "claude-config"));
         return temp;
+    }
+
+    /// <summary>
+    /// Only the process proves the order in <c>Program.cs</c> (issue #597): a refused folder does not stop the removal, and no web host
+    /// starts. The configured port is taken by the test, so a start would fail, and it would not exit on its own.
+    /// </summary>
+    [Fact]
+    public async Task RemoveOwnData_RefusedClaudeRoot_RemovesTheFilesAndStartsNoWebHost()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows owners and the apphost only.");
+        var temp = NewTemp();
+        var taken = new TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        try
+        {
+            var data = Path.Combine(temp, "data");
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "consents.json"), """{"schemaVersion":1,"kinds":{}}""");
+
+            var (exitCode, output) = await RunUninstaller(
+                temp,
+                environment =>
+                {
+                    environment["SessionInsights__ClaudeRoot"] = Environment.SystemDirectory;
+                    environment["SessionInsights__Port"] = ((IPEndPoint)taken.LocalEndpoint).Port.ToString(CultureInfo.InvariantCulture);
+                },
+                OwnDataRemovalCommand.Flag);
+
+            exitCode.ShouldBe(0);
+            output.ShouldStartWith("""{"result":"removed",""");
+            output.TrimEnd().ShouldNotContain("\n");
+            Directory.GetFileSystemEntries(data).ShouldBeEmpty();
+        }
+        finally
+        {
+            taken.Stop();
+            Directory.Delete(temp, recursive: true);
+        }
     }
 
     [Fact]

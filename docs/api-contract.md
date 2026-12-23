@@ -165,6 +165,22 @@ boundary for shell commands. All three methods need the API token and are `Cache
 - Errors: `422` when the copy is not installed, a path cannot be written as a rule (network path, no
   drive letter, or one of `[ ] * ? { } ! ( )`), or the file is unreadable or invalid; `409` with code
   `settings-changed` when the file changed meanwhile. Nothing is written in either case.
+- A second one-shot mode, `SessionInsights.Web.exe --remove-own-data` (issue #597, no web host, no
+  logger), removes the files Session Insights made in a data root the user configured: the files it
+  knows by their whole name and, where another tool could use the name, by their content. It never
+  deletes the folder itself, follows no link below it, and does nothing for the default folder. It
+  prints one line of ASCII JSON, `{"result":"...","folder":"...","left":["..."]}`: `result` is
+  `notConfigured` (`folder` is `null`), `removed`, `incomplete` (`left` names what stayed, relative
+  to the folder) or `unreachable`. It exits with `0` nothing to do or all removed, `1` something
+  stayed or the folder was not reachable, `3` unexpected, with the line
+  `{"result":"unexpected","error":"<exception type>"}`. It runs before the own-folder check of the
+  source folders, so a refused one does not stop it. `uninstall-task.ps1` calls it as its
+  last step, on its own, with the install folder as working folder and a limit of 60 seconds, only
+  when the script is the installed copy and `-KeepClaudeProtection` is not passed; also when an
+  earlier step threw. When something stayed or the folder was not reachable, a message box names the
+  folder and at most 20 names. Without a usable line (a missing exe, another exit code, a timeout)
+  a general message box says that files can still be there. The uninstall log gets the result and a
+  count, no name and no path.
 
 ```json
 {

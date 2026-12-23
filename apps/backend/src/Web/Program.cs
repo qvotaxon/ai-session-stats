@@ -32,6 +32,13 @@ var builder = WebApplication.CreateBuilder(args);
 var bootstrap = new SessionInsightsOptions();
 builder.Configuration.GetSection(SessionInsightsOptions.SectionName).Bind(bootstrap);
 
+// One-shot mode for the uninstaller (#597): no web host, no logger. It stands before the own-folder refusal, which is about the source
+// folders: the removal reads none of them, and a refused one must not leave the user's data behind.
+if (args.Contains(OwnDataRemovalCommand.Flag))
+{
+    return OwnDataRemovalCommand.Run(bootstrap, System.Console.Out);
+}
+
 // The limit of issue #511, on the bootstrap copy and before both modes: a configured folder that is not an own folder is never used.
 // The uninstaller refuses with its fixed text when the Claude Code config folder is refused; the web host starts the small error host instead of the full one.
 var ownFolderFailures = OwnSourceFolders.Validate(bootstrap);

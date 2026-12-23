@@ -14,6 +14,7 @@ internal static class SnapshotFiles
     public const string SaltFileName = "salt.json";
     public const string ClearedFileName = "cleared.json";
     public const string IndexFileName = "index.json";
+    public const string LockFileName = "snapshots.lock";
     public const string ClearMarkerFileName = "snapshots.clear-pending";
     public const string NamesFolderName = "names";
     public const string JournalFileName = "write-pending.json";

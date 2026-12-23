@@ -38,7 +38,7 @@ internal sealed class SnapshotStore : ISnapshotStore
     private const string ClearedFileName = SnapshotFiles.ClearedFileName;
     private const string IndexFileName = SnapshotFiles.IndexFileName;
     private const string JournalFileName = SnapshotFiles.JournalFileName;
-    private const string LockFileName = "snapshots.lock";
+    private const string LockFileName = SnapshotFiles.LockFileName;
     private const string ClearMarkerFileName = SnapshotFiles.ClearMarkerFileName;
     private const int CurrentSchemaVersion = 1;
     private const int LockAttempts = 100;

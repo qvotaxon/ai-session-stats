@@ -172,31 +172,34 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             {
                 DecideNames(entry);
             }
-            else if (IsUncheckedStoreName(name))
-            {
-                Candidate(entry, null);
-            }
-            else if (OwnDataNames.Month().IsMatch(name))
-            {
-                Candidate(entry, content.HasContributionLine);
-            }
             else
             {
-                Leave(entry);
+                DecideStoreFile(entry, OwnSnapshotFiles.Place.Root, content.HasContributionLine);
             }
         }
 
         return true;
     }
 
-    private static bool IsUncheckedStoreName(string name)
+    /// <summary>
+    /// The list of names and the rule for somebody else's content are those of a Clear and a withdrawal (<see cref="OwnSnapshotFiles"/>).
+    /// A month file is held to more here (issue #597): it goes only with a line the store can read.
+    /// </summary>
+    private void DecideStoreFile(string path, OwnSnapshotFiles.Place place, Func<string, bool> hasLine)
     {
-        var whole = name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
-        return Is(whole, SnapshotFiles.SaltFileName)
-            || Is(whole, SnapshotFiles.ClearedFileName)
-            || Is(whole, SnapshotFiles.IndexFileName)
-            || Is(whole, SnapshotFiles.JournalFileName)
-            || (whole.Length < name.Length && OwnDataNames.Month().IsMatch(whole));
+        var name = NameOf(path);
+        if (OwnSnapshotFiles.Find(place, name) is not { } kind)
+        {
+            Leave(path);
+        }
+        else if (OwnSnapshotFiles.IsMonthFile(name))
+        {
+            Candidate(path, hasLine);
+        }
+        else
+        {
+            Candidate(path, p => content.IsNotProvablyForeign(p, kind));
+        }
     }
 
     /// <summary>By the salt, the watermark or a line of ours; never by the index, which any JSON object passes, and never by a name alone.</summary>
@@ -207,7 +210,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             var name = NameOf(entry);
             if ((Is(name, SnapshotFiles.SaltFileName) && IsOurs(entry, content.IsSalt))
                 || (Is(name, SnapshotFiles.ClearedFileName) && IsOurs(entry, content.IsCleared))
-                || (OwnDataNames.Month().IsMatch(name) && IsOurs(entry, content.HasContributionLine))
+                || (OwnSnapshotFiles.IsMonthFile(name) && IsOurs(entry, content.HasContributionLine))
                 || (Is(name, SnapshotFiles.NamesFolderName) && HasNameFileOfOurs(entry)))
             {
                 return true;
@@ -221,7 +224,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
         !links.IsLink(folder)
         && fs.Directory.Exists(folder)
         && TryList(folder) is { } files
-        && files.Any(f => OwnDataNames.Month().IsMatch(NameOf(f)) && IsOurs(f, content.HasNameLine));
+        && files.Any(f => OwnSnapshotFiles.IsMonthFile(NameOf(f)) && IsOurs(f, content.HasNameLine));
 
     private void DecideNames(string folder)
     {
@@ -237,19 +240,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
 
         foreach (var entry in entries)
         {
-            var name = NameOf(entry);
-            if (OwnDataNames.Month().IsMatch(name))
-            {
-                Candidate(entry, content.HasNameLine);
-            }
-            else if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && OwnDataNames.Month().IsMatch(name[..^4]))
-            {
-                Candidate(entry, null);
-            }
-            else
-            {
-                Leave(entry);
-            }
+            DecideStoreFile(entry, OwnSnapshotFiles.Place.Names, content.HasNameLine);
         }
     }
 

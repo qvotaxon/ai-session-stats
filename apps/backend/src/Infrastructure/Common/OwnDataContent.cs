@@ -92,6 +92,21 @@ internal sealed class OwnDataContent(IFileSystem fs)
         && root.GetProperty("version").TryGetInt32(out var written)
         && written == version);
 
+    /// <summary>
+    /// The rule of a Clear and a withdrawal for a store file (<see cref="OwnSnapshotFiles.Kind.IsProvablyForeign"/>), with one difference:
+    /// the uninstall keeps a file that cannot be read at all.
+    /// </summary>
+    public bool IsNotProvablyForeign(string path, OwnSnapshotFiles.Kind kind) => Verdict(path, () =>
+    {
+        if (!Fits(path))
+        {
+            return false;
+        }
+
+        using var bytes = new MemoryStream(fs.File.ReadAllBytes(path));
+        return !kind.IsProvablyForeign(bytes);
+    });
+
     public bool HasContributionLine(string path) => Verdict(path, () =>
         Fits(path) && fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _)));
 

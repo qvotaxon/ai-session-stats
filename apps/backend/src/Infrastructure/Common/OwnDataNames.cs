@@ -16,9 +16,6 @@ internal static partial class OwnDataNames
     [GeneratedRegex(@"^notifications-state\.[0-9a-f]{32}\.tmp\z", Options)]
     public static partial Regex NotificationStateTemp();
 
-    [GeneratedRegex(@"^[0-9]{4}-(0[1-9]|1[0-2])\.jsonl\z", Options)]
-    public static partial Regex Month();
-
     [GeneratedRegex(@"^v(?<version>[1-9][0-9]{0,8})\.(json|md)\z", Options)]
     public static partial Regex Report();
 

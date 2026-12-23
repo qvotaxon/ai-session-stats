@@ -21,9 +21,10 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
             && (context.Request.Path.StartsWithSegments("/scalar", StringComparison.OrdinalIgnoreCase)
                 || context.Request.Path.StartsWithSegments("/openapi", StringComparison.OrdinalIgnoreCase));
 
-        // Usage history figures must not stay in the browser's cache after a withdrawal or a Clear (#550). Set here so that the
+        // Usage history figures must not stay in the browser's cache after a withdrawal or a Clear (#550, #554). Set here so that the
         // answers of the other middleware (401, 403, 500, 503) carry it too.
-        var noStore = context.Request.Path.StartsWithSegments("/api/v1/trends", StringComparison.OrdinalIgnoreCase);
+        var noStore = context.Request.Path.StartsWithSegments("/api/v1/trends", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.StartsWithSegments("/api/v1/usage-history", StringComparison.OrdinalIgnoreCase);
 
         context.Response.OnStarting(static state =>
         {

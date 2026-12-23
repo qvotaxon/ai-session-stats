@@ -163,9 +163,14 @@ public sealed class ReportCoordinatorLoggingTests
         return logger;
     }
 
-    // Only the folder check's own warning is judged here: the "Report run failed" warning carries the refusal message, which is #691.
+    // The folder check's own warning must also hold no folder name. The whole log of the run must hold no path, the
+    // "Report run failed" warning included: it carries the refusal text, which names the folder (not its path) on purpose (#691).
     private static void ShouldHoldNoFolderPath(ListLogger<ReportCoordinator> logger)
     {
+        logger.AllText().ShouldNotContain(text =>
+            text.Contains(ReportFolder, StringComparison.OrdinalIgnoreCase)
+            || text.Contains(Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+            || text.Contains(Sentinel, StringComparison.Ordinal));
         var refusal = logger.Entries.Where(e => e.Level == LogLevel.Warning && e.Template.StartsWith("Report working folder", StringComparison.Ordinal)).ShouldHaveSingleItem();
         refusal.Exception.ShouldBeNull();
         new[] { refusal.Template, refusal.Message }.Concat(refusal.Properties.Values.Select(value => value?.ToString() ?? string.Empty)).ShouldNotContain(text =>

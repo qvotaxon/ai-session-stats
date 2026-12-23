@@ -542,7 +542,7 @@ public sealed class ReportCoordinatorTests
 
     private static string ReportFolder => ReportActivityTracker.WorkingDirectory;
 
-    private static string RefusalMessage => $"The report working folder {ReportFolder} is not empty or cannot be read. Delete it and try again.";
+    private static string RefusalMessage => "The report working folder is not empty or cannot be read. Delete the folder named 'ai-session-stats-report' inside the system temp folder and try again.";
 
     private async Task AssertCopilotRunRefusedAsync(IFileSystem? system = null, ListLogger<ReportCoordinator>? logger = null)
     {
@@ -650,6 +650,38 @@ public sealed class ReportCoordinatorTests
         logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("EntryCount") && Equals(entry.Properties["EntryCount"], 1));
         logger.Entries.Where(entry => entry.Template.StartsWith("Report working folder", StringComparison.Ordinal))
             .ShouldNotContain(entry => entry.Message.Contains(ReportFolder, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Copilot_run_keeps_the_folder_path_out_of_the_stored_error_and_the_failure_log()
+    {
+        fs.AddFile(fs.Path.Combine(ReportFolder, "leftover.txt"), new MockFileData("x"));
+        var logger = new ListLogger<ReportCoordinator>();
+
+        await AssertCopilotRunRefusedAsync(logger: logger);
+
+        var failure = logger.Entries.Single(entry => entry.Template.Contains("failed: {Reason}"));
+        failure.Properties["Reason"].ShouldBeOfType<string>().ShouldNotContain(Path.GetTempPath());
+        failure.Message.ShouldNotContain(Path.GetTempPath());
+    }
+
+    [Fact]
+    public async Task A_missing_cli_keeps_the_configured_path_out_of_the_stored_error_and_the_failure_log()
+    {
+        const string configured = @"C:\Users\sentinel-user\tools\claude.exe";
+        locator.Locate(configured).Returns((string?)null);
+        var options = Options();
+        options.Value.ClaudeCliPath = configured;
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, cleanup, digest, options, TimeProvider.System, logger);
+        var session = Given(SessionSource.Claude);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("CLI 'claude.exe' was not found.");
+        logger.Entries.Single(entry => entry.Template.Contains("failed: {Reason}")).Message.ShouldNotContain("sentinel-user");
     }
 
     [Fact]

@@ -112,6 +112,14 @@ Underline tabs with a 2 px `--brand` indicator that slides to the active tab (`T
 
 34 × 20 px, with a hit area of at least 24 px high (SC 2.5.8); off: `--input` outline; on: `--primary` fill. Always in a settings row with a title (weight 500) and a one- or two-sentence description that says exactly what changes and what does not. Changing a switch saves at once and confirms with a toast.
 
+## Checkbox — `checkbox.tsx`
+
+A native checkbox with the `--primary` accent and the global focus ring, for a choice that is submitted with something else (Evolve's permission, the confirmation of the session folders). A setting that saves at once takes a switch instead. It sits in a `label` with its sentence, aligned to the first line, and is never ticked in advance where it records a permission. Further explanation is its `aria-describedby`.
+
+## Consent text — `features/usage-history/components/ConsentTextView.tsx`
+
+A consent text as the server sends it (ADR-0021), used in a dialog whose title is the title of the text. Top to bottom: the version label (12 px, `--muted-foreground`), every part of the first layer in order with its label in front (weight 500), and "More information", a `Collapsible` that is closed at first. While a session folder is raised and can be confirmed, the own-sessions block follows under a 1 px `--border` line: its heading, the warning as a `warning` Alert with `role="note"`, one line per reason with the CLI's name in front, one unticked checkbox with the confirmation, then the consequence and what is recorded. A reason of a folder that cannot be checked never stands beside the box. The view adds no words of its own apart from "More information" and the CLI names, and it does not scroll itself: the dialog that holds it does.
+
 ## Input and select — `input.tsx`, `select.tsx`
 
 Both use `--control-height` (28 px compact, 32 px comfortable; a `sm` select is `--control-height-sm`, 24 px), a 1 px `--input` boundary, the `--card` fill in both themes (so the dark theme has no separate input fill), no shadow, the density's base font size (`--font-size-base`) and `--ring` on focus. A native `select` is styled the same way in the page that uses it until `select.tsx` replaces it there. Numeric inputs are right-aligned with the unit as text beside the field. Validate inline under the field, in `--destructive` with an icon, on blur and on submit.

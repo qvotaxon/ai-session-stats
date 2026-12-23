@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Reports;
 
 namespace SessionInsights.Infrastructure.Sessions;
 
@@ -92,7 +93,7 @@ internal sealed class SkillAnalyzer(
         if (executable is null)
         {
             LogAnalysis("cli-error");
-            throw new UnprocessableException($"The {cliName} CLI was not found. Install it or select the other CLI.");
+            throw new UnprocessableException($"The {CliDisplayName.For(cliName)} CLI was not found. Install it or select the other CLI.");
         }
 
         var prompt = BuildPrompt();
@@ -185,7 +186,7 @@ internal sealed class SkillAnalyzer(
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
                     LogAnalysis("cli-error");
-                    throw new UnprocessableException($"Could not run the {cliName} CLI: {ex.Message}");
+                    throw new UnprocessableException($"Could not run the {CliDisplayName.For(cliName)} CLI ({ex.GetType().Name}).");
                 }
             }
 
@@ -204,7 +205,7 @@ internal sealed class SkillAnalyzer(
             // Codes only: stdout and stderr can hold the user's prompts and the model's reply.
             logger.LogWarning("Skill analysis {Cli} CLI exited with code {ExitCode}", cli, result.ExitCode);
             LogAnalysis("cli-error", result.StdOut.Length);
-            throw new UnprocessableException($"The {cliName} CLI exited with code {result.ExitCode}.");
+            throw new UnprocessableException($"The {CliDisplayName.For(cliName)} CLI exited with code {result.ExitCode}.");
         }
 
         SuggestedSkill[] suggestions;

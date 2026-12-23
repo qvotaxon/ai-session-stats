@@ -225,6 +225,55 @@ public sealed class SkillAnalyzerTests
         fs.Directory.GetDirectories($@"{CopilotHome}\session-state").ShouldBeEmpty();
     }
 
+    private const string SentinelCliPath = @"C:\Users\sentinel-user\tools\claude.exe";
+
+    private IOptions<SessionInsightsOptions> OptionsWithConfiguredClaudeCli()
+    {
+        var configured = Options();
+        configured.Value.ClaudeCliPath = SentinelCliPath;
+        return configured;
+    }
+
+    [Fact]
+    public async Task A_missing_cli_names_the_file_and_never_the_configured_path()
+    {
+        locator.Locate(SentinelCliPath).Returns((string?)null);
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() =>
+            Analyzer(optionsOverride: OptionsWithConfiguredClaudeCli()).AnalyzeAsync(TwoRequests(SessionSource.Claude), null, null, SessionSource.Claude, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("The claude.exe CLI was not found. Install it or select the other CLI.");
+        failure.Message.ShouldNotContain("sentinel-user");
+    }
+
+    [Fact]
+    public async Task A_cli_that_cannot_start_reports_the_exception_type_and_never_its_message()
+    {
+        locator.Locate(SentinelCliPath).Returns(SentinelCliPath);
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns<ProcessResult>(_ => throw new System.ComponentModel.Win32Exception($"An error occurred trying to start process '{SentinelCliPath}'."));
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() =>
+            Analyzer(optionsOverride: OptionsWithConfiguredClaudeCli()).AnalyzeAsync(TwoRequests(SessionSource.Claude), null, null, SessionSource.Claude, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("Could not run the claude.exe CLI (Win32Exception).");
+        failure.Message.ShouldNotContain("sentinel-user");
+    }
+
+    [Fact]
+    public async Task A_cli_that_exits_nonzero_names_the_file_and_never_the_configured_path()
+    {
+        locator.Locate(SentinelCliPath).Returns(SentinelCliPath);
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProcessResult(3, string.Empty, string.Empty)));
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() =>
+            Analyzer(optionsOverride: OptionsWithConfiguredClaudeCli()).AnalyzeAsync(TwoRequests(SessionSource.Claude), null, null, SessionSource.Claude, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("The claude.exe CLI exited with code 3.");
+        failure.Message.ShouldNotContain("sentinel-user");
+    }
+
     [Fact]
     public async Task Removes_its_session_when_the_output_is_invalid()
     {

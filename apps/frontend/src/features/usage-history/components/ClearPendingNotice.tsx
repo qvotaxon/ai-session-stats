@@ -42,15 +42,22 @@ const HandSteps = () => {
           )}
         </li>
         <li>
-          Delete everything in it,{" "}
+          <strong>Delete only the app&apos;s own files:</strong> <code className="font-mono">index.json</code>,{" "}
+          <code className="font-mono">write-pending.json</code>, <code className="font-mono">replace-pending.json</code>{" "}
+          and files named by year and month, such as <code className="font-mono">2026-01.jsonl</code>. In the{" "}
+          <code className="font-mono">names</code> folder inside it, delete only the files named by year and month. Also
+          delete any of these that ends in <code className="font-mono">.tmp</code>, and{" "}
+          <code className="font-mono">salt.json.tmp</code> and <code className="font-mono">cleared.json.tmp</code>.
+        </li>
+        <li>
           <strong>
-            except <code className="font-mono">cleared.json</code> and <code className="font-mono">salt.json</code>
+            Keep <code className="font-mono">cleared.json</code> and <code className="font-mono">salt.json</code>
           </strong>
           , and keep the folder itself. <code className="font-mono">cleared.json</code> makes sure that what you cleared
           does not come back. <code className="font-mono">salt.json</code> keeps the history of a project together. If
-          one of the two is not there, go on.
+          one of the two is not there, go on. Leave every other file and folder alone, also a file you made or put there
+          yourself under one of these names. Leave the files outside this folder alone, and empty the Recycle Bin.
         </li>
-        <li>Leave the files outside this folder alone, and empty the Recycle Bin.</li>
         <li>
           Choose Try again. That finishes the Clear, and also clears usage since your last try. Restarting Session
           Insights finishes it too, and keeps that usage.

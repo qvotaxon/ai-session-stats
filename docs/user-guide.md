@@ -309,11 +309,15 @@ Use this when a Clear does not finish.
 1. Close programs that may have the files open, such as an editor. Pause your sync or backup program.
    Close a second Session Insights.
 2. Open the `snapshots` folder in the data folder of Session Insights.
-3. Delete the app's files in it, including those in `names`, **except `cleared.json` and `salt.json`**,
-   and keep the folder itself. `cleared.json` makes sure that what you cleared does not come back.
-   `salt.json` keeps the history of a project together. If one of the two is not there, go on. Files that
-   you put there yourself can stay.
-4. Leave the files outside this folder alone, and empty the Recycle Bin.
+3. **Delete only the app's own files:** `index.json`, `write-pending.json`, `replace-pending.json` and
+   files named by year and month, such as `2026-01.jsonl`. In the `names` folder inside it, delete only
+   the files named by year and month. Also delete any of these that ends in `.tmp`, and `salt.json.tmp`
+   and `cleared.json.tmp`.
+4. **Keep `cleared.json` and `salt.json`**, and keep the folder itself. `cleared.json` makes sure that
+   what you cleared does not come back. `salt.json` keeps the history of a project together. If one of
+   the two is not there, go on. Leave every other file and folder alone, also a file you made or put
+   there yourself under one of these names. Leave the files outside this folder alone, and empty the
+   Recycle Bin.
 5. Choose **Try again** in **Settings**. That finishes the Clear, and also clears usage since your last
    try. Restarting Session Insights finishes it too, and keeps that usage.
 

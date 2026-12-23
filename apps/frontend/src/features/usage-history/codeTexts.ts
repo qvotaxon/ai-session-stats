@@ -26,7 +26,7 @@ const TEXTS = {
   "folder-not-confirmable": "Nothing was saved, because a session folder cannot be checked.",
   "answer-not-saved": "Your answer was not saved, because a file could not be written. Try again.",
   "names-withdrawal-not-finished":
-    "Your permission for names is withdrawn, but not every stored name is deleted. Delete the names again.",
+    "Your permission for names is withdrawn, but not every stored name is deleted. Delete the names again. Session Insights also tries again at its next start.",
 };
 
 const FALLBACK = "Session Insights reported an error.";

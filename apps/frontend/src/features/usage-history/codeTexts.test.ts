@@ -34,6 +34,12 @@ describe("usageHistoryCodeText", () => {
     expect(usageHistoryCodeText(code)).toMatch(/^[A-Z].*\.$/);
   });
 
+  it("names-withdrawal-not-finished_NamesTheNextStart", () => {
+    expect(usageHistoryCodeText("names-withdrawal-not-finished")).toBe(
+      "Your permission for names is withdrawn, but not every stored name is deleted. Delete the names again. Session Insights also tries again at its next start.",
+    );
+  });
+
   it.each(["something-new", "toString", null])("%s_HasTheFallback", (code) => {
     expect(usageHistoryCodeText(code)).toBe(FALLBACK);
   });

@@ -674,7 +674,7 @@ A `409` writes nothing, except the two "not finished" codes:
 | `folder-not-restricted` | The history folder could not be limited to the user's account. |
 | `answer-not-saved` | The answer could not be written. |
 | `withdrawal-not-finished` | The withdrawal of `usage-history` is recorded and its deletes did not finish. The state is `withdrawn` and the next start finishes it. |
-| `names-withdrawal-not-finished` | The withdrawal of `agent-names` is recorded and not every name is deleted. Withdraw again. |
+| `names-withdrawal-not-finished` | The withdrawal of `agent-names` is recorded and not every name is deleted. Withdraw again to finish deleting them. The app also tries again at its next start. |
 
 A failure that is not a file failure is a generic `500` that names no file.
 

@@ -100,7 +100,7 @@ public static class ConsentAnswerRules
     public static ConflictException NotFinished(string kind) =>
         kind == ConsentKinds.UsageHistory
             ? new ConflictException("The withdrawal is not finished. The next start finishes it.", UsageHistoryCodes.WithdrawalNotFinished)
-            : new ConflictException("The withdrawal is recorded, but not every name is deleted. Withdraw again.", UsageHistoryCodes.NamesWithdrawalNotFinished);
+            : new ConflictException("The withdrawal is recorded, but not every name is deleted. Withdraw again to finish deleting them. The app also tries again at its next start.",UsageHistoryCodes.NamesWithdrawalNotFinished);
 
     private static ConfirmedKind Confirmed(OwnSessionsChoiceDto? choice) =>
         OwnSessionsLabels.TryParse(choice?.Source, out OwnSessionsSource source) && OwnSessionsLabels.TryParse(choice?.Kind, out OwnFolderResult kind)

@@ -360,6 +360,41 @@ public sealed class UsageHistoryOwnFilesOnlyTests
         read.ShouldAllBe(path => !path.StartsWith(f.Folder, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void DataHeld_WithoutTheStoreLock_CountsAMonthFileNameWhateverTheFileHolds()
+    {
+        var f = new ConsentFixture();
+        f.WriteFolder("2026-12.jsonl", "{\"other\":1}");
+
+        f.Reader.DataHeld().ShouldBeTrue("the check runs without the lock, so it opens no file");
+    }
+
+    [Fact]
+    public async Task DeleteNames_OpensNoFileUnderSnapshotsBeforeItHoldsTheStoreLock()
+    {
+        var f = new ConsentFixture();
+        f.WriteFolder("names/2026-12.jsonl", "{\"other\":1}");
+        List<string> opened = [];
+        f.Rows.Hooked!.BeforeReadAllText = opened.Add;
+        var streams = Substitute.For<IFileStreamFactory>();
+        streams.New(Arg.Any<string>(), Arg.Any<FileMode>(), Arg.Any<FileAccess>(), Arg.Any<FileShare>()).Returns(call =>
+        {
+            opened.Add(call.ArgAt<string>(0));
+            return f.Fs.FileStream.New(call.ArgAt<string>(0), call.ArgAt<FileMode>(1), call.ArgAt<FileAccess>(2), call.ArgAt<FileShare>(3));
+        });
+        var fs = Substitute.For<IFileSystem>();
+        fs.File.Returns(f.Fs.File);
+        fs.Directory.Returns(f.Fs.Directory);
+        fs.Path.Returns(f.Fs.Path);
+        fs.FileStream.Returns(streams);
+        var options = Options.Create(new SessionInsightsOptions { DataRoot = f.Root });
+        var store = new SnapshotStore(fs, options, f.Gate, f.Rows.Access, new ContributionIdBuilder(), f.SnapshotsLogger);
+
+        await store.DeleteNamesAsync(Ct);
+
+        opened.First().ShouldEndWith("snapshots.lock", Case.Sensitive, "the guard before the lock goes by name only");
+    }
+
     private static string[] DeletePaths() =>
         ["clear", "withdraw-history", "withdraw-names", "startup-repeat", "startup-pending-clear", "give-after-unfinished", "clear-finishes-withdrawal"];
 

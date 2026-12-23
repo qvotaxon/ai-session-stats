@@ -8,6 +8,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Snapshots;
 using Shouldly;
 using Xunit;
 
@@ -118,6 +119,21 @@ public sealed class UsageHistoryOwnFilesDiskTests : IDisposable
         }
 
         File.Exists(held).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(FileOptions.None)]
+    [InlineData(FileOptions.DeleteOnClose)]
+    public void IsOwnFile_TheirFileHeldOpenForWritingOrDeleting_IsStillReadAndSeenAsTheirs(FileOptions holder)
+    {
+        RequireWindows();
+        var path = Path.Combine(temp, "index.json");
+        File.WriteAllText(path, "{\"other\":1}");
+
+        // Another program with write access, and with delete access for DeleteOnClose, that shares everything.
+        using var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, 1, holder);
+
+        SnapshotFiles.IsOwnFile(new FileSystem(), path, OwnSnapshotFiles.Place.Root, checkContent: true).ShouldBeFalse();
     }
 
     private static void RequireWindows()

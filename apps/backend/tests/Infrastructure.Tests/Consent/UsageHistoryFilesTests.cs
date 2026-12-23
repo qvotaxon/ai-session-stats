@@ -63,6 +63,17 @@ public sealed class UsageHistoryFilesTests
     }
 
     [Fact]
+    public void Read_StoreBytes_CountsTheTempFilesOfTheAppsOwnNames()
+    {
+        var f = new ConsentFixture();
+        Put(f, "snapshots/index.json.tmp", 10);
+        Put(f, "snapshots/names/2026-12.jsonl.tmp", 7);
+        Put(f, "snapshots/other.tmp", 100);
+
+        FilesOf(f).Read().StoreBytes.ShouldBe(17);
+    }
+
+    [Fact]
     public void Read_StoreBytes_ReadsSizesNotContents()
     {
         var f = new ConsentFixture();

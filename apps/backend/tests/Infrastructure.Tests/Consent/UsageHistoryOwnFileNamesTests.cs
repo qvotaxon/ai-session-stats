@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -49,7 +50,25 @@ public sealed class UsageHistoryOwnFileNamesTests
 
         var export = await f.NewExport().BuildAsync(Ct);
 
-        export.ToJsonString().ShouldNotContain(salt, Case.Sensitive);
+        // On the decoded names and texts: the JSON of the export escapes characters that a salt can hold, such as '+'.
+        foreach (var stored in export["otherStoreFiles"]!.AsArray())
+        {
+            string.Equals((string)stored!["name"]!, "salt.json.tmp", StringComparison.OrdinalIgnoreCase).ShouldBeFalse("no salt temp file in any casing");
+            ((string?)stored["text"] ?? string.Empty).ShouldNotContain(salt, Case.Sensitive);
+        }
+    }
+
+    [Fact]
+    public async Task Export_HoldsNoTextOfSomebodyElsesMonthAndNameFiles()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.WriteFolder("2026-12.jsonl", "{\"other\":\"somebody else\"}");
+        f.WriteFolder("names/2026-12.jsonl", "{\"other\":\"somebody else\"}");
+
+        var export = await f.NewExport().BuildAsync(Ct);
+
+        export.ToJsonString().ShouldNotContain("somebody else", Case.Sensitive);
     }
 
     [Fact]

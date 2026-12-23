@@ -128,6 +128,7 @@ The screen the user sees before the app shell exists, while the server starts or
 - **Agreed deviation: "Try again" after a Clear of the usage history that did not finish** (#70, `ClearPendingNotice` in `features/usage-history`, for the Trends page and the Settings card). It deviates from "Inline confirmation" and "Report failures precisely" above, as agreed by the owner:
   - **One click, no second confirmation,** although a retry clears a little more than was confirmed: also the usage since the last try. The warning "This also clears usage since your last try." stands next to the button. Reason: the user already confirmed this Clear, and until it is finished no figure is shown.
   - **No file name.** The app does not know after a reload which file blocked the Clear. The notice says that a file could not be changed or deleted, and after a failed retry it gives the steps to delete the files by hand.
+  - **Form of the alert,** a deviation from [Alert banner](components.md#alert-banner--alerttsx): "Try again" stands under the text, with its warning, and after a failed retry the heading "Delete the files yourself" with numbered steps opens inside the alert. Reason: a warning next to the button and five steps do not fit one row.
 
 ## Gated features
 

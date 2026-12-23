@@ -4,22 +4,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ApiError } from "@/infrastructure/api";
 import { useUsageHistory, type ClearResult } from "../api";
+import { usageHistoryErrorText } from "../codeTexts";
 import type { ClearRetryState } from "../useClearRetry";
 
 /** The words come from the `code` of the answer (docs/api-contract.md), never from its developer text. */
-const reason = (error: ApiError): string => {
-  switch (error.code) {
-    case "clear-not-finished":
-      return "The Clear still did not finish.";
-    case "withdrawal-not-finished":
-      return "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.";
-    case "clear-failed":
-      return "Nothing was cleared, because a file could not be changed.";
-    default:
-      // No answer at all, or a 401: the client's own message says what to do. Any other message is technical.
-      return error.unreachable || error.status === 401 ? error.message : "Session Insights reported an error.";
-  }
-};
+const reason = (error: ApiError): string =>
+  // After "Try again" the Clear is *still* not finished.
+  error.code === "clear-not-finished" ? "The Clear still did not finish." : usageHistoryErrorText(error);
 
 /** `<data folder>\snapshots`, with the separator the folder itself uses. */
 const snapshotsFolder = (dataFolder: string): string => {

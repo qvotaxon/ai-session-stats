@@ -8,7 +8,8 @@ import { apiClient } from "@/infrastructure/api";
  * 0. A field this page does not know is dropped.
  */
 
-const consentState = z.enum([
+/** The state of one consent kind, as `/trends` and `/usage-history` send it. */
+export const consentState = z.enum([
   "record-missing",
   "record-unreadable",
   "not-asked",

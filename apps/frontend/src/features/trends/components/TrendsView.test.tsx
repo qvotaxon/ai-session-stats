@@ -5,6 +5,7 @@ import { cloneElement, useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
 import { usageHistoryApi } from "@/features/usage-history/api";
+import { makeUsageHistory } from "@/features/usage-history/testData";
 import { ApiError } from "@/infrastructure/api";
 import { createQueryClient } from "@/infrastructure/api/queryClient";
 import { trendsApi, trendsKey, type TrendsData } from "../api";
@@ -404,7 +405,9 @@ describe("TrendsView after a Clear that did not finish", () => {
 
   it("tryAgain_FailsAgain_KeepsTheStepsAndTheFocusOnTheButton", async () => {
     const get = respond(answer({ clearPending: true }));
-    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue(
+      makeUsageHistory({ clearPending: true, dataFolder: "C:\\Example\\Data" }),
+    );
     vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(
       new ApiError("Developer text.", 409, "Conflict", null, "clear-not-finished"),
     );
@@ -528,7 +531,9 @@ describe("TrendsView after a Clear that did not finish", () => {
     ],
   ])("tryAgain_%s_ThenFinishedElsewhere_ShowsNoFailure", async (_, error, reason) => {
     const get = respond(answer({ clearPending: true }));
-    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue(
+      makeUsageHistory({ clearPending: true, dataFolder: "C:\\Example\\Data" }),
+    );
     vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(error);
     const { queryClient } = renderTrends();
     await tryAgain();

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
 import { ApiError } from "@/infrastructure/api";
 import { usageHistoryApi, usageHistoryKey } from "../api";
+import { makeUsageHistory } from "../testData";
 import { useClearRetry } from "../useClearRetry";
 import { ClearOutcome, ClearPendingNotice } from "./ClearPendingNotice";
 
@@ -33,7 +34,7 @@ const tryAgain = () => userEvent.click(screen.getByRole("button", { name: "Try a
 const steps = () => screen.queryByRole("heading", { name: "Delete the files yourself" });
 
 beforeEach(() => {
-  vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: FOLDER });
+  vi.spyOn(usageHistoryApi, "get").mockResolvedValue(makeUsageHistory({ clearPending: true, dataFolder: FOLDER }));
 });
 
 afterEach(() => {

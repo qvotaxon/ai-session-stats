@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Consent;
 using Shouldly;
 using Xunit;
 using static SessionInsights.Infrastructure.Tests.Consent.ConsentFixture;
@@ -636,6 +637,171 @@ public sealed class ConsentServiceTests
         (await f.Service.GiveAsync(ConsentKinds.AgentNames, Ct)).ShouldBe(ConsentChangeResult.Done);
         f.Fs.Directory.Exists(f.Fs.Path.Combine(f.Folder, "names")).ShouldBeFalse();
         Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw,give");
+    }
+
+    private const string JournalWithNames = "{\"schemaVersion\":1,\"rows\":[],\"deleted\":[],\"sessions\":{},\"names\":[{\"month\":\"2026-12\",\"sliceId\":\"s\",\"names\":[]}]}";
+
+    private static ConsentFixture NamesWithdrawnWithNamesLeft()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "old name");
+        return f;
+    }
+
+    private static bool NamesFolderExists(ConsentFixture f) => f.Fs.Directory.Exists(f.Fs.Path.Combine(f.Folder, "names"));
+
+    [Fact]
+    public async Task Startup_NamesWithdrawnWithNamesLeft_NamesDeleted()
+    {
+        var f = NamesWithdrawnWithNamesLeft();
+        await f.Service.StartAsync(Ct);
+        NamesFolderExists(f).ShouldBeFalse();
+        Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw");
+        f.Service.StateOf(ConsentKinds.UsageHistory).ShouldBe(ConsentState.Given);
+    }
+
+    [Fact]
+    public async Task Startup_NamesWithdrawn_UnreadableJournalOlderThanWithdraw_IsDeleted()
+    {
+        var f = NamesWithdrawnAt("{ unreadable", journalNewerThanWithdraw: false);
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5000)]
+    public async Task Startup_NamesWithdrawn_UnreadableJournalAtTheWithdrawTime_IsDeleted(long extraTicks)
+    {
+        var f = NamesWithdrawnAt("{ unreadable", journalNewerThanWithdraw: false);
+        var withdrawn = new DateTime(2026, 12, 1, 10, 3, 0, DateTimeKind.Utc);
+        f.Fs.File.SetLastWriteTimeUtc(f.Fs.Path.Combine(f.Folder, "write-pending.json"), withdrawn.AddTicks(extraTicks));
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_NamesWithdrawn_UnreadableJournalNewerThanWithdraw_IsKeptAndNamesGo()
+    {
+        var f = NamesWithdrawnAt("{ unreadable", journalNewerThanWithdraw: true);
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "old name");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBe("{ unreadable");
+        NamesFolderExists(f).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_NamesWithdrawnHistoryNotGiven_ReadableJournalNamePartsStripped()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("decline", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.WriteFolder("write-pending.json", JournalWithNames);
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldNotContain("sliceId");
+    }
+
+    [Fact]
+    public async Task Startup_NamesWithdrawnThenDeclined_StillFinished()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3), Answer("decline", 1, 4)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "old name");
+        await f.Service.StartAsync(Ct);
+        NamesFolderExists(f).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_NamesGiven_NamesKept()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "name");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "names", "2026-12.jsonl")).ShouldBe("name");
+    }
+
+    [Fact]
+    public async Task Startup_NamesNeverAnswered_UnreadableJournalKept()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("decline", 1, 2)));
+        f.WriteFolder("salt.json", "s");
+        f.WriteFolder("write-pending.json", "{ unreadable");
+        f.Fs.File.SetLastWriteTimeUtc(f.Fs.Path.Combine(f.Folder, "write-pending.json"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "write-pending.json")).ShouldBe("{ unreadable");
+    }
+
+    [Fact]
+    public async Task Startup_NamesWithdrawnNothingLeft_WritesNothing()
+    {
+        var f = new ConsentFixture();
+        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.WriteFolder("salt.json", "s");
+        var before = f.AllFiles();
+        await f.Service.StartAsync(Ct);
+        f.AllFiles().ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Startup_NamesWithdrawnForeignFileInNamesFolder_KeptAndStartupFinishes()
+    {
+        var f = NamesWithdrawnWithNamesLeft();
+        f.WriteFolder(Path.Combine("names", "notes.txt"), "mine");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "names", "notes.txt")).ShouldBe("mine");
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "names", "2026-12.jsonl")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_PendingClearAndNamesWithdrawal_BothFinished()
+    {
+        var f = NamesWithdrawnWithNamesLeft();
+        f.WriteFolder("2026-12.jsonl", "row");
+        f.WriteRoot("snapshots.clear-pending", "x");
+        await f.Service.StartAsync(Ct);
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Root, "snapshots.clear-pending")).ShouldBeFalse();
+        NamesFolderExists(f).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_NamesDeleteFails_RecoveryStillRunsLogsTypeOnlyAndNextStartFinishes()
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        f.WriteFolder(Path.Combine("names", "2026-12.jsonl"), "old name");
+        f.Rows.Hooked!.BeforeDelete = path =>
+        {
+            if (path.Contains("names", StringComparison.Ordinal))
+            {
+                throw new IOException("delete failed: " + path);
+            }
+        };
+
+        // The withdrawal is recorded, then the delete fails: the unfinished state of the issue.
+        await Should.ThrowAsync<IOException>(() => f.Service.WithdrawAsync(ConsentKinds.AgentNames, Ct));
+        Actions(f, ConsentKinds.AgentNames).ShouldBe("give,withdraw");
+        f.WriteFolder("index.json", "{\"schemaVersion\":1,\"entries\":{\"orphan\":{\"month\":\"2026-12\"}},\"sessions\":{}}");
+        var logger = new ListLogger<ConsentService>();
+        var service = new ConsentService(f.Store, f.Reader, f.Snapshots, f.Catalogue, f.Clock, logger: logger);
+
+        await service.StartAsync(Ct);
+
+        f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, "index.json")).ShouldNotContain("orphan");
+        f.Fs.File.Exists(f.Fs.Path.Combine(f.Folder, "names", "2026-12.jsonl")).ShouldBeTrue();
+        var warning = logger.Entries.ShouldHaveSingleItem();
+        warning.Level.ShouldBe(Microsoft.Extensions.Logging.LogLevel.Warning);
+        warning.Properties["ExceptionType"].ShouldBe(nameof(IOException));
+        warning.Exception.ShouldBeNull();
+        logger.AllText().ShouldAllBe(text => !text.Contains("2026-12", StringComparison.Ordinal) && !text.Contains(f.Root, StringComparison.Ordinal));
+
+        f.Rows.Hooked!.BeforeDelete = null;
+        await service.StartAsync(Ct);
+        NamesFolderExists(f).ShouldBeFalse();
     }
 
     [Fact]

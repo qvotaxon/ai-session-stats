@@ -251,6 +251,208 @@ function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch]
     $workflow = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/package-release.yml') -Raw
     Assert ($workflow -match 'cp scripts/remove-claude-protection\.ps1 release/app/remove-claude-protection\.ps1') 'The packaging workflow does not ship remove-claude-protection.ps1 in the app folder.'
 
+    # 9. The own files in a configured data folder (#597). uninstall-task.ps1 is still never run: its functions are lifted
+    #    from it and run against stub executables in the scratch folder, and its trap against a cut-off copy.
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($uninstallText, [ref] $null, [ref] $null)
+    $functions = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)
+    foreach ($name in @('Test-SameFolder', 'Limit-FolderText', 'New-OwnDataNotice', 'New-NoticeScript', 'Remove-OwnData', 'Invoke-OwnDataRemoval')) {
+        $definition = $functions | Where-Object { $_.Name -eq $name }
+        Assert ($null -ne $definition) "uninstall-task.ps1 has no function $name."
+        Invoke-Expression $definition.Extent.Text
+    }
+
+    $own = Join-Path $scratch 'own'
+    $ownApp = Join-Path $own 'app'
+    New-Item -ItemType Directory -Force -Path $ownApp | Out-Null
+    $ownApp = (Get-Item -LiteralPath $ownApp).FullName
+    $ownLog = Join-Path $own 'uninstall.log'
+    $ownNotice = Join-Path $own 'notice.txt'
+    $variable = $env:SessionInsights__DataRoot
+
+    # A stub that records its working folder and arguments, prints a prepared line, writes a path to stderr and exits.
+    function New-OwnStub([string] $line, [int] $exitCode, [string] $folder = $ownApp, [string] $extra = '') {
+        [System.IO.File]::WriteAllText((Join-Path $folder 'out.json'), $line, [System.Text.Encoding]::ASCII)
+        $path = Join-Path $folder 'stub.cmd'
+        $content = "@echo off`r`ncd > `"%~dp0cwd.txt`"`r`necho %* > `"%~dp0args.txt`"`r`n$extra`r`ntype `"%~dp0out.json`"`r`necho Unhandled exception in $scratch 1>&2`r`nexit /b $exitCode`r`n"
+        [System.IO.File]::WriteAllText($path, $content, [System.Text.Encoding]::ASCII)
+        return $path
+    }
+    function Invoke-Own([string] $exe) {
+        Remove-Item -LiteralPath $ownLog, $ownNotice -Force -ErrorAction SilentlyContinue
+        Remove-OwnData -ExePath $exe -NoticeFile $ownNotice
+    }
+    function Get-Notice { if (Test-Path -LiteralPath $ownNotice) { return (Get-Content -LiteralPath $ownNotice -Raw -Encoding UTF8) } return $null }
+    function Assert-CleanLog([string] $case) {
+        $text = Get-Content -LiteralPath $ownLog -Raw
+        Assert ($text -match 'data folder') "${case}: the log does not say what happened."
+        Assert ($text -notmatch [regex]::Escape($scratch) -and $text -notmatch 'D:\\' -and $text -notmatch 'jsonl' -and $text -notmatch 'Unhandled') "${case}: the log holds a path, a name or stderr: $text"
+    }
+
+    try {
+        Remove-Item Env:\SessionInsights__DataRoot -ErrorAction SilentlyContinue
+
+        # 9a. All removed, or nothing configured: no notice. The mode is called on its own, in the install folder.
+        foreach ($line in @('{"result":"removed","folder":"D:\\data","left":[]}', '{"result":"notConfigured","folder":null,"left":[]}')) {
+            Invoke-Own (New-OwnStub $line 0)
+            Assert ($null -eq (Get-Notice)) "A notice was shown for: $line"
+            Assert-CleanLog 'All removed'
+        }
+        Assert ((Get-Content -LiteralPath (Join-Path $ownApp 'args.txt') -Raw).Trim() -eq '--remove-own-data') 'The exe was not called with --remove-own-data alone.'
+        Assert ((Get-Content -LiteralPath (Join-Path $ownApp 'cwd.txt') -Raw).Trim() -eq $ownApp) 'The exe was not started in the install folder.'
+
+        # 9b. Something stayed: the notice names the folder and the file, the log neither.
+        Invoke-Own (New-OwnStub '{"result":"incomplete","folder":"D:\\data","left":["snapshots\\2026-12.jsonl","token"]}' 1)
+        $text = Get-Notice
+        Assert ($text -match 'D:\\data' -and $text -match 'snapshots\\2026-12\.jsonl, token' -and $text -match 'stayed') "The notice does not name the folder and the files: $text"
+        Assert ((Get-Content -LiteralPath $ownLog -Raw) -match 'incomplete, 2 left') 'The log does not say the result and the count.'
+        Assert-CleanLog 'Something stayed'
+
+        Invoke-Own (New-OwnStub '{"result":"unreachable","folder":"D:\\data","left":[]}' 1)
+        $text = Get-Notice
+        Assert ($text -match 'could not reach' -and $text -match 'D:\\data') "An unreachable folder is not named: $text"
+        Assert-CleanLog 'Unreachable'
+
+        # 9c. No usable answer: the general notice. A crash before the mode starts (a broken configuration) gives a large exit
+        #     code, no stdout and a path on stderr. The folder is named only when the variable is set.
+        $cases = @(
+            @{ Name = 'A missing exe'; Exe = { Join-Path $ownApp 'missing.exe' } },
+            @{ Name = 'Exit 3'; Exe = { New-OwnStub '{"result":"unexpected","error":"IOException"}' 3 } },
+            @{ Name = 'A crash before the mode'; Exe = { New-OwnStub '' -532462766 } },
+            @{ Name = 'Bad output'; Exe = { New-OwnStub 'Now listening on http://127.0.0.1' 0 } },
+            @{ Name = 'An unknown result'; Exe = { New-OwnStub '{"result":"other","folder":null,"left":[]}' 0 } })
+        foreach ($case in $cases) {
+            Invoke-Own (& $case.Exe)
+            $text = Get-Notice
+            Assert ($text -match 'If you configured another data folder, files of Session Insights can still be there\.') "$($case.Name): no general notice: $text"
+            Assert ($text -notmatch [regex]::Escape($scratch)) "$($case.Name): the general notice names a path without the variable."
+            Assert-CleanLog $case.Name
+        }
+        $env:SessionInsights__DataRoot = 'D:\from-the-variable'
+        Invoke-Own (New-OwnStub '' 3)
+        Assert ((Get-Notice) -match 'D:\\from-the-variable') 'The general notice does not name the folder of the variable.'
+        Assert-CleanLog 'The variable'
+        Remove-Item Env:\SessionInsights__DataRoot
+
+        # 9d. A stub that never ends: the script goes on within the limit, with the general notice.
+        $hang = Join-Path $own 'hang'
+        New-Item -ItemType Directory -Force -Path $hang | Out-Null
+        $hanging = New-OwnStub '' 0 $hang 'ping -n 8 127.0.0.1 >nul'
+        Remove-Item -LiteralPath $ownNotice -Force -ErrorAction SilentlyContinue
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        Remove-OwnData -ExePath $hanging -NoticeFile $ownNotice -TimeoutMilliseconds 1000
+        Assert ($watch.Elapsed.TotalSeconds -lt 6) "A hanging exe held the script for $($watch.Elapsed.TotalSeconds) seconds."
+        Assert ((Get-Notice) -match 'can still be there') 'A hanging exe gave no general notice.'
+        Assert ($uninstallText -match '\[int\] \$TimeoutMilliseconds = 60000') 'The limit is not 60 seconds.'
+
+        # 9e. The notice of the Claude Code rules in the file is kept.
+        Set-Content -LiteralPath $ownNotice -Value 'the Claude Code rules notice'
+        Remove-OwnData -ExePath (Join-Path $ownApp 'missing.exe') -NoticeFile $ownNotice
+        $text = Get-Notice
+        Assert ($text -match 'the Claude Code rules notice' -and $text -match 'can still be there') "One notice overwrote the other: $text"
+
+        # 9f. 500 long names with non-ASCII characters: the command stays below what Windows allows.
+        $letter = [string][char]0x00E4
+        $names = 1..500 | ForEach-Object { 'snapshots\' + ($letter * 200) + $_ }
+        $text = New-OwnDataNotice ('D:\' + ($letter * 2000)) $names
+        Assert ($text.Length -le 3000) "The notice is $($text.Length) characters."
+        Assert ($text -match 'and \d+ more') 'The notice does not say how many names it leaves out.'
+        $command = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes((New-NoticeScript $text)))
+        Assert ($command.Length + 300 -lt 32767) "The command line is $($command.Length) characters."
+        $short = New-OwnDataNotice 'D:\data' (1..500 | ForEach-Object { "f$_" })
+        Assert ($short -match 'f20 and 480 more' -and $short -notmatch 'f21') "More than 20 names are shown: $short"
+
+        # 9g. A name with straight and typographic quotes appears literally and runs nothing. The box is replaced by a file.
+        $quotes = "a'b" + [char]0x2019 + '; Set-Content ran.txt x; ' + [char]0x2018 + [char]0x201C + '$(Set-Content ran.txt x)"'
+        $text = New-OwnDataNotice 'D:\data' @($quotes)
+        $shown = Join-Path $own 'shown.txt'
+        $show = New-NoticeScript $text
+        $box = "[void] [System.Windows.Forms.MessageBox]::Show(`$owner, `$text, 'Session Insights', 'OK', 'Warning')"
+        Assert ($show.Contains($box)) 'The notice script does not show the decoded text in a message box.'
+        Assert (-not $show.Contains('Set-Content ran.txt')) 'The text is in the command itself.'
+        $show = "`$ProgressPreference = 'SilentlyContinue'; " + $show.Replace($box, "[System.IO.File]::WriteAllText('$shown', `$text, [System.Text.Encoding]::UTF8)")
+        Push-Location $own
+        try { & powershell.exe -NoProfile -EncodedCommand ([Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($show))) | Out-Null }
+        finally { Pop-Location }
+        Assert ([System.IO.File]::ReadAllText($shown, [System.Text.Encoding]::UTF8) -ceq $text) 'The text did not arrive literally.'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $own 'ran.txt'))) 'A file name ran as a command.'
+
+        # 9j. The box itself: Start-Process is replaced by a function that records the call, so that a start with a wrong
+        #     program, parameter or command line fails here. A very long value of the variable is cut, as the folder is in the
+        #     other notice: an uncut one gives a command line that Windows refuses.
+        $started = New-Object System.Collections.ArrayList
+        function Start-Process {
+            [CmdletBinding()]
+            param([string] $FilePath, [string[]] $ArgumentList, [System.Diagnostics.ProcessWindowStyle] $WindowStyle)
+            [void] $started.Add(@{ FilePath = $FilePath; Arguments = $ArgumentList; WindowStyle = "$WindowStyle" })
+        }
+        try {
+            $long = 'D:\' + ($letter * 6000)
+            $cut = $long.Substring(0, 1000) + '...'
+            foreach ($case in @(
+                    @{ Name = 'A named file'; Variable = $null; Exe = { New-OwnStub '{"result":"incomplete","folder":"D:\\data","left":["token"]}' 1 }; Expected = 'D:\data: token' },
+                    @{ Name = 'The general notice'; Variable = $long; Exe = { Join-Path $ownApp 'missing.exe' }; Expected = "The folder is $cut." })) {
+                $started.Clear()
+                if ($case.Variable) { $env:SessionInsights__DataRoot = $case.Variable }
+                Remove-OwnData -ExePath (& $case.Exe) -NoticeFile ''
+                Remove-Item Env:\SessionInsights__DataRoot -ErrorAction SilentlyContinue
+                Assert ($started.Count -eq 1) "$($case.Name): the box was not started once."
+                $call = $started[0]
+                Assert ((Split-Path -Leaf $call.FilePath) -eq 'powershell.exe' -and (Test-Path -LiteralPath $call.FilePath -PathType Leaf)) "$($case.Name): no such program: $($call.FilePath)"
+                Assert ($call.WindowStyle -eq 'Hidden') "$($case.Name): the window is not hidden."
+                Assert ($call.Arguments[-2] -eq '-EncodedCommand') "$($case.Name): no encoded command: $($call.Arguments)"
+                $length = ($call.FilePath + ' ' + ($call.Arguments -join ' ')).Length
+                Assert ($length -lt 32767) "$($case.Name): the command line is $length characters."
+                $sent = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($call.Arguments[-1]))
+                Assert ($sent -match "FromBase64String\('([^']+)'\)") "$($case.Name): the command holds no text."
+                $text = [System.Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+                Assert ($sent -ceq (New-NoticeScript $text)) "$($case.Name): the command is not the notice script."
+                Assert ($text.Contains($case.Expected) -and $text.Length -le 3000) "$($case.Name): wrong text of $($text.Length) characters."
+            }
+        }
+        finally { Remove-Item Function:\Start-Process }
+
+        # 9h. When it runs: only the installed script, not with -KeepClaudeProtection or -WhatIf, once, also after an earlier
+        #     step threw, and the error still comes out. The copy is cut off before anything that removes something.
+        $start = $uninstallText.IndexOf("if (-not `$KeepClaudeProtection -and `$PSCmdlet.ShouldProcess('Claude Code settings'")
+        Assert ($start -gt 0 -and $uninstallText.IndexOf('function Invoke-OwnDataRemoval') -lt $start -and $uninstallText.IndexOf('trap {') -lt $start) 'The function and the trap must be above the first step that can throw.'
+        $calls = Join-Path $own 'calls.txt'
+        $record = "`r`nfunction Remove-OwnData([string] `$ExePath, [string] `$NoticeFile) { Add-Content -LiteralPath '$calls' -Value `$ExePath }`r`n"
+        $installed = Join-Path $ownApp 'uninstall-head.ps1'
+        $elsewhere = Join-Path $own 'uninstall-head.ps1'
+        function Invoke-Cut([string] $script, [string] $body, [string[]] $extra = @(), [string] $install = $ownApp) {
+            Remove-Item -LiteralPath $calls -Force -ErrorAction SilentlyContinue
+            Set-Content -LiteralPath $script -Value ($uninstallText.Substring(0, $start) + $record + $body)
+            $errors = Join-Path $own 'errors.txt'
+            $arguments = @('-NoProfile', '-File', "`"$script`"", '-InstallPath', "`"$install`"") + $extra
+            $process = Start-Process powershell.exe -ArgumentList $arguments -Wait -PassThru -NoNewWindow -RedirectStandardError $errors -RedirectStandardOutput (Join-Path $own 'out.txt')
+            return @{ ExitCode = $process.ExitCode; Errors = [string] (Get-Content -LiteralPath $errors -Raw); Calls = @(Get-Content -LiteralPath $calls -ErrorAction SilentlyContinue) }
+        }
+        $run = Invoke-Cut $installed 'Invoke-OwnDataRemoval; Invoke-OwnDataRemoval'
+        Assert ($run.ExitCode -eq 0 -and $run.Calls.Count -eq 1 -and $run.Calls[0] -eq (Join-Path $ownApp 'SessionInsights.Web.exe')) "The installed script did not remove once: $($run.Calls) $($run.Errors)"
+        $run = Invoke-Cut $installed 'Invoke-OwnDataRemoval' @() ($ownApp.ToUpperInvariant() + '\.')
+        Assert ($run.Calls.Count -eq 1) 'Another case and another spelling are not seen as the install folder.'
+        foreach ($switch in @('-KeepClaudeProtection', '-WhatIf')) {
+            $run = Invoke-Cut $installed 'Invoke-OwnDataRemoval' @($switch)
+            Assert ($run.Calls.Count -eq 0) "$switch still removed."
+            $run = Invoke-Cut $installed 'throw "boom"' @($switch)
+            Assert ($run.Calls.Count -eq 0) "$switch still removed after a failed step."
+        }
+        $run = Invoke-Cut $elsewhere 'Invoke-OwnDataRemoval'
+        Assert ($run.Calls.Count -eq 0) 'A script outside the install folder removed data.'
+        $run = Invoke-Cut $installed 'throw "boom"'
+        Assert ($run.Calls.Count -eq 1) 'A failed step lost the removal.'
+        Assert ($run.ExitCode -ne 0 -and $run.Errors -match 'boom') "The error of a failed step did not come out: $($run.ExitCode) $($run.Errors)"
+        $run = Invoke-Cut $installed 'Invoke-OwnDataRemoval; throw "boom"'
+        Assert ($run.Calls.Count -eq 1) 'The removal ran twice.'
+
+        # 9i. The removal is the last step, after the server and the tray are stopped.
+        $call = $uninstallText.LastIndexOf('Invoke-OwnDataRemoval')
+        Assert ($call -gt $uninstallText.IndexOf("'Stop tray process'") -and $call -gt $uninstallText.IndexOf("'Stop process'")) 'The removal comes before the server and the tray are stopped.'
+    }
+    finally {
+        if ($variable) { $env:SessionInsights__DataRoot = $variable } else { Remove-Item Env:\SessionInsights__DataRoot -ErrorAction SilentlyContinue }
+    }
+
     Write-Host 'Claude protection removal tests passed.'
 }
 finally {

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Infrastructure.Common;
@@ -9,7 +10,7 @@ using SessionInsights.Infrastructure.Snapshots;
 
 namespace SessionInsights.Infrastructure.Consent;
 
-/// <summary>Give, decline and withdraw per kind, and the start-up invariant (issue #549; ADR-0008 and ADR-0021 amendments).</summary>
+/// <summary>Give, decline and withdraw per kind, and the start-up invariant (issue #549, #608; ADR-0008 and ADR-0021 amendments).</summary>
 internal sealed class ConsentService(
     ConsentStore store,
     ConsentStateReader reader,
@@ -17,7 +18,8 @@ internal sealed class ConsentService(
     ConsentCatalogue catalogue,
     TimeProvider clock,
     IOwnSessionsFolders? folders = null,
-    FolderConfirmationKey? confirmationKey = null) : IConsentService
+    FolderConfirmationKey? confirmationKey = null,
+    ILogger<ConsentService>? logger = null) : IConsentService
 {
     internal ConsentCatalogue Catalogue => catalogue;
 
@@ -131,22 +133,35 @@ internal sealed class ConsentService(
                         return ConsentChangeResult.FolderNotRestricted;
                     }
                 }
-                else if (record.Answers(ConsentKinds.AgentNames).LastOrDefault(a => a.Action != ConsentAction.Decline) is { Action: ConsentAction.Withdraw } withdrawn)
+                else if (consentKind == ConsentKinds.AgentNames)
                 {
-                    // A names withdrawal that did not finish is finished first. A journal that cannot be read is deleted only when it was
-                    // last written before that withdrawal answer: it then belongs to the unfinished withdrawal and may hold names. One
-                    // written after it holds metric data of the new period and is kept (it only pauses the store). A failed delete throws,
-                    // so no give is recorded over leftover names.
-                    var staleJournal = steps.HasUnreadableJournalWrittenBefore(withdrawn.At);
-                    if (steps.HasNameData() || staleJournal)
-                    {
-                        steps.DeleteNames(deleteUnreadableJournal: staleJournal);
-                    }
+                    // A failed delete throws, so no give is recorded over leftover names.
+                    FinishNamesWithdrawal(record, steps);
                 }
 
                 return Append(record, consentKind, ConsentAction.Give, shown, steps, confirmation);
             },
             cancellationToken);
+
+    /// <summary>
+    /// Finishes a recorded withdrawal of agent-names whose deletes did not finish (the latest answer that is not a decline is the
+    /// withdraw). A journal that cannot be read is deleted only when it was last written at or before that withdrawal answer: it then
+    /// belongs to the unfinished withdrawal and may hold names. One written after it holds metric data of the new period and is kept (it
+    /// only pauses the store). Nothing is deleted when no names are held. A failed delete throws.
+    /// </summary>
+    private static void FinishNamesWithdrawal(ConsentRecord record, IExclusiveSteps steps)
+    {
+        if (record.Answers(ConsentKinds.AgentNames).LastOrDefault(a => a.Action != ConsentAction.Decline) is not { Action: ConsentAction.Withdraw } withdrawn)
+        {
+            return;
+        }
+
+        var staleJournal = steps.HasUnreadableJournalWrittenBefore(withdrawn.At);
+        if (steps.HasNameData() || staleJournal)
+        {
+            steps.DeleteNames(deleteUnreadableJournal: staleJournal);
+        }
+    }
 
     public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken)
     {
@@ -208,9 +223,10 @@ internal sealed class ConsentService(
             steps =>
             {
                 // The lock comes first. (1) read the consent state, and rename an unreadable file aside; (2) finish a recorded
-                // withdrawal; (3) finish a pending Clear, in every other state; (4) and (5) recovery, only while usage-history is
-                // given. Nothing else is deleted.
-                var latest = LoadForWrite().Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
+                // withdrawal of usage-history; (3) finish a pending Clear, in every other state; (3b) finish a recorded withdrawal of
+                // agent-names, in the same states; (4) and (5) recovery, only while usage-history is given. Nothing else is deleted.
+                var record = LoadForWrite();
+                var latest = record.Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
                 if (latest?.Action == ConsentAction.Withdraw)
                 {
                     steps.DeleteHistory();
@@ -219,6 +235,7 @@ internal sealed class ConsentService(
                 else
                 {
                     FinishPendingClear(steps);
+                    FinishNamesWithdrawalAtStartup(record, steps);
                     if (reader.StateOf(ConsentKinds.UsageHistory) == ConsentState.Given)
                     {
                         steps.Recover();
@@ -226,6 +243,22 @@ internal sealed class ConsentService(
                 }
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Start-up step (3b). A names delete that fails is logged by exception type only and start-up goes on: no name is written or
+    /// rolled forward while agent-names is not given, and the next start tries again.
+    /// </summary>
+    private void FinishNamesWithdrawalAtStartup(ConsentRecord record, IExclusiveSteps steps)
+    {
+        try
+        {
+            FinishNamesWithdrawal(record, steps);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            logger?.LogWarning("An unfinished withdrawal of agent-names could not be finished at start-up ({ExceptionType}); the next start tries again", ex.GetType().Name);
+        }
     }
 
     /// <summary>Start-up step (3): a Clear whose marker is still there repeats steps (2) to (5) with the marker's time, in every consent state.</summary>

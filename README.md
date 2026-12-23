@@ -89,7 +89,7 @@ What isn't covered yet:
 
 ### What is stored, and for how long
 
-Session Insights keeps its data in one folder: `%LOCALAPPDATA%\SessionInsights`, or the data folder you configured instead.
+Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder (the `SessionInsights__DataRoot` variable or the app's `DataRoot` setting), your data is kept there instead; the app itself, its tools, the update log and the earlier app versions stay in the default folder.
 
 | Stored | Kept until |
 |---|---|
@@ -108,7 +108,7 @@ Session Insights reads your prompts into memory and doesn't write them to disk i
 
 Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. For [Windows notifications](#windows-notifications), Setup also writes two keys in the registry for your Windows account only, under `HKEY_CURRENT_USER\Software\Classes`: `session-insights` (the link a notification click uses, pointing at the launcher `SessionInsights.Open.exe` in the app folder, which sits inside the data folder) and `Applications\SessionInsights.Open.exe` (the name **Session Insights**, which browsers show when they ask whether to open the link). It also gives the Start Menu shortcut an application id, so Windows attributes the notifications to Session Insights. Once notifications have been shown, Windows keeps its own settings entry for that application id, under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`. The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once. When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
 
-Uninstalling deletes the whole `%LOCALAPPDATA%\SessionInsights` folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). Your original sessions belong to Claude Code and Copilot, so those stay where they are. Uninstalling does not remove a data folder that you configured elsewhere.
+Uninstalling deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). In a data folder you configured, it deletes Session Insights' own files and leaves the folder and other files alone; a message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder)). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
 
 ### What goes over the network by itself
 
@@ -129,7 +129,7 @@ Full GDPR compliance is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-se
 - **Your permission:** usage history and names are off until you give permission, and you can take it back in **Settings** at any time.
 - **Transparency:** this page says what goes where, and the source code is here to check it.
 - **Access and portability:** reports are Markdown files, **Export** in **Settings** saves the stored usage history and your answers as a JSON file, and the rest is ordinary files in the data folder.
-- **Deletion:** **Clear** deletes the stored usage history, and switching it off also withdraws your permission. Uninstalling deletes the `%LOCALAPPDATA%\SessionInsights` folder. None of these reaches copies you saved, backups, or copies that a sync or backup program made.
+- **Deletion:** **Clear** deletes the stored usage history, and switching it off also withdraws your permission. You can also delete a file yourself, or uninstall. Uninstalling removes the default folder, and Session Insights' own files in a data folder you configured; what it cannot remove, a message names ([details](docs/user-guide.md#uninstall-with-another-data-folder)). None of these reaches copies you saved, backups, or copies that a sync or backup program made.
 
 ## Install it
 
@@ -256,7 +256,7 @@ Windows decides where and for how long a notification stays. Notifications can s
 - Own sessions only: the tray polls your own server, and notifications come only from your own sessions.
 - Data minimisation: the three things above and nothing else. The incident id is not shown; it only keeps a repeat from stacking up.
 - Stored by the app: the switch in `notifications.json`, and a status file `notifications-state.json` that the tray writes. The status file holds only the Windows state of the notifications (for example allowed, turned off, or not registered) and is how the settings page knows it. Neither file holds a session, a label or a token. The tray's list of notifications it already showed lives in memory only.
-- Deletion: uninstalling removes the data folder with both files (see [What is stored, and for how long](#what-is-stored-and-for-how-long)). Uninstall also clears the notifications from the Action Center, removes the link type, the launcher's name and Windows' own per-app notification entry for Session Insights.
+- Deletion: uninstalling removes both files, also from a data folder you configured (see [What is stored, and for how long](#what-is-stored-and-for-how-long)). Uninstall also clears the notifications from the Action Center, removes the link type, the launcher's name and Windows' own per-app notification entry for Session Insights.
 
 ### If notifications do not appear
 

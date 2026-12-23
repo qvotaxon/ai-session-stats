@@ -112,7 +112,9 @@ public sealed record SessionKeyRef(string Source, string SessionId);
 /// lock. It writes only while <c>usage-history</c> is given (<see cref="IConsentGate"/>). That includes the pause of issue #657: while
 /// a source folder flag is raised and not covered by the latest confirmation the gate answers false for <c>usage-history</c>, so an
 /// upsert, a recovery, a removal and "start a new project key" all refuse and delete nothing; a journal stays and <c>Read</c> still
-/// lays it over. Clear and withdraw do not ask the gate.
+/// lays it over. Clear and withdraw do not ask the gate. A file that is provably somebody else's under one of the store's names is
+/// not there for the store: it neither pauses the store nor counts as stored data, and a write that needs its name renames it first
+/// (issue #695).
 /// </summary>
 public interface ISnapshotStore
 {
@@ -168,8 +170,8 @@ public interface ISnapshotStore
 
     /// <summary>
     /// Steps (3) and (4) of a Clear only: writes the Clear time to <c>cleared.json</c> (a later stored time stays), then deletes
-    /// everything under <c>snapshots/</c> except <c>salt.json</c> and <c>cleared.json</c>. The order around it, the marker and the
-    /// consent record are the Clear flow's.
+    /// the app's own files under <c>snapshots/</c> except <c>salt.json</c> and <c>cleared.json</c>; every other file stays (issue #695).
+    /// The order around it, the marker and the consent record are the Clear flow's.
     /// </summary>
     Task<SnapshotStoreResult> ClearAsync(DateTimeOffset clearedAt, CancellationToken cancellationToken);
 
@@ -181,12 +183,14 @@ public interface ISnapshotStore
     /// </summary>
     Task<SnapshotStoreResult> RemoveSessionsAsync(IReadOnlyList<SessionKeyRef> sessions, CancellationToken cancellationToken);
 
-    /// <summary>Deletes <c>snapshots/names/</c> only.</summary>
+    /// <summary>Deletes the app's own files in <c>snapshots/names/</c> and the name parts of the journal; the folder goes when nothing is left in it.</summary>
     Task DeleteNamesAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// The store's part of a withdrawal of <c>usage-history</c>: deletes the whole <c>snapshots/</c> folder, the marker
-    /// <c>snapshots.clear-pending</c> and <c>snapshots.lock</c>. The consent files are the consent layer's.
+    /// The store's part of a withdrawal of <c>usage-history</c>: deletes the app's own files under <c>snapshots/</c>, a folder of the
+    /// store when nothing is left in it, the marker <c>snapshots.clear-pending</c> and <c>snapshots.lock</c>. A file that the app did not
+    /// write stays (issue #695). A file of ours that cannot be deleted makes the call throw after the others are deleted, before the
+    /// marker and the lock. The consent files are the consent layer's.
     /// </summary>
     Task DeleteHistoryAsync(CancellationToken cancellationToken);
 
@@ -231,7 +235,7 @@ public interface IExclusiveSteps
     /// </summary>
     NewProjectKeyResult StartNewProjectKey(DateTimeOffset? consentClearedAt);
 
-    /// <summary>True when names are left to delete: a names folder, or name parts in a readable journal. An unreadable journal does not count.</summary>
+    /// <summary>True when names are left to delete: a names folder with a file of ours or nothing in it, or name parts in a readable journal. An unreadable journal does not count.</summary>
     bool HasNameData();
 
     /// <summary>True when a journal that cannot be read was last written before <paramref name="instant"/>: it belongs to a withdrawal recorded at that instant and not finished.</summary>
@@ -258,7 +262,7 @@ public interface IExclusiveSteps
     /// <summary>Deletes <c>snapshots.clear-pending</c> and a leftover temp file of it.</summary>
     void DeleteClearMarker();
 
-    /// <summary>True when the <c>snapshots/</c> folder exists.</summary>
+    /// <summary>True when <c>snapshots/</c> holds something of ours: a file of the app's own, or an empty store folder. A folder with only other files does not count.</summary>
     bool HasSnapshotsFolder();
 }
 

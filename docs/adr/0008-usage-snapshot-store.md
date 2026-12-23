@@ -630,3 +630,82 @@ When the application's own filter excludes a session, the store removes its rows
 - An unreadable marker costs the usage written between the Clear and the restart. That is accepted.
 - An excluded session leaves no name row behind, whatever the state of `agent-names`.
 - The code that does this is in the pull request of #552.
+
+## Amendment 2026-12-23: a Clear and a withdrawal delete only the files the app wrote, and a write never replaces somebody else's file (#695)
+
+The data root can be a configured folder that already holds a `snapshots/` folder with the user's own files, and the text above has a Clear and a withdrawal delete them with the rest. This amendment appends to the record above and rewrites none of it. Where it changes a passage of an earlier part, it names the passage. The decisions marked as the owner's are recorded in #695, dated 2026-12-23. They are the owner's choices on scope, not legal conclusions.
+
+### Which files are the app's own
+
+- A file is the app's own when its whole name is on the app's list, ignoring case, each also with `.tmp`: in `snapshots/` `salt.json`, `cleared.json`, `index.json`, `write-pending.json`, `replace-pending.json` (written by the first version of the store) and `YYYY-MM.jsonl`; in `snapshots/names/` `YYYY-MM.jsonl`.
+- The one exception is a file with such a name whose content proves that it is somebody else's: it can be read to the end, is complete and valid JSON, is not empty and has none of the fields that the app writes under that name.
+- A damaged, cut-off, empty or unreadable file with such a name counts as the app's own and is deleted (the owner's decision).
+- A store file with a new name must be added to the list.
+
+### What a Clear and a withdrawal delete
+
+- A Clear, a withdrawal of either consent, the repeat of a withdrawal at start and the cleanup of temporary files delete only files of the app's own. Every other file and folder stays (the owner's decision). The alternative, refusing to use a folder that holds other files, was rejected.
+- Deletes go file by file. A folder goes only when nothing is left in it. A withdrawal goes on after a file that cannot be deleted and then fails, so that it is repeated; a Clear stops at the first failure.
+- When `snapshots/` or `names/` is a link, the app's own files behind it are deleted too. The link stays when other files are left, and a link whose target is gone makes the withdrawal fail.
+- No notice is shown about files that stayed or were renamed: a log line with a count and without names is enough (the owner's decision).
+
+### A file of somebody else's under one of the app's names
+
+- A write never replaces or deletes it (the owner's decision). When the app needs the name, it first renames the other file in the same folder and leaves its content unchanged, for example `index.not-from-session-insights.json`. The same holds for a folder on one of the file names, and for a file called `names`.
+- For the store such a file is not there. It does not pause writing, it does not block a new salt at a grant, and it does not count as stored data for the consent text (the owner's decision).
+- Checks that open no file go by name only: whether a history folder exists for the Clear and for start, whether stored data is held when the consent record is missing (the `record-missing` state), the size of the history, `namesHeld`, whether `GET /api/v1/usage-history` finds a key file, and the set of temporary files, month index, Clear time file and `replace-pending.json` in the export. So a `salt.json` of somebody else's is reported there as `unreadable`, with the new project key unavailable, although the route of that action treats it as missing; this is left to #651.
+
+### Passages this changes
+
+- "Retention policy": Clear "deletes the `snapshots/` directory".
+- The amendment of #248: the clear action "deletes the whole `snapshots/` directory".
+- The amendment of #544: a Clear deletes "everything under `snapshots/` except `salt.json` and `cleared.json`", and withdrawing `agent-names` "deletes one folder". Both delete only the app's own files, and the `names/` folder goes when nothing is left in it.
+- The amendment of #562: a withdrawal deletes "the `snapshots/` folder with everything in it"; it deletes the app's own files, and the folder when nothing is left in it. In the first-grant sentence, "there is no salt file, no month file, no month index, no `cleared.json`" counts only files of the app's own. The pause while `salt.json` "is missing or unreadable" treats a file of somebody else's as missing.
+- The amendment of #580: in the list "The store is paused, and writes and deletes nothing, while any of these holds", a month file, month index, journal or salt is one of the app's own. A file of somebody else's is neither a month file nor an index or journal that cannot be read. "which deletes the journal with the folder" holds for the app's journal.
+- The amendment of #639: "which deletes the marker with the folder" no longer implies that the folder goes.
+
+### Consequences of this amendment
+
+- A user's file in the history folder is kept, under its own name or under the new one.
+- A user's file that has exactly one of the app's names and is damaged, empty or has one of the app's field names is treated as the app's own: it can be overwritten or deleted, and at a first grant it can block a new salt.
+- A copy under another name, such as a conflict copy of a sync client, is not deleted by a withdrawal, because the app did not write it.
+- When another program replaces the app's month index while month files of the app exist, writing pauses as for a missing index, and that file stays as it is.
+- After a withdrawal that left other files, `snapshots/` stays, with the access rule for the current user that was set at the grant.
+- The code that does this is in the pull request of #695.
+
+## Amendment 2026-12-23: start finishes a recorded withdrawal of agent-names (#608)
+
+A withdrawal of `agent-names` records the answer first and deletes after it. When the delete fails or the app stops in between, the answer stays and the names stay with it. The text above finishes such a withdrawal at the next give of `agent-names` and at the next withdrawal, but not at start, where it says that nothing else is deleted. The names then stay on disk until the user acts again. This amendment appends to the record above and rewrites none of it. The decisions marked as the owner's are the owner's choices on scope, not legal conclusions.
+
+### What start does
+
+- A new step (3b) comes after step (3), the finish of a pending Clear, and before the recovery steps (4) and (5). It runs in every consent state that reaches step (3), that is in every state but a recorded withdrawal of `usage-history`, which deletes the names with the rest in step (2).
+- It runs when the latest answer of `agent-names` that is not a decline is a withdraw (the owner's decision). A decline after a withdraw does not undo it.
+- It deletes the app's own files of the `names/` folder and removes the name parts of a readable journal, as a withdrawal does. It deletes nothing when no names are held.
+- A journal that cannot be read is deleted only when it was last written at or before that withdraw answer, compared to the millisecond, as at a give of `agent-names`. One written later holds metric data of the new period and is kept; it pauses the store as before.
+- It takes no new lock and writes no consent record, so a start with nothing to finish creates no file.
+
+### When the delete fails
+
+- A names delete that fails at start with an I/O or access error is logged by the type of the exception only, without a path, and start goes on to the recovery steps (the owner's decision). The next start tries again, and so does the next give or withdrawal.
+- Every other failure of start stops it as before, and the writer then runs no pass until the next start.
+- This is safe for privacy: no name is written, and none is rolled forward from a journal, while `agent-names` is not given, so the names that stay are the old ones and no new ones follow.
+
+### Options considered
+
+- Leave it to the user's next action: rejected, because the deletion of data whose consent ended would then depend on the user acting again.
+- Fail the whole start when the names delete fails: rejected, because one locked file would stop all updates of the usage history for the session, with only a log line to show it.
+- Retry on a timer while the app runs: rejected, because it adds moving parts and gains nothing over the next start.
+- Let the writer finish it: rejected, because the writer never deletes.
+
+### Passages this changes
+
+- The amendment of #580, "At start": the list of steps gains step (3b), and "Nothing else is deleted at start" now has one more exception, a recorded withdrawal of `agent-names`.
+- The amendment of #639: step (3) is followed by step (3b) in every state it runs in.
+
+### Consequences of this amendment
+
+- Names of a withdrawn `agent-names` do not outlive the next start, unless a file stays locked, and then they are tried again at every start.
+- A user who withdrew the names and sees that the withdrawal did not finish gets the same result by restarting the app as by withdrawing again.
+- An unreadable journal whose file time was changed by a restore or copy tool can be deleted too early or kept too long; the first costs metric after-images that are derived again from the transcripts, the second is finished by the next give or withdrawal. The owner accepted the same rule for the give.
+- The code that does this is in the pull request of #608.

@@ -14,8 +14,8 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 ## Who may change these labels
 
-Adding and removing these labels is a documented triage step for agents, with these limits:
+The "Trust rules" in `CONTRIBUTING.md` set the limits:
 
+- Agents may add and remove `needs-triage`, `needs-info`, `ready-for-human` and `wontfix`, only on issues authored by `qvotaxon`, and only during a triage the owner starts.
 - `agent-ready` still requires the owner's yes, as `AGENTS.md` says, and agents remove it only where `CONTRIBUTING.md` says so.
-- The "Trust rules" in `CONTRIBUTING.md` do not yet list this step and are stricter about other labels. Until they do, ask the owner before you add or remove one of the other four.
 - An agent never closes an issue, also not as `wontfix`; the owner does.

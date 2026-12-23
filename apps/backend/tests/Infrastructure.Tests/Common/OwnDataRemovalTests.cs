@@ -556,6 +556,96 @@ public sealed class OwnDataRemovalTests
         f.Waits.Count.ShouldBe(15);
     }
 
+    private const int Limit = 32 * 1024 * 1024;
+
+    /// <summary>The content the app writes, padded with blank space to a length.</summary>
+    private static string Padded(string content, int length) => content + new string(' ', length - content.Length);
+
+    [Theory]
+    [InlineData("settings.json", """{"Terminal":"pwsh"}""")]
+    [InlineData("consents.json", Consents)]
+    [InlineData("token", Token)]
+    [InlineData(@"snapshots\2026-12.jsonl", ContributionLine + "\n")]
+    [InlineData(@"snapshots\salt.json", Salt)]
+    public void Run_FileAboveTheSizeLimit_IsNotReadAndStays(string name, string content)
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add("token.v2");
+        f.Add(name, Padded(content, Limit + 1));
+
+        var result = f.Run();
+
+        f.Has(name).ShouldBeTrue();
+        result.Left.ShouldBe([name.StartsWith("snapshots", StringComparison.Ordinal) ? "snapshots" : name]);
+    }
+
+    [Fact]
+    public void Run_FileAtTheSizeLimit_IsRemoved()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add("consents.json", Padded(Consents, Limit));
+
+        f.Run().Left.ShouldBeEmpty();
+
+        f.Has("consents.json").ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("consents.json.tmp")]
+    [InlineData("token.v2")]
+    [InlineData(@"snapshots\notes.txt")]
+    public void Run_EntryThatIsGoneBeforeItsCheck_IsNotNamed(string name)
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add(@"snapshots\salt.json", Salt);
+        f.Add(name, "x");
+        f.Links.OnTest = path =>
+        {
+            // The salt is tested after every folder above the entry is listed, so the entry vanishes between listing and check.
+            if (path == f.At(@"snapshots\salt.json") && f.Fs.File.Exists(f.At(name)))
+            {
+                f.Fs.File.Delete(f.At(name));
+            }
+        };
+
+        var result = f.Run();
+
+        result.Left.ShouldBeEmpty();
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Removed);
+    }
+
+    [Fact]
+    public void Run_FileThatIsGoneWhenItIsRead_IsNotNamed()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add("consents.json", Consents);
+        f.FileSystem = Faulty(f.Fs, path =>
+        {
+            f.Fs.File.Delete(path);
+            return new FileNotFoundException();
+        });
+
+        var result = f.Run();
+
+        result.Left.ShouldBeEmpty();
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Removed);
+    }
+
+    [Fact]
+    public void Run_NamesThatIsALinkToOurFiles_DoesNotProveTheSnapshotsFolder()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add(@"snapshots\index.json", "{}");
+        f.Add(@"snapshots\names\2026-12.jsonl", NameLine);
+        f.Links.LinkFromCall[f.At(@"snapshots\names")] = 1;
+
+        var result = f.Run();
+
+        result.Left.ShouldBe(["snapshots"]);
+        f.Has(@"snapshots\index.json").ShouldBeTrue();
+        f.Has(@"snapshots\names\2026-12.jsonl").ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(Default)]
     [InlineData(@"c:\users\U\appdata\local\SESSIONINSIGHTS")]

@@ -18,8 +18,12 @@ internal sealed class FakeLinks : IEntryLinks
 
     private readonly Dictionary<string, int> calls = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Runs at each link test, for a test that changes the disk during the decision.</summary>
+    public Action<string>? OnTest { get; set; }
+
     public bool IsLink(string path)
     {
+        OnTest?.Invoke(path);
         calls[path] = calls.GetValueOrDefault(path) + 1;
         return LinkFromCall.TryGetValue(path, out var from) && calls[path] >= from;
     }

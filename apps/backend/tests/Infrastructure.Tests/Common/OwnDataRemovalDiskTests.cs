@@ -189,8 +189,10 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         File.Exists(log).ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task Run_AfterTheRealStoresWrote_LeavesAnEmptyFolder()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_AfterTheRealStoresWrote_LeavesAnEmptyFolder(bool afterClear)
     {
         SkipUnlessWindows();
         var ct = TestContext.Current.CancellationToken;
@@ -205,7 +207,19 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         (await consent.Snapshots.UpsertAsync(
             [row], [new NameRecord(row.ContributionId, NameKinds.Skill, "review", 1)], Snapshots.StoreFixture.SessionsOf([row]), Snapshots.StoreFixture.Built, ct))
             .Result.ShouldBe(SnapshotStoreResult.Written);
-        await consent.NewClear().ClearAsync(ct);
+        if (afterClear)
+        {
+            // A Clear leaves the watermark, and takes the rows the other case removes.
+            await consent.NewClear().ClearAsync(ct);
+        }
+        else
+        {
+            var snapshots = Path.Combine(Root, "snapshots");
+            File.Exists(Path.Combine(snapshots, "2026-12.jsonl")).ShouldBeTrue();
+            File.Exists(Path.Combine(snapshots, "names", "2026-12.jsonl")).ShouldBeTrue();
+            File.Exists(Path.Combine(snapshots, "index.json")).ShouldBeTrue();
+        }
+
         new FolderConfirmationKey(fs, options, new UserOnlyFileAccess()).Ensure().ShouldNotBeNull();
 
         _ = new ApiTokenProvider(options, NullLogger<ApiTokenProvider>.Instance).Token;

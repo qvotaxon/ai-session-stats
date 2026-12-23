@@ -18,6 +18,9 @@ namespace SessionInsights.Infrastructure.Common;
 /// </summary>
 internal sealed class OwnDataContent(IFileSystem fs)
 {
+    /// <summary>A file above this size is not read and is not ours. Far above anything the app writes in one file.</summary>
+    private const int MaxContentBytes = 32 * 1024 * 1024;
+
     private const int TokenLength = 43;
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
@@ -40,6 +43,11 @@ internal sealed class OwnDataContent(IFileSystem fs)
     /// <summary>The rule of <c>DataRoot.ValidToken</c> in the launcher.</summary>
     public bool IsToken(string path) => Verdict(path, () =>
     {
+        if (!Fits(path))
+        {
+            return false;
+        }
+
         var token = fs.File.ReadAllText(path).Trim();
         return token.Length == TokenLength && token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     });
@@ -85,19 +93,26 @@ internal sealed class OwnDataContent(IFileSystem fs)
         && written == version);
 
     public bool HasContributionLine(string path) => Verdict(path, () =>
-        fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _)));
+        Fits(path) && fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _)));
 
     public bool HasNameLine(string path) => Verdict(path, () =>
-        fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.NameRecord? _)));
+        Fits(path) && fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.NameRecord? _)));
 
     private bool IsJson(string path, Func<JsonElement, bool> check, [CallerMemberName] string name = "") => Verdict(
         path,
         () =>
         {
+            if (!Fits(path))
+            {
+                return false;
+            }
+
             using var document = JsonDocument.Parse(fs.File.ReadAllText(path), NoDuplicateProperties);
             return check(document.RootElement);
         },
         name);
+
+    private bool Fits(string path) => fs.FileInfo.New(path).Length <= MaxContentBytes;
 
     private bool Verdict(string path, Func<bool> read, [CallerMemberName] string check = "")
     {

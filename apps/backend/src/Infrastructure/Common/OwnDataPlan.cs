@@ -32,7 +32,31 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
     /// <summary>What stays and is named, relative to the root.</summary>
     public HashSet<string> Left { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public void Leave(string path) => Left.Add(fs.Path.GetRelativePath(root, path));
+    /// <summary>Names what stays. An entry that is gone by now did not stay.</summary>
+    public void Leave(string path)
+    {
+        if (!IsGone(path))
+        {
+            Left.Add(fs.Path.GetRelativePath(root, path));
+        }
+    }
+
+    private bool IsGone(string path)
+    {
+        try
+        {
+            fs.File.GetAttributes(path);
+            return false;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     public void Decide(IReadOnlyList<string> entries)
     {

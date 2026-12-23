@@ -17,16 +17,26 @@ public sealed record OwnFolderFailure(string Option, string Reason)
 }
 
 /// <summary>
-/// The limit of issue #511: the four folder options may only be the running user's own folders. It checks the configured values,
-/// not the inherited variables or the defaults (those only raise the folder flag). The real probe is <see cref="OwnFolderProbe"/>;
-/// the overload that takes a probe is internal and exists so the rules around it run without a disk. There is no switch that skips the check.
+/// The limit of issue #511: the four folder options may only be the running user's own folders, and (issue #658) an inherited
+/// CLAUDE_CONFIG_DIR or COPILOT_HOME that is used because its option is not configured must not raise the folder flag. The defaults are not
+/// checked here (they only raise the flag). The real probe is <see cref="OwnFolderProbe"/>; the overloads that take a probe are internal and
+/// exist so the rules around it run without a disk. There is no switch that skips the check.
 /// </summary>
 public static class OwnSourceFolders
 {
-    /// <summary>Every configured option that is not an own folder; empty when all pass.</summary>
-    public static IReadOnlyList<OwnFolderFailure> Validate(SessionInsightsOptions options) => Validate(options, OwnFolderProbe.Check);
+    /// <summary>
+    /// Every configured option that is not an own folder, then every inherited variable that raises the folder flag; empty when all pass.
+    /// A failure names an option or a variable and a fixed reason, never a value.
+    /// </summary>
+    public static IReadOnlyList<OwnFolderFailure> Validate(SessionInsightsOptions options) =>
+        Validate(options, OwnFolderProbe.Check, Environment.GetEnvironmentVariable);
 
-    internal static IReadOnlyList<OwnFolderFailure> Validate(SessionInsightsOptions options, Func<string, OwnFolderResult> probe)
+    /// <summary>The configured options only: this overload takes no environment, so it never reads an inherited variable.</summary>
+    internal static IReadOnlyList<OwnFolderFailure> Validate(SessionInsightsOptions options, Func<string, OwnFolderResult> probe) =>
+        Validate(options, probe, _ => null);
+
+    internal static IReadOnlyList<OwnFolderFailure> Validate(
+        SessionInsightsOptions options, Func<string, OwnFolderResult> probe, Func<string, string?> environment)
     {
         var configured = new (string Option, string? Value)[]
         {
@@ -50,10 +60,19 @@ public static class OwnSourceFolders
             }
         }
 
+        foreach (var (variable, value) in options.InheritedSourceFolders(environment))
+        {
+            var result = probe(value);
+            if (!OwnFolderRules.AcceptedWhenInherited(result))
+            {
+                failures.Add(new OwnFolderFailure(variable, OwnFolderFailure.ReasonOf(result)));
+            }
+        }
+
         return failures;
     }
 
-    /// <summary>Registers the backstop that makes the host refuse to start when a configured folder is not an own folder.</summary>
+    /// <summary>Registers the backstop that makes the host refuse to start when a configured folder, or an inherited folder variable that is used, is refused.</summary>
     public static IServiceCollection AddOwnSourceFoldersBackstop(this IServiceCollection services)
     {
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SessionInsightsOptions>, OwnSourceFoldersValidator>());
@@ -61,7 +80,7 @@ public static class OwnSourceFolders
     }
 }
 
-/// <summary>The backstop: the failure text holds option names and fixed reasons, never a value.</summary>
+/// <summary>The backstop: the failure text holds option or variable names and fixed reasons, never a value.</summary>
 internal sealed class OwnSourceFoldersValidator : IValidateOptions<SessionInsightsOptions>
 {
     public ValidateOptionsResult Validate(string? name, SessionInsightsOptions options)

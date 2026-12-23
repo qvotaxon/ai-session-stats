@@ -294,9 +294,7 @@ internal sealed class HarnessUpdates(
         }
         else
         {
-            var home = new[] { options.Value.ClaudeConfigDir, Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") }
-                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
-                ?? fs.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
+            var home = options.Value.ResolveClaudeConfigDir();
             using var known = JsonDocument.Parse(await fs.File.ReadAllTextAsync(fs.Path.Combine(home, "plugins", "known_marketplaces.json"), token));
             var marketplaceRoot = known.RootElement.Get(Marketplace).Str("installLocation")
                 ?? throw new InvalidOperationException("The registered Claude marketplace has no local catalog.");

@@ -19,9 +19,9 @@ using SessionInsights.Web.Middleware;
 namespace SessionInsights.Web;
 
 /// <summary>
-/// What starts instead of the full host when a configured folder is not the user's own (issue #511): the same loopback port, the
-/// same security middleware, <c>/health</c>, <c>/startup</c> with the refused option names and fixed reasons, and the static SPA, so
-/// the start-up screen can say which setting to change. It has no controllers, no token, no session or consent service and no
+/// What starts instead of the full host when a configured folder option or an inherited folder variable is not the user's own (issues #511 and #658): the same loopback port, the
+/// same security middleware, <c>/health</c>, <c>/startup</c> with the refused option or variable names and fixed reasons, and the static SPA, so
+/// the start-up screen can say which setting or variable to change. It has no controllers, no token, no session or consent service and no
 /// hosted service, so nothing reads a session or writes a file beyond the log. It never holds a value, a path or a user name.
 /// </summary>
 internal static class ConfigurationErrorHost
@@ -52,7 +52,7 @@ internal static class ConfigurationErrorHost
         var app = builder.Build();
         foreach (var failure in failures)
         {
-            app.Logger.LogError("The setting {Option} is not used: {Reason}. Only the error screen is served.", failure.Option, failure.Reason);
+            app.Logger.LogError("The setting or variable {Option} is not used: {Reason}. Only the error screen is served.", failure.Option, failure.Reason);
         }
 
         var refused = failures.Select(f => new { option = f.Option, reason = f.Reason }).ToArray();

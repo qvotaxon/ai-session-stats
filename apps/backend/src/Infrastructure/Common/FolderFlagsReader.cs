@@ -162,14 +162,15 @@ internal sealed class FolderFlagsReader : IFolderFlagsReader, IOwnSessionsFolder
     private FolderFlags Failed(SessionInsightsOptions settings, Exception ex)
     {
         logger.LogWarning("The folder flags could not be read ({ExceptionType}); the flag is raised.", ex.GetType().Name);
+        // Both data root checks are asked again, so a failing source folder probe does not bring back a text that says "on your computer".
+        var dataRoot = settings.ResolveDataRoot();
         return new FolderFlags(
             !string.IsNullOrWhiteSpace(settings.DataRoot),
-            false,
+            FolderFlags.LooksSynchronised(dataRoot, Environment.GetEnvironmentVariable),
             new[] { settings.ClaudeRoot, settings.CopilotRoot, settings.ClaudeConfigDir, settings.CopilotHome }.Any(v => !string.IsNullOrWhiteSpace(v)),
             false)
         {
-            // Asked again, so a failing source folder probe does not bring back a text that says "on your computer".
-            DataRootNetwork = isNetwork(settings.ResolveDataRoot()),
+            DataRootNetwork = isNetwork(dataRoot),
             NeedsOwnSessionsConfirmation = true,
         };
     }

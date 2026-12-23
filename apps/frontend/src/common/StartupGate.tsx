@@ -7,7 +7,7 @@ import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 const refusedSchema = z.object({
-  option: z.enum(["ClaudeRoot", "CopilotRoot", "ClaudeConfigDir", "CopilotHome"]),
+  option: z.enum(["ClaudeRoot", "CopilotRoot", "ClaudeConfigDir", "CopilotHome", "CLAUDE_CONFIG_DIR", "COPILOT_HOME"]),
   reason: z.enum(["not-fully-qualified", "not-local", "outside-profile", "other-owner", "owner-unknown"]),
 });
 
@@ -26,6 +26,11 @@ const reasonText: Record<Refused["reason"], string> = {
   "not-fully-qualified": "it is not a full folder path.",
 };
 
+const isVariable = (item: Refused) => item.option === "CLAUDE_CONFIG_DIR" || item.option === "COPILOT_HOME";
+
+const restartSteps =
+  "Then choose Restart server in the tray icon menu, then Open dashboard. If the tray icon is not there, start Session Insights from the Start Menu.";
+
 const ConfigurationError = ({ refused }: { refused: Refused[] }) => (
   <Alert variant="destructive" className="max-w-xl">
     <OctagonAlert aria-hidden />
@@ -33,13 +38,18 @@ const ConfigurationError = ({ refused }: { refused: Refused[] }) => (
     <AlertDescription>
       {refused.map((item) => (
         <p key={item.option}>
-          The setting SessionInsights:{item.option} is not used: {reasonText[item.reason]}
+          {isVariable(item)
+            ? `The environment variable ${item.option} is not used: `
+            : `The setting SessionInsights:${item.option} is not used: `}
+          {reasonText[item.reason]}
         </p>
       ))}
-      <p>
-        Change or remove the setting. Then choose Restart server in the tray icon menu, then Open dashboard. If the tray
-        icon is not there, start Session Insights from the Start Menu.
-      </p>
+      {refused.some((item) => !isVariable(item)) && <p>Change or remove the setting. {restartSteps}</p>}
+      {refused.some(isVariable) && (
+        <p>
+          Change or remove the environment variable in your Windows user or system environment variables. {restartSteps}
+        </p>
+      )}
     </AlertDescription>
   </Alert>
 );

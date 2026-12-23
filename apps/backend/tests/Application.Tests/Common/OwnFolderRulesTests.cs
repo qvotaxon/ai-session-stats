@@ -194,6 +194,28 @@ public sealed class OwnFolderRulesTests
         OwnFolderRules.RaisesFlag(result).ShouldBe(flag);
     }
 
+    [Theory]
+    [InlineData(OwnFolderResult.Own, true)]
+    [InlineData(OwnFolderResult.Missing, true)]
+    [InlineData(OwnFolderResult.OutsideProfile, true)]
+    [InlineData(OwnFolderResult.OtherOwner, false)]
+    [InlineData(OwnFolderResult.OwnerUnknown, false)]
+    [InlineData(OwnFolderResult.NotLocal, false)]
+    [InlineData(OwnFolderResult.NotFullyQualified, false)]
+    public void AcceptedWhenInherited_EachResult(OwnFolderResult result, bool accepted) =>
+        OwnFolderRules.AcceptedWhenInherited(result).ShouldBe(accepted);
+
+    [Theory]
+    [InlineData(OwnFolderResult.Own)]
+    [InlineData(OwnFolderResult.Missing)]
+    [InlineData(OwnFolderResult.OutsideProfile)]
+    [InlineData(OwnFolderResult.OtherOwner)]
+    [InlineData(OwnFolderResult.OwnerUnknown)]
+    [InlineData(OwnFolderResult.NotLocal)]
+    [InlineData(OwnFolderResult.NotFullyQualified)]
+    public void AcceptedWhenInherited_EqualsNotRaisesFlag(OwnFolderResult result) =>
+        OwnFolderRules.AcceptedWhenInherited(result).ShouldBe(!OwnFolderRules.RaisesFlag(result));
+
     [Fact]
     public void OwnFolder_SystemOwnerOutsideProfile_OtherOwner() =>
         Classify(Opened(Volume + @"\Windows", System)).ShouldBe(OwnFolderResult.OtherOwner);

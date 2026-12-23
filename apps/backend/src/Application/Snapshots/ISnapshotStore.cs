@@ -112,7 +112,9 @@ public sealed record SessionKeyRef(string Source, string SessionId);
 /// lock. It writes only while <c>usage-history</c> is given (<see cref="IConsentGate"/>). That includes the pause of issue #657: while
 /// a source folder flag is raised and not covered by the latest confirmation the gate answers false for <c>usage-history</c>, so an
 /// upsert, a recovery, a removal and "start a new project key" all refuse and delete nothing; a journal stays and <c>Read</c> still
-/// lays it over. Clear and withdraw do not ask the gate.
+/// lays it over. Clear and withdraw do not ask the gate. A file that is provably somebody else's under one of the store's names is
+/// not there for the store: it neither pauses the store nor counts as stored data, and a write that needs its name renames it first
+/// (issue #695).
 /// </summary>
 public interface ISnapshotStore
 {

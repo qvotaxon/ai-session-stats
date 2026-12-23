@@ -169,11 +169,11 @@ internal sealed class SnapshotStore : ISnapshotStore
     private GrantSaltResult CreateSaltLocked(GrantFacts facts)
     {
         // Only a clean slate gets a salt: a first grant (no give or withdraw answer, no aside consent file) or a grant after a
-        // withdrawal. Anything left over means a lost record or an unfinished withdrawal, and a new salt would split every
+        // withdrawal. Anything of ours left over means a lost record or an unfinished withdrawal, and a new salt would split every
         // project's history.
-        var clean = !fs.File.Exists(SaltPath)
-            && !fs.File.Exists(IndexPath)
-            && !fs.File.Exists(ClearedPath)
+        var clean = !HoldsOwnFile(SaltPath)
+            && !HoldsOwnFile(IndexPath)
+            && !HoldsOwnFile(ClearedPath)
             && !MonthFiles().Any();
         var firstGrant = !facts.HasGiveOrWithdrawAnswer && !facts.ConsentFileRenamedAsideExists;
         var afterWithdrawal = facts.HasGiveOrWithdrawAnswer && facts.LatestGiveOrWithdrawIsWithdraw;
@@ -466,7 +466,7 @@ internal sealed class SnapshotStore : ISnapshotStore
         // recovery, which removes temp files, does not run while the store is paused. The other temp files hold no names: those
         // under names/ went above, and month and index files carry none. A failed delete throws here too. A journal or temp file
         // that is provably somebody else's stays.
-        if (fs.File.Exists(JournalTempPath) && SnapshotFiles.IsOwnFile(fs, JournalTempPath, OwnSnapshotFiles.Place.Root, checkContent: true))
+        if (HoldsOwnFile(JournalTempPath))
         {
             TryDelete(JournalTempPath, ref failure);
         }
@@ -476,8 +476,7 @@ internal sealed class SnapshotStore : ISnapshotStore
             case FileState.Ok when journal!.Names is not null:
                 WriteAtomic(JournalPath, SnapshotJson.Serialize(journal with { Names = null }));
                 break;
-            case FileState.Unreadable when deleteUnreadableJournal
-                && SnapshotFiles.IsOwnFile(fs, JournalPath, OwnSnapshotFiles.Place.Root, checkContent: true):
+            case FileState.Unreadable when deleteUnreadableJournal:
                 fs.File.Delete(JournalPath);
                 break;
             default:
@@ -661,7 +660,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         paths.AddRange(MonthFiles().Where(file =>
             monthsLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfRow)));
-        paths.AddRange(SnapshotFiles.MonthFilesIn(fs, NamesFolder).Where(file =>
+        paths.AddRange(NameMonthFiles().Where(file =>
             namesLaidOver.Contains(fs.Path.GetFileNameWithoutExtension(file)) || !ExportedWhole(file, RoundTripOfName)));
 
         return paths;
@@ -1409,7 +1408,7 @@ internal sealed class SnapshotStore : ISnapshotStore
             Rows(work, fs.Path.GetFileNameWithoutExtension(file));
         }
 
-        foreach (var file in SnapshotFiles.MonthFilesIn(fs, NamesFolder))
+        foreach (var file in NameMonthFiles())
         {
             NameRows(work, fs.Path.GetFileNameWithoutExtension(file));
         }
@@ -1579,7 +1578,23 @@ internal sealed class SnapshotStore : ISnapshotStore
         }
     }
 
-    private IEnumerable<string> MonthFiles() => SnapshotFiles.MonthFilesIn(fs, Folder);
+    private IEnumerable<string> MonthFiles() => SnapshotFiles.OwnMonthFilesIn(fs, Folder, OwnSnapshotFiles.Place.Root);
+
+    private IEnumerable<string> NameMonthFiles() => SnapshotFiles.OwnMonthFilesIn(fs, NamesFolder, OwnSnapshotFiles.Place.Names);
+
+    /// <summary>The folder of the store that <paramref name="path"/> sits in directly; null outside them, as for the Clear marker.</summary>
+    private OwnSnapshotFiles.Place? PlaceOf(string path)
+    {
+        // Full paths, because a data root written with forward slashes must not hide that the file sits in a folder of the store.
+        var parent = fs.Path.GetFullPath(fs.Path.GetDirectoryName(path)!);
+        return string.Equals(parent, fs.Path.GetFullPath(Folder), StringComparison.OrdinalIgnoreCase) ? OwnSnapshotFiles.Place.Root
+            : string.Equals(parent, fs.Path.GetFullPath(NamesFolder), StringComparison.OrdinalIgnoreCase) ? OwnSnapshotFiles.Place.Names
+            : null;
+    }
+
+    /// <summary>True when a file at <paramref name="path"/> is the app's own. For the store a file of somebody else's is not there.</summary>
+    private bool HoldsOwnFile(string path) =>
+        fs.File.Exists(path) && PlaceOf(path) is { } place && SnapshotFiles.IsOwnFile(fs, path, place, checkContent: true);
 
     private IEnumerable<string> OwnTempFiles(string folder, OwnSnapshotFiles.Place place) =>
         fs.Directory.Exists(folder)
@@ -1595,7 +1610,9 @@ internal sealed class SnapshotStore : ISnapshotStore
         where T : class
     {
         value = null;
-        if (!fs.File.Exists(path))
+
+        // The Clear marker is beside the store's folders and is always ours.
+        if (!(PlaceOf(path) is null ? fs.File.Exists(path) : HoldsOwnFile(path)))
         {
             return FileState.Missing;
         }
@@ -1672,7 +1689,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         rows = new Dictionary<string, ContributionRecord>(StringComparer.Ordinal);
         var path = MonthPath(month);
-        if (fs.File.Exists(path))
+        if (HoldsOwnFile(path))
         {
             var lineNumber = 0;
             foreach (var line in fs.File.ReadAllLines(path))
@@ -1707,7 +1724,7 @@ internal sealed class SnapshotStore : ISnapshotStore
 
         rows = new Dictionary<string, NameRecord>(StringComparer.Ordinal);
         var path = NamesPath(month);
-        if (fs.File.Exists(path))
+        if (HoldsOwnFile(path))
         {
             var lineNumber = 0;
             foreach (var line in fs.File.ReadAllLines(path))
@@ -1739,8 +1756,8 @@ internal sealed class SnapshotStore : ISnapshotStore
         var text = string.Concat(lines.Select(l => l + "\n"));
         if (text.Length == 0)
         {
-            // A month with no lines left loses its file, but never a file of somebody else's (a month name is listed in both folders).
-            if (fs.File.Exists(path) && SnapshotFiles.IsOwnFile(fs, path, OwnSnapshotFiles.Place.Names, checkContent: true))
+            // A month with no lines left loses its file, but never a file of somebody else's.
+            if (HoldsOwnFile(path))
             {
                 fs.File.Delete(path);
             }
@@ -1776,20 +1793,12 @@ internal sealed class SnapshotStore : ISnapshotStore
     /// </summary>
     private void SetAside(string path)
     {
-        // Full paths, because a data root written with forward slashes must not hide that the file sits in a folder of the store.
-        var parent = fs.Path.GetFullPath(fs.Path.GetDirectoryName(path)!);
-        OwnSnapshotFiles.Place? place =
-            string.Equals(parent, fs.Path.GetFullPath(Folder), StringComparison.OrdinalIgnoreCase) ? OwnSnapshotFiles.Place.Root
-            : string.Equals(parent, fs.Path.GetFullPath(NamesFolder), StringComparison.OrdinalIgnoreCase) ? OwnSnapshotFiles.Place.Names
-            : null;
-        if (place is not { } at)
+        if (PlaceOf(path) is null)
         {
             return;
         }
 
-        var theirs = fs.File.Exists(path)
-            ? !SnapshotFiles.IsOwnFile(fs, path, at, checkContent: true)
-            : fs.Directory.Exists(path);
+        var theirs = fs.File.Exists(path) ? !HoldsOwnFile(path) : fs.Directory.Exists(path);
         if (theirs)
         {
             Rename(path);

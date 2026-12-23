@@ -59,11 +59,13 @@ public sealed class UsageHistorySetAsideTests
             f.Fs.File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc));
         }
 
-        // Where the store's own read would stop before it writes, the file appears between that read and the write.
+        // Where the store's own read would stop or pause before it writes, or where the name must be taken after that read, the file
+        // appears between the read and the write: when the access rule is applied, or when another file is moved into place.
         var late = (action, name) switch
         {
             ("give" or "new-key", "salt.json") or ("new-key", "cleared.json") => "access",
             ("batch", "write-pending.json") => "index-move",
+            ("batch", "index.json") => "journal-move",
             _ => null,
         };
         var run = await PrepareAsync(f, action);
@@ -71,12 +73,13 @@ public sealed class UsageHistorySetAsideTests
         {
             access.OnRestrict = Plant;
         }
-        else if (late == "index-move")
+        else if (late is not null)
         {
+            var moved = late == "index-move" ? f.Rows.IndexPath : f.Rows.JournalPath;
             var planted = false;
             f.Rows.Hooked!.BeforeMove = (_, destination) =>
             {
-                if (!planted && destination == f.Rows.IndexPath)
+                if (!planted && destination == moved)
                 {
                     planted = true;
                     Plant();
@@ -106,14 +109,14 @@ public sealed class UsageHistorySetAsideTests
         var f = new ConsentFixture();
         await f.GiveHistoryAsync();
         await f.UpsertAsync(await f.SliceAsync());
-        f.WriteFolder("index.json", "{\"other\":1}");
-        f.WriteFolder("index.not-from-session-insights.json", "{\"earlier\":1}");
+        f.WriteFolder("write-pending.json", "{\"other\":1}");
+        f.WriteFolder("write-pending.not-from-session-insights.json", "{\"earlier\":1}");
         f.WriteFolder("replace-pending.json", "{\"other\":2}");
 
-        await f.UpsertAsync(await f.SliceAsync("s2"));
+        (await f.UpsertAsync(await f.SliceAsync("s2"))).ShouldBe(SnapshotStoreResult.Written);
 
-        Text(f, "index.not-from-session-insights-2.json").ShouldBe("{\"other\":1}");
-        Text(f, "index.not-from-session-insights.json").ShouldBe("{\"earlier\":1}");
+        Text(f, "write-pending.not-from-session-insights-2.json").ShouldBe("{\"other\":1}");
+        Text(f, "write-pending.not-from-session-insights.json").ShouldBe("{\"earlier\":1}");
         Text(f, "replace-pending.json").ShouldBe("{\"other\":2}");
     }
 
@@ -150,7 +153,8 @@ public sealed class UsageHistorySetAsideTests
     {
         string[] names =
         [
-            "index.json", "index.json.tmp", "write-pending.json.tmp", "2026-12.jsonl.tmp", "names/2026-12.jsonl", "names/2026-12.jsonl.tmp",
+            "index.json", "index.json.tmp", "write-pending.json.tmp", "2026-12.jsonl", "2026-12.jsonl.tmp", "names/2026-12.jsonl",
+            "names/2026-12.jsonl.tmp",
         ];
         var moves = 0;
         for (var killAt = 0; ; killAt++)
@@ -341,16 +345,16 @@ public sealed class UsageHistorySetAsideDiskTests : IDisposable
         File.ReadAllText(Path.Combine(f.Folder, "salt.json.not-from-session-insights.tmp")).ShouldBe("{\"other\":1}");
 
         await f.UpsertAsync(await f.SliceAsync());
-        var index = Path.Combine(f.Folder, "index.json");
-        File.WriteAllText(index, "{\"other\":2}");
+        var journal = Path.Combine(f.Folder, "write-pending.json");
+        File.WriteAllText(journal, "{\"other\":2}");
         var second = await f.SliceAsync("s2");
-        using (new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             await Should.ThrowAsync<IOException>(() => f.UpsertAsync(second));
         }
 
-        File.ReadAllText(index).ShouldBe("{\"other\":2}");
+        File.ReadAllText(journal).ShouldBe("{\"other\":2}");
         (await f.UpsertAsync(second)).ShouldBe(SnapshotStoreResult.Written);
-        File.ReadAllText(Path.Combine(f.Folder, "index.not-from-session-insights.json")).ShouldBe("{\"other\":2}");
+        File.ReadAllText(Path.Combine(f.Folder, "write-pending.not-from-session-insights.json")).ShouldBe("{\"other\":2}");
     }
 }

@@ -38,19 +38,21 @@ internal static class SnapshotFiles
 
     /// <summary>
     /// True when usage rows are on disk: a month file, or a journal with at least one row. A journal that cannot be read counts, for
-    /// usage rows and for name rows. The caller holds the store lock, so no write is half done.
+    /// usage rows and for name rows; a file that is provably somebody else's does not count. The caller holds the store lock, so no
+    /// write is half done.
     /// </summary>
     public static bool HoldsUsageRows(IFileSystem fs, string root)
     {
         var folder = fs.Path.Combine(root, FolderName);
-        return HasRowFiles(fs, folder) || PendingJournals(fs, folder).Any(journal => journal.Usage);
+        return OwnMonthFilesIn(fs, folder, OwnSnapshotFiles.Place.Root).Any() || PendingJournals(fs, folder).Any(journal => journal.Usage);
     }
 
     /// <summary>True when name rows are on disk: a name file, or a journal with a name set that is not empty (see <see cref="HoldsUsageRows"/>).</summary>
     public static bool HoldsNameRows(IFileSystem fs, string root)
     {
         var folder = fs.Path.Combine(root, FolderName);
-        return HasRowFiles(fs, fs.Path.Combine(folder, NamesFolderName)) || PendingJournals(fs, folder).Any(journal => journal.Names);
+        return OwnMonthFilesIn(fs, fs.Path.Combine(folder, NamesFolderName), OwnSnapshotFiles.Place.Names).Any()
+            || PendingJournals(fs, folder).Any(journal => journal.Names);
     }
 
     /// <summary>
@@ -62,7 +64,12 @@ internal static class SnapshotFiles
             ? fs.Directory.GetFiles(folder).Where(path => OwnSnapshotFiles.IsMonthFile(fs.Path.GetFileName(path)))
             : [];
 
-    private static bool HasRowFiles(IFileSystem fs, string folder) => MonthFilesIn(fs, folder).Any();
+    /// <summary>
+    /// The files of <see cref="MonthFilesIn"/> without those that are provably somebody else's. The files are opened, so the caller
+    /// holds the store lock.
+    /// </summary>
+    public static IEnumerable<string> OwnMonthFilesIn(IFileSystem fs, string folder, OwnSnapshotFiles.Place place) =>
+        MonthFilesIn(fs, folder).Where(path => IsOwnFile(fs, path, place, checkContent: true));
 
     /// <summary>
     /// The files directly in <paramref name="folder"/> that are the app's own (<see cref="IsOwnFile"/>). The folder is listed once and
@@ -162,7 +169,7 @@ internal static class SnapshotFiles
         foreach (var name in new[] { JournalFileName, JournalFileName + ".tmp" })
         {
             var path = fs.Path.Combine(folder, name);
-            if (fs.File.Exists(path))
+            if (fs.File.Exists(path) && IsOwnFile(fs, path, OwnSnapshotFiles.Place.Root, checkContent: true))
             {
                 yield return ReadJournal(fs, path);
             }

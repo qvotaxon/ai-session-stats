@@ -96,8 +96,13 @@ public sealed class UsageHistoryOwnFilesOnlyTests
             ["cleared.json.tmp"] = "{\"other\":3}",
             ["salt.json.tmp"] = "{\"other\":4}",
         };
-        // A Clear writes the Clear time to cleared.json, through cleared.json.tmp, so the other files under those names are renamed first.
-        string NameAfter(string name) => clears && name.StartsWith("cleared.json", StringComparison.Ordinal) ? OwnSnapshotFiles.AsideName(name, 1) : name;
+        // A Clear writes the Clear time to cleared.json and a give writes a new salt, each through its temp file, so the other files
+        // under those names are renamed first.
+        var gives = path == "give-after-unfinished";
+        string NameAfter(string name) => (clears && name.StartsWith("cleared.json", StringComparison.Ordinal))
+            || (gives && name.StartsWith("salt.json", StringComparison.Ordinal))
+            ? OwnSnapshotFiles.AsideName(name, 1)
+            : name;
 
         foreach (var (name, text) in foreign)
         {
@@ -117,6 +122,7 @@ public sealed class UsageHistoryOwnFilesOnlyTests
         {
             "withdraw-names" => [.. foreign.Keys, "2026-12.jsonl", "2026-12.jsonl.tmp"],
             "clear" or "startup-pending-clear" => [.. foreign.Keys.Select(NameAfter), "cleared.json"],
+            "give-after-unfinished" => [.. foreign.Keys.Select(NameAfter), "salt.json"],
             _ => [.. foreign.Keys],
         };
         FilesUnderFolder(f).ShouldBe(expected, ignoreOrder: true);
@@ -264,18 +270,50 @@ public sealed class UsageHistoryOwnFilesOnlyTests
         f.Fs.File.Exists(f.Rows.SaltPath).ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task GiveAfterWithdrawal_ForeignMonthFileLeft_NoSaltAndTheFileUnchanged()
+    public static TheoryData<string[], bool> ForeignGrantNames()
+    {
+        string[] names = ["salt.json", "index.json", "cleared.json", "2026-12.jsonl", "write-pending.json"];
+        var data = new TheoryData<string[], bool>();
+        foreach (var set in names.Select(n => new[] { n }).Append(names))
+        {
+            data.Add(set, true);
+            data.Add(set, false);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ForeignGrantNames))]
+    public async Task Give_ForeignFilesUnderGrantNames_SaltRowsStoredAndTheirBytesKept(string[] names, bool afterWithdrawal)
     {
         var f = new ConsentFixture();
-        await f.GiveHistoryAsync();
-        f.WriteFolder("2026-12.jsonl", "{\"other\":1}\n");
-        (await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDoneResult();
+        if (afterWithdrawal)
+        {
+            await f.GiveHistoryAsync();
+        }
+
+        foreach (var name in names)
+        {
+            f.WriteFolder(name, "{\"other\":\"" + name + "\"}");
+        }
+
+        if (afterWithdrawal)
+        {
+            (await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, Ct)).ShouldBeDoneResult();
+        }
 
         await f.GiveHistoryAsync();
 
-        f.Fs.File.Exists(f.Rows.SaltPath).ShouldBeFalse();
-        f.Fs.File.ReadAllText(f.Rows.MonthPath("2026-12")).ShouldBe("{\"other\":1}\n");
+        (await f.UpsertAsync(await f.SliceAsync())).ShouldBe(SnapshotStoreResult.Written);
+        var read = await f.Snapshots.ReadAsync(Ct);
+        read.Health.ShouldBe(SnapshotHealth.Ok);
+        read.Rows.ShouldHaveSingleItem();
+        var texts = FilesUnderFolder(f).Select(n => f.Fs.File.ReadAllText(f.Fs.Path.Combine(f.Folder, n))).ToList();
+        foreach (var name in names)
+        {
+            texts.Count(t => t == "{\"other\":\"" + name + "\"}").ShouldBe(1, name);
+        }
     }
 
     [Fact]

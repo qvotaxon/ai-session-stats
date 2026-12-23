@@ -135,7 +135,7 @@ const ClearResultAlert = ({ result, historyKept }: { result: ClearResult; histor
   );
 };
 
-/** A failed try whose notice is gone: the state on disk was newer than the page. */
+/** A failed try whose answer itself took the notice away: the state on disk was newer than the page. */
 const ClearFailureAlert = ({ error }: { error: ApiError }) => {
   const alert = useRef<HTMLDivElement>(null);
   useEffect(() => alert.current?.focus(), []);
@@ -169,13 +169,18 @@ export const ClearOutcome = ({
   const [gone, setGone] = useState(notice === "gone");
   if (notice !== "loading" && gone !== (notice === "gone")) setGone(notice === "gone");
 
+  const { result, error, forget } = retry;
+  // Once the notice has been on screen with a failure, that failure is the notice's: when the notice then goes, the
+  // Clear was finished by something else, and the failure is no longer true.
+  const [noticed, setNoticed] = useState<ApiError>();
+  if (notice === "shown" && error && noticed !== error) setNoticed(error);
+  const stale = error !== undefined && noticed === error && notice === "gone";
   // A success followed by a notice belongs to an earlier Clear.
-  const { result, error, forgetResult } = retry;
   const superseded = result !== undefined && notice === "shown";
   useEffect(() => {
-    if (superseded) forgetResult();
-  }, [superseded, forgetResult]);
+    if (stale || superseded) forget();
+  }, [stale, superseded, forget]);
 
   if (result) return superseded ? null : <ClearResultAlert result={result} historyKept={historyKept} />;
-  return error && gone ? <ClearFailureAlert error={error} /> : null;
+  return error && gone && !stale ? <ClearFailureAlert error={error} /> : null;
 };

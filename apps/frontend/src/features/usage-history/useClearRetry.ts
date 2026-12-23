@@ -10,8 +10,8 @@ export type ClearRetryState = {
   result?: ClearResult;
   error?: ApiError;
   retry: () => void;
-  /** Drops the success of an earlier try. */
-  forgetResult: () => void;
+  /** Drops the answer of an earlier try. */
+  forget: () => void;
 };
 
 /**
@@ -43,7 +43,7 @@ export const useClearRetry = (): ClearRetryState => {
     },
   });
 
-  const forgetResult = useCallback(() => setLast((current) => (current.result ? {} : current)), []);
+  const forget = useCallback(() => setLast({}), []);
 
-  return { busy: isPending, ...last, retry: () => mutate(), forgetResult };
+  return { busy: isPending, ...last, retry: () => mutate(), forget };
 };

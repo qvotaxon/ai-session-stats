@@ -514,4 +514,32 @@ describe("TrendsView after a Clear that did not finish", () => {
     expect(await screen.findByText(/^The Clear is not finished/)).toBeInTheDocument();
     expect(screen.queryByText("Your usage history is cleared.")).toBeNull();
   });
+
+  it.each([
+    [
+      "clear-not-finished",
+      new ApiError("Developer text.", 409, "Conflict", null, "clear-not-finished"),
+      "The Clear still did not finish.",
+    ],
+    [
+      "no answer",
+      new ApiError("Cannot reach the Session Insights service", null, "Cannot reach", null, null, true),
+      "Cannot reach the Session Insights service",
+    ],
+  ])("tryAgain_%s_ThenFinishedElsewhere_ShowsNoFailure", async (_, error, reason) => {
+    const get = respond(answer({ clearPending: true }));
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(error);
+    const { queryClient } = renderTrends();
+    await tryAgain();
+    await screen.findByText(reason);
+
+    // A restart finished the Clear; the page asks again, for example when its window gets focus.
+    get.mockResolvedValue(answer());
+    await act(() => queryClient.invalidateQueries({ queryKey: trendsKey }));
+
+    await card("Sessions");
+    expect(screen.queryByText(reason)).toBeNull();
+    expect(screen.queryByText(/Try again/)).toBeNull();
+  });
 });

@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
+using NSubstitute;
 using SessionInsights.Infrastructure.Snapshots;
 using Shouldly;
 using Xunit;
@@ -112,5 +115,71 @@ public sealed class OwnDataRemovalStoreAgreementTests
 
         f.Has(name).ShouldBeTrue();
         result.Left.ShouldBe([name]);
+    }
+
+    [Fact]
+    public void Run_StoreFileAboveTheSizeLimit_StaysAndIsNamed()
+    {
+        var f = Store();
+        f.Add(@"snapshots\index.json", "{}" + new string(' ', 32 * 1024 * 1024));
+
+        var result = f.Run();
+
+        f.Has(@"snapshots\index.json").ShouldBeTrue();
+        result.Left.ShouldBe([@"snapshots\index.json"]);
+        f.Has(@"snapshots\2026-12.jsonl").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Run_StoreFileThatMayNotBeRead_StaysAndIsNamed()
+    {
+        var f = Store();
+        f.Add(@"snapshots\index.json", "{}");
+        f.FileSystem = DeniedRead(f.Fs, f.At(@"snapshots\index.json"));
+
+        var result = f.Run();
+
+        f.Has(@"snapshots\index.json").ShouldBeTrue();
+        result.Left.ShouldBe([@"snapshots\index.json"]);
+        f.Has(@"snapshots\2026-12.jsonl").ShouldBeFalse();
+    }
+
+    /// <summary>The salt's name is on the list for <c>snapshots/</c> only, so in <c>names/</c> it is somebody else's whatever it holds.</summary>
+    [Fact]
+    public void Run_SaltInTheNamesFolder_StaysAndIsNamed()
+    {
+        var f = Store();
+        f.Add(@"snapshots\names\salt.json", Salt);
+        OwnForClear(f, @"snapshots\names\salt.json").ShouldBeFalse();
+
+        var result = f.Run();
+
+        f.Has(@"snapshots\names\salt.json").ShouldBeTrue();
+        result.Left.ShouldBe([@"snapshots\names\salt.json"]);
+        f.Has(@"snapshots\2026-12.jsonl").ShouldBeFalse();
+    }
+
+    /// <summary>The mock file system, with one file whose bytes may not be read. It can still be deleted.</summary>
+    private static IFileSystem DeniedRead(MockFileSystem inner, string denied)
+    {
+        var file = Substitute.For<IFile>();
+        file.GetAttributes(Arg.Any<string>()).Returns(call => inner.File.GetAttributes(call.Arg<string>()));
+        file.Exists(Arg.Any<string>()).Returns(call => inner.File.Exists(call.Arg<string>()));
+        file.ReadLines(Arg.Any<string>()).Returns(call => inner.File.ReadLines(call.Arg<string>()));
+        file.ReadAllBytes(Arg.Any<string>()).Returns(call => string.Equals(call.Arg<string>(), denied, System.StringComparison.OrdinalIgnoreCase)
+            ? throw new System.UnauthorizedAccessException()
+            : inner.File.ReadAllBytes(call.Arg<string>()));
+        file.When(f => f.Delete(Arg.Any<string>())).Do(call => inner.File.Delete(call.Arg<string>()));
+        var directory = Substitute.For<IDirectory>();
+        directory.GetFileSystemEntries(Arg.Any<string>()).Returns(call => inner.Directory.GetFileSystemEntries(call.Arg<string>()));
+        directory.Exists(Arg.Any<string>()).Returns(call => inner.Directory.Exists(call.Arg<string>()));
+        directory.When(d => d.Delete(Arg.Any<string>())).Do(call => inner.Directory.Delete(call.Arg<string>()));
+        var fs = Substitute.For<IFileSystem>();
+        fs.File.Returns(file);
+        fs.Directory.Returns(directory);
+        fs.Path.Returns(inner.Path);
+        fs.FileInfo.Returns(inner.FileInfo);
+        fs.DirectoryInfo.Returns(inner.DirectoryInfo);
+        return fs;
     }
 }

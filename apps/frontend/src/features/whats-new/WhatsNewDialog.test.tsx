@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { appUpdateApi } from "@/features/app-update/api";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
@@ -46,6 +46,15 @@ const wait = (ms = 30) =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
+
+// Several waits in a row, each allowed asyncUtilTimeout (5 s), must not share a 5 s test limit (issue #667).
+const PAGE_CHANGE_TEST_TIMEOUT_MS = 10_000;
+
+// The Changelog page is a lazy route and its first load brings in the Markdown renderer, which takes seconds on a loaded
+// machine (issue #667). Load it here, so no test pays for it inside its own time limit.
+beforeAll(async () => {
+  await import("@/pages/ChangelogPage");
+});
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -117,13 +126,17 @@ describe("WhatsNewDialog", () => {
     await waitFor(() => expect(queryDialog()).toBeNull());
   });
 
-  it("opens the Changelog page from its link and closes", async () => {
-    const user = userEvent.setup();
-    await app();
-    await user.click(within(await dialog()).getByRole("link", { name: "Open the changelog" }));
-    await screen.findByRole("heading", { name: "Changelog", level: 1 });
-    await waitFor(() => expect(queryDialog()).toBeNull());
-  });
+  it(
+    "opens the Changelog page from its link and closes",
+    async () => {
+      const user = userEvent.setup();
+      await app();
+      await user.click(within(await dialog()).getByRole("link", { name: "Open the changelog" }));
+      await screen.findByRole("heading", { name: "Changelog", level: 1 });
+      await waitFor(() => expect(queryDialog()).toBeNull());
+    },
+    PAGE_CHANGE_TEST_TIMEOUT_MS,
+  );
 
   it("does not let the command palette open on top of it", async () => {
     const user = userEvent.setup();

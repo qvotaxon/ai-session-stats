@@ -311,15 +311,19 @@ Nothing new is stored and nothing is deleted until you choose, and the warning s
 had already confirmed and that was interrupted is still finished at the next start.
 
 - **Remove stored data** (or **Remove stored names**) deletes it after a confirmation. For usage history
-  this also deletes the names, the project key and the consent files that were put aside. It does not
-  delete copies you saved or backups.
+  this also deletes the names, the project key, a consent file that cannot be read and those that were
+  put aside. It does not delete copies you saved or backups.
 - **Give permission again** shows the text first, with **Keep** and **Cancel**. After a permission for
   usage history, stored names have their own warning until you choose about them too.
 - **Restore the file** shows the steps: close Session Insights, rename the newest file that was put aside
   to `consents.json` (or put back your own backup under that name), and start Session Insights again. If
   the file still cannot be read, the warning comes back and nothing is deleted. A restored file is your
   earlier answer: if it records that you withdrew your permission, the data is deleted at the start. If a
-  `consents.json` exists already, it holds your later answers, and replacing it loses them.
+  `consents.json` that can be read exists already, it holds your later answers, and replacing it loses
+  them.
+- If `consents.json` is still there but cannot be read, it may be a good file: another program can hold
+  it open, your account may not be allowed to read it, or a newer version of Session Insights may have
+  written it. Solve that first. If you replace the file instead, move it to another folder first.
 
 ### Where the files are and who can read them
 

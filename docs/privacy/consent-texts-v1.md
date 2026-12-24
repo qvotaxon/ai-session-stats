@@ -1292,7 +1292,7 @@ This does not work while storing usage history is paused.
 
 ### `StoredWithoutRecord`
 
-Shown when usage history is stored and there is no consent record.
+Shown when usage history is stored, a withdrawal of it did not finish and no permission for it is on record.
 
 ---
 
@@ -1306,7 +1306,7 @@ Shown when usage history is stored and no permission or withdrawal for it is on 
 
 ---
 
-Session Insights still has stored usage history, but it cannot find or read the file with your answers. No new usage history is stored and what is stored is kept until you choose.
+Session Insights still has stored usage history, but it has no record of your permission for it. No new usage history is stored and what is stored is kept until you choose.
 
 ---
 

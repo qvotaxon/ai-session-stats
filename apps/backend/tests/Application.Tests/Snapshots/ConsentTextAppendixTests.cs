@@ -81,7 +81,7 @@ public sealed class ConsentTextAppendixTests
         Message("Paused", "when the state is given, a flag is raised and the latest confirmation does not cover it", UsageHistoryMessages.Paused);
         Message("Resume", "with `Paused`, when the raised folders can be confirmed", UsageHistoryMessages.Resume);
         Message("NotWhilePaused", "beside \"Start a new project key\", while paused", UsageHistoryMessages.NotWhilePaused);
-        Message("StoredWithoutRecord", "when usage history is stored and there is no consent record", UsageHistoryMessages.StoredWithoutRecord);
+        Message("StoredWithoutRecord", "when usage history is stored, a withdrawal of it did not finish and no permission for it is on record", UsageHistoryMessages.StoredWithoutRecord);
         Message("RecordLost", "when usage history is stored and no permission or withdrawal for it is on record", UsageHistoryMessages.RecordLost);
         Message("NamesRecordLost", "when names are stored, no permission or withdrawal for them is on record and the `RecordLost` message does not show", UsageHistoryMessages.NamesRecordLost);
 

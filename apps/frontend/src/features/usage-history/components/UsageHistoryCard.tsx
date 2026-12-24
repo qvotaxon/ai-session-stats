@@ -5,6 +5,7 @@ import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { showToast } from "@/common/toast";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { InlineConfirm } from "@/components/ui/inline-confirm";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
@@ -36,7 +37,6 @@ import { ClearOutcome } from "./ClearPendingNotice";
 import { ConsentCardDialog } from "./ConsentCardDialog";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
 import { ExportHistoryRow } from "./ExportHistoryRow";
-import { InlineConfirm } from "./InlineConfirm";
 import { LostRecordNotice } from "./LostRecordNotice";
 import { PROJECT_KEY_REASON_ID, ProjectKeyRow } from "./ProjectKeyRow";
 import { UsageHistoryStorage } from "./UsageHistoryStorage";
@@ -217,9 +217,10 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
     opener.current?.focus();
   };
 
-  const confirmation = (of: Confirming, kind: Kind, question: string) =>
+  const confirmation = (of: Confirming, kind: Kind, question: string, align?: "start") =>
     confirming === of && (
       <InlineConfirm
+        align={align}
         question={question}
         yes="Yes, delete"
         onNo={closeConfirmation}
@@ -267,7 +268,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
           onRemove={(control) => ask("lost", control)}
           onGive={(control) => openText(lost.kind, control)}
         >
-          {confirmation("lost", lost.kind, lostRemovalConfirmation(lost.kind, usage.data))}
+          {confirmation("lost", lost.kind, lostRemovalConfirmation(lost.kind, usage.data, history), "start")}
         </LostRecordNotice>
       )}
       <KindRow

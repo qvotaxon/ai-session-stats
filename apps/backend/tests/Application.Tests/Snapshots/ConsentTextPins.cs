@@ -52,7 +52,7 @@ internal static class ConsentTextPins
         ["Resume"] = "68cc7fca4b21d7b4d150c1e07ccb5a1506271bb7480083f5b708398a754c6eda",
         ["NotWhilePaused"] = "aec61c8376b621cfd8cb1f095625ee6678f7d7aada16dcc8f5fbf28505a41ffa",
         ["StoredWithoutRecord"] = "444fd1a7b211ea46023fbf8bb32564d222b5822a55d59a82b4ed8dbe75c6e516",
-        ["RecordLost"] = "130d1c0d0f1501bebc8f7cd032a23bcb12b05855f1ec82a167a0f71234343e3d",
+        ["RecordLost"] = "f1bf81be2e328f0f6db200b7beca7ec80e616529c8626a4ac82e27a0d764d2c3",
         ["NamesRecordLost"] = "06320ebf71d10e818364eb9aa8839e6856ec1bff78f237a3af426d9eb437c191",
     };
 

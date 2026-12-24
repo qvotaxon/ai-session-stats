@@ -327,7 +327,7 @@ This amendment records the owner's decision in #711 and his answers on its open 
 2. The notice offers three choices: remove the stored data, with a confirmation; give permission again; or restore the file. The user restores the file by hand, with the steps in the notice. The app has no restore button and no new route.
 3. Until the user chooses, nothing new is stored, nothing is deleted and the notice stays. A Clear that the user confirmed earlier and that was interrupted is still finished at start-up, because it carries out an earlier choice.
 4. The consent question does not open by itself while the notice shows; the notice takes its place.
-5. Removing uses the existing withdrawal, so it also records the withdrawal and, for usage history, deletes the names, the project key and the consent files that were put aside.
+5. Removing uses the existing withdrawal, so it also records the withdrawal and, for usage history, deletes the names, the project key, a consent file that cannot be read and the consent files that were put aside.
 
 The muted line stays in the server's notices and is not shown beside the new notice.
 

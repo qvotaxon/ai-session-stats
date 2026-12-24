@@ -3,6 +3,7 @@ import { OctagonAlert, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { CANNOT_CHECK_KINDS, CLI_NAMES } from "../consentProblem";
 
 /** One consent text as `GET /api/v1/usage-history/consent` sends it. */
 export interface ConsentText {
@@ -28,12 +29,6 @@ interface ConsentTextViewProps {
     confirmRequired?: boolean;
   };
 }
-
-/** The labels of the API with the names the consent texts use. */
-const CLI_NAMES: Record<string, string> = { claude: "Claude Code", copilot: "Copilot CLI" };
-
-/** These reasons belong to the "cannot check" message: such a folder cannot be confirmed, so never beside the box. */
-const CANNOT_CHECK = new Set(["not-local", "not-fully-qualified"]);
 
 /**
  * A consent text as the server sends it, unchanged: the version, the first layer, "More information" and, for a
@@ -80,7 +75,7 @@ function OwnSessionsBlock({
   const consequenceId = `${id}-consequence`;
   const recordId = `${id}-record`;
   const requiredId = `${id}-required`;
-  const reasons = raised.filter((folder) => !CANNOT_CHECK.has(folder.kind));
+  const reasons = raised.filter((folder) => !CANNOT_CHECK_KINDS.has(folder.kind));
 
   return (
     <section aria-labelledby={headingId} className="space-y-2 border-t pt-3">

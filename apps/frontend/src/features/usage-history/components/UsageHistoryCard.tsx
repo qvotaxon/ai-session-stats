@@ -25,7 +25,7 @@ import {
   STATE_WORDS,
 } from "../cardRules";
 import { usageHistoryErrorText } from "../codeTexts";
-import { cannotCheckReasons, type ConsentProblem } from "../consentProblem";
+import { cannotCheckReasons, noticeLines, type ConsentProblem } from "../consentProblem";
 import { useClearRetry, type ClearRetryState } from "../useClearRetry";
 import { useAnswerConsent } from "../useUsageHistoryActions";
 import { ClearHistoryRow } from "./ClearHistoryRow";
@@ -58,8 +58,6 @@ const Loading = () => <Skeleton className="h-20 w-full" role="status" aria-label
 
 /** The notices of the server that this card shows elsewhere: beside the delete actions and the project key. */
 const SHOWN_ELSEWHERE = new Set(["stored-without-record", "not-while-paused"]);
-/** The notices that are the reason of a disabled switch. */
-const CANNOT_CHECK_IDS = new Set(["cannot-switch-on", "cannot-check"]);
 
 /** One warning on the card, with at most one action. It is part of the page, so it is a note and not announced. */
 const Notice = ({ lines, action }: { lines: string[]; action?: ReactNode }) => (
@@ -143,15 +141,12 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
   const namesOn = consent.agentNames.state === "given";
   // While a folder is raised and cannot be checked, a give is refused; a withdrawal never is.
   const blocked = ownSessions.flagRaised && !ownSessions.confirmable;
-  const blockedReason = blocked ? cannotCheckReasons(consent).join(" ") : "";
+  // The reason itself stands in the warning above the rows; a disabled switch only points at it.
+  const blockedReason = blocked && cannotCheckReasons(consent).length > 0 ? "See the warning above." : "";
   const historyReason = historyOn ? "" : blockedReason;
   const namesReason = namesOn ? "" : historyOn ? blockedReason : "Switch usage history on first.";
   const namesHeld = !namesOn && usage.data?.summary?.namesHeld === true;
-  // Said once: where a disabled switch already gives the reason, it is not repeated as a notice.
-  const reasonInRow = blocked && (historyReason !== "" || namesReason === blockedReason);
-  const notices = ownSessions.notices.filter(
-    (notice) => !SHOWN_ELSEWHERE.has(notice.id) && !(reasonInRow && CANNOT_CHECK_IDS.has(notice.id)),
-  );
+  const notices = ownSessions.notices.filter((notice) => !SHOWN_ELSEWHERE.has(notice.id));
   const canResume = notices.some((notice) => notice.id === "resume");
   const folders = folderNotices(usage.data);
   const serverText = (id: string) => ownSessions.notices.find((notice) => notice.id === id)?.text;
@@ -240,7 +235,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
       )}
       {notices.length > 0 && (
         <Notice
-          lines={notices.map((notice) => notice.text)}
+          lines={noticeLines(consent, notices)}
           action={
             canResume && (
               <Button
@@ -272,7 +267,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
             Withdraw and delete
           </Button>
         )}
-        {confirmation("history", "usage-history", historyConfirmation(usage.data))}
+        {confirmation("history", "usage-history", historyConfirmation(usage.data, namesOn || namesHeld))}
       </KindRow>
       <KindRow
         id={SWITCH_IDS["agent-names"]}

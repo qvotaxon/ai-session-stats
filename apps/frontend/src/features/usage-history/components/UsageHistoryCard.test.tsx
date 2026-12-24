@@ -296,6 +296,7 @@ describe("UsageHistoryCard, switching on", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(CANNOT_SWITCH_ON);
     expect(alert).toHaveTextContent(CANNOT_CHECK);
+    expect(alert).toHaveTextContent("Claude Code: Not local.");
     expect(screen.queryByRole("button", { name: "Keep" })).not.toBeInTheDocument();
     await user.click(button("Close"));
     await gone();
@@ -308,9 +309,42 @@ describe("UsageHistoryCard, switching on", () => {
 
     const history = await toggle(HISTORY);
     expect(history).toBeDisabled();
-    expect(history).toHaveAccessibleDescription(expect.stringContaining(`${CANNOT_SWITCH_ON} ${CANNOT_CHECK}`));
+    expect(history).toHaveAccessibleDescription(expect.stringContaining("See the warning above."));
+    expect(history).not.toHaveAccessibleDescription(expect.stringContaining(CANNOT_CHECK));
+    const warning = screen.getByRole("note");
+    expect(warning).toHaveTextContent(CANNOT_SWITCH_ON);
+    expect(warning).toHaveTextContent(CANNOT_CHECK);
     await user.click(history);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("On_NamesWithAFolderThatCannotBeChecked_PointsAtTheWarning", async () => {
+    serve(view({ state: "given" }, {}, cannotCheck("given")), nothingHeld);
+    renderWithQuery(<UsageHistoryCard />);
+
+    const names = await toggle(NAMES);
+
+    expect(names).toBeDisabled();
+    expect(names).toHaveAccessibleDescription(expect.stringContaining("See the warning above."));
+    expect(await toggle(HISTORY)).not.toHaveAccessibleDescription(expect.stringContaining("See the warning above."));
+    expect(screen.getByRole("note")).toHaveTextContent(CANNOT_CHECK);
+  });
+
+  it("Notices_CannotCheck_ListsTheFolderReasonsThatCannotBeConfirmed", async () => {
+    const raised = [
+      { source: "claude", kind: "not-local", reason: "Not local." },
+      { source: "copilot", kind: "not-fully-qualified", reason: "Not a full path." },
+      { source: "copilot", kind: "other-owner", reason: "Another owner." },
+    ];
+    serve(view({ state: "declined" }, {}, { ...cannotCheck("declined"), raised }), nothingHeld);
+    renderWithQuery(<UsageHistoryCard />);
+    await toggle(HISTORY);
+
+    const warning = screen.getByRole("note");
+
+    expect(warning).toHaveTextContent("Claude Code: Not local.");
+    expect(warning).toHaveTextContent("Copilot CLI: Not a full path.");
+    expect(warning).not.toHaveTextContent("Another owner.");
   });
 
   it("Off_FolderCannotBeChecked_StaysPossible", async () => {
@@ -344,7 +378,8 @@ describe("UsageHistoryCard, switching off", () => {
 
   it("Off_History_WithdrawsOnlyAfterTheConfirmationWithItsCounts", async () => {
     const user = userEvent.setup();
-    serve(view({ state: "given" }));
+    const summary = { months: 3, earliestDay: null, rows: 1200, bytes: 345_678, namesHeld: false, nameRows: 0 };
+    serve(view({ state: "given" }), { summary });
     const put = answered();
     renderWithQuery(<UsageHistoryCard />);
 
@@ -377,6 +412,24 @@ describe("UsageHistoryCard, switching off", () => {
 
     expect(
       screen.getByText("This withdraws your permission and deletes all stored usage history. It cannot be undone."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["names given", { state: "given" }, false],
+    ["names held", { state: "declined" }, true],
+  ] as const)("Off_History_With%s_SaysTheNamesGoToo", async (_name, names, namesHeld) => {
+    const user = userEvent.setup();
+    const summary = { months: 3, earliestDay: null, rows: 1200, bytes: 300_000, namesHeld, nameRows: 40 };
+    serve(view({ state: "given" }, names), { summary });
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await toggle(HISTORY));
+
+    expect(
+      screen.getByText(
+        "This withdraws your permission, also for names, and deletes all stored usage history: 3 months, 1,200 rows, 0.3 MB and the stored names. It cannot be undone.",
+      ),
     ).toBeInTheDocument();
   });
 

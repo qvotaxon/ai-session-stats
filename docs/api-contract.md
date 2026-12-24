@@ -376,8 +376,8 @@ folder are not validated at start. That is follow-up work (#659).
 
 #### The own-sessions confirmation of a usage-history give (server side, issue #657)
 When the resolved source folders are not all known to be the user's own, a source folder flag is raised. The consent layer then
-asks for a confirmation on every `usage-history` give, and pauses the storing of usage history when the confirmation no longer covers the folders. The prompt, the
-409 response is that of [the consent PUT](#put-apiv1usage-historyconsent), and the wording belongs to the consent screens; this is the server side behind them.
+asks for a confirmation on every `usage-history` give, and pauses the storing of usage history when the confirmation no longer covers the folders. The 409 responses are
+those of [the consent PUT](#put-apiv1usage-historyconsent); the prompt and its wording belong to the consent screens. This is the server side behind them.
 - **Input.** `ConsentShown.Confirmation` carries the kinds the user confirmed per source (`claude`, `copilot`). The kinds are the results
   that raise the flag: `other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`. It is sent on every `usage-history` give while a
   flag is raised, a re-confirmation included (a re-confirmation is a new give; there is no separate action). It is ignored when no flag is

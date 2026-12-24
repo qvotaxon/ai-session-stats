@@ -67,8 +67,11 @@ const storedFigures = (usage: UsageHistory | undefined): string => {
     : "";
 };
 
-export const historyConfirmation = (usage: UsageHistory | undefined): string =>
-  `This withdraws your permission and deletes all stored usage history${storedFigures(usage)}. It cannot be undone.`;
+/** `withNames`: the permission for names is given or names are still stored, and both go with the history. */
+export const historyConfirmation = (usage: UsageHistory | undefined, withNames: boolean): string =>
+  withNames
+    ? `This withdraws your permission, also for names, and deletes all stored usage history${storedFigures(usage)} and the stored names. It cannot be undone.`
+    : `This withdraws your permission and deletes all stored usage history${storedFigures(usage)}. It cannot be undone.`;
 
 export const clearConfirmation = (usage: UsageHistory | undefined): string =>
   `This deletes all stored usage history${storedFigures(usage)}. Older sessions will not be added later. It cannot be undone.`;

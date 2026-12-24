@@ -16,8 +16,32 @@ export type ConsentProblem =
 /** The notices that say why a session folder cannot be confirmed. */
 const CANNOT_CHECK_NOTICES = new Set(["cannot-switch-on", "cannot-check"]);
 
+/** The labels of the API with the names the consent texts use. */
+export const CLI_NAMES: Record<string, string> = { claude: "Claude Code", copilot: "Copilot CLI" };
+
+/** The reasons of a folder that cannot be confirmed: they belong to the "cannot check" message, never to the box. */
+export const CANNOT_CHECK_KINDS = new Set(["not-local", "not-fully-qualified"]);
+
+type Notices = UsageHistoryConsent["ownSessions"]["notices"];
+
+/** The words of the notices, with the reason of each folder that cannot be checked under the message that says so. */
+export const noticeLines = (view: UsageHistoryConsent, notices: Notices): string[] =>
+  notices.flatMap((notice) =>
+    notice.id === "cannot-check"
+      ? [
+          notice.text,
+          ...view.ownSessions.raised
+            .filter((folder) => CANNOT_CHECK_KINDS.has(folder.kind))
+            .map((folder) => `${CLI_NAMES[folder.source] ?? folder.source}: ${folder.reason}`),
+        ]
+      : [notice.text],
+  );
+
 export const cannotCheckReasons = (view: UsageHistoryConsent): string[] =>
-  view.ownSessions.notices.filter((notice) => CANNOT_CHECK_NOTICES.has(notice.id)).map((notice) => notice.text);
+  noticeLines(
+    view,
+    view.ownSessions.notices.filter((notice) => CANNOT_CHECK_NOTICES.has(notice.id)),
+  );
 
 export interface Refusal {
   problem: ConsentProblem;

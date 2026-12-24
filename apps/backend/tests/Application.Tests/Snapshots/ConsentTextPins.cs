@@ -62,7 +62,7 @@ internal static class ConsentTextPins
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> Records = new Dictionary<string, string>
     {
-        ["usage-history|1|1"] = "ed7202618b645d9c0689f621ef7bc1e077ec1492b8973b22f43f0fb137126ae9",
-        ["agent-names|1|1"] = "ed7202618b645d9c0689f621ef7bc1e077ec1492b8973b22f43f0fb137126ae9",
+        ["usage-history|1|1"] = "102a18e30a799c9f87a172b7a3dc5e0f87bde3e1d2fd623074fd3e01f03dc43a",
+        ["agent-names|1|1"] = "102a18e30a799c9f87a172b7a3dc5e0f87bde3e1d2fd623074fd3e01f03dc43a",
     };
 }

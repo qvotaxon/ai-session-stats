@@ -48,6 +48,15 @@ describe("Trends page", { timeout: SLOW_TEST_MS }, () => {
     expect(document.querySelector('[data-slot="trend-card"]')).toBeNull();
   });
 
+  it("route_HistoryOff_LinksToTheUsageHistoryCardOfSettings", async () => {
+    vi.spyOn(trendsApi, "get").mockResolvedValue(answer({ usageHistory: "declined" }));
+    renderApp("/trends");
+
+    const link = await screen.findByRole("link", { name: "Open Settings" }, { timeout: SLOW_LOAD_MS });
+
+    expect(link).toHaveAttribute("href", "/settings#usage-history");
+  });
+
   it("url_WithFilters_SetsTheFiltersAndTheRequest", async () => {
     const get = vi.spyOn(trendsApi, "get").mockResolvedValue(answer());
     renderApp(`/trends?source=copilot&range=all&project=${PROJECT_ID}`);

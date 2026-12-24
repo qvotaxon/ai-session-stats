@@ -173,13 +173,13 @@ export const TrendsView = ({
       case "off":
         return (
           <Instead title="Usage history is off, so no trends are shown.">
-            <SettingsLink />
+            <SettingsLink hash="usage-history" />
           </Instead>
         );
       case "noRecord":
         return (
           <Instead title="The record of your permission cannot be found or read, so no history is shown.">
-            <SettingsLink />
+            <SettingsLink hash="usage-history" />
           </Instead>
         );
       case "storeUnreadable":

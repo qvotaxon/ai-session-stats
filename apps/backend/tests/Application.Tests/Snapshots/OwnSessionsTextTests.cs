@@ -88,7 +88,8 @@ public sealed class OwnSessionsTextTests
         block.Consequence.ShouldContain("Without this confirmation, Session Insights stores no new usage history.");
         block.Consequence.ShouldContain("storing pauses until it can tell or you confirm again. The pause deletes nothing.");
         block.Record.ShouldContain("which CLI each folder it asked about belongs to, why it asked, and a code made from the folder's location, not the location itself.");
-        block.Record.ShouldContain("stay after you switch usage history off, until you uninstall Session Insights.");
+        block.Record.ShouldContain("Switching usage history off deletes those details and the key that makes the codes.");
+        block.Record.ShouldContain("The record then still says that you confirmed, and when.");
     }
 
     [Fact]

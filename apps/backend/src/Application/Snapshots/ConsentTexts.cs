@@ -137,7 +137,7 @@ public static class ConsentTexts
         ],
         "The session folders Session Insights reads hold only my own sessions.",
         "Without this confirmation, Session Insights stores no new usage history. If a session folder changes later and Session Insights cannot tell that it is yours, storing pauses until it can tell or you confirm again. The pause deletes nothing.",
-        "If you confirm, Session Insights adds to the record of your answers which CLI each folder it asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. That record and the key that makes the codes stay after you switch usage history off, until you uninstall Session Insights.");
+        "If you confirm, Session Insights adds to the record of your answers which CLI each folder it asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record then still says that you confirmed, and when.");
 
     private static bool IsNetwork(ConsentTextVariant variant) =>
         variant is ConsentTextVariant.NetworkFolder or ConsentTextVariant.NetworkDefaultFolder;
@@ -166,10 +166,10 @@ public static class ConsentTexts
 
         return new ConsentText(
             "Keep your usage history",
-            "Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, costs as Copilot CLI reports them, turns, tool calls and failures, hook runs and failures, permission denials, how often skills and subagents ran, whether a harness plugin was in use on that day for that model and its version, and the version of the CLI. "
-                + "For Copilot CLI it also holds totals for each session. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. "
+            "Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. "
+                + "For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. "
                 + BeforeYouAgreed,
-            "To show how your own usage changes over time on the Trends page. That page does not show every figure that is kept; More information says which. Session Insights does not use it to score or evaluate you.",
+            "To show how your own usage changes over time on the Trends page, and how many runs and failures of the hooks in your setup were recorded each week. Session Insights does not use it to score or evaluate you.",
             Where(variant, "It is kept", "Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it."),
             "The Trends page shows your figures per week. They stay there when Claude Code or Copilot CLI removes old transcripts.",
             NotGranted("The rest of the app works fully, and the Trends page shows no history. " + nothingNew, variant, storedDataExists),
@@ -182,16 +182,18 @@ public static class ConsentTexts
             MoreInformation =
             [
                 new("Everything that is kept",
-                    "For each session, transcript file, day and model: the CLI, the session id, the project as a code, the day, the model name, the tokens (input, output, cache read, cache write and reasoning), turns (yours, the assistant's and those of subagents), tool calls and failures, skill and subagent runs, hook runs and failures, permission denials, premium requests, whether the harness plugin was in use and its version, and the version of the CLI. "
-                        + "For each Copilot CLI session: the totals of tokens and requests for each model, and of premium requests and usage units, that Copilot CLI reports. Technical fields keep a row from being counted twice, and say which format a row has, whether the transcript was read completely, whether a cost was reported, and which key made the project's code. For Claude Code, no costs are kept. If you use Clear, the time of that Clear is kept. " + RecordIsKeptToo),
+                    "For each session, transcript file, day and model: the CLI, the session id, the project as a code, the day, the model name, the tokens (input, output, cache read, cache write and reasoning), tool calls and failures, skill and subagent runs, hook runs and failures, and whether the harness plugin was in use. "
+                        + "For each Copilot CLI session: which models it used, without figures. Technical fields keep a row from being counted twice, and say which format a row has and which key made the project's code. If you use Clear, the time of that Clear is kept. " + RecordIsKeptToo),
                 new("What the Trends page shows",
-                    "Tokens by type, models, sessions, tool calls and failures, skills and subagents, and harness use. The other figures are kept too. No page shows their stored history in this version; they are in the copy you can save."),
+                    "Tokens by type, models, sessions, tool calls and failures, recorded hook runs and failures, skills and subagents, and harness use. A hook is a command that Claude Code or Copilot CLI runs by itself at a set moment, because your setup or a plugin asks for it. "
+                        + "A failed run is one that the CLI recorded as unsuccessful. For Claude Code that includes a hook that was cancelled, but not one recorded as blocking an action. How often a hook blocked an action is not kept as a separate figure."),
                 new("The harness plugin",
                     "A plugin that adds instructions and checks to Claude Code or Copilot CLI. Session Insights looks for the plugin named in its configuration, which is msdc-harness by default."),
                 .. CommonSections(
                     variant,
                     "figures",
-                    "If you confirmed that session folders hold only your own sessions, it also says which CLI each folder that Session Insights asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. The key that makes those codes stays too. The record and that key are deleted when you uninstall Session Insights."),
+                    "If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights.",
+                    "The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know."),
             ],
         };
     }
@@ -219,7 +221,7 @@ public static class ConsentTexts
                 new("Everything that is kept",
                     "The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. "
                         + "The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, \"unknown\" is stored. " + RecordIsKeptToo),
-                .. CommonSections(variant, "names", "It is deleted when you uninstall Session Insights."),
+                .. CommonSections(variant, "names", "It is deleted when you uninstall Session Insights.", null),
             ],
         };
     }
@@ -261,16 +263,17 @@ public static class ConsentTexts
 
     /// <summary>
     /// The sections of the second layer that both kinds have. <paramref name="kept"/> names what is stored;
-    /// <paramref name="recordStays"/> is what this kind says about the record of answers and how long it stays.
+    /// <paramref name="recordStays"/> is what this kind says about the record of answers and how long it stays;
+    /// <paramref name="keys"/> is what this kind says about the keys of its codes, or null when it stores none.
     /// </summary>
-    private static IEnumerable<ConsentTextSection> CommonSections(ConsentTextVariant variant, string kept, string recordStays)
+    private static IEnumerable<ConsentTextSection> CommonSections(ConsentTextVariant variant, string kept, string recordStays, string? keys)
     {
         var isDefault = IsDefault(variant);
 
         yield return new(
             "Which sessions are included",
             "If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again."
-                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, it is removed the next time Session Insights stores usage history; while storing is paused, it stays.");
+                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.");
 
         var where = isDefault
             ? "The user folder is that of the Windows account that runs Session Insights."
@@ -297,6 +300,11 @@ public static class ConsentTexts
         if (IsSynchronised(variant))
         {
             readers += " Whoever can open or manage the sync account can usually read the copies there.";
+        }
+
+        if (keys is not null)
+        {
+            readers += " " + keys;
         }
 
         yield return new("Who can read the files", "The files are plain readable text. " + readers);

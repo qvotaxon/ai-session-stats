@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
@@ -115,6 +116,52 @@ public sealed class SessionLinkGuardTests
         Guard().Allows(link).ShouldBeFalse();
 
         checkedPaths.ShouldBeEmpty();
+    }
+
+    // Target texts only: the file system is a mock and the own-folder check a fake, so nothing named here is ever opened.
+    [Theory]
+    [InlineData(@"\\?\GLOBALROOT\Device\Mup\server\share")]
+    [InlineData(@"\\?\Global\UNC\server\share")]
+    [InlineData(@"\\.\Global\UNC\server\share")]
+    [InlineData(@"\??\GLOBALROOT\Device\Mup\server\share")]
+    [InlineData(@"\\?\UNC\server\share")]
+    [InlineData(@"\\?\pipe\name")]
+    [InlineData(@"\\?\Volume{00000000-0000-0000-0000-000000000000}\folder")]
+    [InlineData(@"UNC\server\share")]
+    [InlineData(@"GLOBALROOT\Device\Mup\server\share")]
+    [InlineData(@"Global\UNC\server\share")]
+    [InlineData(@"Device\Mup\server\share")]
+    [InlineData(@"pipe\name")]
+    [InlineData(@"Volume{00000000-0000-0000-0000-000000000000}\folder")]
+    public void Allows_LinkToDeviceName_RefusedWithoutOpeningIt(string target)
+    {
+        var link = Link("to-device", target);
+
+        Guard().Allows(link).ShouldBeFalse();
+
+        checkedPaths.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Allows_RelativeLinkToOwnFolder_Allowed()
+    {
+        Folder("beside");
+        var link = Link("relative", "beside");
+
+        Guard().Allows(link).ShouldBeTrue();
+
+        checkedPaths.ShouldBe([link]);
+    }
+
+    [Fact]
+    public void Allows_LinkWithADevicePrefixedDriveLetter_Allowed()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Drive letters are Windows only.");
+        var link = Link("prefixed", @"\\?\" + Folder("prefixed-target"));
+
+        Guard().Allows(link).ShouldBeTrue();
+
+        checkedPaths.ShouldBe([link]);
     }
 
     [Fact]

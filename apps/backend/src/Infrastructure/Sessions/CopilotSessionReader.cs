@@ -329,11 +329,7 @@ internal sealed class CopilotSessionReader(
                             pendingRequests++;
                             acc.TokenEvent(at, tokens.Total);
                             // An event that names no model is counted on the modelless slice, not on a model of our own naming.
-                            contributions?.CountUsage(
-                                at,
-                                string.IsNullOrEmpty(usage.Str("model")) ? null : model,
-                                tokens,
-                                usage.Get("cost") is { ValueKind: JsonValueKind.Number } ? usage.Dbl("cost") : null);
+                            contributions?.CountUsage(at, string.IsNullOrEmpty(usage.Str("model")) ? null : model, tokens);
                         }
 
                         break;
@@ -463,9 +459,8 @@ internal sealed class CopilotSessionReader(
         var readKind = malformedLines || isActive ? ReadKind.Incomplete : ReadKind.Complete;
         var totals = shutdownCount > 0
             ? new CopilotShutdownTotals(
-                shutdownReportedPremium ? premium : null,
-                shutdownReportedNano ? nanoAiu : null,
-                [.. shutdown.Entries])
+                shutdownReportedPremium || shutdownReportedNano,
+                [.. shutdown.Entries.Select(e => e.Model)])
             : null;
         return contributions.Build(session, started, readKind, totals);
     }

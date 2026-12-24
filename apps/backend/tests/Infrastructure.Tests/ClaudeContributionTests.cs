@@ -202,7 +202,6 @@ public sealed class ClaudeContributionTests
         var modelless = Slice(result, Main_, null);
 
         (modelless.InputTokens, modelless.OutputTokens).ShouldBe((null, null));
-        Rows(result).ShouldAllBe(c => c.CostUsd == null && c.CostNanoAiu == null && c.CostPremiumRequests == null && c.CostLabel == "tokens-only");
         Slice(result, Main_, "claude-x").Hooks.ShouldBeNull();
         Slice(result, Main_, "claude-x").ReasoningTokens.ShouldBeNull();
         result.Session.Tokens.Reasoning.ShouldBe(0, "the live figure keeps reading an absent detail as 0");
@@ -493,13 +492,13 @@ public sealed class ClaudeContributionTests
     }
 
     [Fact]
-    public void Contributions_SliceRows_CarryNoSessionTotalKindNorRequests()
+    public void Contributions_SliceRows_CarryNoSessionTotalKind()
     {
         Main(Usr(Ts(0)), Asst(Ts(1), "m1"), Hook(Ts(2)));
 
         var rows = Rows(Read());
 
-        rows.ShouldAllBe(c => c.SessionTotalKind == null && !c.IsSessionTotal && c.Requests == null);
+        rows.ShouldAllBe(c => c.SessionTotalKind == null && !c.IsSessionTotal);
         rows.ShouldAllBe(c => c.ContributionId == s_ids.ForSlice("claude", _id, c.FileKey!, c.Day, c.Model));
     }
 

@@ -30,8 +30,8 @@ public sealed record ContributionRecord
 
     /// <summary>
     /// Null on a slice. On a <c>session-total:&lt;kind&gt;</c> row, that kind (<see cref="SessionTotalKinds"/>), the same text
-    /// that went into the <c>contributionId</c>. Without it a premium-requests or nano-AIU total looks like a modelless slice
-    /// and a per-model total like a model slice, and a reader of the store could add a total to the slices of its session.
+    /// that went into the <c>contributionId</c>. Without it a per-model total looks like a model slice, and a reader of the store
+    /// could count it as one.
     /// </summary>
     public string? SessionTotalKind { get; init; }
 
@@ -60,14 +60,6 @@ public sealed record ContributionRecord
 
     public long? ReasoningTokens { get; init; }
 
-    public decimal? CostUsd { get; init; }
-
-    public double? CostPremiumRequests { get; init; }
-
-    public double? CostNanoAiu { get; init; }
-
-    public string? CostLabel { get; init; }
-
     public long? ToolCalls { get; init; }
 
     public long? ToolFailures { get; init; }
@@ -79,9 +71,6 @@ public sealed record ContributionRecord
     public long? Hooks { get; init; }
 
     public long? HookFailures { get; init; }
-
-    /// <summary>Request count of a per-model session total (<c>model:&lt;model&gt;</c>); null on every other row.</summary>
-    public long? Requests { get; init; }
 
     public required string ProjectHash { get; init; }
 

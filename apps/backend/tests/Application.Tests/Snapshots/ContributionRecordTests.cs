@@ -7,7 +7,7 @@ namespace SessionInsights.Application.Tests.Snapshots;
 
 public sealed class ContributionRecordTests
 {
-    private static ContributionRecord Row(string? sessionTotalKind, string? model = null, long? requests = null) => new()
+    private static ContributionRecord Row(string? sessionTotalKind, string? model = null) => new()
     {
         ContributionId = "id",
         Source = "copilot",
@@ -15,7 +15,6 @@ public sealed class ContributionRecordTests
         Day = new DateOnly(2026, 12, 20),
         Model = model,
         SessionTotalKind = sessionTotalKind,
-        Requests = requests,
         ProjectHash = "p",
         SaltId = "salt",
         ReadKind = ReadKind.Complete,
@@ -30,20 +29,10 @@ public sealed class ContributionRecordTests
     }
 
     [Fact]
-    public void ContributionRecord_PremiumRequestsTotal_IsDistinctFromModellessSlice()
+    public void ContributionRecord_PerModelTotal_IsDistinctFromModelSlice()
     {
-        // Same source, session, day and no model: only the kind tells the two apart.
-        var total = Row(SessionTotalKinds.PremiumRequests);
-        var modellessSlice = Row(null);
-
-        total.IsSessionTotal.ShouldBeTrue();
-        modellessSlice.IsSessionTotal.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void ContributionRecord_PerModelTotal_IsDistinctFromModelSliceWithoutRequests()
-    {
-        var total = Row(SessionTotalKinds.Model("m1"), model: "m1", requests: 3);
+        // Same source, session, day and model: only the kind tells the two apart.
+        var total = Row(SessionTotalKinds.Model("m1"), model: "m1");
         var slice = Row(null, model: "m1");
 
         total.IsSessionTotal.ShouldBeTrue();

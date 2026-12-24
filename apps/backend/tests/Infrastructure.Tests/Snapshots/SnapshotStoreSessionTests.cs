@@ -93,7 +93,7 @@ public sealed class SnapshotStoreSessionTests
     public async Task Index_EntryHoldsSessionKey()
     {
         await ReadyAsync();
-        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)), fx.Total(SessionTotalKinds.PremiumRequests, Day(12, 20), 3));
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20)), fx.Total(SessionTotalKinds.Model("m1"), Day(12, 20), 3));
 
         fx.Fs.File.ReadAllText(fx.IndexPath).ShouldContain(Ids.SessionKey("claude", "s1"));
         fx.Fs.File.ReadAllText(fx.IndexPath).ShouldContain(Ids.SessionKey("copilot", "s1"));
@@ -350,7 +350,7 @@ public sealed class SnapshotStoreSessionTests
     public async Task Upsert_SessionTotal_NotInFileReplacement()
     {
         await ReadyAsync();
-        var total = fx.Total(SessionTotalKinds.PremiumRequests, Day(12, 20), 5);
+        var total = fx.Total(SessionTotalKinds.Model("m1"), Day(12, 20), 5);
         await fx.UpsertSessionsAsync([total], [new SessionRead("copilot", "s1", false, [new FileRead(ContributionId.MainFileKey, ReadKind.Complete)])]);
 
         // A complete read of the file whose batch holds no total: the total is not a slice of the file, so it stays.

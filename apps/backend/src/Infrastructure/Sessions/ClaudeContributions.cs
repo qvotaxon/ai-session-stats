@@ -337,7 +337,6 @@ internal sealed class ClaudeContributions(
             ReasoningTokens = slice.HasReasoning ? t?.Reasoning : null,
 
             // Claude Code reports no cost: the fields are null (not available), labelled as tokens only.
-            CostLabel = "tokens-only",
 
             // Hooks have no model, so they are not available on a model slice.
             ToolCalls = slice.ToolCalls,

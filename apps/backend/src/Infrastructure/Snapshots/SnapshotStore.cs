@@ -860,16 +860,12 @@ internal sealed class SnapshotStore : ISnapshotStore
         || Lower(stored.CacheReadTokens, incoming.CacheReadTokens)
         || Lower(stored.CacheWriteTokens, incoming.CacheWriteTokens)
         || Lower(stored.ReasoningTokens, incoming.ReasoningTokens)
-        || Lower(stored.CostUsd, incoming.CostUsd)
-        || Lower(stored.CostPremiumRequests, incoming.CostPremiumRequests)
-        || Lower(stored.CostNanoAiu, incoming.CostNanoAiu)
         || Lower(stored.ToolCalls, incoming.ToolCalls)
         || Lower(stored.ToolFailures, incoming.ToolFailures)
         || Lower(stored.SkillInvocations, incoming.SkillInvocations)
         || Lower(stored.SubagentInvocations, incoming.SubagentInvocations)
         || Lower(stored.Hooks, incoming.Hooks)
-        || Lower(stored.HookFailures, incoming.HookFailures)
-        || Lower(stored.Requests, incoming.Requests);
+        || Lower(stored.HookFailures, incoming.HookFailures);
 
     /// <summary>A stored name count that the batch drops or lowers.</summary>
     private static bool NamesLower(IEnumerable<NameRecord> stored, IReadOnlyDictionary<string, NameRecord> incoming) =>
@@ -894,17 +890,12 @@ internal sealed class SnapshotStore : ISnapshotStore
             CacheReadTokens = Max(stored.CacheReadTokens, incoming.CacheReadTokens),
             CacheWriteTokens = Max(stored.CacheWriteTokens, incoming.CacheWriteTokens),
             ReasoningTokens = Max(stored.ReasoningTokens, incoming.ReasoningTokens),
-            CostUsd = Max(stored.CostUsd, incoming.CostUsd),
-            CostPremiumRequests = Max(stored.CostPremiumRequests, incoming.CostPremiumRequests),
-            CostNanoAiu = Max(stored.CostNanoAiu, incoming.CostNanoAiu),
             ToolCalls = Max(stored.ToolCalls, incoming.ToolCalls),
             ToolFailures = Max(stored.ToolFailures, incoming.ToolFailures),
             SkillInvocations = Max(stored.SkillInvocations, incoming.SkillInvocations),
             SubagentInvocations = Max(stored.SubagentInvocations, incoming.SubagentInvocations),
             Hooks = Max(stored.Hooks, incoming.Hooks),
             HookFailures = Max(stored.HookFailures, incoming.HookFailures),
-            Requests = Max(stored.Requests, incoming.Requests),
-            CostLabel = stored.CostLabel ?? incoming.CostLabel,
             HarnessUsed = stored.HarnessUsed || incoming.HarnessUsed,
         };
     }

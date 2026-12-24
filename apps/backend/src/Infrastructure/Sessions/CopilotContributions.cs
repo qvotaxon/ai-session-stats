@@ -32,17 +32,17 @@ internal readonly record struct CopilotCounters
     };
 }
 
-/// <summary>The cumulative totals of <c>session.shutdown</c>, the maximum over every shutdown event (a value the file did not carry is null).</summary>
-internal sealed record CopilotShutdownTotals(
-    double? PremiumRequests,
-    double? NanoAiu,
-    IReadOnlyList<(string Model, long Requests, TokenUsage Tokens)> Models);
+/// <summary>
+/// What the store keeps of the <c>session.shutdown</c> events: which models were used, and whether Copilot reported premium
+/// requests or usage units. No figure of theirs is stored.
+/// </summary>
+internal sealed record CopilotShutdownTotals(bool ReportedUse, IReadOnlyList<string> Models);
 
 /// <summary>
 /// Collects the events a Copilot session counts and turns them into the rows of the snapshot store (ADR-0008, amendments of
 /// 2026-12-19 and 2026-12-20): one slice per (session, <c>events.jsonl</c>, local day, model). Only <c>session.usage_record</c>
-/// names a model; every other counter goes on the modelless slice of its day. Slice identity uses no event id. The cumulative
-/// totals of <c>session.shutdown</c> are <c>session-total</c> rows that are never added to a slice. Holds counts, names and
+/// names a model; every other counter goes on the modelless slice of its day. Slice identity uses no event id. A model of
+/// <c>session.shutdown</c> is a <c>session-total</c> row without figures. Holds counts, names and
 /// dates only: no prompt, tool input, path or file name.
 /// </summary>
 internal sealed class CopilotContributions(string sessionId, bool contributions, bool names, TimeProvider clock, IContributionIdBuilder ids, DateTimeOffset? notBefore)
@@ -60,7 +60,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
         string? Model,
         CopilotCounters Counters,
         TokenUsage? Tokens,
-        double? PremiumRequests,
         bool Evidence);
 
     private readonly List<Counted> events = [];
@@ -71,11 +70,11 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
     /// that a session with nothing else still counts. <paramref name="evidence"/> is true when the event itself shows the harness.
     /// </summary>
     public void Count(DateTimeOffset? at, CopilotCounters counters = default, bool evidence = false) =>
-        events.Add(new Counted(at, null, counters, null, null, evidence));
+        events.Add(new Counted(at, null, counters, null, evidence));
 
-    /// <summary>A <c>session.usage_record</c>: tokens and its own cost on the slice of its model, or on the modelless slice when it names none.</summary>
-    public void CountUsage(DateTimeOffset? at, string? model, TokenUsage tokens, double? premiumRequests) =>
-        events.Add(new Counted(at, model, default, tokens, premiumRequests, false));
+    /// <summary>A <c>session.usage_record</c>: tokens on the slice of its model, or on the modelless slice when it names none.</summary>
+    public void CountUsage(DateTimeOffset? at, string? model, TokenUsage tokens) =>
+        events.Add(new Counted(at, model, default, tokens, false));
 
     /// <summary>The name of a counted invocation. Ignored when the names are not asked for.</summary>
     public void Name(DateTimeOffset? at, string kind, string name)
@@ -109,11 +108,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
                 slice.Tokens = (slice.Tokens ?? TokenUsage.Empty).Plus(tokens);
             }
 
-            if (e.PremiumRequests is { } premium)
-            {
-                slice.PremiumRequests = (slice.PremiumRequests ?? 0) + premium;
-            }
-
             slice.HarnessUsed |= e.Evidence;
         }
 
@@ -129,7 +123,15 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             // Copilot session that straddles a Clear never brings its earlier cumulative total back.
             if (shutdown is not null && (notBefore is not { } watermark || started >= watermark))
             {
-                rows.AddRange(TotalRows(shutdown, LocalDay(started), readKind));
+                var startDay = LocalDay(started);
+                rows.AddRange(TotalRows(shutdown, startDay, readKind));
+
+                // Sessions are counted over all rows. A session with reported use and nothing else on its start day keeps one row
+                // there, without figures, so that it still counts on that day (#728).
+                if (shutdown.ReportedUse && !rows.Any(r => r.Day == startDay))
+                {
+                    rows.Add(EmptyRow(startDay, readKind));
+                }
             }
         }
 
@@ -171,8 +173,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             CacheReadTokens = slice.Tokens?.CacheRead,
             CacheWriteTokens = slice.Tokens?.CacheWrite,
             ReasoningTokens = slice.Tokens?.Reasoning,
-            CostPremiumRequests = slice.PremiumRequests,
-            CostLabel = slice.PremiumRequests is null ? null : "reported",
 
             // A counter is on the modelless slice; on a model slice it is not available, never 0.
             ToolCalls = modelSlice ? null : c.ToolCalls,
@@ -206,29 +206,25 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             SchemaVersion = SchemaVersion,
         };
 
-        if (shutdown.PremiumRequests is { } premium)
+        foreach (var model in shutdown.Models.Order(StringComparer.Ordinal))
         {
-            yield return Total(SessionTotalKinds.PremiumRequests, null) with { CostPremiumRequests = premium, CostLabel = "reported" };
-        }
-
-        if (shutdown.NanoAiu is { } nano)
-        {
-            yield return Total(SessionTotalKinds.NanoAiu, null) with { CostNanoAiu = nano, CostLabel = "reported" };
-        }
-
-        foreach (var (model, requests, tokens) in shutdown.Models.OrderBy(m => m.Model, StringComparer.Ordinal))
-        {
-            yield return Total(SessionTotalKinds.Model(model), model) with
-            {
-                Requests = requests,
-                InputTokens = tokens.Input,
-                OutputTokens = tokens.Output,
-                CacheReadTokens = tokens.CacheRead,
-                CacheWriteTokens = tokens.CacheWrite,
-                ReasoningTokens = tokens.Reasoning,
-            };
+            yield return Total(SessionTotalKinds.Model(model), model);
         }
     }
+
+    // A modelless slice with every measure null (not available), never 0.
+    private ContributionRecord EmptyRow(DateOnly day, ReadKind readKind) => new()
+    {
+        ContributionId = SliceId(day, null),
+        Source = Source,
+        SessionId = sessionId,
+        Day = day,
+        FileKey = ContributionId.MainFileKey,
+        ProjectHash = StampedByWriter,
+        SaltId = StampedByWriter,
+        ReadKind = readKind,
+        SchemaVersion = SchemaVersion,
+    };
 
     // The only two calls into the contributionId builder, so that the builder can become injectable in one place (#547).
     private string SliceId(DateOnly day, string? model) =>
@@ -244,8 +240,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
         public CopilotCounters Counters { get; set; }
 
         public TokenUsage? Tokens { get; set; }
-
-        public double? PremiumRequests { get; set; }
 
         public bool HarnessUsed { get; set; }
     }

@@ -334,3 +334,124 @@ The muted line stays in the server's notices and is not shown beside the new not
 **Options not chosen.** A restore button: it needs a new way to change the consent record. Restoring by itself at start-up: it is not the user's choice, and an older copy could bring back a permission that was withdrawn later. Letting the question open and keeping the notice after it: closing the dialog would record a decline in a new file that then stands in the way of a restore. Deleting names at start-up (option (b) of #711): the owner decided that nothing is deleted until the user chooses.
 
 **Consequences.** Removal is as reachable as keeping the data, which answers the part of the named gap of F7 and F22 about a lost record; the gap about a declined new text (F6) is unchanged. Data can still be held without a shown consent for as long as the user does not choose; no period ends it. Whether that is acceptable stays with "What stays open" of the amendment of 2026-12-20. > TODO: confirm (owner: the repository owner; trigger: the review of the changed texts under #653)
+
+## Amendment 2026-12-24: outcome of the review of the final consent texts, and the open points that are now settled (#654)
+
+This amendment records the outcome of the review of the final consent texts (finding F1, #653), the limitations the owner accepts for the first release, and the owner's decisions since the amendment of 2026-12-21 (#611). It lists which open points of this record are answered, with the evidence, and which stay open. The review is an **AI-assisted review, not a review by a privacy officer or a lawyer.** The decisions are the owner's choices on scope, not legal conclusions. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it, and there this amendment decides.
+
+Statements about the code were read at commit `d44f14a5` (#734), unless another source is named. That commit contains #693, #721, #722 and #730. The pull requests were not merged when this was written. The commit on the main branch that holds the accepted texts: > TODO: confirm (owner: the repository owner; trigger: the merge of the stack; check that the pinned texts are those of `d44f14a5`)
+
+### Outcome of the review (F1)
+
+- **What was reviewed.** An AI model that wrote none of the texts reviewed the texts and screens of `usage-history` and `agent-names` at commit `749df317` (#722). The report is in `docs/privacy/f1-review.md`, with the texts in `docs/privacy/f1-texts-appendix.md` (#727). It lists its own limits: it ran nothing, did not recompute the text pins and saw part of the screenshots.
+- **Findings.** 2 blocking, 14 "should fix" and 16 notes. The blocking ones were: the stated purpose did not cover all stored figures (B1), and the promise that a stored session of the app itself is removed at the next run was untrue when its transcript was already gone (B2).
+- **What followed.** For B1, figures without a current purpose are no longer stored (ADR-0008, amendment of #728), and hook runs and failures stay, with a Hooks card (#729, #736). For B2, the removal was repaired and the app records its own sessions before a run (#728, #730). The texts and screens were changed in #734.
+- **Acceptance.** On 2026-12-24 the owner accepted F1 and the two consent texts, `usage-history` and `agent-names`, version 1 revision 1, as of commit `d44f14a5`, in the owner's own message in #653.
+- **Changes after the reviewed commit.** All 24 texts differ between `749df317` and `d44f14a5`. The owner decided on 2026-12-23 that the same procedure checks only the changed text or screen after the F1 commit, recorded in #653. The check is recorded in #653, comment 8045535246 (2026-12-24). It is an AI-assisted re-check on a scratch merge that held #734 at `36199fec`, and it found 0 blocking, on the condition that the owner records K1 and K2. The texts changed after it, for two of its findings (R1 and R3), were covered by a delta review on #734 that passed at `d44f14a5`.
+- **What F1 says it cannot decide.** Whether consent is sufficient; whether it is free under an employer; who the controller is and whether the household exemption applies; whether the answer record is enough for Art. 7(1) GDPR; how long proof may be kept after a withdrawal; and whether data without a permission on record may be kept without an end date. See "What stays open".
+
+### Limitations the owner accepts for the first release
+
+The owner accepted these for 1.12.0 in #653, by the labels used there. Accepting a limitation settles scope only.
+
+| Label | Limitation |
+|---|---|
+| K1 | When the consent record and then the stored Clear time are both lost, cleared usage can be stored again. To be repaired later (#652). |
+| K2 | Uninstalling can leave files behind, also in the default folder, and not every text variant says so. See the exceptions below. |
+| K3 | The screenshots of "More information" show earlier wording of the texts. |
+| S14 | Stored data without a permission on record has no end date (decision 4 below). |
+| S7 | After a declined new text, no message says that the earlier permission still applies (decision 5 below). |
+| N2 | There is no time limit on the permission and no reminder. |
+| N11 | The screen shows version 1; the record says 1.1. |
+| N13 | Two lines on the Trends page come close to a judgement. The owner had both card lines reworded after the acceptance, in #734 (2026-12-24). |
+| N15 | The figures beside the names question are those of the usage history. |
+| R4 | Own sessions behind a link to a network location are not read, and the app does not say so yet (#739). |
+| R5 | A damaged list of the app's own session ids is read as empty, so such a session can be stored (#743). |
+| R6 | The privacy review checklist still asks for things the texts no longer contain. |
+| R9 | The second layer of the texts became longer. |
+
+**The uninstall exceptions (K2).** These add to F9 of the amendment of 2026-12-20 (#596) and to the sentence on the uninstaller in the amendment of #562.
+
+- Default data folder: the uninstaller starts the removal of the folder after it has closed, and reports nothing about a file that could not be deleted. The three text variants for a default folder say "until you uninstall" without an exception.
+- Configured data folder: only files that Session Insights created are removed (#597), and the uninstaller names what stays. A folder it cannot reach, a file it cannot delete, a link, and a data folder that was configured earlier are not cleaned. The three variants for a configured folder say "unless it cannot reach the folder or delete a file".
+
+### Decisions
+
+1. **A withdrawal empties the folder list of earlier answers.** The amendment of 2026-12-20 (#562) calls the answers in `consents.json` "an append-only list of answers". One exception now exists. A withdrawal of `usage-history` adds its own answer and, in the same write, empties the `folders` list inside `folderConfirmation` of every earlier `usage-history` answer. That list holds, per confirmed folder, which source it is for, why the flag was raised and a keyed code of its location. The answers, their times, their other fields and the empty list stay, so the record still says that a confirmation was given, but no longer for which folder or why; no answer is removed. After the history is deleted, the key of the codes (`folder-confirmation.key`) is deleted as the last step. When the key cannot be deleted, the withdrawal stays recorded and is reported as not finished, and the next start or the next grant repeats it. A Clear and a withdrawal of `agent-names` keep the codes and the key. This is the owner's decision of 2026-12-24 (S11, #728); the mechanics are in the ADR-0008 amendment of #728.
+2. **The confirmation has its own field.** F5 of the amendment of #596 lists "flag with confirmation" as a text variant. It is not one. The own-sessions confirmation is kept in the optional field `folderConfirmation` of the `give` answer, next to the text variant. The variants say only where the data is stored, and there are six: default, configured, synchronised configured, synchronised default, network configured and network default folder. Each answer also records the revision, the form of the text (normal, or with stored data) and the surface. The owner decided this on 2026-12-22 (#654). F1's view is that the separate field does not change what Art. 7(1) asks, on the condition that the record shows which version and revision of the confirmation block was shown. The block is pinned with the `usage-history` text, so a change of the block must raise that version or revision. Whether the record is enough stays open.
+3. **No question while a session folder cannot be checked.** This is an exception to decision 5 of the amendment of 2026-12-19 (#543), "the app asks again", and to "asked at first start" in its decision 1. When a folder flag is raised and the check failed or a flagged folder could not be resolved, the consent question does not open for either kind, also not after a lost record with stored data, because a grant would be refused. The Settings card explains it. This stands next to the amendment of #711, under which the question does not open while its notice shows. The owner decided this on 2026-12-23 (#654).
+4. **No end date for data without a permission on record.** Data and names that are stored while no permission is on record stay until the user removes them, gives permission again or restores the file (amendment of #711). No period ends it. This is the owner's own choice (S14, #653), made knowing that whether it is acceptable is a legal question that nobody in this process can decide. That question stays open.
+5. **The message after a declined new text is a condition for version 2 (S7).** F6 of the amendment of #596 adopted a plain message that the earlier permission still applies, with withdraw in the same place, as a requirement for #549 and #555. It is not built. The Settings card says only that the user did not accept the changed text. The case cannot occur while version 1 is the only version. The message must be there before a text version 2 of either kind ships.
+6. **What "released" means.** Decision 8 of the amendment of 2026-12-21 (#611) and its "What this refines" speak of the first (shipped) non-preview release. A text is released, and from then on immutable, with the first non-preview release in which a screen shows the text (owner, 2026-12-21, #615). `Released` holds that version in the form `x.y.z`, never a preview, and needs `Confirmation`, the owner's confirmation with issue and date; a test checks both. In #653 the owner named `Released` 1.12.0 and `Confirmation` #653 2026-12-24 for both texts. At `d44f14a5` both fields are still empty; commit `8a2e5411` (#734) sets them for both texts, with `Confirmation` #653 2026-12-24, and updates the two record pins. That the release gets this number: > TODO: confirm (owner: the repository owner; trigger: the release)
+7. **One release.** The owner decided that #693, #721, #722, #730, #734, #735, #736, #740 and this amendment ship together, with no release in between. This replaces the order in #653 and #654, in which this amendment was merged before #555.
+8. **Texts that differ from earlier passages.**
+   - The amendment of #596 says that the texts "point to the user guide for use at work". They now hold a section "Use at work" themselves and no longer point to the guide. The guide keeps its own section.
+   - Decisions 3 and 11 of the amendment of #543 name the `agent-names` data "names of agents, skills and plugins". The text asks for the names of subagents, skills and plugins.
+   - The choice to leave out single names was considered and dropped by the owner (#731). F13 of the amendment of #596 stays: no allowlist, and names are stored as written.
+9. **Whose sessions the folders hold (F3 of the amendment of #596), as built.** A configured folder that is not the user's own is refused at start (#643). An inherited `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is refused at start for what raises the folder flag; an own folder outside the profile on a local fixed drive is accepted (#658). A default folder only raises the flag. While a flag is raised, a grant of `usage-history` needs the confirmation, and writing pauses until it is given (#657). A link below a session folder is not read when its target is on a network location or a device name, or raises the flag; only a count is logged, and no flag is raised for it (#740, commit `6aabe97d`).
+
+### Points handed over from the own-sessions confirmation (#657)
+
+Six points about the confirmation were left to F1 and this amendment. The views are those of the AI-assisted review.
+
+- **Keeping the codes after a withdrawal.** F1 found no reason for it. The codes and the key are now deleted (decision 1).
+- **Whether the text must say that a code is kept.** F1: yes. The own-sessions block and "What stays after deleting" say it, and say that switching usage history off deletes the code and the key.
+- **A folder that belongs to someone else.** F1: the code can relate to that person, and the user's permission does not cover them. This stays open below.
+- **The key on a synchronised data folder.** The keys are still stored with the files, so a sync client copies both, and the key then gives little protection against whoever holds the copy. The `usage-history` text says that whoever can read the files can check whether a code belongs to a folder they know.
+- **The app's own sessions while storing is paused.** One that is already stored stays until storing resumes; the text says so. A pause has no end date. Clear and withdraw stay available.
+- **The confirmation in its own field.** See decision 2.
+
+### Editorial changes and the guidelines
+
+The amendment of #611 left open what the guidelines say about editorial changes to a consent request. F1 read the primary documents. This is an AI-assisted reading, not legal advice.
+
+- EDPB Guidelines 05/2020 on consent contain no explicit exemption for editorial changes. Paragraph 110 says that the original consent is no longer valid when "the processing operations change or evolve considerably". Paragraph 90 asks for a new consent when purposes change or are added.
+- WP260 rev.01, paragraph 29, names "corrections of misspellings, or stylistic/ grammatical flaws" as an example of changes that are not substantive or material. It is a guideline on transparency, not on consent.
+- The editorial path of #611 rests on that example and on the logic of paragraph 110. The cases E4, E5 and E6 are not among the examples; they rest on the one-sentence test of #611 itself.
+- Under the controller position of #596 the maker is not the controller, yet the maker classifies a change to a consent text. This is a design rule that the maker applies on the user's behalf, not a conflict with a guideline.
+- **Limit of a correction (M8).** A correction asks for consent again from then on. It cannot cure processing that was done under a defective earlier text. EDPB 05/2020, paragraph 123, does not allow a controller to use legitimate interest afterwards to justify processing when the consent proves to have problems. This states a limit; it is not a claim of compliance.
+
+### Open points that are answered
+
+| Passage | Answer | Evidence |
+|---|---|---|
+| #543, decision 7: salt file lost or unreadable | Writing pauses, nothing is deleted, the user can start a new project key | Amendment of #562 |
+| #543, decision 7: a new text version granted after a Clear | It brings back nothing from before the Clear | Amendment of #562 |
+| #543, decision 11: wording and pages, for `usage-history` and `agent-names` only | The accepted texts; the Trends page, its "Usage by name" card and its Hooks card | #653; #550, #70, #640, #729 |
+| #543, open points, and #562: who the controller is | Answered as a position, without a legal determination; its point 4 stays open | Amendment of #596 |
+| #543, open points: retention of `consents.json`, as far as #69 goes | The app never deletes it; the uninstaller removes it, with the exceptions above | Amendments of #562 and #596 (F9); #597 |
+| #562: the configured-root case | The uninstaller removes the app's own files there | #596 (F9); #597 |
+| #543, consequences: the three explanations, for the first two kinds | They are in the texts | #634, #734 |
+| #543, consequences: the export note | The export screen says that the app cannot protect a saved copy | #693 |
+| #596, F6: who classifies a text change, and where it is recorded | The author proposes, the owner confirms; recorded in the text source, with a guard test | Amendment of #611, decisions 2 and 6; #638 |
+| #611, decision 1: how the revision reaches the server | The answer request carries version, revision, variant, form and surface; an unknown version or revision is refused | #638, #693 |
+| #611, decision 8: previews are drafts | Release runs 1172 and 1174, after the merge of #636, each made an unpublished draft without a tag. Preview 1167 came from a run that started before it. The older public preview releases were deleted; their tags stay | #636; the check recorded in #654 on 2026-12-22 |
+| #611, open point: shared version number | Each kind has its own version | #615, #638 |
+| #611, open point: the guidelines | See the section above | F1 (#653) |
+| #596, open point: the review of the final texts | Done as an AI-assisted review and accepted by the owner | #653 |
+
+Two passages name work that moved: decision 7 and the consequences of the amendment of #611 give the revision field and the guard test to #549; they were built in #638.
+
+### What stays open
+
+F1 or an answer of the owner does not close these.
+
+- Whether consent is sufficient as the basis, for these two kinds and for the later kinds. It was examined in AI-assisted reviews (#588, F1) and is not settled. > TODO: confirm (owner: the repository owner; trigger: a review by a privacy officer or lawyer)
+- Whether the answer record is enough to show consent (Art. 7(1) GDPR), including the separate confirmation field and data held while no record can be shown. > TODO: confirm (same owner and trigger)
+- Whether data without a permission on record may be kept without an end date (decision 4). > TODO: confirm (same owner and trigger)
+- Whether a person who processes only their own data outside a household has duties towards themselves (#596, controller position, point 4). > TODO: confirm (same owner and trigger)
+- How long proof of consent may be kept after a withdrawal, and whether a folder code can concern someone else when the folder is theirs. F1 calls the codes pseudonymous, not anonymous. > TODO: confirm (same owner and trigger)
+- Whether a later "Delete all" removes `consents.json`. > TODO: confirm (owner: the repository owner; trigger: the issue that designs Delete all)
+- One withdrawal reaching another kind in the shared month files. > TODO: confirm (owner: the repository owner; trigger: before another kind writes to `snapshots/`)
+- For `prompt-records`, `effort-ratings` and `build-test-outcomes`: the wording, the pages, the three explanations and the delete behaviour, and the retention of `build-test-outcomes`. > TODO: confirm (owner: the repository owner; trigger: the storage design and the consent screen of each kind)
+- Whether the text of each later kind gets the same AI-assisted examination before its screen ships. > TODO: confirm (owner: the repository owner; trigger: the first consent screen of a later kind)
+- The draft legitimate-interest assessment of item 8. It is relied on for no kind; per-session and derived records are not stored. > TODO: confirm (owner: the repository owner; trigger: an amendment that stores such records)
+- The points of the original decision that depend on the database: the publish size with SQLite, the test that a deleted name cannot be found and the cost of `VACUUM`, and backup and the encrypted fields. > TODO: confirm (owner: whoever implements #252; trigger: #252)
+
+### Consequences of the amendment
+
+- After a withdrawal less can be shown about an earlier confirmation than before it: only that one was given, and when. Owner: the repository owner. Trigger: a review by a privacy officer or lawyer, together with the open point on the answer record.
+- The S7 message is built before a text version 2 ships. Owner: the repository owner. Trigger: the first material change of either text.
+- The accepted limitations have their own follow-ups: #652 (K1), #739 (R4) and #743 (R5). A flag for skipped links stays with #659. Owner: the repository owner. Trigger: after 1.12.0. K2, K3 and R6 have no issue named in the acceptance; N13 needs none, because the two lines were reworded. > TODO: confirm (owner: the repository owner; trigger: after 1.12.0)
+- After the release the two texts are not edited in place. A material change follows the amendment of #611: a new version, a new question and a new AI-assisted review. Owner: the repository owner. Trigger: each change of a text.
+- If a privacy officer or lawyer reviews the design later, their outcome replaces the positions here by a new amendment. Owner: the repository owner. Trigger: such a review.

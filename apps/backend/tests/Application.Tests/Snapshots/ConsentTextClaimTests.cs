@@ -155,6 +155,11 @@ public sealed class ConsentTextClaimTests
         Says(text.Opening, "Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use.");
         Says(text.Covers, "The names of the subagents, skills and plugins that appear");
         Says(text.Covers, "Names already in your transcripts are kept too.");
+        Says(text.Covers, "Names already in your transcripts are kept too. If one holds such a term, it is better to say no.", form == ConsentTextForm.Normal);
+        Says(
+            text.Covers,
+            "Names already in your transcripts are kept too. If one holds such a term, it is better to say no; if names are already kept, delete them in Settings.",
+            form == ConsentTextForm.StoredData);
         Says(text.Covers, "Switching this off later deletes the names.", form == ConsentTextForm.Normal);
         Says(text.Covers, "If not, say no. Do not use", form == ConsentTextForm.Normal);
         Says(text.Covers, "If not, say no; if names are already kept, delete them in Settings.", form == ConsentTextForm.StoredData);

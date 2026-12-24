@@ -219,7 +219,9 @@ public static class ConsentTexts
                 + "Think about whether you want that, and whether your employer is fine with it. "
                 + (storedDataExists ? "If not, say no; if names are already kept, delete them in Settings. " : "If not, say no. ")
                 + "Do not use health, religious or similar terms in the names you choose. Names already in your transcripts are kept too. "
-                + (storedDataExists ? string.Empty : "Switching this off later deletes the names. ")
+                + (storedDataExists
+                    ? "If one holds such a term, it is better to say no; if names are already kept, delete them in Settings. "
+                    : "If one holds such a term, it is better to say no. Switching this off later deletes the names. ")
                 + "Besides the names, no prompts, answers, file contents or paths are kept. "
                 + BeforeYouSaidYes,
             "To show on the Trends page which skills, subagents and plugins you use. Session Insights does not use the names to score or evaluate you.",

@@ -113,6 +113,17 @@ public sealed class ConsentTextClaimTests
     }
 
     [Theory]
+    [MemberData(nameof(EveryText))]
+    public void MoreInformation_SaysTheOwnSessionIdsStay_AndWhatUninstallingDoesToThem(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var stays = Section(Text(kind, variant, form), WhatStays);
+        const string Listed = "The list of the ids of the sessions that Session Insights started itself also stays";
+
+        Says(stays, Listed + ", until you uninstall Session Insights.", IsDefault(variant));
+        Says(stays, Listed + ". Uninstalling Session Insights deletes it, unless it cannot reach the folder or delete the file.", !IsDefault(variant));
+    }
+
+    [Theory]
     [MemberData(nameof(NameTexts))]
     public void AgentNames_AsksOnlyForWhatIsStored_AndSaysEarlierNamesAreStoredToo(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {

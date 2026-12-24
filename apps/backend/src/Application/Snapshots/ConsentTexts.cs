@@ -318,7 +318,11 @@ public static class ConsentTexts
                 + " If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.");
 
         var stays = "Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. "
-            + recordStays;
+            + recordStays
+            + " The list of the ids of the sessions that Session Insights started itself also stays"
+            + (isDefault
+                ? ", until you uninstall Session Insights."
+                : ". Uninstalling Session Insights deletes it, unless it cannot reach the folder or delete the file.");
 
         yield return new("What stays after deleting", stays + " After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.");
         yield return new(

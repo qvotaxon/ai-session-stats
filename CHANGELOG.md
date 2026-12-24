@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.11.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.11.0...v1.11.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* count a permission denial once when its row is in two transcript files ([#606](https://github.com/qvotaxon/ai-session-stats/pull/606)) ([f966192](https://github.com/qvotaxon/ai-session-stats/commit/f9661927526407800a5c643f8d40ef4d9a57db60))
+* keep paths out of report failure messages and 422 responses ([#694](https://github.com/qvotaxon/ai-session-stats/pull/694)) ([18f3a89](https://github.com/qvotaxon/ai-session-stats/commit/18f3a8953397c98022adde9540969035f3349ca0))
+* log no working folder path in report and skill refusals ([#696](https://github.com/qvotaxon/ai-session-stats/pull/696)) ([b35273e](https://github.com/qvotaxon/ai-session-stats/commit/b35273e893070d46c1766365424605e616e3519e))
+* log only the exception type in three more catch blocks ([#674](https://github.com/qvotaxon/ai-session-stats/pull/674)) ([caec507](https://github.com/qvotaxon/ai-session-stats/commit/caec507f124d295d31be53baa9f4f08b533d2c28))
+* log only the exception type when a session transcript cannot be read ([#670](https://github.com/qvotaxon/ai-session-stats/pull/670)) ([dc6a83d](https://github.com/qvotaxon/ai-session-stats/commit/dc6a83d630da78baa9a44aa6704ff172b5a58777))
+* log only the exception type, and the top frame in the 500 handler, at five more sites ([#675](https://github.com/qvotaxon/ai-session-stats/pull/675)) ([1e62913](https://github.com/qvotaxon/ai-session-stats/commit/1e62913dc1757e0b64e63a07235ce1001e7cdb1e))
+* log only the file name of the CLI a report run uses ([#682](https://github.com/qvotaxon/ai-session-stats/pull/682)) ([406d4e4](https://github.com/qvotaxon/ai-session-stats/commit/406d4e4cb2e9e2c225453d463ec52398331614cd))
+* refuse inherited Claude and Copilot folder variables that are not your own folders ([#689](https://github.com/qvotaxon/ai-session-stats/pull/689)) ([9e00f89](https://github.com/qvotaxon/ai-session-stats/commit/9e00f899e1a083e3b124d4cc31d04e3bbaad9a15))
+* refuse session folders that are not the user's own ([#511](https://github.com/qvotaxon/ai-session-stats/issues/511)) ([#643](https://github.com/qvotaxon/ai-session-stats/pull/643)) ([accb5bc](https://github.com/qvotaxon/ai-session-stats/commit/accb5bc5237a128965fc724d67be9dfe9444de83))
+* remove Session Insights' own files from a configured data folder at uninstall ([#697](https://github.com/qvotaxon/ai-session-stats/pull/697)) ([ddcb106](https://github.com/qvotaxon/ai-session-stats/commit/ddcb10627322c350b85191bb7af7e09df9cb0a8d))
+* restart the server process from the tray's Restart server ([#714](https://github.com/qvotaxon/ai-session-stats/pull/714)) ([a030bd4](https://github.com/qvotaxon/ai-session-stats/commit/a030bd4d5f6acc82051e07cf0fef073af198d23d))
+
+
+### Performance Improvements
+
+* start Session Insights from the Start Menu through SessionInsights.exe ([#584](https://github.com/qvotaxon/ai-session-stats/pull/584)) ([f8b58ea](https://github.com/qvotaxon/ai-session-stats/commit/f8b58ea7f11227fe05c8fe0e34fb73b7f1770cd5))
+
+
+### Dependencies
+
+* bump the npm-minor-patch group with 6 updates ([#565](https://github.com/qvotaxon/ai-session-stats/pull/565)) ([1a9b74e](https://github.com/qvotaxon/ai-session-stats/commit/1a9b74e37de9b65f18453b5cd45d76c9359e1440))
+* Bump the nuget-minor-patch group with 4 updates ([#566](https://github.com/qvotaxon/ai-session-stats/pull/566)) ([2acb8e6](https://github.com/qvotaxon/ai-session-stats/commit/2acb8e6074d370c47c60afd9bca6cb121cb8bd57))
+* Bump xunit.runner.visualstudio from 3.1.5 to 4.0.2 ([#568](https://github.com/qvotaxon/ai-session-stats/pull/568)) ([a3181e2](https://github.com/qvotaxon/ai-session-stats/commit/a3181e2518fc9c908f6bf4a315bb0bbc9c7daac4))
+* update YamlDotNet to 18.1.2 ([#678](https://github.com/qvotaxon/ai-session-stats/pull/678)) ([3bc0384](https://github.com/qvotaxon/ai-session-stats/commit/3bc0384a2247bd25ccc044bd99daf811730f7fa9))
+
 ## [1.11.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.10.0...v1.11.0) (2026-12-19)
 
 

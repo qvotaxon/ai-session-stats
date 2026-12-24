@@ -123,7 +123,7 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
     ],
     formula: "failure rate = failed tool calls ÷ tool calls",
     cardLine:
-      "A lower rate is not better in itself. Avoiding tools that can fail lowers the rate and makes the work worse.",
+      "A lower rate is not better in itself. The rate also falls when tools that can fail are used less.",
   },
   hooks: {
     title: "Hook runs and failures",
@@ -193,7 +193,7 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       "Invocations are summed over the stored rows of the week; sessions are those with a count above 0.",
     ],
     formula: "share of sessions = sessions with a call ÷ sessions of the week",
-    cardLine: "More usage is not better. Calling skills or subagents to raise the count wastes tokens.",
+    cardLine: "More usage is not better in itself. Every skill or subagent call uses tokens.",
   },
   names: {
     title: "Usage by name",

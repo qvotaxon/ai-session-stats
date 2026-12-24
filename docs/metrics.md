@@ -636,7 +636,7 @@ Open points for implementation, not blocking this page: the five token fields ar
 - Failed tool calls and all tool calls are summed over the stored rows of the week, per source.
 - Formula: `failure rate = failed tool calls ÷ tool calls`
 
-**Card line:** A lower rate is not better in itself. Avoiding tools that can fail lowers the rate and makes the work worse.
+**Card line:** A lower rate is not better in itself. The rate also falls when tools that can fail are used less.
 
 ### Hook runs and failures, info dialog
 
@@ -700,7 +700,7 @@ Open points for implementation, not blocking this page: the five token fields ar
 - Invocations are summed over the stored rows of the week; sessions are those with a count above 0.
 - Formula: `share of sessions = sessions with a call ÷ sessions of the week`
 
-**Card line:** More usage is not better. Calling skills or subagents to raise the count wastes tokens.
+**Card line:** More usage is not better in itself. Every skill or subagent call uses tokens.
 
 ### Usage by name, info dialog
 

@@ -173,7 +173,7 @@ public static class TrendRules
             skills is null ? null : Sessions(slices.Where(r => r.SkillInvocations > 0)),
             subagents,
             subagents is null ? null : Sessions(slices.Where(r => r.SubagentInvocations > 0)),
-            Sessions(rows.Where(r => r.HarnessEvidence != HarnessEvidenceLevel.None)));
+            Sessions(rows.Where(r => r.HarnessUsed)));
     }
 
     /// <summary>The sum of the values that are there; null when there is none.</summary>

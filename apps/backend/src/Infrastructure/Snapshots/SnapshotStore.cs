@@ -860,20 +860,12 @@ internal sealed class SnapshotStore : ISnapshotStore
         || Lower(stored.CacheReadTokens, incoming.CacheReadTokens)
         || Lower(stored.CacheWriteTokens, incoming.CacheWriteTokens)
         || Lower(stored.ReasoningTokens, incoming.ReasoningTokens)
-        || Lower(stored.CostUsd, incoming.CostUsd)
-        || Lower(stored.CostPremiumRequests, incoming.CostPremiumRequests)
-        || Lower(stored.CostNanoAiu, incoming.CostNanoAiu)
         || Lower(stored.ToolCalls, incoming.ToolCalls)
         || Lower(stored.ToolFailures, incoming.ToolFailures)
         || Lower(stored.SkillInvocations, incoming.SkillInvocations)
         || Lower(stored.SubagentInvocations, incoming.SubagentInvocations)
         || Lower(stored.Hooks, incoming.Hooks)
-        || Lower(stored.HookFailures, incoming.HookFailures)
-        || Lower(stored.PermissionDenials, incoming.PermissionDenials)
-        || Lower(stored.UserTurns, incoming.UserTurns)
-        || Lower(stored.AssistantTurns, incoming.AssistantTurns)
-        || Lower(stored.SubagentAssistantTurns, incoming.SubagentAssistantTurns)
-        || Lower(stored.Requests, incoming.Requests);
+        || Lower(stored.HookFailures, incoming.HookFailures);
 
     /// <summary>A stored name count that the batch drops or lowers.</summary>
     private static bool NamesLower(IEnumerable<NameRecord> stored, IReadOnlyDictionary<string, NameRecord> incoming) =>
@@ -882,46 +874,30 @@ internal sealed class SnapshotStore : ISnapshotStore
     /// <summary>
     /// A complete read replaces the stored row, lower values included; its day stays the stored one (fixed at first write). An
     /// incomplete read never lowers a value (a session that would lower one is held before it gets here) and never downgrades the
-    /// harness evidence.
+    /// harness use (yes stays yes). <paramref name="readKind"/> is how the incoming row was read; neither row stores it.
     /// </summary>
-    private static ContributionRecord Reconcile(ContributionRecord stored, ContributionRecord incoming)
+    private static ContributionRecord Reconcile(ContributionRecord stored, ContributionRecord incoming, ReadKind? readKind)
     {
-        if (incoming.ReadKind == ReadKind.Complete)
+        if (readKind == ReadKind.Complete)
         {
             return incoming with { Day = stored.Day };
         }
 
-        var strongerEvidence = incoming.HarnessEvidence > stored.HarnessEvidence;
-        var merged = stored with
+        return stored with
         {
             InputTokens = Max(stored.InputTokens, incoming.InputTokens),
             OutputTokens = Max(stored.OutputTokens, incoming.OutputTokens),
             CacheReadTokens = Max(stored.CacheReadTokens, incoming.CacheReadTokens),
             CacheWriteTokens = Max(stored.CacheWriteTokens, incoming.CacheWriteTokens),
             ReasoningTokens = Max(stored.ReasoningTokens, incoming.ReasoningTokens),
-            CostUsd = Max(stored.CostUsd, incoming.CostUsd),
-            CostPremiumRequests = Max(stored.CostPremiumRequests, incoming.CostPremiumRequests),
-            CostNanoAiu = Max(stored.CostNanoAiu, incoming.CostNanoAiu),
             ToolCalls = Max(stored.ToolCalls, incoming.ToolCalls),
             ToolFailures = Max(stored.ToolFailures, incoming.ToolFailures),
             SkillInvocations = Max(stored.SkillInvocations, incoming.SkillInvocations),
             SubagentInvocations = Max(stored.SubagentInvocations, incoming.SubagentInvocations),
             Hooks = Max(stored.Hooks, incoming.Hooks),
             HookFailures = Max(stored.HookFailures, incoming.HookFailures),
-            PermissionDenials = Max(stored.PermissionDenials, incoming.PermissionDenials),
-            UserTurns = Max(stored.UserTurns, incoming.UserTurns),
-            AssistantTurns = Max(stored.AssistantTurns, incoming.AssistantTurns),
-            SubagentAssistantTurns = Max(stored.SubagentAssistantTurns, incoming.SubagentAssistantTurns),
-            Requests = Max(stored.Requests, incoming.Requests),
-            CostLabel = stored.CostLabel ?? incoming.CostLabel,
-            CliVersion = stored.CliVersion ?? incoming.CliVersion,
-            HarnessEvidence = strongerEvidence ? incoming.HarnessEvidence : stored.HarnessEvidence,
-            HarnessVersion = strongerEvidence ? incoming.HarnessVersion : stored.HarnessVersion ?? incoming.HarnessVersion,
+            HarnessUsed = stored.HarnessUsed || incoming.HarnessUsed,
         };
-
-        // ADR-0008 (2026-12-19): "The row's revision provenance records which kind of read wrote it". A row whose values an
-        // incomplete read raised was written by that read, so it is incomplete; a read that changed nothing leaves the kind alone.
-        return merged == stored ? stored : merged with { ReadKind = ReadKind.Incomplete };
     }
 
     private SnapshotUpsertResult Upsert(
@@ -1124,8 +1100,9 @@ internal sealed class SnapshotStore : ISnapshotStore
             var month = entry?.Month ?? MonthOf(row.Day);
             var group = GroupOf(row) ?? entry?.Group;
             var monthRows = Rows(work, month);
-            var incoming = row with { FileKey = null };
-            var next = monthRows.TryGetValue(row.ContributionId, out var existing) ? Reconcile(existing, incoming) : incoming;
+            // Neither value is stored; left set, the row would differ from the stored one and be rewritten on every pass.
+            var incoming = row with { FileKey = null, ReadKind = null };
+            var next = monthRows.TryGetValue(row.ContributionId, out var existing) ? Reconcile(existing, incoming, row.ReadKind) : incoming;
             if (existing is null || next != existing)
             {
                 monthRows[row.ContributionId] = next;

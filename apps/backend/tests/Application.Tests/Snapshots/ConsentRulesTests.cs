@@ -227,7 +227,7 @@ public sealed class ConsentRulesTests
     public void ConsentTexts_History_SaysWhatIsStoredAtTheTrueGranularity()
     {
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.DefaultFolder)!.Full;
-        foreach (var part in new[] { "for each session, transcript file, day and model", "tokens", "costs", "permission denials", "whether a harness plugin was in use on that day for that model and its version", "the version of the CLI", "session is stored with its id", "never holds prompts" })
+        foreach (var part in new[] { "for each session, transcript file, day and model", "tokens", "tool calls and failures", "recorded hook runs and failures", "how often skills and subagents ran", "whether a harness plugin was in use.", "which models a session used", "session is stored with its id", "never holds prompts" })
         {
             text.ShouldContain(part);
         }

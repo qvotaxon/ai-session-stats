@@ -171,7 +171,7 @@ internal sealed class CopilotSessionReader(
                             inWindow = false;
                             firstUserMessage ??= content;
                             acc.UserTurns++;
-                            contributions?.Count(at, at, true, new CopilotCounters { UserTurns = 1 });
+                            contributions?.Count(at);
                             if (!string.IsNullOrWhiteSpace(content))
                             {
                                 skillPrompts.Add(new SkillPrompt(content, at));
@@ -200,13 +200,14 @@ internal sealed class CopilotSessionReader(
                         if (string.IsNullOrEmpty(root.Str("agentId")))
                         {
                             acc.AssistantTurns++;
-                            contributions?.Count(at, at, true, new CopilotCounters { AssistantTurns = 1 });
                         }
                         else
                         {
                             acc.SubagentAssistantTurns++;
-                            contributions?.Count(at, at, false, new CopilotCounters { SubagentAssistantTurns = 1 });
                         }
+
+                        // A turn adds no stored counter, but it creates the row of its day.
+                        contributions?.Count(at);
 
                         break;
 
@@ -226,12 +227,7 @@ internal sealed class CopilotSessionReader(
                         var succeeded = data.Bool("success") ?? true;
                         var toolDuration = start.At is { } s && at is { } e ? (long)(e - s).TotalMilliseconds : 0;
                         acc.Tool(start.Name, succeeded, toolDuration, at, !start.Child, start.At);
-                        contributions?.Count(at, start.At, !start.Child, new CopilotCounters
-                        {
-                            ToolCalls = 1,
-                            ToolFailures = succeeded ? 0 : 1,
-                            PermissionDenials = denied ? 1 : 0,
-                        });
+                        contributions?.Count(at, new CopilotCounters { ToolCalls = 1, ToolFailures = succeeded ? 0 : 1 });
                         if (denied)
                         {
                             acc.Guard(GuardKind.PermissionDenial, start.Name, at);
@@ -276,10 +272,8 @@ internal sealed class CopilotSessionReader(
 
                         contributions?.Count(
                             at,
-                            at is { } hookEnd ? hookEnd - TimeSpan.FromMilliseconds(hookDuration) : null,
-                            data.Str("parentToolCallId") is null,
                             new CopilotCounters { Hooks = 1, HookFailures = failed ? 1 : 0 },
-                            startObservation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Activation);
+                            startObservation is not null);
 
                         if (failed)
                         {
@@ -294,7 +288,7 @@ internal sealed class CopilotSessionReader(
 
                     case "subagent.started" when !inWindow:
                         acc.Subagent(data.Str("agentName") ?? "unknown");
-                        contributions?.Count(at, at, string.IsNullOrEmpty(root.Str("agentId")), new CopilotCounters { SubagentInvocations = 1 });
+                        contributions?.Count(at, new CopilotCounters { SubagentInvocations = 1 });
                         contributions?.Name(at, NameKinds.Subagent, data.Str("agentName") is { Length: > 0 } subagentName ? subagentName : "unknown");
                         break;
 
@@ -308,10 +302,8 @@ internal sealed class CopilotSessionReader(
 
                         contributions?.Count(
                             at,
-                            at,
-                            string.IsNullOrEmpty(root.Str("agentId")),
                             new CopilotCounters { SkillInvocations = 1 },
-                            observation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Invocation);
+                            observation is not null);
                         contributions?.Name(at, NameKinds.Skill, data.Str("name") is { Length: > 0 } skillName ? skillName : "unknown");
                         if (data.Str("pluginName") is { Length: > 0 } pluginName)
                         {
@@ -337,12 +329,7 @@ internal sealed class CopilotSessionReader(
                             pendingRequests++;
                             acc.TokenEvent(at, tokens.Total);
                             // An event that names no model is counted on the modelless slice, not on a model of our own naming.
-                            contributions?.CountUsage(
-                                at,
-                                string.IsNullOrEmpty(root.Str("agentId")),
-                                string.IsNullOrEmpty(usage.Str("model")) ? null : model,
-                                tokens,
-                                usage.Get("cost") is { ValueKind: JsonValueKind.Number } ? usage.Dbl("cost") : null);
+                            contributions?.CountUsage(at, string.IsNullOrEmpty(usage.Str("model")) ? null : model, tokens);
                         }
 
                         break;
@@ -472,11 +459,10 @@ internal sealed class CopilotSessionReader(
         var readKind = malformedLines || isActive ? ReadKind.Incomplete : ReadKind.Complete;
         var totals = shutdownCount > 0
             ? new CopilotShutdownTotals(
-                shutdownReportedPremium ? premium : null,
-                shutdownReportedNano ? nanoAiu : null,
-                [.. shutdown.Entries])
+                shutdownReportedPremium || shutdownReportedNano,
+                [.. shutdown.Entries.Select(e => e.Model)])
             : null;
-        return contributions.Build(session, started, cliVersion, readKind, acc.HarnessObservations, totals);
+        return contributions.Build(session, started, readKind, totals);
     }
 
     private static string? OverviewOf(string? summary)

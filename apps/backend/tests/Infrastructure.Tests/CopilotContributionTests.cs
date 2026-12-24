@@ -84,12 +84,8 @@ public sealed class CopilotContributionTests
             Usage(Ts(12), "m1"));
 
         var modelless = Slice(result, null);
-        modelless.UserTurns.ShouldBe(1);
-        modelless.AssistantTurns.ShouldBe(1);
-        modelless.SubagentAssistantTurns.ShouldBe(1);
         modelless.ToolCalls.ShouldBe(2);
         modelless.ToolFailures.ShouldBe(1);
-        modelless.PermissionDenials.ShouldBe(1);
         modelless.Hooks.ShouldBe(1);
         modelless.HookFailures.ShouldBe(1);
         modelless.SkillInvocations.ShouldBe(1);
@@ -99,7 +95,7 @@ public sealed class CopilotContributionTests
         var modelSlice = Slice(result, "m1");
         modelSlice.InputTokens.ShouldBe(100);
         modelSlice.ToolCalls.ShouldBeNull();
-        modelSlice.UserTurns.ShouldBeNull();
+        modelSlice.Hooks.ShouldBeNull();
     }
 
     [Fact]
@@ -112,8 +108,6 @@ public sealed class CopilotContributionTests
         var slices = result.Contributions.ShouldNotBeNull().Where(c => !c.IsSessionTotal).ToList();
         slices.Sum(s => s.InputTokens ?? 0).ShouldBe(session.Tokens.Input);
         slices.Sum(s => s.OutputTokens ?? 0).ShouldBe(session.Tokens.Output);
-        slices.Sum(s => s.UserTurns ?? 0).ShouldBe(session.UserTurns);
-        slices.Sum(s => s.AssistantTurns ?? 0).ShouldBe(session.AssistantTurns);
         slices.Sum(s => s.ToolCalls ?? 0).ShouldBe(session.ToolCallsSucceeded + session.ToolCallsFailed);
         slices.Select(s => s.Day).Distinct().Count().ShouldBe(2);
     }
@@ -125,23 +119,7 @@ public sealed class CopilotContributionTests
 
         var modelless = Slice(result, null);
         modelless.InputTokens.ShouldBeNull();
-        modelless.CostPremiumRequests.ShouldBeNull();
-        modelless.CostUsd.ShouldBeNull();
-        var modelSlice = Slice(result, "m1");
-        modelSlice.CostPremiumRequests.ShouldBeNull();
-        modelSlice.CostLabel.ShouldBeNull();
-        modelSlice.Requests.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Copilot_UsageRecordCost_IsReportedPremiumRequestsOnItsModelSlice()
-    {
-        var (result, _) = Read(Usage(Ts(1), "m1", cost: "1.5"), Usage(Ts(2), "m1", cost: "0.5"));
-
-        var modelSlice = Slice(result, "m1");
-        modelSlice.CostPremiumRequests.ShouldBe(2.0);
-        modelSlice.CostLabel.ShouldBe("reported");
-        modelSlice.CostNanoAiu.ShouldBeNull();
+        Slice(result, "m1").ToolCalls.ShouldBeNull();
     }
 
     [Fact]
@@ -173,8 +151,6 @@ public sealed class CopilotContributionTests
             Usage(Ts(5), "m1"), Json("skill.invoked", Ts(6), """{"name":"report-skill"}"""), User(Ts(7), "second prompt"));
 
         var modelless = Slice(result, null);
-        modelless.UserTurns.ShouldBe(2);
-        modelless.AssistantTurns.ShouldBe(0);
         modelless.ToolCalls.ShouldBe(0);
         modelless.SkillInvocations.ShouldBe(0);
         result.Contributions!.Any(c => c.Model == "m1").ShouldBeFalse();
@@ -207,23 +183,21 @@ public sealed class CopilotContributionTests
         var (result, _) = Read(SessionStart(Day(10, 10, 0)), """{"type":"user.message","data":{"content":"no time"}}""");
 
         Slice(result, null).Day.ShouldBe(new DateOnly(2026, 1, 10));
-        Slice(result, null).UserTurns.ShouldBe(1);
     }
 
     [Fact]
-    public void Harness_TwoVersionsInSlice_VersionNullEvidenceStrongest()
+    public void Harness_TwoActivationsInSlice_Used()
     {
         var (result, _) = Read(
             SessionStart(Day(10, 10, 0)), Activation(Day(10, 10, 1)), User(Day(10, 10, 2)),
             Activation(Day(10, 10, 5), OtherContract), User(Day(10, 10, 6)));
 
         var modelless = Slice(result, null);
-        modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_UnattributedEventInSlice_VersionNull()
+    public void Harness_UnattributedEventInSlice_StillUsed()
     {
         var (result, _) = Read(
             SessionStart(Day(10, 10, 0)), Activation(Day(10, 10, 1)),
@@ -231,30 +205,26 @@ public sealed class CopilotContributionTests
             Json("tool.execution_complete", Day(11, 9, 2), """{"toolCallId":"c","success":true}"""));
 
         var modelless = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 11));
-        modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Invocation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_AllEventsSameAttributedVersion_VersionSet()
+    public void Harness_HarnessSkillOnTheSlice_Used()
     {
         var (result, _) = Read(
             SessionStart(Day(10, 10, 0)), Activation(Day(10, 10, 1)),
             HarnessSkill(Day(11, 9, 0)), ToolEnd(Day(11, 9, 1), Day(11, 9, 2), "a"));
 
         var modelless = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 11));
-        modelless.HarnessVersion.ShouldBe("0.34.1");
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Invocation);
-        modelless.CliVersion.ShouldBe("1.0.117");
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_NoHarnessEvidence_NoneAndNullVersion()
+    public void Harness_NoHarnessEvidence_NotUsed()
     {
         var (result, _) = Read(User(Ts(1)));
 
-        Slice(result, null).HarnessEvidence.ShouldBe(HarnessEvidenceLevel.None);
-        Slice(result, null).HarnessVersion.ShouldBeNull();
+        Slice(result, null).HarnessUsed.ShouldBeFalse();
     }
 
     [Fact]
@@ -281,29 +251,21 @@ public sealed class CopilotContributionTests
             Json("session.shutdown", Ts(3), """{"totalPremiumRequests":3,"totalNanoAiu":42,"modelMetrics":{"m1":{"requests":{"count":2},"usage":{"inputTokens":200,"outputTokens":20}}}}"""));
 
         Slice(result, "m1").InputTokens.ShouldBe(200);
-        var premium = Total(result, SessionTotalKinds.PremiumRequests);
-        premium.CostPremiumRequests.ShouldBe(3.0);
-        premium.IsSessionTotal.ShouldBeTrue();
-        premium.Model.ShouldBeNull();
-        Total(result, SessionTotalKinds.NanoAiu).CostNanoAiu.ShouldBe(42.0);
         var perModel = Total(result, SessionTotalKinds.Model("m1"));
+        perModel.IsSessionTotal.ShouldBeTrue();
         perModel.Model.ShouldBe("m1");
-        perModel.Requests.ShouldBe(2);
-        perModel.InputTokens.ShouldBe(200);
-        result.Contributions!.Where(c => !c.IsSessionTotal).ShouldAllBe(c => c.Requests == null);
-        premium.Requests.ShouldBeNull();
+        perModel.InputTokens.ShouldBeNull();
     }
 
     [Fact]
-    public void Copilot_ModelTotal_ModelEqualsItsModelAndOnlyModelTotalsCarryRequests()
+    public void Copilot_ModelTotal_ModelEqualsItsModel()
     {
         var (result, _) = Read(
             Json("session.shutdown", Ts(3), """{"totalPremiumRequests":3,"totalNanoAiu":42,"modelMetrics":{"m1":{"requests":{"count":2},"usage":{"inputTokens":200}}}}"""));
 
         foreach (var total in result.Contributions!.Where(c => c.IsSessionTotal))
         {
-            total.Model.ShouldBe(total.SessionTotalKind == SessionTotalKinds.Model("m1") ? "m1" : null);
-            (total.Requests is not null).ShouldBe(total.SessionTotalKind == SessionTotalKinds.Model("m1"));
+            total.SessionTotalKind.ShouldBe(SessionTotalKinds.Model(total.Model.ShouldNotBeNull()));
         }
     }
 
@@ -318,7 +280,6 @@ public sealed class CopilotContributionTests
             Json("session.shutdown", Ts(7), """{"totalPremiumRequests":1,"totalNanoAiu":2,"modelMetrics":{"m1":{"requests":{"count":1},"usage":{"inputTokens":1}}}}"""));
 
         var modelless = result.Contributions!.Single(c => !c.IsSessionTotal);
-        modelless.UserTurns.ShouldBe(2);
         modelless.SkillInvocations.ShouldBe(1);
         result.Names!.Select(n => n.Name).ShouldBe(["late-skill"]);
         // The session started before the watermark: its cumulative totals are not written (ADR-0008, amendment of #544).
@@ -333,12 +294,62 @@ public sealed class CopilotContributionTests
             Json("session.shutdown", Ts(3), """{"totalPremiumRequests":3,"totalNanoAiu":42,"modelMetrics":{"m1":{"requests":{"count":2},"usage":{"inputTokens":200}},"m2":{"requests":{"count":1},"usage":{"inputTokens":50}}}}"""));
 
         var totals = result.Contributions!.Where(c => c.IsSessionTotal).ToList();
-        totals.Count.ShouldBe(4);
-        totals.Select(t => t.ContributionId).Distinct().Count().ShouldBe(4);
+        totals.Count.ShouldBe(2);
+        totals.Select(t => t.ContributionId).Distinct().Count().ShouldBe(2);
         foreach (var total in totals)
         {
             total.ContributionId.ShouldBe(Ids.ForSessionTotal("copilot", session.Id, total.SessionTotalKind!));
         }
+    }
+
+    [Fact]
+    public void Copilot_Shutdown_WritesNoCostRowAndNoFigureOnAModelRow()
+    {
+        var (result, _) = Read(
+            SessionStart(Day(10, 10, 0)), User(Day(10, 10, 1)),
+            Json("session.shutdown", Day(10, 10, 2), """{"totalPremiumRequests":3,"totalNanoAiu":42,"modelMetrics":{"m1":{"requests":{"count":2},"usage":{"inputTokens":200,"outputTokens":20}}}}"""));
+
+        var total = result.Contributions!.Single(c => c.IsSessionTotal);
+        (total.SessionTotalKind, total.Model, total.Day).ShouldBe((SessionTotalKinds.Model("m1"), "m1", new DateOnly(2026, 1, 10)));
+        (total.InputTokens, total.OutputTokens, total.CacheReadTokens, total.CacheWriteTokens, total.ReasoningTokens).ShouldBe((null, null, null, null, null));
+        JsonSerializer.Serialize(result.Contributions).ShouldNotContain("Cost");
+        JsonSerializer.Serialize(result.Contributions).ShouldNotContain("Requests");
+    }
+
+    [Theory]
+    [InlineData("""{"totalPremiumRequests":3}""")]
+    [InlineData("""{"totalNanoAiu":42}""")]
+    public void Copilot_ReportedUseAndNoRowOnTheStartDay_OneRowWithoutFigures(string shutdown)
+    {
+        // The session starts on the 10th and everything it counts is on the 11th: without this row it would leave the 10th.
+        var (result, session) = Read(SessionStart(Day(10, 23, 0)), User(Day(11, 1, 0)), Json("session.shutdown", Day(11, 1, 1), shutdown));
+
+        var row = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 10));
+        row.ContributionId.ShouldBe(Ids.ForSlice("copilot", session.Id, ContributionId.MainFileKey, row.Day, null));
+        (row.IsSessionTotal, row.Model, row.HarnessUsed).ShouldBe((false, null, false));
+        (row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheWriteTokens, row.ReasoningTokens).ShouldBe((null, null, null, null, null));
+        (row.ToolCalls, row.ToolFailures, row.SkillInvocations, row.SubagentInvocations, row.Hooks, row.HookFailures).ShouldBe((null, null, null, null, null, null));
+        result.Contributions!.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("""{"totalPremiumRequests":3}""", 1)]
+    [InlineData("""{"totalPremiumRequests":3,"modelMetrics":{"m1":{"requests":{"count":1},"usage":{"inputTokens":1}}}}""", 2)]
+    public void Copilot_ReportedUseWithARowOnTheStartDay_NoExtraRow(string shutdown, int rows)
+    {
+        var (result, _) = Read(SessionStart(Day(10, 10, 0)), User(Day(10, 10, 1)), Json("session.shutdown", Day(10, 10, 2), shutdown));
+
+        result.Contributions!.Count.ShouldBe(rows);
+    }
+
+    [Fact]
+    public void Copilot_ReportedUseOfASessionStartedBeforeTheClear_NoRow()
+    {
+        var options = new ParseOptions { Contributions = true, NotBefore = DateTimeOffset.Parse(Day(11, 0, 0), System.Globalization.CultureInfo.InvariantCulture) };
+
+        var (result, _) = Read(options, null, SessionStart(Day(10, 10, 0)), Json("session.shutdown", Day(12, 8, 0), """{"totalPremiumRequests":3}"""));
+
+        result.Contributions.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]
@@ -350,31 +361,21 @@ public sealed class CopilotContributionTests
     }
 
     [Fact]
-    public void Copilot_ShutdownWithoutNanoAiu_NoNanoAiuRow()
-    {
-        var (result, _) = Read(Json("session.shutdown", Ts(3), """{"totalPremiumRequests":3}"""));
-
-        result.Contributions!.Select(c => c.SessionTotalKind).ShouldBe([SessionTotalKinds.PremiumRequests]);
-    }
-
-    [Fact]
-    public void Copilot_RepeatedShutdowns_KeepTheMaximumNotTheSum()
+    public void Copilot_RepeatedShutdowns_OneRowForEachModel()
     {
         var (result, _) = Read(
             Json("session.shutdown", Ts(3), """{"totalPremiumRequests":3,"modelMetrics":{"m1":{"requests":{"count":2},"usage":{"inputTokens":200}}}}"""),
             Json("session.shutdown", Ts(9), """{"totalPremiumRequests":5,"modelMetrics":{"m1":{"requests":{"count":4},"usage":{"inputTokens":350}}}}"""));
 
-        Total(result, SessionTotalKinds.PremiumRequests).CostPremiumRequests.ShouldBe(5.0);
-        Total(result, SessionTotalKinds.Model("m1")).Requests.ShouldBe(4);
-        Total(result, SessionTotalKinds.Model("m1")).InputTokens.ShouldBe(350);
+        result.Contributions!.Where(c => c.IsSessionTotal).Select(c => c.SessionTotalKind).ShouldBe([SessionTotalKinds.Model("m1")]);
     }
 
     [Fact]
     public void Copilot_SessionTotal_TakesTheDayOfTheSessionStart()
     {
-        var (result, _) = Read(SessionStart(Day(10, 10, 0)), Json("session.shutdown", Day(12, 8, 0), """{"totalPremiumRequests":3}"""));
+        var (result, _) = Read(SessionStart(Day(10, 10, 0)), Json("session.shutdown", Day(12, 8, 0), """{"modelMetrics":{"m1":{"requests":{"count":1},"usage":{"inputTokens":1}}}}"""));
 
-        Total(result, SessionTotalKinds.PremiumRequests).Day.ShouldBe(new DateOnly(2026, 1, 10));
+        Total(result, SessionTotalKinds.Model("m1")).Day.ShouldBe(new DateOnly(2026, 1, 10));
     }
 
     [Fact]
@@ -423,10 +424,10 @@ public sealed class CopilotContributionTests
     public void Copilot_EventWithoutId_CountedInItsSlice()
     {
         var (result, _) = Read(
-            """{"type":"user.message","id":"e1","timestamp":"2026-01-10T10:01:00.000Z","data":{"content":"a"}}""",
-            """{"type":"user.message","timestamp":"2026-01-10T10:02:00.000Z","data":{"content":"b"}}""");
+            """{"type":"tool.execution_complete","id":"e1","timestamp":"2026-01-10T10:01:00.000Z","data":{"toolCallId":"a","success":true}}""",
+            """{"type":"tool.execution_complete","timestamp":"2026-01-10T10:02:00.000Z","data":{"toolCallId":"b","success":true}}""");
 
-        Slice(result, null).UserTurns.ShouldBe(2);
+        Slice(result, null).ToolCalls.ShouldBe(2);
     }
 
     [Fact]
@@ -508,7 +509,6 @@ public sealed class CopilotContributionTests
         var modelless = Slice(result, null);
         modelless.InputTokens.ShouldBe(5);
         modelless.OutputTokens.ShouldBe(1);
-        modelless.CostPremiumRequests.ShouldBe(2.0);
         modelless.ToolCalls.ShouldBe(0);
         session.TokensByModel.Count.ShouldBe(1);
         session.Tokens.Input.ShouldBe(5);

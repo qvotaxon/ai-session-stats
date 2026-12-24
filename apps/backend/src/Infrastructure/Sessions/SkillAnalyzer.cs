@@ -26,6 +26,7 @@ internal sealed class SkillAnalyzer(
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
     IEvolveSessionCleanup cleanup,
+    IExcludedSessions excluded,
     ILogger<SkillAnalyzer> logger) : ISkillAnalyzer
 {
     private const int MaxRequests = 60;
@@ -157,6 +158,23 @@ internal sealed class SkillAnalyzer(
             {
                 LogAnalysis("folder-refused");
                 throw;
+            }
+
+            // Right before the start: the recorded id keeps this run's session out of every list and the stored
+            // history, also when the cleanup cannot remove it (#728).
+            if (copilotSessionId is not null)
+            {
+                try
+                {
+                    excluded.Add(copilotSessionId);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+                    logger.LogWarning("Could not record the analysis session id ({ExceptionType})", ex.GetType().Name);
+                    LogAnalysis("cli-error");
+                    throw new UnprocessableException("Could not start the analysis. Try again.");
+                }
             }
 
             using (var timeout = new CancellationTokenSource(AnalysisTimeout))

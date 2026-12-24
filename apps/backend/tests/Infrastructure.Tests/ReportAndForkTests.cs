@@ -335,6 +335,58 @@ public sealed class ReportCoordinatorTests
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task Copilot_run_records_its_session_id_before_the_process_starts()
+    {
+        var session = Given(SessionSource.Copilot);
+        var recorded = new List<string>();
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(call => recorded.Add(call.Arg<string>()));
+        var onTheListAtStart = false;
+        runner.Behaviour = (spec, _) =>
+        {
+            onTheListAtStart = recorded.Contains(spec.Arguments[spec.Arguments.ToList().IndexOf("--session-id") + 1]);
+            return Task.FromResult(new ProcessResult(0, "# Report", string.Empty));
+        };
+
+        await RunAsync(Options(), session);
+
+        onTheListAtStart.ShouldBeTrue();
+        recorded.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Copilot_run_does_not_start_when_its_session_id_cannot_be_recorded(Type failureType)
+    {
+        var session = Given(SessionSource.Copilot);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw (Exception)Activator.CreateInstance(failureType, "secret-path")!);
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = Coordinator(logger: logger);
+
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("Could not start the report. Try again.");
+        runner.Calls.ShouldBeEmpty();
+        tracker.HasActiveRun.ShouldBeFalse();
+        logger.AllText().ShouldNotContain(text => text.Contains("secret-path"));
+        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("ExceptionType") && Equals(entry.Properties["ExceptionType"], failureType.Name));
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_an_existing_session_id_records_nothing()
+    {
+        var session = Given(SessionSource.Copilot);
+        cleanup.Exists(Arg.Any<string>()).Returns(true);
+
+        await RunAsync(Options(), session);
+
+        runner.Calls.ShouldBeEmpty();
+        excluded.DidNotReceive().Add(Arg.Any<string>());
+    }
+
     private static readonly string[] ExpectedLockdownArguments =
     [
         "--silent", "--no-custom-instructions", "--disable-builtin-mcps",

@@ -190,6 +190,31 @@ internal sealed class ConsentRecord
 
     public void RemoveClearedAt() => (Kinds[ConsentKinds.UsageHistory] as JsonObject)?.Remove("clearedAt");
 
+    /// <summary>
+    /// Empties the <c>folders</c> list of every <c>folderConfirmation</c> of <c>usage-history</c> (issue #728). The answer, its time,
+    /// the empty list and any other member stay, so the record still reads and still says that a confirmation was given.
+    /// </summary>
+    /// <returns>Whether anything changed.</returns>
+    public bool EmptyConfirmedFolders()
+    {
+        if (Kinds[ConsentKinds.UsageHistory]?["answers"] is not JsonArray answers)
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach (var answer in answers)
+        {
+            if (answer?["folderConfirmation"]?["folders"] is JsonArray { Count: > 0 } folders)
+            {
+                folders.Clear();
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
     private static DateTimeOffset Parse(string text) =>
         DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
 }

@@ -398,8 +398,8 @@ are not) and the reason.
 
 | Text | Version | Class | Reason | Date |
 |---|---|---|---|---|
-| Usage history, with the box about your session folders | 1 | Initial | Initial text | Not released yet |
-| Names of subagents, skills and plugins | 1 | Initial | Initial text | Not released yet |
+| Usage history, with the box about your session folders | 1 | Initial | Initial text | First shown in 1.12.0 |
+| Names of subagents, skills and plugins | 1 | Initial | Initial text | First shown in 1.12.0 |
 
 ## Troubleshooting
 

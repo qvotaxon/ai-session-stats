@@ -345,7 +345,7 @@ Statements about the code were read at commit `d44f14a5` (#734), unless another 
 
 - **What was reviewed.** An AI model that wrote none of the texts reviewed the texts and screens of `usage-history` and `agent-names` at commit `749df317` (#722). The report is in `docs/privacy/f1-review.md`, with the texts in `docs/privacy/f1-texts-appendix.md` (#727). It lists its own limits: it ran nothing, did not recompute the text pins and saw part of the screenshots.
 - **Findings.** 2 blocking, 14 "should fix" and 16 notes. The blocking ones were: the stated purpose did not cover all stored figures (B1), and the promise that a stored session of the app itself is removed at the next run was untrue when its transcript was already gone (B2).
-- **What followed.** For B1, figures without a current purpose are no longer stored (ADR-0008, amendment of #728), and hook runs and failures stay, with a Hooks card (#729, #736). For B2, the removal was repaired and the app records its own sessions before a run (#728, #730). The texts and screens were changed in #734.
+- **What followed.** For B1, figures without a current purpose are no longer stored (ADR-0008, amendment of #728), and hook runs and failures stay, with a Hooks card (#729, #736). For B2, the removal was repaired and the app records its own Copilot CLI sessions before a run (#728, #730). The texts and screens were changed in #734.
 - **Acceptance.** On 2026-12-24 the owner accepted F1 and the two consent texts, `usage-history` and `agent-names`, version 1 revision 1, as of commit `d44f14a5`, in the owner's own message in #653.
 - **Changes after the reviewed commit.** All 24 texts differ between `749df317` and `d44f14a5`. The owner decided on 2026-12-23 that the same procedure checks only the changed text or screen after the F1 commit, recorded in #653. The check is recorded in #653, comment 8045535246 (2026-12-24). It is an AI-assisted re-check on a scratch merge that held #734 at `36199fec`, and it found 0 blocking, on the condition that the owner records K1 and K2. The texts changed after it, for two of its findings (R1 and R3), were covered by a delta review on #734 that passed at `d44f14a5`.
 - **What F1 says it cannot decide.** Whether consent is sufficient; whether it is free under an employer; who the controller is and whether the household exemption applies; whether the answer record is enough for Art. 7(1) GDPR; how long proof may be kept after a withdrawal; and whether data without a permission on record may be kept without an end date. See "What stays open".
@@ -358,7 +358,7 @@ The owner accepted these for 1.12.0 in #653, by the labels used there. Accepting
 |---|---|
 | K1 | When the consent record and then the stored Clear time are both lost, cleared usage can be stored again. To be repaired later (#652). |
 | K2 | Uninstalling can leave files behind, also in the default folder, and not every text variant says so. See the exceptions below. |
-| K3 | The screenshots of "More information" show earlier wording of the texts. |
+| K3 | The screenshots of "More information" show earlier wording of the texts. The outdated screenshots were replaced after the acceptance, in #734 (2026-12-24). |
 | S14 | Stored data without a permission on record has no end date (decision 4 below). |
 | S7 | After a declined new text, no message says that the earlier permission still applies (decision 5 below). |
 | N2 | There is no time limit on the permission and no reminder. |
@@ -452,6 +452,6 @@ F1 or an answer of the owner does not close these.
 
 - After a withdrawal less can be shown about an earlier confirmation than before it: only that one was given, and when. Owner: the repository owner. Trigger: a review by a privacy officer or lawyer, together with the open point on the answer record.
 - The S7 message is built before a text version 2 ships. Owner: the repository owner. Trigger: the first material change of either text.
-- The accepted limitations have their own follow-ups: #652 (K1), #739 (R4) and #743 (R5). A flag for skipped links stays with #659. Owner: the repository owner. Trigger: after 1.12.0. K2, K3 and R6 have no issue named in the acceptance; N13 needs none, because the two lines were reworded. > TODO: confirm (owner: the repository owner; trigger: after 1.12.0)
+- The accepted limitations have their own follow-ups: #652 (K1), #739 (R4) and #743 (R5). A flag for skipped links stays with #659. Owner: the repository owner. Trigger: after 1.12.0. K2, K3 and R6 have no issue named in the acceptance. K3 needs none, because the outdated screenshots were replaced, and N13 needs none, because the two lines were reworded. > TODO: confirm (owner: the repository owner; trigger: after 1.12.0)
 - After the release the two texts are not edited in place. A material change follows the amendment of #611: a new version, a new question and a new AI-assisted review. Owner: the repository owner. Trigger: each change of a text.
 - If a privacy officer or lawyer reviews the design later, their outcome replaces the positions here by a new amendment. Owner: the repository owner. Trigger: such a review.

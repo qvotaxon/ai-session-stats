@@ -251,6 +251,10 @@ const hookSpec = (weeks: readonly TrendWeek[]): CardSpec => {
   const known = weeks.filter((week) => week.complete && week.hooks !== null);
   // Known and 0 in every complete week: one line stands for both charts. Null is "not available", not "none".
   const noRuns = known.length > 0 && known.every((week) => week.hooks === 0);
+  // The week in progress is in the table, so the line may not claim the whole period when that week has runs.
+  const noRunsLine = weeks.some((week) => (week.hooks ?? 0) > 0)
+    ? "No hook runs recorded in a complete week yet."
+    : "No hook runs recorded in this period.";
   const runs: ChartSpec = {
     id: "hook-runs",
     unit: "recorded hook runs",
@@ -269,7 +273,7 @@ const hookSpec = (weeks: readonly TrendWeek[]): CardSpec => {
 
   return {
     charts: noRuns
-      ? [{ ...runs, value: () => null, emptyReason: () => "No hook runs recorded in this period." }]
+      ? [{ ...runs, value: () => null, emptyReason: () => noRunsLine }]
       : [runs, rate],
     columns: ["Recorded hook runs", "Failed", "Failure rate"],
     rows: (week) => [[number(week.hooks), number(week.hookFailures), rateText(week.hooks, week.hookFailures)]],

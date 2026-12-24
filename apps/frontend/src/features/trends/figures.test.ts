@@ -213,8 +213,16 @@ describe("buildCard hooks", () => {
     const none = { hooks: 0, hookFailures: 0 };
     const card = hooks(week(none), gap("2026-W50"), week({ week: "2026-W51", complete: false, hooks: 5 }));
 
-    expect(card.charts.map((chart) => chart.emptyReason)).toEqual(["No hook runs recorded in this period."]);
+    expect(card.charts.map((chart) => chart.emptyReason)).toEqual(["No hook runs recorded in a complete week yet."]);
     expect(card.table.rows[0].cells).toEqual(["0", "0", "not available"]);
+    expect(card.table.rows[2]).toMatchObject({ week: "This week so far", cells: ["5", "0", "too little data"] });
+  });
+
+  it("buildCard_HooksNoRunsInAnyWeek_SaysNoneInThisPeriod", () => {
+    const none = { hooks: 0, hookFailures: 0 };
+    const card = hooks(week(none), week({ week: "2026-W50", complete: false, ...none }));
+
+    expect(card.charts.map((chart) => chart.emptyReason)).toEqual(["No hook runs recorded in this period."]);
   });
 
   it("buildCard_HooksOneWeekWithoutRuns_IsZeroRunsAndAGapInTheRate", () => {

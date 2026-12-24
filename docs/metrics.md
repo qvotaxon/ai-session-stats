@@ -407,7 +407,7 @@ A count of sessions that says nothing about when or how long someone works. It h
 - **Unit:** % (and the two counts).
 - **Stored fields:** `day`, `source`, `hooks`, `hookFailures`.
 - **Comparable across Claude and Copilot:** no. The hook systems and their events differ, and the hooks that run are the ones the user installed.
-- **Caveats:** a period with no hook runs is "not available", not 0%. A percentage is shown only with at least 100 runs in the period, below that the counts only. It is not established that Claude Code records every hook run (a successful run that prints nothing may leave no row), so this is a share of recorded runs and can be too high. The live session and Harness figures still count the two blocking row types as failed until #732 (a blocked hook is also part of the Guards count), so they can differ from the stored figures.
+- **Caveats:** a period with no hook runs is "not available", not 0%. A percentage is shown only with at least 100 runs in the period, below that the counts only. It is not established that Claude Code records every hook run (a successful run that prints nothing may leave no row), so this is a share of recorded runs and can be too high.
 - **Anti-gaming:** removing hooks makes the rate disappear. A low rate is not a reason to remove or weaken a hook.
 
 ### Permission-denial rate

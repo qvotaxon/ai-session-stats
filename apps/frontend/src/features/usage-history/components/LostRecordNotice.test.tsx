@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTestQueryClient, renderWithQuery } from "@/common/testSetup/renderHelpers";
+import { createTestQueryClient, renderApp, renderWithQuery } from "@/common/testSetup/renderHelpers";
 import { ApiError } from "@/infrastructure/api";
 import { consentKey, usageHistoryApi, type UsageHistory, type UsageHistoryConsent } from "../api";
 import { restoreSteps } from "../cardRules";
@@ -90,7 +90,7 @@ describe("Lost record notice on the card", () => {
     expect(
       screen.getByText(
         "This deletes all stored usage history and names: 3 months, 1,200 rows, 40 name rows, 0.3 MB. " +
-          "It also deletes the project key and the consent file that was put aside, so that file cannot be restored after this. " +
+          "It also deletes the project key and the consent files that were put aside, so they cannot be restored after this. " +
           "It does not delete copies you saved or backups. It cannot be undone.",
       ),
     ).toBeInTheDocument();
@@ -309,5 +309,14 @@ describe("Lost record banner", () => {
     await waitFor(() => expect(client.getQueryState(consentKey)?.status).toBe("success"));
 
     expect(screen.queryByRole("status", { name: "Stored data" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Lost record on Home", () => {
+  it("Home_HistoryLost_ShowsTheBanner", async () => {
+    serve(view("record-lost"));
+    renderApp("/");
+
+    expect(await screen.findByRole("status", { name: "Stored data" })).toHaveTextContent(HISTORY_TITLE);
   });
 });

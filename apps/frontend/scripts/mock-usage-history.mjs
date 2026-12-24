@@ -55,11 +55,14 @@ const BASE = {
     heldSessions: 0,
     projectKey: "present",
     namesHeld: false,
+    aside: false,
 };
 
 const SCENES = {
     "prompt-normal": { history: "not-asked", asks: ["usage-history"], stored: false },
     "prompt-stored": { history: "record-missing", asks: ["usage-history"] },
+    "lost-record": { history: "record-missing", asks: ["usage-history"], namesHeld: true, aside: true },
+    "lost-names": { namesHeld: true },
     "own-sessions": { history: "not-asked", asks: ["usage-history"], stored: false, raised: raisedOwner },
     "names-question": { asks: ["agent-names"] },
     paused: { names: "given", raised: raisedOwner, paused: true, namesHeld: true },
@@ -100,6 +103,12 @@ const consentView = () => {
         [state.paused && state.confirmable, "resume", "Resume"],
         [state.paused, "not-while-paused", "NotWhilePaused"],
         [state.history === "record-missing" && state.stored, "stored-without-record", "StoredWithoutRecord"],
+        [state.history === "record-missing" && state.stored, "record-lost", "RecordLost"],
+        [
+            state.history === "given" && state.names === "not-asked" && state.namesHeld,
+            "names-record-lost",
+            "NamesRecordLost",
+        ],
     ];
     return {
         usageHistory: kindView("usage-history", state.history),
@@ -144,7 +153,11 @@ const usageHistory = () => {
         ...(state.clearPending ? {} : { heldSessions: state.heldSessions }),
         projectKey: state.projectKey,
         summary: state.clearPending ? null : summary(),
-        asideConsentFiles: state.clearPending ? null : [],
+        asideConsentFiles: state.clearPending
+            ? null
+            : state.aside && state.stored
+              ? [{ name: "consents.unreadable-20261220T100000Z.json", bytes: 512 }]
+              : [],
         dataFolder: "D:\\Example\\SessionInsights",
         folderFlags: {
             dataRootConfigured: false,

@@ -20,8 +20,11 @@ import {
   folderNotices,
   heldNamesText,
   historyConfirmation,
+  lostRecordNotice,
+  lostRemovalConfirmation,
   namesConfirmation,
   offersWithdraw,
+  restoreSteps,
   STATE_WORDS,
 } from "../cardRules";
 import { usageHistoryErrorText } from "../codeTexts";
@@ -34,13 +37,14 @@ import { ConsentCardDialog } from "./ConsentCardDialog";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
 import { ExportHistoryRow } from "./ExportHistoryRow";
 import { InlineConfirm } from "./InlineConfirm";
+import { LostRecordNotice } from "./LostRecordNotice";
 import { PROJECT_KEY_REASON_ID, ProjectKeyRow } from "./ProjectKeyRow";
 import { UsageHistoryStorage } from "./UsageHistoryStorage";
 
 type Kind = ConsentAnswer["kind"];
 
 /** Which confirmation is open. "history" serves both the switch and "Withdraw and delete". */
-type Confirming = "history" | "names" | "held-names";
+type Confirming = "history" | "names" | "held-names" | "lost";
 
 const CARD_ID = "usage-history";
 
@@ -56,8 +60,8 @@ const DELETED: Record<Kind, string> = {
 
 const Loading = () => <Skeleton className="h-20 w-full" role="status" aria-label="Loading usage history" />;
 
-/** The notices of the server that this card shows elsewhere: beside the delete actions and the project key. */
-const SHOWN_ELSEWHERE = new Set(["stored-without-record", "not-while-paused"]);
+/** The notices of the server that this card shows elsewhere: beside the delete actions and the project key, or on their own. */
+const SHOWN_ELSEWHERE = new Set(["stored-without-record", "not-while-paused", "record-lost", "names-record-lost"]);
 
 /** One warning on the card, with at most one action. It is part of the page, so it is a note and not announced. */
 const Notice = ({ lines, action }: { lines: string[]; action?: ReactNode }) => (
@@ -150,6 +154,8 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
   const canResume = notices.some((notice) => notice.id === "resume");
   const folders = folderNotices(usage.data);
   const serverText = (id: string) => ownSessions.notices.find((notice) => notice.id === id)?.text;
+  const lost = lostRecordNotice(consent);
+  const lostGiveReason = lost?.kind === "agent-names" ? namesReason : historyReason;
 
   const withdraw = (kind: Kind) => {
     setFailure(null);
@@ -250,6 +256,20 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         />
       )}
       {folders.length > 0 && <Notice lines={folders} />}
+      {lost && (
+        <LostRecordNotice
+          title={lost.title}
+          text={lost.text}
+          removeLabel={lost.kind === "usage-history" ? "Remove stored data" : "Remove stored names"}
+          disabled={isPending}
+          giveReason={lostGiveReason}
+          restoreText={restoreSteps(usage.data, history)}
+          onRemove={(control) => ask("lost", control)}
+          onGive={(control) => openText(lost.kind, control)}
+        >
+          {confirmation("lost", lost.kind, lostRemovalConfirmation(lost.kind, usage.data))}
+        </LostRecordNotice>
+      )}
       <KindRow
         id={SWITCH_IDS["usage-history"]}
         title="Keep usage history"
@@ -300,7 +320,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         usage={usage.data}
         clear={clear}
         retry={retry}
-        withoutRecord={serverText("stored-without-record")}
+        withoutRecord={lost?.kind === "usage-history" ? undefined : serverText("stored-without-record")}
       />
       <ExportHistoryRow />
       {usage.data && (

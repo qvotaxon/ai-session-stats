@@ -314,3 +314,23 @@ A change is **editorial** only in these cases, and only when the one-sentence te
 - #555 adds the "Consent text history" section to the user guide, a line to its GDPR checklist for the split of text changes, and how the prompt tells the server which revision it showed. Owner: whoever implements #555. Trigger: the #555 pull request.
 - A text is never edited in place after the first non-preview release. A material change needs a new `textVersion`, a new prompt and a new AI-assisted review. Owner: the repository owner. Trigger: each change of a shipped text.
 - The rule rests on an AI-assisted review. If a privacy officer or lawyer reviews the design later, their outcome replaces it by a new amendment. Owner: the repository owner. Trigger: such a review.
+
+## Amendment 2026-12-24: a notice for stored data without a consent record (#711)
+
+This amendment records the owner's decision in #711 and his answers on its open points. They are choices on scope and on the screens, not legal conclusions, and nothing here says that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are.
+
+**What this changes.** Decision 5 of the amendment of 2026-12-19 (#543) says that after a missing or unreadable `consents.json` the app asks again, and that a decline in that re-ask keeps the stored data. The amendment of 2026-12-20 (#596), F7 and F22, records that the owner did not offer deletion as an equal choice and chose one neutral, muted line on the Settings card. This amendment replaces that for stored data without a consent record.
+
+**Decisions.**
+
+1. While usage history or names are stored and the consent record holds no permission and no withdrawal for them, the dashboard shows a notice that explains what happened. It follows what is stored and what is on record, not the reason the record is lost, so it stays after the unreadable file is put aside and after a restart. A decline does not end it.
+2. The notice offers three choices: remove the stored data, with a confirmation; give permission again; or restore the file. The user restores the file by hand, with the steps in the notice. The app has no restore button and no new route.
+3. Until the user chooses, nothing new is stored, nothing is deleted and the notice stays. A Clear that the user confirmed earlier and that was interrupted is still finished at start-up, because it carries out an earlier choice.
+4. The consent question does not open by itself while the notice shows; the notice takes its place.
+5. Removing uses the existing withdrawal, so it also records the withdrawal and, for usage history, deletes the names, the project key and the consent files that were put aside.
+
+The muted line stays in the server's notices and is not shown beside the new notice.
+
+**Options not chosen.** A restore button: it needs a new way to change the consent record. Restoring by itself at start-up: it is not the user's choice, and an older copy could bring back a permission that was withdrawn later. Letting the question open and keeping the notice after it: closing the dialog would record a decline in a new file that then stands in the way of a restore. Deleting names at start-up (option (b) of #711): the owner decided that nothing is deleted until the user chooses.
+
+**Consequences.** Removal is as reachable as keeping the data, which answers the part of the named gap of F7 and F22 about a lost record; the gap about a declined new text (F6) is unchanged. Data can still be held without a shown consent for as long as the user does not choose; no period ends it. Whether that is acceptable stays with "What stays open" of the amendment of 2026-12-20. > TODO: confirm (owner: the repository owner; trigger: the review of the changed texts under #653)

@@ -104,3 +104,70 @@ export const heldNamesText = (usage: UsageHistory | undefined): string => {
   if (rows === null || rows === undefined) return "Stored names are held.";
   return `${counted(rows, "stored name row")} ${rows === 1 ? "is" : "are"} held.`;
 };
+
+/** The notices for stored data that the consent record says nothing about (#711), by their server id. */
+const LOST_RECORD = [
+  { id: "record-lost", kind: "usage-history", title: "The record of your permission cannot be read" },
+  { id: "names-record-lost", kind: "agent-names", title: "There is no record of your permission for stored names" },
+] as const;
+
+/** The notice for stored data without a record, if the view has one. The text is the server's. */
+export const lostRecordNotice = (view: UsageHistoryConsent | undefined) => {
+  for (const { id, kind, title } of LOST_RECORD) {
+    const text = view?.ownSessions.notices.find((notice) => notice.id === id)?.text;
+    if (text) return { kind, title, text };
+  }
+  return undefined;
+};
+
+const NOT_REACHED = "It does not delete copies you saved or backups. It cannot be undone.";
+
+/** Removing from that notice. A part that is not known is left out, never guessed. */
+export const lostRemovalConfirmation = (
+  kind: "usage-history" | "agent-names",
+  usage: UsageHistory | undefined,
+): string => {
+  const summary = usage?.summary;
+  const nameRows = summary?.nameRows ?? null;
+  const names = nameRows === null ? null : counted(nameRows, "name row");
+  if (kind === "agent-names") {
+    return `This deletes all stored names${names ? `: ${names}` : ""}. ${NOT_REACHED}`;
+  }
+  const figures =
+    summary && summary.months !== null && summary.rows !== null
+      ? [counted(summary.months, "month"), counted(summary.rows, "row"), names, formatSize(summary.bytes)]
+          .filter(Boolean)
+          .join(", ")
+      : "";
+  const asides = usage?.asideConsentFiles?.length ?? 0;
+  const aside =
+    asides === 0
+      ? ""
+      : asides === 1
+        ? " and the consent file that was put aside, so that file cannot be restored after this"
+        : " and the consent files that were put aside, so they cannot be restored after this";
+  return `This deletes all stored usage history and names${figures ? `: ${figures}` : ""}. It also deletes the project key${aside}. ${NOT_REACHED}`;
+};
+
+/** How the user puts the consent file back by hand. The newest copy only: an older one can bring back an old permission. */
+export const restoreSteps = (usage: UsageHistory | undefined, state: State): string => {
+  const folder = usage ? `the folder ${usage.dataFolder}` : "the data folder";
+  // The names sort by their time stamp.
+  const newest = usage?.asideConsentFiles
+    ?.map((file) => file.name)
+    .sort()
+    .at(-1);
+  const step = newest
+    ? `rename ${newest} to consents.json, or put back your own backup under that name`
+    : "put back your own backup of consents.json";
+  // In the other states a consents.json that can be read is there now.
+  const overwrites =
+    state === "record-missing" || state === "record-unreadable"
+      ? ""
+      : " A consents.json file is there now with your later answers. Replacing it loses them.";
+  return (
+    `Close Session Insights. In ${folder}, ${step}. Then start Session Insights again. ` +
+    "If the file still cannot be read, this message comes back and nothing is deleted. " +
+    `If the restored file records that you withdrew your permission, Session Insights then deletes that data.${overwrites}`
+  );
+};

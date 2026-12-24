@@ -130,6 +130,8 @@ jobs:
         run: ./scripts/tests/tray-poll.tests.ps1
       - name: Tray toast tests
         run: ./scripts/tests/tray-toast.tests.ps1
+      - name: Tray restart tests
+        run: ./scripts/tests/tray-restart.tests.ps1
       - name: Release packaging tests
         run: ./scripts/tests/release-packaging.tests.ps1
       - name: Release pin tests

@@ -386,8 +386,10 @@ those of [the consent PUT](#put-apiv1usage-historyconsent); the prompt and its w
   folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
 - **Record.** The answer gets an optional field `folderConfirmation`: `{"folders":[{"source":"claude","kind":"other-owner","hash":"<64 hex>"}]}`.
   The hash is an HMAC-SHA256 of the folder's final path (as the system resolves it, never the configured text), made with a key kept in
-  `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt, is kept by withdraw and Clear and is
-  removed only at uninstall. It is never exported. The field is additive and optional, `schemaVersion` stays 1, and an answer without it reads as before.
+  `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt and is kept by a Clear and by a
+  withdrawal of `agent-names`. A withdrawal of `usage-history` empties the `folders` list of every confirmation in the same write that records the
+  withdrawal (the answer and its time stay) and deletes the key after the history; uninstall removes it too. It is never exported. The field is
+  additive and optional, `schemaVersion` stays 1, and an answer without it reads as before.
   A value of the wrong type, or a folder without `source`, `kind` or `hash`, makes the record unreadable like any other malformed answer.
 - **Pause.** While the state is `given`, a flag is raised and the latest give does not cover every raised folder (same source, same kind, same hash
   of the current final path, under the current key), the `usage-history` gate answers false: the writer, recovery at start, the removal of excluded
@@ -510,11 +512,11 @@ The consent states:
 
 - There are also no figures while `storeUnreadable` (the store's index or journal cannot be read) or `clearPending` (a Clear is not finished) is true. While `clearPending` is true the rows are not read and `storeUnreadable` is false. In the three states with history, a stored file that cannot be read for another reason, without a pending Clear, gives `500` ProblemDetails without a path.
 - `heldSessions` is the writer's count of held sessions. It is left out until the first pass that wrote, and in every state but `given`.
-- Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only.
+- Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only, and so does a row without any figure (see "What the store keeps" in [metrics.md](metrics.md#what-the-store-keeps)).
 - Weeks are ISO 8601 weeks of the local day, from the later of `from` and `historyFrom` (the first stored day of the source) to the earlier of `to` and today. `complete` is true when all seven days are inside `from`..`to` and the Sunday is before today.
 - `null` means not known or not available, never 0. A week without stored rows for the filters is listed with every figure null, `sessions` included, and `models: []`.
 - `models[].tokens` is input, output, cache read and cache write tokens of the slices; reasoning is part of output. `models[].sessions` of a named model counts the sessions with any stored row for it, a per-model session total included, so a model can have sessions and `tokens: null`. Tokens stored without a model name are one entry with `model: null`, only when there are any.
-- `harnessSessions` counts the sessions in which the harness was seen (activation or invocation). No harness version is returned.
+- `harnessSessions` counts the sessions with a stored row that says the harness was in use (seen as an activation or an invocation; the row holds yes or no). No harness version is stored or returned.
 - `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`. Both session counts are lists per source (`source`, `sessions`), with only the sources that have one; there is no count over both.
 - With `project`, `otherProjectKeys` lists per source the day ranges stored under another project key, where the app cannot tell whether rows belong to this project. Without `project` it is empty.
 - No agent, skill, subagent or plugin name, session id, cost or version is returned. Names have their own endpoint.
@@ -716,7 +718,7 @@ It deletes only files the app wrote in the history folder. A file counts as the 
 
 #### GET /api/v1/usage-history/export
 
-The user's copy of everything stored, as a download: `200`, `application/json`, `Content-Disposition: attachment` with the file name `usage-history-export-YYYY-MM-DD.json`, where the date is the **local** date of the machine. The JSON is indented UTF-8 with the members `exportedAt` (UTC), `schemaVersion`, `consents` (the consent answers as written, `folderConfirmation` hashes included), `asideConsentFiles`, `rows`, `nameRows`, `unreadableStoreFiles` and `otherStoreFiles`. It holds neither the key of the folder hashes nor the project key salt.
+The user's copy of everything stored, as a download: `200`, `application/json`, `Content-Disposition: attachment` with the file name `usage-history-export-YYYY-MM-DD.json`, where the date is the **local** date of the machine. The JSON is indented UTF-8 with the members `exportedAt` (UTC), `schemaVersion`, `consents` (the consent answers as written, `folderConfirmation` hashes included), `asideConsentFiles`, `rows`, `nameRows`, `unreadableStoreFiles` and `otherStoreFiles`. It holds neither the key of the folder hashes nor the project key salt. After a withdrawal of `usage-history` the `folderConfirmation` of earlier answers holds an empty `folders` list.
 
 The export is available in every consent state and while a Clear is not finished or the stored index is unreadable: there is no refusal for those states. A file that cannot be read gives `409` with `code` `export-failed` and detail "The copy could not be made. A file could not be read."; it names no file.
 

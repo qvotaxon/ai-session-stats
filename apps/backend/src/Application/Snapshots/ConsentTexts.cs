@@ -273,7 +273,7 @@ public static class ConsentTexts
         yield return new(
             "Which sessions are included",
             "If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again."
-                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.");
+                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One whose transcript was gone before Session Insights could remove it stays too.");
 
         var where = isDefault
             ? "The user folder is that of the Windows account that runs Session Insights."

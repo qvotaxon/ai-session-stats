@@ -164,6 +164,17 @@ public sealed class ClaudeContributionTests
         result.Session.GuardTotal.ShouldBe(2);
     }
 
+    [Fact]
+    public void Contributions_SubagentFileWithOnlyACopiedDenial_NoRowWithoutModel()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1"), Denial(Ts(2), "row-1"));
+        Sub("1", Denial(Ts(2), "row-1"));
+
+        var result = Read();
+
+        Rows(result).ShouldNotContain(c => c.FileKey == s_subKey && c.Model == null);
+    }
+
     // ---- hook outcomes ----------------------------------------------------------------------------------------------
 
     private static string HookRow(string type, string? exit = null) => JsonSerializer.Serialize(new
@@ -401,6 +412,16 @@ public sealed class ClaudeContributionTests
         Sum(result, c => c.Hooks).ShouldBe(0);
         result.Names!.ShouldBeEmpty();
         Sum(result, c => c.OutputTokens).ShouldBe(result.Session.Tokens.Output);
+    }
+
+    [Fact]
+    public void Contributions_ReportPromptOnADayOfItsOwn_NoRowForThatDay()
+    {
+        Main(Usr(D(10, 10, 0)), Usr(D(11, 9, 0), ReportConstants.Prompt), Usr(D(12, 9, 0), "next"));
+
+        var result = Read();
+
+        Rows(result).Select(c => c.Day).ShouldBe([new DateOnly(2026, 1, 10), new DateOnly(2026, 1, 12)]);
     }
 
     [Fact]

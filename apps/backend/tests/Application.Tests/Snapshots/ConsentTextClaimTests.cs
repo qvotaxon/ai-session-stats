@@ -225,7 +225,7 @@ public sealed class ConsentTextClaimTests
 
         Says(sessions, "Sessions that Session Insights itself starts to make a report or an analysis are not included.");
         Says(sessions, "If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays.");
-        Says(sessions, "One that it never recognised before its transcript was gone stays too.");
+        Says(sessions, "One whose transcript was gone before Session Insights could remove it stays too.");
     }
 
     [Theory]

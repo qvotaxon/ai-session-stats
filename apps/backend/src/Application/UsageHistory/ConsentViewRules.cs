@@ -15,12 +15,16 @@ public sealed record ConsentKindInputs(ConsentState State, bool PromptAsks, Cons
 /// <param name="OwnSessions">The own-sessions status.</param>
 /// <param name="HistoryGiveRecorded">The current record holds a <c>give</c> of <c>usage-history</c>.</param>
 /// <param name="FolderFlags">The folder flags, which choose the location variant of the texts.</param>
+/// <param name="HistoryWithdrawn">The latest change of <c>usage-history</c> on record, apart from a decline, is a withdrawal.</param>
+/// <param name="NamesAnswered">The current record holds a <c>give</c> or a <c>withdraw</c> of <c>agent-names</c>.</param>
 public sealed record ConsentViewInputs(
     ConsentKindInputs UsageHistory,
     ConsentKindInputs AgentNames,
     OwnSessionsStatus OwnSessions,
     bool HistoryGiveRecorded,
-    FolderFlags FolderFlags);
+    FolderFlags FolderFlags,
+    bool HistoryWithdrawn = false,
+    bool NamesAnswered = false);
 
 /// <summary>The rules that compose the consent view (#555). Pure: facts in, a DTO out.</summary>
 public static class ConsentViewRules
@@ -132,6 +136,17 @@ public static class ConsentViewRules
             inputs.UsageHistory.Form == ConsentTextForm.StoredData && !inputs.HistoryGiveRecorded,
             "stored-without-record",
             UsageHistoryMessages.StoredWithoutRecord);
+
+        // Stored data that the record says nothing about (#711). It follows what is held and answered, not the state name, so it
+        // stays after the unreadable file is put aside and after a restart. A recorded withdrawal has its own messages.
+        var historyLost = inputs.UsageHistory.Form == ConsentTextForm.StoredData && !inputs.HistoryGiveRecorded && !inputs.HistoryWithdrawn;
+        Add(historyLost, "record-lost", UsageHistoryMessages.RecordLost);
+
+        // The history is chosen about first: its removal takes the names with it, and a give of names needs it.
+        Add(
+            !historyLost && inputs.AgentNames.Form == ConsentTextForm.StoredData && !inputs.NamesAnswered && !inputs.HistoryWithdrawn,
+            "names-record-lost",
+            UsageHistoryMessages.NamesRecordLost);
         return notices;
     }
 }

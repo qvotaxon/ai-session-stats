@@ -1299,3 +1299,23 @@ Shown when usage history is stored and there is no consent record.
 Usage history is stored, but there is no record of your permission. No new usage history is stored. You can delete it with Clear.
 
 ---
+
+### `RecordLost`
+
+Shown when usage history is stored and no permission or withdrawal for it is on record.
+
+---
+
+Session Insights still has stored usage history, but it cannot find or read the file with your answers. No new usage history is stored and what is stored is kept until you choose.
+
+---
+
+### `NamesRecordLost`
+
+Shown when names are stored, no permission or withdrawal for them is on record and the `RecordLost` message does not show.
+
+---
+
+Names of skills, agents, subagents and plugins are still stored. No new names are stored and the stored ones are kept until you choose.
+
+---

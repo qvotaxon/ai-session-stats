@@ -29,7 +29,9 @@ public sealed class GetUsageHistoryConsentQueryHandler(
                 names,
                 ownSessions.Read(),
                 facts.UsageHistoryAnswers.Any(answer => answer.Action == ConsentAction.Give),
-                facts.FolderFlags),
+                facts.FolderFlags,
+                facts.UsageHistoryAnswers.LastOrDefault(answer => answer.Action != ConsentAction.Decline)?.Action == ConsentAction.Withdraw,
+                facts.AgentNamesAnswers.Any(answer => answer.Action != ConsentAction.Decline)),
             catalogue);
     }
 

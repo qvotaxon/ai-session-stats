@@ -267,13 +267,13 @@ These metrics describe how the running user uses AI over weeks and months, from 
 ### Scope and rules for these metrics
 
 - **Consent first (owner decisions of 2026-12-19; these are the owner's choices, not legal conclusions).** Every metric stored for this section exists only for a user who consented. There are two in-app consents, each opt-in, default off, asked clearly at first start and separate from each other: (1) "keep usage history", which covers all the core metrics here; (2) "keep names of agents, skills and plugins", which covers only the name fields. Without consent (1) nothing is stored, the app stays fully usable, and the back-fill reads old transcripts only after the consent is given. Withdrawing it stops writing and deletes what it covered. Without consent (2) only counts are stored. There is no fallback to legitimate interest. For the metric contributions defined on this page, this replaces the legitimate-interest basis that ADR-0021 (item 8) chose for the core metrics, once recorded. Per-prompt, per-session and derived records are not stored until the ADR-0021 amendment gives them a lawful basis. The ADR-0021 amendment of #543 defines the two consents (`usage-history` and `agent-names`), and the ADR-0008 amendments of #544 and #562 define what the store keeps. No human privacy review has taken place, and this page does not claim the basis is sufficient. This page edits no ADR.
-- **What the consent texts must say (requirements for the consent screens of #69, not UI copy).** The text of both consents says plainly that: (1) the data stays on the user's computer, in their own user folder; (2) it is not sent to anyone and not shared in any way, and there is no online storage; (3) it holds figures about their own sessions only: counts, token and cost figures, dates, model names, tool versions, a session id and a hashed project id, and never prompts, answers, file contents or paths (the names consent says it additionally holds the names of agents, skills and plugins); (4) they can turn it off at any time and delete everything with one action. Whether the history consent also covers the per-prompt, per-session and derived records of ADR-0021 (item 8) is for the ADR-0021 amendment to state.
+- **What the consent texts must say (requirements for the consent screens of #69, not UI copy).** The text of both consents says plainly that: (1) the data stays on the user's computer, in their own user folder; (2) it is not sent to anyone and not shared in any way, and there is no online storage; (3) it holds figures about their own sessions only: counts, token figures, dates, model names, a session id and a hashed project id, and never prompts, answers, file contents or paths (the names consent says it additionally holds the names of agents, skills and plugins); (4) they can turn it off at any time and delete everything with one action. Whether the history consent also covers the per-prompt, per-session and derived records of ADR-0021 (item 8) is for the ADR-0021 amendment to state.
 - **Declining.** Declining gets the same prominence and weight as accepting. There is no nagging, nothing is on by default, and the app works fully without consent.
 - **Every claim in a consent text must be true and testable.** #69 needs a test or check that the store and its writer make no network call. The wording is "your usage history is not sent anywhere", not "the app never connects", because the app has an update check. The consent text must not say the metric data is encrypted: ADR-0008 and ADR-0021 keep the metric month files as plain, readable JSON-lines, and only free text the user writes is encrypted (DPAPI, ADR-0021). Encryption of the metric files is not decided and is not part of #69 unless the owner decides so.
 - **Per user, on the user's machine.** Every metric here is per user. It is computed from the running user's own sessions (ADR-0017), from rows that the app keeps in the user's own data root. Nothing is sent anywhere and nothing is compared with another person.
 - **No team data and no delivered work.** No metric uses team data, Azure DevOps data (work items, story points, sprints) or any measure of delivered work (pull request counts included). Owner decision of 2026-12-18. ADR-0008 mentions cost next to delivered work for #77; that is outside this section and this section does not use it.
 - **Tokens first, money second.** Tokens are the primary efficiency measure. Money is at most a labelled estimate (see [Cost](#cost)).
-- **Contributions, not totals.** The store keeps metric contributions (ADR-0008). Every figure below is a sum over contribution rows, each row counted once, grouped by `day` (a local date), `source`, `model`, `projectHash` or `harnessEvidence`. A session count is the number of distinct `sessionId` values over the rows in range; it is not stored. A session-total row (a Copilot total reported at shutdown, dated on the session's start day) counts for the number of sessions and is never added to the other rows of its session.
+- **Contributions, not totals.** The store keeps metric contributions (ADR-0008). Every figure below is a sum over contribution rows, each row counted once, grouped by `day` (a local date), `source`, `model`, `projectHash` or `harnessUsed`. A session count is the number of distinct `sessionId` values over the rows in range; it is not stored. A session-total row (a Copilot total reported at shutdown, dated on the session's start day) counts for the number of sessions and is never added to the other rows of its session.
 - **Granularity.** The stored grain is the contribution, assigned to a day. A series is shown per week only, never per day (owner decision of 2026-12-22: daily counts come close to showing when someone works, ADR-0029); a week is an ISO 8601 week (Monday to Sunday, by the local `day`). A session that spans a week boundary has rows in both, so a per-week figure about a session covers only the part of the session inside that week.
 - **The week in progress.** On the trend page a selected range is made of whole ISO weeks: it starts on a Monday and runs to today. A week is complete when all seven of its days are in the selected range and its Sunday is before today. The ISO week that holds today is in progress: it is not drawn as a point of a chart, and the table of figures lists it as "This week so far". It has no difference, colour or projection to a full week. A week without stored rows is a gap in a chart, never a point at 0, because it can also mean that nothing was stored. The table of figures keeps such a week and says "No stored sessions".
 - **Per-project views split visibly when the salt is lost.** Every metric below can be filtered or grouped by project through `projectHash`. The salt is not recoverable. It is kept in `snapshots/salt.json`; a Clear keeps it, and withdrawing `usage-history` deletes it. After a loss, or after a withdrawal and a new permission, the same project has a new `projectHash` under a new `saltId`. A per-project series then shows a labelled break at that point ("history before this point belongs to an earlier salt") and never joins the two parts into one series or reads the older part as zero. Figures that are not grouped by project are not affected.
@@ -289,11 +289,12 @@ The ADR-0008 amendments of #544 and #562, and the amendments after them, decide 
 
 - **Consent names.** The two permissions are recorded as `usage-history` (the figures) and `agent-names` (the names). The names are kept only while both are given.
 - **Slices.** A contribution row is a slice: one source, session, transcript file, day and model. A session's main transcript and each subagent transcript are separate files.
-- **Modelless slices.** A count from an event that names no model (a user turn, a hook run, a permission denial; for Copilot CLI every event except `session.usage_record`) is on the slice of that session, file and day whose `model` is null. No count is given to a model its event does not name. A Claude subagent transcript that no `Agent` or `Task` call matches is counted on the modelless slice of the main transcript.
-- **Session totals.** Totals that Copilot CLI reports once per session are rows of their own, of the kinds `premium-requests`, `nano-aiu` and `model:<model>`. They are never added to the other rows of their session.
+- **Stored fields.** A row holds `contributionId`, `source`, `sessionId`, `day`, `model`, the session-total kind on a total row, the five token fields, `toolCalls`, `toolFailures`, `skillInvocations`, `subagentInvocations`, `hooks`, `hookFailures`, `projectHash`, `saltId`, `harnessUsed` (yes or no) and `schemaVersion`. Since #728 it holds no cost figure or cost label, no CLI version, no harness version or kind of evidence, no user, assistant or subagent turns, no permission denials and no read kind.
+- **Modelless slices.** A count from an event that names no model (a hook run; for Copilot CLI every event except `session.usage_record`) is on the slice of that session, file and day whose `model` is null. No count is given to a model its event does not name. A user turn or a permission denial adds no stored counter, but still creates the row of its day, so that a session with nothing else still counts. A Claude subagent transcript that no `Agent` or `Task` call matches is counted on the modelless slice of the main transcript.
+- **Session totals.** Copilot CLI's totals per session are rows of their own, of the kind `model:<model>` only: model and day, no figures. They are never added to the other rows of their session. When Copilot CLI reported premium requests or usage units in a session, the session started at or after the last Clear and it has no other row on its start day, one row without a model is written on that day with every measure empty, so that the session still counts.
 - **Nothing is counted twice within one session.** A message, tool call or tool result that occurs in two files of one session is counted once.
 - **A resumed or forked session counts its copied turns again.** It has a new session id and copies of earlier rows, and the store cannot tell that they are the same. This is a known limit.
-- **A view per harness version** counts a slice that spans two harness versions, or that holds an event that no version window covers, as unknown (owner decision of 2026-12-19).
+- **No harness version is stored** (since #728). A row says only whether the harness was in use: for Claude Code yes for the activation row and for an event inside a version window, for Copilot CLI yes when the event itself shows the harness. A view per harness version needs new storage and a new question first.
 - **Held sessions.** A held session gets nothing written, and its stored rows stay. The count that Settings shows covers two cases: a transcript file that the store holds is no longer read (for example it was removed), so its figures cannot be separated from the others without counting some twice; and a session id found in more than one project folder, while a read does not reproduce what is stored. Two further cases hold a session without being counted: an incomplete read that would lower a stored value, and stored names that would be removed while `agent-names` is not given. The count is kept in memory, never stored, and is shown only above zero.
 - **Paused while a store file cannot be read.** When the month index or the write journal cannot be read, the store writes and deletes nothing by itself, Settings says so, and no trend figures are shown. Settings still shows what is stored, and Export, Clear and withdrawing stay available.
 - **What a Clear drops besides the earlier usage.** A message that was in progress at the moment of the Clear, as a whole; usage from rows that record no time; the count of subagent transcripts without a matching call, in a session that started before the Clear; and the session totals of a Copilot CLI session that started before the Clear.
@@ -391,11 +392,13 @@ A count of sessions that says nothing about when or how long someone works. It h
 
 - **Formula:** `hookFailures / hooks`, per source and period, with both counts shown.
 - **Source:** Claude transcript: `attachment` rows for hook outcomes (`hook_success`, `hook_blocking_error`, and so on). Copilot session state: `hook.start` and `hook.end`.
+- **What counts as a run and as a failure:** `hooks` is the number of runs that the CLI recorded. For Claude Code, `hook_success` with a non-zero exit code, `hook_non_blocking_error`, `hook_error_during_execution` and `hook_cancelled` are failures. `hook_blocking_error` and `hook_stopped_continuation` (a hook that blocked an action or stopped the turn) are runs and not failures: they stay in the denominator. A `stop_hook_summary` row is counted in neither. For Copilot CLI a run is a failure when Copilot records it as unsuccessful.
+- **No figure for blocks** is stored or shown from the history, for either CLI (owner decision of 2026-12-24, ADR-0008 amendment of #728): it is not established which rows Claude Code writes for each way a hook can block, so such a figure could read zero while hooks do block.
 - **Granularity:** week.
 - **Unit:** % (and the two counts).
-- **Stored fields:** `day`, `source`, `hooks`, `hookFailures` (and `harnessVersion` for the per-version view of #72).
+- **Stored fields:** `day`, `source`, `hooks`, `hookFailures`.
 - **Comparable across Claude and Copilot:** no. The hook systems and their events differ, and the hooks that run are the ones the user installed.
-- **Caveats:** a period with no hook runs is "not available", not 0%. A percentage is shown only with at least 100 runs in the period, below that the counts only. A blocking hook that does its job is recorded as a failure on the Claude side (a blocked hook is also part of the Guards count).
+- **Caveats:** a period with no hook runs is "not available", not 0%. A percentage is shown only with at least 100 runs in the period, below that the counts only. It is not established that Claude Code records every hook run (a successful run that prints nothing may leave no row), so this is a share of recorded runs and can be too high. The live session and Harness figures still count the two blocking row types as failed until #732 (a blocked hook is also part of the Guards count), so they can differ from the stored figures.
 - **Anti-gaming:** removing hooks makes the rate disappear. A low rate is not a reason to remove or weaken a hook.
 
 ### Permission-denial rate
@@ -404,7 +407,7 @@ A count of sessions that says nothing about when or how long someone works. It h
 - **Source:** Claude transcript: a user row with a non-accept `permissionDecision` or a `toolDenialKind` (inferred; there is no dedicated field). Copilot session state: a `tool.execution_complete` whose error code is `denied` or `rejected`. Who decided is not needed and is not stored.
 - **Granularity:** week.
 - **Unit:** % (and the two counts).
-- **Stored fields:** `day`, `source`, `toolCalls`, `permissionDenials` (new, see Schema check).
+- **Stored fields:** `day`, `source`, `toolCalls`. `permissionDenials` is not stored since #728; a page over time needs new storage and a new question first.
 - **Comparable across Claude and Copilot:** no. Claude's count is inferred from transcript rows and Copilot's from an error code; the two CLIs ask for permission by different rules, and a Copilot denial can be an automatic one that the user never saw.
 - **Caveats:** a percentage is shown only with at least 100 tool calls in the period, below that the counts only (the small-sample rule above covers this rate too). The denial count is a guard count. A denied call that the CLI marks unsuccessful is also counted in Tool failures, so the two rates overlap and are not added. An interruption right after a refusal counts as both an interruption and a denial.
 - **Anti-gaming:** a refusal is often the right answer. Loosening the permission rules lowers the rate and also removes a safeguard; the metric must never be used to argue for that.
@@ -415,9 +418,9 @@ A count of sessions that says nothing about when or how long someone works. It h
 - **Source:** Claude transcript (user and assistant rows, subagent transcripts) and Copilot session state (`user.message`, `assistant.turn_start`, `agentId`), as described under "Session counts".
 - **Granularity:** session, within a week.
 - **Unit:** turns.
-- **Stored fields:** `sessionId`, `day`, `source`, `userTurns`, `assistantTurns`, `subagentAssistantTurns` (all three new, see Schema check).
+- **Stored fields:** `sessionId`, `day`, `source`. `userTurns`, `assistantTurns` and `subagentAssistantTurns` are not stored since #728; a page over time needs new storage and a new question first.
 - **Comparable across Claude and Copilot:** no. A Claude turn is one API message and a Copilot turn is a `turn_start` event, and Copilot counts some typed commands as user turns that Claude does not.
-- **Caveats:** a session's turns say how long a session ran, not how well it went. Subagent turns are `not available` for a row written by a backend that did not count them, never 0.
+- **Caveats:** a session's turns say how long a session ran, not how well it went.
 - **Anti-gaming:** fewer turns is not better and more turns is not worse. A hard task needs many turns, and a short session can be a wasted one. No target applies.
 
 ### Subagent, agent and skill usage over time
@@ -447,19 +450,19 @@ A count of sessions that says nothing about when or how long someone works. It h
 
 ### Harness-in-effect share
 
-- **Formula:** distinct sessions with at least one row whose `harnessEvidence` is `activation` or `invocation`, divided by distinct sessions with any row in the period, per source. A session whose version is unknown still counts as in effect (active, version unknown); a row with `none` does not.
+- **Formula:** distinct sessions with at least one row whose `harnessUsed` is yes, divided by distinct sessions with any row in the period, per source.
 - **Source:** Claude transcript: activation, read from the harness hook path and the version line (ADR-0006), counted as ADR-0026 decides (one activation per session start, only from output that carries harness evidence). Copilot session state: an `activation` from a `sessionStart` `hook.end` whose `additionalContext` carries the version line, which the attribution uses as a version window (ADR-0026, Copilot section), and an `invocation` from a `skill.invoked` or `skill.invoked_ref` event whose plugin name is the harness. ADR-0008's wording that invocation is the only kind Copilot produces is stale.
 - **Granularity:** week.
 - **Unit:** % of sessions (and the two counts).
-- **On the trend page (#70):** the share names no harness version. Views per version are #72.
-- **Stored fields:** `day`, `source`, `sessionId`, `harnessEvidence`, `harnessVersion` (and `cliVersion` for provenance).
+- **On the trend page (#70):** the share names no harness version. The store holds none since #728, so a view per version (#72) needs new storage and a new question first.
+- **Stored fields:** `day`, `source`, `sessionId`, `harnessUsed`.
 - **Comparable across Claude and Copilot:** no. Both CLIs can record an activation (a session-start hook that carries the version line) and an invocation, but the two readers find the evidence and decide the version window by different rules (see the Harness section above), so the same share does not mean the same coverage.
-- **Caveats:** this is evidence that the harness was in effect, not that it helped, and not how well it worked. It is a coverage figure, like Session evidence. A partial read must not turn a row into `none`; the store keeps the last known attribution (ADR-0008, attribution reconciliation), so a share can change when a later, complete read corrects a row.
+- **Caveats:** this is evidence that the harness was in effect, not that it helped, and not how well it worked. It is a coverage figure, like Session evidence. An incomplete read can turn `harnessUsed` from no to yes, never back; a complete read replaces it (ADR-0008, amendment of #728), so a share can change when a later, complete read corrects a row.
 - **Anti-gaming:** it is not an adoption target and says nothing about the user. A session counts when evidence exists, so a share cannot be raised by working better.
 
 ### Cost
 
-- **Formula:** none that adds units. The store keeps `costUsd`, `costPremiumRequests` and `costNanoAiu`, each summed on its own per source and period, each labelled by `costLabel`:
+- **Formula:** none that adds units. No cost figure is stored since #728; a page over time needs new storage and a new question first. It would then keep `costUsd`, `costPremiumRequests` and `costNanoAiu`, each summed on its own per source and period, each labelled by `costLabel`:
   - `reported`: the CLI reported it. Copilot premium requests and nano-AIU are reported by the CLI (`session.usage_record.usage.cost`, and `session.shutdown` totals).
   - `estimated`: computed by the CLI or by Session Insights from list prices. On a subscription or business plan this is a list-price equivalent, not what the user paid. The Claude status line's `cost.total_cost_usd` is of this kind (the CLI says it may differ from the bill).
   - `tokens-only`: no cost source exists, and the tokens are the only measure. The Claude transcript has no cost field, so Claude is `tokens-only` until #76 decides the cost model and a status-line snapshot (keyed by `session_id`, with a decrease read as a reset after `/clear`) is stored.
@@ -467,7 +470,7 @@ A count of sessions that says nothing about when or how long someone works. It h
 - **Source:** Copilot session state: `session.usage_record.usage.cost` (premium requests), `session.shutdown.totalPremiumRequests` and `totalNanoAiu` (cumulative, completed at shutdown, so an abandoned session can lack them). Claude: the status line `cost.total_cost_usd`, not captured today.
 - **Granularity:** week; the status-line value is cumulative per session, so it is reconciled as a revision of the same unit, not added as a delta (ADR-0008).
 - **Unit:** USD (estimate), premium requests, nano-AIU.
-- **Stored fields:** `day`, `source`, `sessionId`, `costUsd`, `costPremiumRequests`, `costNanoAiu`, `costLabel`.
+- **Stored fields:** none since #728.
 - **Comparable across Claude and Copilot:** no. The units differ (an estimated dollar amount against premium requests and AIU) and they are billed differently, so no sum and no ranking.
 - **Caveats:** tokens, not money, are the efficiency measure. A cost figure is an estimate or a count of requests and does not show what was paid. A Copilot session before shutdown has an incomplete total.
 - **Anti-gaming:** cost follows the plan, the models and the task. A lower cost is not better, and a figure must not be used to choose cheaper models at the price of the work.
@@ -479,30 +482,27 @@ This lists what the metrics above need from the ADR-0008 record schema, and whet
 - ADR-0008 is `Accepted` (2026-12-19), set by its amendment of #544.
 - ADR-0021 changed the "never stored" list: repository names and file or folder names only after consent, free text only encrypted and after consent. ADR-0021 also sets a 12-month retention for per-prompt rows (a retention change, item 4 of its decision, not part of the never-stored list); the metric contribution rows stay until cleared. No metric on this page needs a per-prompt row, a repository name, a file name or free text. Per-name usage needs names, which the names consent below covers.
 
-Fields that the ADR-0008 amendment of #544 added for these metrics:
+Fields that the ADR-0008 amendment of #544 added for these metrics, and whether they are stored after the amendment of #728:
 
 | Field | Type | Needed by | Source | Status |
 |---|---|---|---|---|
-| `permissionDenials` | count | Permission-denial rate | Claude: inferred from transcript rows. Copilot: error code `denied` or `rejected` | stored |
-| `userTurns` | count | Turns per session | Claude and Copilot (see Session counts) | stored |
-| `assistantTurns` | count | Turns per session | Claude and Copilot (main agent) | stored |
-| `subagentAssistantTurns` | count | Turns per session | Claude: subagent transcripts. Copilot: `agentId` on `assistant.turn_start`. | stored |
+| `permissionDenials` | count | Permission-denial rate | Claude: inferred from transcript rows. Copilot: error code `denied` or `rejected` | not stored since #728; a page over time needs new storage and a new question first |
+| `userTurns` | count | Turns per session | Claude and Copilot (see Session counts) | not stored since #728; as above |
+| `assistantTurns` | count | Turns per session | Claude and Copilot (main agent) | not stored since #728; as above |
+| `subagentAssistantTurns` | count | Turns per session | Claude: subagent transcripts. Copilot: `agentId` on `assistant.turn_start`. | not stored since #728; as above |
 | `saltId` | opaque id | every view filtered or grouped by project (#70), and the per-project caveat of every metric here | identifies which salt produced `projectHash` | stored |
 | `agentInvocations` against `subagentInvocations` | count | Subagent, agent and skill usage | the application has subagents and skills only | not stored: the record has no `agentInvocations` field |
 
-A contribution row for a day also has these fields: `source`, `sessionId`, `contributionId`, `day`, `model`, `projectHash`, `harnessEvidence`, `harnessVersion`, `cliVersion`, the five token fields, `toolCalls`, `toolFailures`, `skillInvocations`, `subagentInvocations`, `hooks`, `hookFailures`, `costUsd`, `costPremiumRequests`, `costNanoAiu`, `costLabel` and `schemaVersion`. A value that a source cannot give is stored as not available, never as 0.
+The other fields of a row are listed under "What the store keeps". A value that a source cannot give is stored as not available, never as 0.
 
 Availability by source (not available is never stored as 0):
 
 | Field | Claude | Copilot |
 |---|---|---|
 | tokens by type | available (`reasoningTokens` where the transcript has the detail) | available (input derived from the reported input minus cache counts) |
-| `costUsd` | not available from the transcript; from the status line only once #76 stores it (until then not available, label `tokens-only`) | not available (Copilot reports no dollars) |
-| `costPremiumRequests`, `costNanoAiu` | not available (Claude Code does not expose them) | available; the totals are complete only at shutdown |
-| `harnessEvidence` `activation` | available | available when a `sessionStart` hook output carries the version line (`HarnessEvidence.CopilotSessionStart`); otherwise Copilot produces `invocation` |
-| `permissionDenials` | available, inferred | available |
-| `subagentAssistantTurns` | available | available |
-| tool and hook counts | available | available; main-session tool calls and hooks are attributed to the version window of a `sessionStart` activation; without one, for subagent activity, for events before the first activation or on the same timestamp as one, and for calls that started before the activation, they stay unattributed |
+| `harnessUsed` | available, from the activation and its version window | available when the event itself shows the harness (a `sessionStart` hook output with the version line, or a harness skill invocation) |
+| tool counts | available | available |
+| hook runs and failures | available, for recorded runs; a block is a run and not a failure | available |
 | retention of the source | transcripts deleted after `cleanupPeriodDays` (default 30 days) | could not be determined |
 
 Consent-gated data (owner decision of 2026-12-19, see the scope rules):
@@ -510,7 +510,7 @@ Consent-gated data (owner decision of 2026-12-19, see the scope rules):
 - **Names.** Stored as name rows (`contributionId`, `kind`, `name`, `count`, where the kind is `skill`, `agent`, `subagent` or `plugin`) in `snapshots/names/`, only for a user who gave the `agent-names` consent. Without it only the counts above are stored. The ADR-0008 amendments of #544 and #562 carve these names out of the never-stored list. There is no allowlist or filter. Withdrawing the consent deletes the names. Per-name usage covers the transcripts that still exist at the consent (back-fill) and every later session; names in transcripts already pruned are lost.
 - **Project hash salt.** The salt behind `projectHash` is not recoverable. It is kept in `snapshots/salt.json`: a Clear keeps it, and withdrawing `usage-history` deletes it. Each row carries a `saltId`, so that a lost or new salt shows as a labelled break in a project's history and not as silent mis-counting.
 
-Open points for implementation, not blocking this page: the five token fields and the cost fields are summed once per contribution, so #69 must make sure every field above is revised, not added again, when a session is re-read (ADR-0008, overlap-aware reconciliation).
+Open points for implementation, not blocking this page: the five token fields are summed once per contribution, so #69 must make sure every field above is revised, not added again, when a session is re-read (ADR-0008, overlap-aware reconciliation).
 
 ### Tokens by type, info dialog
 

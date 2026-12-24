@@ -270,7 +270,8 @@ nothing without it.
 
 - **Keep usage history** and **Keep names of agents, skills and plugins.** Switching one on shows the
   text first, with **Keep** and **Cancel**. Switching one off asks for confirmation, withdraws that
-  permission and deletes what it covered. Switching usage history off also switches names off.
+  permission and deletes what it covered. Switching usage history off also switches names off, and deletes
+  the codes of the session folders you confirmed and the key that makes them.
 - **Withdraw and delete**, when usage history is off and something may still be stored or waiting for an
   answer. **Delete names**, when names are still stored while their permission is off.
 - **Stored usage history:** the folder, months, rows and size. It can also say that some sessions are no
@@ -323,8 +324,9 @@ Nothing new is stored and nothing is deleted until you choose, and the warning s
 had already confirmed and that was interrupted is still finished at the next start.
 
 - **Remove stored data** (or **Remove stored names**) deletes it after a confirmation. For usage history
-  this also deletes the names, the project key, a consent file that cannot be read and those that were
-  put aside. It does not delete copies you saved or backups.
+  this also deletes the names, the project key, the codes of confirmed session folders and their key, a
+  consent file that cannot be read and those that were put aside. It does not delete copies you saved or
+  backups.
 - **Give permission** shows the text first, with **Keep** and **Cancel**. After a permission for
   usage history, stored names have their own warning until you choose about them too.
 - **Restore the file** shows the steps: close Session Insights, rename the newest file that was put aside

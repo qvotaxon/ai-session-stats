@@ -99,10 +99,11 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | Copies of earlier app versions, one per update (no personal data) | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
 | Your [Windows notifications](#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
-| [Usage history](docs/user-guide.md#usage-history), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, versions, a session id and the project as a code), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
+| [Usage history](docs/user-guide.md#usage-history), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id and the project as a code), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
 | The names of agents, subagents, skills and plugins you use, only with a second, separate permission | You **Clear** the history, switch names or usage history off, or uninstall |
 | With usage history: the key that turns a project into its code, and the time of your last **Clear** | You switch usage history off or uninstall. A **Clear** keeps them |
-| A record of your answers to those two questions and, if you confirmed session folders, the key that makes the folder codes | You uninstall |
+| A record of your answers to those two questions, including when you confirmed session folders | You uninstall |
+| If you confirmed session folders: a code for each folder and the key that makes the codes | You switch usage history off or uninstall |
 
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 

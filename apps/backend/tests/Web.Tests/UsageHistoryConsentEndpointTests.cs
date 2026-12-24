@@ -35,6 +35,7 @@ public sealed class UsageHistoryConsentEndpointTests(UsageHistoryReadHostFactory
         history.GetProperty("revision").GetInt32().ShouldBe(1);
         history.GetProperty("form").GetString().ShouldBe("normal");
         history.GetProperty("text").GetProperty("parts").GetArrayLength().ShouldBeGreaterThan(0);
+        history.GetProperty("text").GetProperty("parts")[0].GetProperty("strong").GetBoolean().ShouldBeTrue();
         history.GetProperty("text").GetProperty("moreInformation")[0].GetProperty("heading").GetString().ShouldNotBeNullOrEmpty();
         body.RootElement.GetProperty("agentNames").GetProperty("asks").GetBoolean().ShouldBeFalse();
         var ownSessions = body.RootElement.GetProperty("ownSessions");

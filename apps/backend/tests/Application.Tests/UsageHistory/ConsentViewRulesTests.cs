@@ -193,6 +193,8 @@ public sealed class ConsentViewRulesTests
         full.ShouldBe(pinned.Full);
         shown.Variant.ShouldBe(ConsentLabels.Of(variant));
         shown.Form.ShouldBe(ConsentLabels.Of(form));
+        shown.Text.Parts.Select(p => p.Strong).ShouldBe(pinned.Parts.Select(p => p.Strong));
+        shown.Text.Parts[0].Strong.ShouldBeTrue();
     }
 
     private static FolderFlags FlagsFor(ConsentTextVariant variant) => variant switch

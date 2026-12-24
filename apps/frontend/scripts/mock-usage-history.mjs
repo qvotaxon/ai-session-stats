@@ -22,7 +22,8 @@ const consentText = (kind, form) => {
     return {
         title,
         versionLabel,
-        parts: rest.slice(0, more).map(labelled),
+        // The document holds no markup: the first paragraph is the one the app shows in bold.
+        parts: rest.slice(0, more).map((paragraph, index) => ({ ...labelled(paragraph), strong: index === 0 })),
         moreInformation: rest.slice(more + 1).map((paragraph) => {
             const { label, text } = labelled(paragraph);
             return { heading: label, text };

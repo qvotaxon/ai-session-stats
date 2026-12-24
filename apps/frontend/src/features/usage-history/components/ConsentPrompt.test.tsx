@@ -463,7 +463,7 @@ describe("ConsentPrompt, a save that fails", () => {
 describe("ConsentPrompt, refusals", () => {
   it("ConsentPrompt_TextOutdated_ShowsTheNewTextAndAsksAgain", async () => {
     const changed = view({ version: 2 });
-    changed.usageHistory.text = { ...changed.usageHistory.text, parts: [{ label: null, text: "A newer paragraph." }] };
+    changed.usageHistory.text = { ...changed.usageHistory.text, parts: [{ label: null, text: "A newer paragraph.", strong: false }] };
     consent().mockResolvedValueOnce(view()).mockResolvedValue(changed);
     const answer = answered().mockRejectedValueOnce(refused("text-outdated"));
     renderPrompt();

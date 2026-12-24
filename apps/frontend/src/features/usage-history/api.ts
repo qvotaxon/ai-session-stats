@@ -47,7 +47,7 @@ const usageHistorySchema = z.object({
 const textSchema: z.ZodType<ConsentText> = z.object({
   title: z.string(),
   versionLabel: z.string(),
-  parts: z.array(z.object({ label: z.string().nullable(), text: z.string() })),
+  parts: z.array(z.object({ label: z.string().nullable(), text: z.string(), strong: z.boolean() })),
   moreInformation: z.array(z.object({ heading: z.string(), text: z.string() })),
 });
 

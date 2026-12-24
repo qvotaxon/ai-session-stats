@@ -74,7 +74,7 @@ flowchart LR
 | You start | What your CLI gets | Before it runs |
 |---|---|---|
 | **A report on a Claude session** | The conversation, resumed as a throwaway copy | You click the button |
-| **A report on a Copilot session** | A digest: up to 60 of your prompts (first 1,000 characters each), the session's title, project folder name, recap and statistics | You click the button |
+| **A report on a Copilot session** | A digest: up to 60 of your prompts (first 1,000 characters each), the session's title, project folder name, recap and statistics, including the names of the skills and subagents it used | You click the button |
 | **Evolve** | Up to 60 of your prompts (first 1,000 characters each) | You tick a consent box, and the server refuses to run without it |
 
 Your CLI sends this to whichever AI provider it's set up to use, under that account's terms. Session Insights doesn't check which account that is, so **for work, use the one your employer approved**.

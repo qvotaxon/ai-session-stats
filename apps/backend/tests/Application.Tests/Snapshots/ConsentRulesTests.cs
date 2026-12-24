@@ -110,10 +110,10 @@ public sealed class ConsentRulesTests
         var text = ConsentTexts.Get(kind, 1, ConsentTextVariant.DefaultFolder)!.Full;
         text.ShouldContain("What it covers:");
         text.ShouldContain("What it is used for:");
-        text.ShouldContain("The consequence of granting it:");
-        text.ShouldContain("The consequence of not granting it:");
+        text.ShouldContain("If you say yes:");
+        text.ShouldContain("If you say no:");
         text.ShouldContain("on your computer");
-        text.ShouldContain("in one action");
+        text.ShouldContain("in one step");
         text.ToLowerInvariant().ShouldNotContain("risk");
     }
 
@@ -121,7 +121,7 @@ public sealed class ConsentRulesTests
     public void ConsentTexts_History_SaysNamesWithdrawnAndDeleted()
     {
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.DefaultFolder)!.Full;
-        text.ShouldContain("also withdraws your consent to keep the names");
+        text.ShouldContain("also takes back your permission to keep the names");
         text.ShouldContain("deletes those names");
     }
 
@@ -154,7 +154,7 @@ public sealed class ConsentRulesTests
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.SynchronisedFolder)!.Full;
         text.ShouldContain("synchronised");
         text.ShouldContain("sync client");
-        text.ShouldContain("Session Insights sends none of these files");
+        text.ShouldContain("Session Insights itself never sends your sessions or these files anywhere");
         ConsentTexts.VariantFor(new FolderFlags(true, true, false, false)).ShouldBe(ConsentTextVariant.SynchronisedFolder);
         ConsentTexts.VariantFor(new FolderFlags(true, false, false, false)).ShouldBe(ConsentTextVariant.ConfiguredFolder);
         ConsentTexts.VariantFor(new FolderFlags(false, false, false, false)).ShouldBe(ConsentTextVariant.DefaultFolder);
@@ -168,8 +168,8 @@ public sealed class ConsentRulesTests
         foreach (var syncVariant in new[] { ConsentTextVariant.SynchronisedFolder, ConsentTextVariant.SynchronisedDefaultFolder })
         {
             var sync = ConsentTexts.Get(kind, 1, syncVariant)!.Full;
-            sync.ShouldContain("copies the files in it to its cloud");
-            sync.ShouldContain("Session Insights sends none of these files");
+            sync.ShouldContain("copies these files to its cloud");
+            sync.ShouldContain("Session Insights itself never sends your sessions or these files anywhere");
             sync.ShouldNotContain("itself sends nothing");
             sync.ShouldNotContain("not sent anywhere");
             sync.ShouldNotContain("not shared");
@@ -178,9 +178,8 @@ public sealed class ConsentRulesTests
         foreach (var variant in new[] { ConsentTextVariant.DefaultFolder, ConsentTextVariant.ConfiguredFolder })
         {
             var text = ConsentTexts.Get(kind, 1, variant)!.Full;
-            text.ShouldContain(kind == ConsentKinds.UsageHistory
-                ? "Session Insights sends it to nobody and shares it with nobody"
-                : "Session Insights sends these names to nobody and shares them with nobody");
+            text.ShouldContain("Session Insights itself never sends your sessions or these files anywhere");
+            text.ShouldContain("Session Insights shares the files with nobody");
             text.ShouldNotContain("cloud");
         }
     }
@@ -227,7 +226,7 @@ public sealed class ConsentRulesTests
     public void ConsentTexts_History_SaysWhatIsStoredAtTheTrueGranularity()
     {
         var text = ConsentTexts.Get(ConsentKinds.UsageHistory, 1, ConsentTextVariant.DefaultFolder)!.Full;
-        foreach (var part in new[] { "for each session, transcript file, day and model", "tokens", "tool calls and failures", "recorded hook runs and failures", "how often skills and subagents ran", "whether a harness plugin was in use.", "which models a session used", "session is stored with its id", "never holds prompts" })
+        foreach (var part in new[] { "for each session, transcript file, day and model", "tokens", "tool calls and failures", "recorded hook runs and failures", "how often skills and subagents ran", "whether a harness plugin was in use.", "which models a session used", "session is kept with its id", "never holds prompts" })
         {
             text.ShouldContain(part);
         }

@@ -626,7 +626,7 @@ The consent questions, the texts to show and what the own sessions need ([ADR-00
     "text": {
       "title": "...",
       "versionLabel": "Version 1",
-      "parts": [ { "label": null, "text": "..." }, { "label": "What it covers", "text": "..." } ],
+      "parts": [ { "label": null, "text": "...", "strong": true }, { "label": "What it covers", "text": "...", "strong": false } ],
       "moreInformation": [ { "heading": "...", "text": "..." } ]
     }
   },
@@ -644,7 +644,7 @@ The consent questions, the texts to show and what the own sessions need ([ADR-00
 ```
 
 - `usageHistory` and `agentNames` hold one consent kind each. `state` has the values of the consent states above. `version`, `revision`, `variant` and `form` name the text in `text`: the current version and revision, the location variant (`default-folder`, `configured-folder`, `synchronised-folder`, `synchronised-default-folder`, `network-folder`, `network-default-folder`) and the form (`normal`, or `stored-data` while rows of that kind are stored, in every state).
-- `text`: the first layer is `title`, `versionLabel` and `parts`, the second layer ("More information") is `moreInformation`. A screen shows every part, with `label` in front when it is not `null`.
+- `text`: the first layer is `title`, `versionLabel` and `parts`, the second layer ("More information") is `moreInformation`. A screen shows every part, with `label` in front when it is not `null`, and a part with `strong` `true` in bold as a whole.
 - `asks` says whether the consent prompt opens for this kind. It is `false` for both kinds while a source folder is raised that cannot be confirmed. For `agentNames` it is `true` only while the usage history is `given` or itself asks. It decides opening only, not whether an open question stays.
 - `ownSessions.flagRaised` and `confirmable` say whether a `give` of the usage history needs a confirmation of the session folders, and whether one can be made. `raised` holds one entry per source (`claude`, `copilot`) and kind (`other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`), with the `reason` as the screen says it; it is empty when the folders could not be read at all.
 - `block` (`heading`, `warning`, `confirmation`, `consequence`, `record`) is the text of the confirmation, given only while the flag is raised and confirmable.

@@ -9,7 +9,7 @@ import { CANNOT_CHECK_KINDS, CLI_NAMES } from "../consentProblem";
 export interface ConsentText {
   title: string;
   versionLabel: string;
-  parts: { label: string | null; text: string }[];
+  parts: { label: string | null; text: string; strong: boolean }[];
   moreInformation: { heading: string; text: string }[];
 }
 
@@ -42,7 +42,7 @@ export function ConsentTextView({ text, ownSessions }: ConsentTextViewProps) {
         // A part has no id; its wording is unique within a text.
         <p key={part.text}>
           {part.label !== null && <span className="font-medium">{part.label}: </span>}
-          {part.text}
+          {part.strong ? <strong className="font-semibold">{part.text}</strong> : part.text}
         </p>
       ))}
       <Collapsible>

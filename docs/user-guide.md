@@ -383,8 +383,10 @@ Use this when a Clear does not finish.
 ## Using Session Insights at work
 
 Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a
-team, and it sends your usage history to nobody. Session Insights is not meant for
-collecting this data from employees centrally.
+team, and it sends the files of your usage history to nobody. A report or analysis that you start gives
+session data to your own AI tool; see [Evolve](#evolve-find-skill-opportunities) and the table of what is
+sent in the [README](../README.md). Session Insights is not meant for collecting this data from employees
+centrally.
 
 If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own
 processing of personal data. That is the employer's responsibility and likely needs its own data

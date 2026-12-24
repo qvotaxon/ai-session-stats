@@ -70,7 +70,7 @@ public static class ConsentViewRules
             new ConsentTextDto(
                 text.Title,
                 text.VersionLabel,
-                [.. text.Parts.Select(part => new ConsentTextPartDto(part.Label, part.Text))],
+                [.. text.Parts.Select(part => new ConsentTextPartDto(part.Label, part.Text, part.Strong))],
                 [.. text.MoreInformation.Select(section => new ConsentTextSectionDto(section.Heading, section.Text))]));
     }
 

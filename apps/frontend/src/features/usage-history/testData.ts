@@ -38,7 +38,7 @@ const kindView = (title: string): UsageHistoryConsent["usageHistory"] => ({
   text: {
     title,
     versionLabel: "Version 1",
-    parts: [{ label: null, text: "An example paragraph." }],
+    parts: [{ label: null, text: "An example paragraph.", strong: false }],
     moreInformation: [{ heading: "Example heading", text: "An example section." }],
   },
 });

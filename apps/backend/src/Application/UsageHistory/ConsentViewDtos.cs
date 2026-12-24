@@ -24,8 +24,11 @@ public sealed record ConsentTextDto(
     IReadOnlyList<ConsentTextPartDto> Parts,
     IReadOnlyList<ConsentTextSectionDto> MoreInformation);
 
-/// <summary>One paragraph of the first layer; <see cref="Label"/> is null for a paragraph without one.</summary>
-public sealed record ConsentTextPartDto(string? Label, string Text);
+/// <summary>
+/// One paragraph of the first layer; <see cref="Label"/> is null for a paragraph without one. A screen shows a <see cref="Strong"/>
+/// paragraph in bold as a whole.
+/// </summary>
+public sealed record ConsentTextPartDto(string? Label, string Text, bool Strong);
 
 public sealed record ConsentTextSectionDto(string Heading, string Text);
 

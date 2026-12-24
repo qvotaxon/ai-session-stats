@@ -9,9 +9,9 @@ const text: ConsentText = {
   title: "A made-up title",
   versionLabel: "Version 9",
   parts: [
-    { label: null, text: "First paragraph, without a label." },
-    { label: "Second label", text: "Second paragraph  with two spaces." },
-    { label: "Third label", text: "Third paragraph." },
+    { label: null, text: "First paragraph, without a label.", strong: true },
+    { label: "Second label", text: "Second paragraph  with two spaces.", strong: false },
+    { label: "Third label", text: "Third paragraph.", strong: false },
   ],
   moreInformation: [
     { heading: "First heading", text: "First detail." },
@@ -65,6 +65,12 @@ const inOrder = (expected: string[], container: HTMLElement) => {
 };
 
 describe("ConsentTextView", () => {
+  it("shows a strong part in bold as a whole, and no other part", () => {
+    const { container } = render(<ConsentTextView text={text} />);
+    const bold = [...container.querySelectorAll("strong")].map((element) => element.textContent);
+    expect(bold).toEqual(["First paragraph, without a label."]);
+  });
+
   it("shows the version and every part in order and unchanged, with its label in front", () => {
     const { container } = render(<ConsentTextView text={text} />);
     const paragraphs = [...container.querySelectorAll("p")].map((paragraph) => paragraph.textContent);

@@ -76,7 +76,6 @@ export function ConsentCardDialog({ kind, opener, afterKeep, onClose }: ConsentC
           const refusal = await readRefusal("give", error, refetch);
           inFlight.current = false;
           setSending(false);
-          if (!refusal.problem) return onClose();
           setProblem(refusal.problem);
           if (refusal.askedAgain) setAskedAgain((count) => count + 1);
         },

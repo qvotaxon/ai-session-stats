@@ -78,10 +78,6 @@ export const useConsentPrompt = (blocked: boolean) => {
   /** What a refused or failed answer leaves on screen. */
   const handleFailure = async (action: Action, error: unknown) => {
     const refusal = await readRefusal(action, error, refetch);
-    if (!refusal.problem) {
-      finish("closed");
-      return;
-    }
     setProblem(refusal.problem);
     if (refusal.askedAgain) setAskedAgain((count) => count + 1);
     release();

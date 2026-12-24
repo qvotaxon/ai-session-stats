@@ -506,18 +506,51 @@ describe("ConsentPrompt, refusals", () => {
     expect(answer).toHaveBeenCalledTimes(1);
   });
 
-  it("ConsentPrompt_AlreadyGiven_ReadsAgainAndCloses", async () => {
-    const read = consent().mockResolvedValue(view());
-    const answer = answered().mockRejectedValue(refused("already-given"));
-    renderPrompt();
-    await dialog(HISTORY_TITLE);
+  const historyGiven = { kind: "usage-history", title: HISTORY_TITLE, first: view(), then: afterKeep() };
+  const namesGiven = {
+    kind: "agent-names",
+    title: NAMES_TITLE,
+    first: afterKeep({ asks: true }),
+    then: afterKeep({ state: "given" }),
+  };
 
-    await userEvent.click(button("Do not keep"));
+  it.each([
+    { ...historyGiven, refuse: "Do not keep", leave: "the Close button" },
+    { ...historyGiven, refuse: "Escape", leave: "Escape" },
+    { ...namesGiven, refuse: "Do not keep", leave: "Escape" },
+    { ...namesGiven, refuse: "Close", leave: "the Close button" },
+  ])(
+    "ConsentPrompt_AlreadyGiven $kind refused by $refuse, SaysSoUntilClosedWith $leave",
+    async ({ kind, title, first, then, refuse, leave }) => {
+      const read = consent().mockResolvedValueOnce(first).mockResolvedValue(then);
+      const answer = answered().mockRejectedValue(refused("already-given"));
+      renderPrompt();
+      await dialog(title);
 
-    await gone();
-    expect(read.mock.calls.length).toBeGreaterThan(1);
-    expect(answer).toHaveBeenCalledTimes(1);
-  });
+      if (refuse === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(button(refuse));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Nothing changed, because this is already switched on. You can switch it off in Settings.",
+      );
+      expect(read.mock.calls.length).toBeGreaterThan(1);
+      // The new reading says the question is settled, and the text stays until the user has closed it.
+      expect(footerButtons()).toEqual([null, null]);
+      expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+      await waitFor(() => expect(button("Close")).toHaveFocus());
+
+      if (leave === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(button("Close"));
+
+      await gone();
+      // A later reading that asks again does not bring the question back.
+      read.mockResolvedValue(first);
+      await focusAgain(read);
+      await staysClosed();
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(answer.mock.calls[0][0]).toMatchObject({ kind, action: "decline" });
+    },
+  );
 
   it.each(["Escape", "the Close button"])(
     "ConsentPrompt_NamesWhileHistoryIsOff_OffersOnlyCloseAnd %s SendsNothing",

@@ -20,8 +20,7 @@ export const cannotCheckReasons = (view: UsageHistoryConsent): string[] =>
   view.ownSessions.notices.filter((notice) => CANNOT_CHECK_NOTICES.has(notice.id)).map((notice) => notice.text);
 
 export interface Refusal {
-  /** `null`: what was asked is already so, and the dialog closes. */
-  problem: ConsentProblem | null;
+  problem: ConsentProblem;
   /** The question is asked again, so nothing stays ticked for a text that was not read. */
   askedAgain: boolean;
 }
@@ -38,12 +37,9 @@ export const readRefusal = async (
   const failure = toApiError(error);
   const message = usageHistoryErrorText(failure);
   const failed: ConsentProblem = { kind: "failed", action, message };
-  const refusal = (problem: ConsentProblem | null, askedAgain = false): Refusal => ({ problem, askedAgain });
+  const refusal = (problem: ConsentProblem, askedAgain = false): Refusal => ({ problem, askedAgain });
 
   switch (failure.code) {
-    case "already-given":
-      await refetch();
-      return refusal(null);
     case "text-outdated":
     case "folder-confirmation-required": {
       // Without a new reading there is nothing new to ask about.
@@ -55,6 +51,8 @@ export const readRefusal = async (
       const reasons = read.data ? cannotCheckReasons(read.data) : [];
       return refusal({ kind: "stop", messages: reasons.length > 0 ? reasons : [message] });
     }
+    // Said on screen, not closed: the user may just have answered no (#555).
+    case "already-given":
     case "consent-required":
       await refetch();
       return refusal({ kind: "stop", messages: [message] });

@@ -370,9 +370,7 @@ error host that answers `/health`, `/startup` (described above) and the static f
 what to change. The uninstaller's `--remove-claude-protection` mode is refused only when the Claude Code config folder it would write to is refused (`ClaudeConfigDir`, or `CLAUDE_CONFIG_DIR` when that option is not set). It then prints one fixed sentence, changes nothing and exits with 1. A refused `ClaudeRoot`, `CopilotRoot`, `CopilotHome` or `COPILOT_HOME` does not stop it, because the removal reads and writes only that folder's `settings.json`.
 An inherited `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is checked at start too when its option (`ClaudeConfigDir`, `CopilotHome`) is not set; an option of only white space counts as not set. It is refused when the folder belongs to another account or group (also Administrators, outside the profile), when its owner cannot be read, when it is not on a local fixed drive or cannot be resolved, or when it is not a full path. An own folder outside the profile on a local fixed drive is accepted. The CLIs that the app starts inherit the checked value. The defaults are not refused; a default folder that is not own raises the folder flag.
 
-This limit does not cover a link below an accepted folder (for example a `projects` folder
-under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
-folder are not validated at start. That is follow-up work (#659).
+A link below the two session folders is not read when its target is on a network or raises the folder flag (#659); only a count is logged, and no flag is raised for it.
 
 #### The own-sessions confirmation of a usage-history give (server side, issue #657)
 When the resolved source folders are not all known to be the user's own, a source folder flag is raised. The consent layer then

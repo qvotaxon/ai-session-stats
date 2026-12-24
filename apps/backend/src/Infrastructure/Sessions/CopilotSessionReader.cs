@@ -19,8 +19,12 @@ internal sealed class CopilotSessionReader(
     IOptions<SessionInsightsOptions> options,
     ILogger<CopilotSessionReader> logger,
     TimeProvider clock,
-    IContributionIdBuilder ids) : ISessionSourceReader
+    IContributionIdBuilder ids,
+    SessionLinkGuard? guard = null) : ISessionSourceReader
 {
+    private readonly SessionLinkGuard links = guard ?? SessionLinkGuard.OnDisk(fs);
+    private int lastSkipped;
+
     private static readonly HashSet<string> WantedTypes =
     [
         "session.start", "session.shutdown", "user.message", "assistant.turn_start", "tool.execution_start", "tool.execution_complete",
@@ -56,18 +60,31 @@ internal sealed class CopilotSessionReader(
         }
 
         var groups = new List<SessionFileGroup>();
-        foreach (var dir in fs.Directory.EnumerateDirectories(root))
+        var skipped = 0;
+        bool Allowed(string path)
+        {
+            if (links.Allows(path))
+            {
+                return true;
+            }
+
+            skipped++;
+            return false;
+        }
+
+        foreach (var dir in ReadRoot(root))
         {
             var id = fs.Path.GetFileName(dir);
             var events = fs.Path.Combine(dir, "events.jsonl");
-            if (!SessionIdFormat.IsValid(id) || !fs.File.Exists(events))
+            // The folder is judged before anything below it is looked at, and each file before it is used.
+            if (!SessionIdFormat.IsValid(id) || !Allowed(dir) || !Allowed(events) || !fs.File.Exists(events))
             {
                 continue;
             }
 
             var files = new List<string> { events };
             var workspace = fs.Path.Combine(dir, "workspace.yaml");
-            if (fs.File.Exists(workspace))
+            if (Allowed(workspace) && fs.File.Exists(workspace))
             {
                 files.Add(workspace);
             }
@@ -75,7 +92,33 @@ internal sealed class CopilotSessionReader(
             groups.Add(new SessionFileGroup(id, SessionFileGroup.SignatureOf(fs, files), files));
         }
 
+        ReportSkipped(skipped);
         return groups;
+    }
+
+    private string[] ReadRoot(string root)
+    {
+        try
+        {
+            return fs.Directory.GetDirectories(root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No exception object: a file exception names the folder, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not read the Copilot session folder ({ExceptionType})", ex.GetType().Name);
+            return [];
+        }
+    }
+
+    // Only a count, never a path, and only when it changes: discovery runs at every index refresh.
+    private void ReportSkipped(int skipped)
+    {
+        if (skipped != lastSkipped && skipped > 0)
+        {
+            logger.LogWarning("Skipped {SkippedCount} linked entries below the Copilot session folder", skipped);
+        }
+
+        lastSkipped = skipped;
     }
 
     public Session? Parse(SessionFileGroup group, DateTimeOffset now) =>

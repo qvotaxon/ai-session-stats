@@ -10,7 +10,7 @@ describe("navigation structure", () => {
     for (const target of targets) expect(routes).toContain(target);
 
     expect(NAV_GROUPS.map((group) => [group.label, group.items.map((item) => item.label)])).toEqual([
-      ["You", ["Home", "Sessions", "Evolve"]],
+      ["You", ["Home", "Sessions", "Trends", "Evolve"]],
       ["Harness", ["Harness"]],
     ]);
     expect(SYSTEM_ITEMS.map((item) => item.label)).toEqual(["Settings"]);

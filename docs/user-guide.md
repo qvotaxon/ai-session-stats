@@ -286,6 +286,15 @@ nothing without it.
 After you switch usage history off and on again, everything that the transcripts still hold is stored
 again, also what you cleared earlier.
 
+### The Trends page
+
+**Trends** in the sidebar (G then T) shows weekly figures from the stored usage history: tokens by type,
+models, sessions, tool calls and failures, skills and subagents, usage by name and the harness in effect.
+Choose a source, a project and a range of 4 weeks, 12 weeks or all stored weeks. Each card has an info
+button, and **Figures per week** under a chart holds the same figures as a table. Names show only with the
+second permission. While usage history is off, the page says so and links to **Settings**. After a Clear
+that did not finish it shows no figures and offers **Try again**.
+
 ### When storing is paused
 
 Storing pauses when Session Insights cannot tell that a session folder it reads is yours and you have not

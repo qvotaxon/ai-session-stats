@@ -262,7 +262,7 @@ These counts are produced by the Claude and Copilot session readers from the run
 
 ## Usage metrics over time
 
-These metrics describe how the running user uses AI over weeks and months, from the snapshot store (ADR-0008, as ADR-0021 amends it). No screen shows them yet; the trend pages of #70 and #72 build on this section and show nothing that is not defined here. They exist so that the user can see how they use AI and the harness. They never measure the developer's performance or output, and none of them is a target (see "Anti-gaming" below).
+These metrics describe how the running user uses AI over weeks and months, from the snapshot store (ADR-0008, as ADR-0021 amends it). The Trends page shows them (#70, #640). It, and the trend pages of #72, build on this section and show nothing that is not defined here. They exist so that the user can see how they use AI and the harness. They never measure the developer's performance or output, and none of them is a target (see "Anti-gaming" below).
 
 ### Scope and rules for these metrics
 

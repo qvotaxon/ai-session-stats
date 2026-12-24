@@ -6,7 +6,7 @@ The sidebar is grouped by who the insight is for:
 
 | Group | Pages | Question it answers |
 |---|---|---|
-| You | Home, Sessions, Working style, Recommendations, Reports | How do I work with AI agents, and how can I work better? |
+| You | Home, Sessions, Trends, Working style, Recommendations, Reports | How do I work with AI agents, and how can I work better? |
 | Repositories | Overview, and a detail page per repository | Where does a repository get in the way of the agent? |
 | Harness | To be designed | How does the shared agent configuration perform? |
 | System (bottom) | This machine, Settings | What does the app and the agents' work leave on this machine, and how is the app set up? |
@@ -19,7 +19,7 @@ Rules:
 
 ### How the shell is built (#364)
 
-- **Only existing pages get a sidebar item and a go-to key.** A group with no page yet (Repositories) is left out until its issue lands, so there are no dead links. Today the go-to keys are G then H (Home), S (Sessions) and `,` (Settings). Evolve and Harness have no go-to key until the table below assigns one.
+- **Only existing pages get a sidebar item and a go-to key.** A group with no page yet (Repositories) is left out until its issue lands, so there are no dead links. Today the go-to keys are G then H (Home), S (Sessions), T (Trends) and `,` (Settings). Evolve and Harness have no go-to key until the table below assigns one.
 - **Evolve sits under You** until #262 decides its place. The existing Harness page sits under Harness.
 - **Child pages.** Changelog and Application log are children of Settings: reached from the Settings page and the command palette, shown with a "Settings / Changelog" breadcrumb, with Settings highlighted. They are not sidebar items.
 - **Local choices** are stored in `localStorage`: `si-theme`, `si-density`, `si-sidebar` (collapsed or expanded) and `si-single-key-shortcuts` (on or off). Below 900 px wide the sidebar shows icons only, whatever is stored.
@@ -197,7 +197,7 @@ Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only 
 | J / K or ↓ / ↑ | Next / previous item | Only while the list has focus |
 | 1–9 | Switch tabs | Only while the tab list or its panel has focus |
 | ? | Shortcut help | Global single key |
-| G then H, S, W, A, R, P, M, `,` | Go to Home, Sessions, Working style, Recommendations, Reports, Repositories, This machine, Settings | Global single key |
+| G then H, S, T, W, A, R, P, M, `,` | Go to Home, Sessions, Trends, Working style, Recommendations, Reports, Repositories, This machine, Settings | Global single key |
 | N | Add a finding to the active session | Global single key |
 | T | Toggle theme | Global single key |
 | [ | Collapse the sidebar | Global single key |

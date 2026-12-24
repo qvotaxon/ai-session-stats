@@ -22,6 +22,7 @@ export const SHORTCUT_ROWS: ShortcutRow[] = [
   { keys: ["?"], action: "Show this help", when: "single-key" },
   { keys: ["G", "H"], action: "Go to Home", when: "single-key" },
   { keys: ["G", "S"], action: "Go to Sessions", when: "single-key" },
+  { keys: ["G", "T"], action: "Go to Trends", when: "single-key" },
   { keys: ["G", ","], action: "Go to Settings", when: "single-key" },
   { keys: ["T"], action: "Toggle light and dark theme", when: "single-key" },
   { keys: ["["], action: "Collapse or expand the sidebar", when: "single-key" },

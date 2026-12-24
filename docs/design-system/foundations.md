@@ -201,6 +201,7 @@ Concepts and the icon to use; check the exact export name in the installed `luci
 |---|---|
 | Home | `House` |
 | Sessions | `ListTree` or `Rows3` |
+| Trends | `ChartLine` (a neutral line, never an upward arrow: the page judges no direction) |
 | Working style | `Fingerprint` |
 | Recommendations | `Lightbulb` |
 | Reports | a chart-file icon (`FileChartColumn`) |

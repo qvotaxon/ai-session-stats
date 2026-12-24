@@ -112,7 +112,7 @@ const Figures = ({ data, search, params }: { data: TrendsData; search: TrendsSea
 
 /**
  * The Trends view (#70): the filters, the states that stand in place of the figures, and the cards. It takes the
- * filters as properties; the page that connects them to the URL comes with the route.
+ * filters as properties; `TrendsPage` connects them to the URL.
  */
 export const TrendsView = ({
   search,

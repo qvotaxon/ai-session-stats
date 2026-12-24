@@ -158,6 +158,33 @@ public sealed class CopilotContributionTests
     }
 
     [Fact]
+    public void Contributions_ReportPromptOnADayOfItsOwn_NoRowForThatDay()
+    {
+        var (result, _) = Read(
+            User(Day(10, 10, 0), "real prompt"), User(Day(11, 9, 0), SessionInsights.Domain.Reports.ReportConstants.Prompt), User(Day(12, 9, 0), "next prompt"));
+
+        result.Contributions.ShouldNotBeNull().Select(c => c.Day).ShouldBe([new DateOnly(2026, 1, 10), new DateOnly(2026, 1, 12)]);
+    }
+
+    [Fact]
+    public void Contributions_AssistantTurnInsideAReportTurn_NoRow()
+    {
+        var (result, _) = Read(
+            User(Day(10, 10, 0), "real prompt"), User(Day(10, 10, 1), SessionInsights.Domain.Reports.ReportConstants.Prompt), Turn(Day(11, 9, 0)));
+
+        result.Contributions.ShouldNotBeNull().ShouldHaveSingleItem().Day.ShouldBe(new DateOnly(2026, 1, 10));
+    }
+
+    [Fact]
+    public void Contributions_DayWithOnlyAnAssistantTurn_OneRow()
+    {
+        var (result, _) = Read(User(Day(10, 10, 0)), Turn(Day(11, 9, 0)));
+
+        var row = result.Contributions.ShouldNotBeNull().Where(c => c.Day == new DateOnly(2026, 1, 11)).ShouldHaveSingleItem();
+        row.Model.ShouldBeNull();
+    }
+
+    [Fact]
     public void Day_2330LocalDec31_IsDec31Month12()
     {
         var zone = TimeZoneInfo.CreateCustomTimeZone("plus1", TimeSpan.FromHours(1), "plus1", "plus1");

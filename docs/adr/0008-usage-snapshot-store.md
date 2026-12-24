@@ -745,7 +745,7 @@ This adds to the amendment of #639. The removal, its journal and the pauses stay
 - A session in one of the app's own working folders (of a skill analysis or a Copilot CLI report run) stays hidden from every list and total, is removed from the history, and has its id added to that file. A failed write is logged by the type of the exception only and tried again at the next refresh.
 - Each Copilot CLI run that the app starts (a report or a skill analysis) records its session id there after the check that no session has it and before the process starts. When it cannot be recorded, the run does not start.
 - So `excluded-sessions.json` holds more than the ids of report forks: also the ids of these runs and working-folder sessions. They are ids only, without a source. A Clear and a withdrawal do not delete the file.
-- A session that the app never recognised or recorded before its transcript was gone stays in the history.
+- A session whose id is not recorded stays in the history when its transcript is gone before the app could remove it.
 
 ### Folder codes and their key at a withdrawal (changes "Clear, withdraw and consent loss" and "The withdrawal of `usage-history`")
 

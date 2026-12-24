@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { answeredInSettingsKey, useUsageHistoryConsent, type ConsentAnswer, type UsageHistoryConsent } from "./api";
+import { lostRecordNotice } from "./cardRules";
 import { readRefusal, type ConsentProblem, type ConsentTextAction as Action } from "./consentProblem";
 import { useAnswerConsent } from "./useUsageHistoryActions";
 
@@ -23,7 +24,8 @@ const settledElsewhere = (question: ConsentQuestion, view: UsageHistoryConsent) 
  * when the question was settled elsewhere, never while an answer is being sent or while the user has a refusal to read.
  * Once closed it stays closed for this load.
  *
- * While `blocked` it does not open. An open question is not affected.
+ * While `blocked` it does not open. An open question is not affected. It does not open by itself after a lost record
+ * either: the notice on Home and in Settings asks instead, and the question stays closed for this load (#711).
  */
 export const useConsentPrompt = (blocked: boolean) => {
   const { data, isPending, refetch } = useUsageHistoryConsent();
@@ -50,7 +52,7 @@ export const useConsentPrompt = (blocked: boolean) => {
     : data?.agentNames.asks
       ? "agent-names"
       : null;
-  if (step === "waiting" && answeredInSettings) setStep("closed");
+  if (step === "waiting" && (answeredInSettings || lostRecordNotice(data))) setStep("closed");
   else if (step === "waiting" && due && !blocked) setStep(due);
 
   const question = step === "waiting" || step === "closed" ? null : step;

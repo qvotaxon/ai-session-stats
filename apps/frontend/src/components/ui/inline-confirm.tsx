@@ -1,22 +1,29 @@
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
-/** The inline confirmation of a deletion (patterns.md, "Destructive actions"). */
+/**
+ * The inline confirmation of a deletion (patterns.md, "Destructive actions"). `align` follows the control it confirms:
+ * `end` under an action at the right of a row, `start` under actions at the left, as in a notice.
+ */
 export const InlineConfirm = ({
   question,
   yes,
   onYes,
   onNo,
+  align = "end",
 }: {
   question: string;
   yes: string;
   onYes: () => void;
   onNo: () => void;
+  align?: "start" | "end";
 }) => {
   const questionId = useId();
   return (
     <div
-      className="flex max-w-xs flex-col items-end gap-2 text-right"
+      data-align={align}
+      className={cn("flex max-w-xs flex-col gap-2", align === "end" ? "items-end text-right" : "items-start text-left")}
       onKeyDown={(event) => {
         if (event.key === "Escape") onNo();
       }}

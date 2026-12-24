@@ -104,3 +104,104 @@ export const heldNamesText = (usage: UsageHistory | undefined): string => {
   if (rows === null || rows === undefined) return "Stored names are held.";
   return `${counted(rows, "stored name row")} ${rows === 1 ? "is" : "are"} held.`;
 };
+
+/** The notices for stored data that the consent record says nothing about (#711), by their server id. */
+const LOST_RECORD = [
+  {
+    id: "record-lost",
+    kind: "usage-history",
+    title: "There is no record of your permission for the stored usage history",
+  },
+  { id: "names-record-lost", kind: "agent-names", title: "There is no record of your permission for stored names" },
+] as const;
+
+/** The notice for stored data without a record, if the view has one. The text is the server's. */
+export const lostRecordNotice = (view: UsageHistoryConsent | undefined) => {
+  for (const { id, kind, title } of LOST_RECORD) {
+    const text = view?.ownSessions.notices.find((notice) => notice.id === id)?.text;
+    if (text) return { kind, title, text };
+  }
+  return undefined;
+};
+
+const NOT_REACHED = "It does not delete copies you saved or backups. It cannot be undone.";
+
+/**
+ * The consent files that removing the usage history deletes besides the data: an unreadable one that is still in place
+ * (it is put aside first) and those that were put aside before. When the latter are not known, the words are
+ * conditional.
+ */
+const deletedConsentFiles = (usage: UsageHistory | undefined, state: State): string => {
+  const unreadable = state === "record-unreadable" ? "the consent file that cannot be read" : null;
+  const asides = usage?.asideConsentFiles?.length;
+  const aside =
+    asides === undefined
+      ? "any consent file that was put aside"
+      : asides === 0
+        ? null
+        : asides === 1
+          ? "the consent file that was put aside"
+          : "the consent files that were put aside";
+  if (!unreadable && !aside) return "";
+
+  const both = unreadable !== null && aside !== null;
+  const list = both ? `, ${unreadable} and ${aside}` : ` and ${unreadable ?? aside}`;
+  const after =
+    both || (asides ?? 0) > 1
+      ? "so they cannot be restored after this"
+      : asides === undefined && !unreadable
+        ? "so such a file cannot be restored after this"
+        : "so that file cannot be restored after this";
+  return `${list}, ${after}`;
+};
+
+/** Removing from that notice. A part that is not known is left out, never guessed. */
+export const lostRemovalConfirmation = (
+  kind: "usage-history" | "agent-names",
+  usage: UsageHistory | undefined,
+  state: State,
+): string => {
+  const summary = usage?.summary;
+  const nameRows = summary?.nameRows ?? null;
+  const names = nameRows === null ? null : counted(nameRows, "name row");
+  if (kind === "agent-names") {
+    return `This deletes all stored names${names ? `: ${names}` : ""}. ${NOT_REACHED}`;
+  }
+  const figures =
+    summary && summary.months !== null && summary.rows !== null
+      ? [counted(summary.months, "month"), counted(summary.rows, "row"), names, formatSize(summary.bytes)]
+          .filter(Boolean)
+          .join(", ")
+      : "";
+  return `This deletes all stored usage history and names${figures ? `: ${figures}` : ""}. It also deletes the project key${deletedConsentFiles(usage, state)}. ${NOT_REACHED}`;
+};
+
+/** How the user puts the consent file back by hand. The newest copy only: an older one can bring back an old permission. */
+export const restoreSteps = (usage: UsageHistory | undefined, state: State): string => {
+  const folder = usage ? `the folder ${usage.dataFolder}` : "the data folder";
+  // The names sort by their time stamp.
+  const newest = usage?.asideConsentFiles
+    ?.map((file) => file.name)
+    .sort()
+    .at(-1);
+  const put = newest
+    ? `rename ${newest} to consents.json, or put back your own backup under that name`
+    : "put back your own backup of consents.json";
+  // In `record-unreadable` the file is still in place, and may only be held, closed to this account or newer.
+  const step =
+    state === "record-unreadable"
+      ? `Close Session Insights. In ${folder}, consents.json is still there. It may be a good file: another program can ` +
+        "hold it open, your account may not be allowed to read it, or a newer version of Session Insights may have " +
+        "written it. If so, solve that and start Session Insights again. If you replace the file instead, move it to " +
+        `another folder first, so that you keep it. Then ${put} and start Session Insights again. `
+      : `Close Session Insights. In ${folder}, ${put}. Then start Session Insights again. `;
+  // In the other states a consents.json that can be read is there now.
+  const overwrites =
+    state === "record-missing" || state === "record-unreadable"
+      ? ""
+      : " A consents.json file is there now with your later answers. Replacing it loses them.";
+  return (
+    `${step}If the file still cannot be read, this message comes back and nothing is deleted. ` +
+    `If the restored file records that you withdrew your permission, Session Insights then deletes that data.${overwrites}`
+  );
+};

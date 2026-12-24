@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { InlineConfirm } from "@/components/ui/inline-confirm";
 import type { UsageHistory } from "../api";
 import { clearConfirmation } from "../cardRules";
 import { usageHistoryCodeText, usageHistoryErrorText } from "../codeTexts";
@@ -7,7 +8,6 @@ import type { ConsentProblem } from "../consentProblem";
 import type { ClearRetryState } from "../useClearRetry";
 import { ClearPendingNotice } from "./ClearPendingNotice";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
-import { InlineConfirm } from "./InlineConfirm";
 
 /** Codes after which another Clear from here is not the way: the next start, or the notice, finishes it. */
 const NO_RETRY = new Set(["clear-not-finished", "withdrawal-not-finished"]);

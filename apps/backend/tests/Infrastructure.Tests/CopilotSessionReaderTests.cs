@@ -651,6 +651,17 @@ public sealed class CopilotSessionReaderTests
         return Json("permission.completed", Ts(2, second), "{" + string.Join(",", parts) + "}");
     }
 
+    [Fact]
+    public void Parse_HookOutputThatDenies_IsARunThatDidNotFailAndABlock()
+    {
+        var session = ParseEvents(
+            Json("hook.start", Ts(4), """{"hookInvocationId":"h1","hookType":"preToolUse"}"""),
+            Json("hook.end", Ts(4, 1), """{"hookInvocationId":"h1","hookType":"preToolUse","success":true,"output":{"permissionDecision":"deny"}}"""));
+
+        (session.HookTotal, session.HookFailed).ShouldBe((1, 0));
+        session.Guards.ShouldHaveSingleItem().Kind.ShouldBe(SessionInsights.Domain.Sessions.GuardKind.BlockedHook);
+    }
+
     private SessionInsights.Domain.Sessions.Session ParseEvents(params string[] events) =>
         Reader().Parse(
             Write(

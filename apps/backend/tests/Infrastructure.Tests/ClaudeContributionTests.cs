@@ -164,6 +164,75 @@ public sealed class ClaudeContributionTests
         result.Session.GuardTotal.ShouldBe(2);
     }
 
+    // ---- hook outcomes ----------------------------------------------------------------------------------------------
+
+    private static string HookRow(string type, string? exit = null) => JsonSerializer.Serialize(new
+    {
+        type = "attachment",
+        timestamp = Ts(2),
+        attachment = new { type, hookEvent = "PreToolUse", hookName = "PreToolUse:Bash", exitCode = exit, durationMs = 12 },
+    });
+
+    [Theory]
+    [InlineData("hook_success", "0", 0, null)]
+    [InlineData("hook_success", null, 0, null)]
+    [InlineData("hook_success", "1", 1, GuardKind.HookFailure)]
+    [InlineData("hook_cancelled", null, 1, GuardKind.HookFailure)]
+    [InlineData("hook_non_blocking_error", null, 1, GuardKind.HookFailure)]
+    [InlineData("hook_error_during_execution", null, 1, GuardKind.HookFailure)]
+    public void Contributions_HookOutcome_LiveSessionFigures(string type, string? exit, int failed, GuardKind? guard)
+    {
+        Main(Usr(Ts(0)), HookRow(type, exit));
+
+        var session = Read().Session;
+
+        (session.HookTotal, session.HookFailed).ShouldBe((1, failed));
+        session.Guards.Select(g => (GuardKind?)g.Kind).SingleOrDefault().ShouldBe(guard);
+    }
+
+    // The live pages still count a block as a failed run. #732 changes that, in exactly this test.
+    [Theory]
+    [InlineData("hook_blocking_error")]
+    [InlineData("hook_stopped_continuation")]
+    public void Contributions_BlockRow_LiveSessionCountsAFailedRunAndABlock(string type)
+    {
+        Main(Usr(Ts(0)), HookRow(type));
+
+        var session = Read().Session;
+
+        (session.HookTotal, session.HookFailed).ShouldBe((1, 1));
+        session.Guards.ShouldHaveSingleItem().Kind.ShouldBe(GuardKind.BlockedHook);
+    }
+
+    [Theory]
+    [InlineData("hook_success", "0", 0)]
+    [InlineData("hook_success", "1", 1)]
+    [InlineData("hook_cancelled", null, 1)]
+    [InlineData("hook_non_blocking_error", null, 1)]
+    [InlineData("hook_error_during_execution", null, 1)]
+    [InlineData("hook_blocking_error", null, 0)]
+    [InlineData("hook_stopped_continuation", null, 0)]
+    public void Contributions_HookOutcome_StoredAsOneRunAndItsFailure(string type, string? exit, long failures)
+    {
+        Main(Usr(Ts(0)), HookRow(type, exit));
+
+        var slice = Slice(Read(), Main_, null);
+
+        (slice.Hooks, slice.HookFailures).ShouldBe((1L, failures));
+    }
+
+    [Theory]
+    [InlineData("hook_blocking_error")]
+    [InlineData("hook_stopped_continuation")]
+    public void Contributions_OnlyABlockRow_StillGetsARow(string type)
+    {
+        Main(HookRow(type));
+
+        var row = Rows(Read()).ShouldHaveSingleItem();
+
+        (row.Hooks, row.HookFailures).ShouldBe((1L, 0L));
+    }
+
     [Fact]
     public void Contributions_UserTurnsHooksDenials_OnModellessSlice()
     {

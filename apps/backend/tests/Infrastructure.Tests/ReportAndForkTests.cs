@@ -57,6 +57,27 @@ public sealed class ForkExclusionTests
     }
 
     [Fact]
+    public void Excluded_id_that_cannot_be_written_is_not_recorded_and_is_written_on_the_next_try()
+    {
+        var first = NewId();
+        var second = NewId();
+        var store = Store();
+        store.Add(first);
+        var file = fs.AllFiles.Single(f => f.EndsWith("excluded-sessions.json", StringComparison.Ordinal));
+        fs.File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        Should.Throw<UnauthorizedAccessException>(() => store.Add(second));
+
+        store.Contains(second).ShouldBeFalse();
+        store.List().ShouldBe([first]);
+
+        fs.File.SetAttributes(file, FileAttributes.Normal);
+        store.Add(second);
+
+        Store().List().ShouldBe([first, second], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task Persisted_exclusion_hides_a_session_from_list_and_lookup()
     {
         var visible = NewId();

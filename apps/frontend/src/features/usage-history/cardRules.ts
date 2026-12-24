@@ -67,7 +67,7 @@ const storedFigures = (usage: UsageHistory | undefined): string => {
     : "";
 };
 
-/** What no removal reaches, said at each of them. */
+/** What no removal reaches: said when switching off, at a names removal and at a lost-record removal, not at a Clear. */
 export const COPIES_STAY = "It does not delete copies you saved or backups.";
 
 /** `withNames`: the permission for names is given or names are still stored, and both go with the history. */
@@ -102,12 +102,18 @@ const storedNames = (usage: UsageHistory | undefined): string => {
 export const namesConfirmation = (usage: UsageHistory | undefined): string =>
   `This withdraws your permission for names and deletes ${storedNames(usage)}. It cannot be undone.`;
 
-export const heldNamesText = (usage: UsageHistory | undefined): string => {
+/** `withdrawn`: a withdrawal did not finish, so the next start deletes the names without another action. */
+export const heldNamesText = (usage: UsageHistory | undefined, withdrawn: boolean): string => {
   const rows = usage?.summary?.nameRows;
-  if (rows === null || rows === undefined) return "Stored names are held. They are kept until you delete them.";
-  return rows === 1
-    ? "1 stored name row is held. It is kept until you delete it."
-    : `${counted(rows, "stored name row")} are held. They are kept until you delete them.`;
+  const unknown = rows === null || rows === undefined;
+  const held = unknown
+    ? "Stored names are held."
+    : `${counted(rows, "stored name row")} ${rows === 1 ? "is" : "are"} held.`;
+  const one = rows === 1;
+  const stay = withdrawn
+    ? `Session Insights tries to delete ${one ? "it" : "them"} again at its next start.`
+    : `${one ? "It is" : "They are"} kept until you delete ${one ? "it" : "them"}.`;
+  return `${held} ${stay}`;
 };
 
 /** The notices for stored data that the consent record says nothing about (#711), by their server id. */

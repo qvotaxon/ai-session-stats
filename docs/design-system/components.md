@@ -146,7 +146,7 @@ Bottom right (`<Toaster position="bottom-right">` in `App.tsx`; so it never cove
 
 ## Inline confirmation — `inline-confirm.tsx`
 
-The confirmation of a deletion in place (patterns.md, "Destructive actions"): the question, a small `destructive` button and a small `outline` "No". Focus moves to the confirm button and Esc means No. An optional `note` stands under the question in muted text and is part of the button's description: a fact about what the deletion leaves behind, such as saved copies and backups (#733: the removals of the usage history say it, apart from what they delete). It is at most `max-w-xs` wide. `align="end"` (default) stands under an action at the right of a settings row; `align="start"` stands under actions that are at the left, as in a notice.
+The confirmation of a deletion in place (patterns.md, "Destructive actions"): the question, a small `destructive` button and a small `outline` "No". Focus moves to the confirm button and Esc means No. An optional `note` stands under the question in muted text and is part of the button's description: a fact about what the deletion leaves behind, such as saved copies and backups (#733: in the usage history card, switching off, "Withdraw and delete", deleting the names and removing data after a lost record say it; the Clear confirmation does not). It is at most `max-w-xs` wide. `align="end"` (default) stands under an action at the right of a settings row; `align="start"` stands under actions that are at the left, as in a notice.
 
 ## Alert banner — `alert.tsx`
 

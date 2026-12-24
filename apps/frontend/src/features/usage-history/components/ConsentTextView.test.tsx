@@ -151,11 +151,11 @@ describe("ConsentTextView", () => {
 
     const box = screen.getByRole("checkbox");
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Tick this box only if it is true. Without it, no usage history is stored.",
+      "Tick this box only if it is true. Without it, no new usage history is stored.",
     );
     expect(box).toHaveAttribute("aria-invalid", "true");
     expect(box).toHaveAccessibleDescription(
-      "Tick this box only if it is true. Without it, no usage history is stored. A made-up consequence. A made-up record.",
+      "Tick this box only if it is true. Without it, no new usage history is stored. A made-up consequence. A made-up record.",
     );
   });
 

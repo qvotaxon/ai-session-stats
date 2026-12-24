@@ -251,7 +251,7 @@ describe("UsageHistoryCard, switching on", () => {
 
     await user.click(await screen.findByRole("button", { name: "Keep" }));
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Tick this box only if it is true. Without it, no usage history is stored.",
+      "Tick this box only if it is true. Without it, no new usage history is stored.",
     );
     expect(put).not.toHaveBeenCalled();
 
@@ -550,6 +550,23 @@ describe("UsageHistoryCard, withdraw without the switch", () => {
 });
 
 describe("UsageHistoryCard, held names", () => {
+  it.each([
+    ["names", "given", "withdrawn"],
+    ["history", "withdrawn", "declined"],
+  ] as const)("HeldNames_%sWithdrawn_SayTheNextStartDeletesThem", async (_name, history, names) => {
+    serve(view({ state: history }, { state: names }), {
+      summary: { months: 1, earliestDay: null, rows: 5, bytes: 10, namesHeld: true, nameRows: 40 },
+    });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await toggle(NAMES)).toHaveAccessibleDescription(
+      expect.stringContaining(
+        "40 stored name rows are held. Session Insights tries to delete them again at its next start.",
+      ),
+    );
+    expect(await toggle(NAMES)).not.toHaveAccessibleDescription(expect.stringContaining("until you delete"));
+  });
+
   it.each([
     [40, "40 stored name rows are held.", "deletes 40 stored name rows"],
     [1, "1 stored name row is held.", "deletes 1 stored name row."],

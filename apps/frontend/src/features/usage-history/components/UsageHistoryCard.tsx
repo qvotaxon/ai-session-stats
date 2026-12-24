@@ -303,7 +303,9 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
           STATE_WORDS[consent.agentNames.state],
           namesOn ? SWITCH_OFF["agent-names"] : SWITCH_ON,
           namesReason,
-          namesHeld ? heldNamesText(usage.data) : "",
+          namesHeld
+            ? heldNamesText(usage.data, history === "withdrawn" || consent.agentNames.state === "withdrawn")
+            : "",
         ]}
         checked={namesOn}
         disabled={isPending || namesReason !== ""}

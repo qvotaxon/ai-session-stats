@@ -13,7 +13,7 @@ type KindView = UsageHistoryConsent["usageHistory"];
 const HISTORY_TITLE = "Keep your usage history";
 const NAMES_TITLE = "Keep the names of agents, skills and plugins";
 const CONFIRMATION = "A made-up confirmation.";
-const TICK_FIRST = "Tick this box only if it is true. Without it, no usage history is stored.";
+const TICK_FIRST = "Tick this box only if it is true. Without it, no new usage history is stored.";
 
 const view = (
   history: Partial<KindView> = {},

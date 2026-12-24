@@ -8,6 +8,9 @@ How to install, use, check and troubleshoot Session Insights. The [README](../RE
 - [Verify a release](#verify-a-release)
 - [Dashboard and MSDC harness health](#dashboard-and-msdc-harness-health)
 - [Evolve](#evolve-find-skill-opportunities)
+- [Usage history](#usage-history)
+- [Using Session Insights at work](#using-session-insights-at-work)
+- [Windows notifications](#windows-notifications)
 - [Troubleshooting](#troubleshooting)
 
 ## Install
@@ -16,7 +19,7 @@ Download `SessionInsights-Setup.exe` from the [latest release](https://github.co
 
 For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
 
-Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](../README.md#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 
 ### Uninstall with another data folder
 
@@ -402,6 +405,60 @@ are not) and the reason.
 |---|---|---|---|---|
 | Usage history, with the box about your session folders | 1 | Initial | Initial text | First shown in 1.12.0 |
 | Names of subagents, skills and plugins | 1 | Initial | Initial text | First shown in 1.12.0 |
+
+## Windows notifications
+
+Session Insights can show a Windows notification (a toast) when a session needs you. The notifications are off until you turn them on. The tray icon shows them, so they need the installed app with its tray icon running. Today the only notification you can raise yourself is the test notification below: the features that raise real ones, the disk watcher (#349) and the waiting-session alert (#408), are separate work.
+
+### What a notification shows
+
+A notification shows exactly three things: the project label, the session source (Claude or Copilot) and a fixed line of text. It never shows a session title, a prompt, a transcript, a file path or a token. A session title can come from the first prompt of a session, which is why it is left out. Nothing leaves your machine for this: the tray asks your own local server, and no push service or other host is involved. Like the rest of the app, it reads only your own sessions (see [Your prompts are your business](../README.md#your-prompts-are-your-business) and [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md); the design is in [ADR-0022](adr/0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md)).
+
+Clicking a notification opens the matching page of the dashboard (`sessions`, `settings`, `changelog` or one session). The notification itself carries no token: the click goes to a small launcher that Setup installs, which reads the token at that moment and opens the page. The tray checks for new notifications about every 15 seconds while the server runs, so one can arrive up to about 15 seconds late. While the tray is running, it removes a notification when its incident ends, and when you turn notifications off it clears all of Session Insights' notifications, older ones included. After a tray restart, an incident that is still open is shown again and replaces its old notification, and the tray then tracks it and removes it when the incident ends. Only what happened while the tray was not running is missed: a notification whose incident ended then, and all notifications when you turned notifications off then, stay until Windows restarts or you clear them in the Action Center.
+
+### Turning them on
+
+Open **Settings** and use the **Windows notifications** switch in the **Notifications** card. It is off by default. Below the switch the card shows what Windows says about notifications from Session Insights, and it refreshes by itself every 30 seconds while it is open. Your choice is kept in `notifications.json` in the data folder; the file holds that one switch and nothing else.
+
+To check that it works, right-click the tray icon and choose **Show a test notification**. It is a testing aid: the item appears only in preview builds (a version ending in `-preview`) and in installs from a source checkout, never in a stable release. It shows a fixed text, a click opens the settings page, and it works with the switch off too. If Session Insights is not registered for notifications (see below), the tray says so in a balloon instead of showing it.
+
+### Setup registers the notifications; updates do not
+
+Notifications need what only `SessionInsights-Setup.exe` sets up, for your Windows account only (no admin rights):
+
+- the `session-insights:` link type, pointing at the launcher `SessionInsights.Open.exe` in the app folder, and the name **Session Insights** that browsers show for it;
+- an application id on the Start Menu shortcut, so Windows attributes the notifications to Session Insights.
+
+An update from inside the app (the tray's **Update to vX.Y.Z**) does not register these, so an install that was only updated shows no notifications. Run `SessionInsights-Setup.exe` again once; your data and settings are kept. An install from a source checkout does not register them either, so it shows none. If another program already owns the `session-insights:` link type for your account, Setup tells you and registers Session Insights as the handler for your account.
+
+Session Insights never asks your browser to open an app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
+
+### What Windows keeps and shows
+
+Windows decides where and for how long a notification stays. Notifications can stay in the Action Center, and they can show the project label on a shared screen and, on some Windows builds, on the lock screen. Session Insights does not control this, and some Windows builds have a setting for it. Each notification is also set to expire when Windows restarts. While the tray is running, Session Insights removes its own notifications when the incident ends and when you turn notifications off, and uninstall clears them too. What stays behind is a notification whose incident ended while the tray was not running, and every notification if you turned notifications off while the tray was not running; they stay until Windows restarts or you clear them in the Action Center. Session Insights cannot know how long Windows keeps one you did not dismiss. Because a notification holds only a project label, the source and fixed text, what stays behind is limited to that.
+
+### Privacy
+
+- Own sessions only: the tray polls your own server, and notifications come only from your own sessions.
+- Data minimisation: the three things above and nothing else. The incident id is not shown; it only keeps a repeat from stacking up.
+- Stored by the app: the switch in `notifications.json`, and a status file `notifications-state.json` that the tray writes. The status file holds only the Windows state of the notifications (for example allowed, turned off, or not registered) and is how the settings page knows it. Neither file holds a session, a label or a token. The tray's list of notifications it already showed lives in memory only.
+- Deletion: uninstalling removes both files, also from a data folder you configured (see [What is stored, and for how long](../README.md#what-is-stored-and-for-how-long)). Uninstall also clears the notifications from the Action Center, removes the link type, the launcher's name and Windows' own per-app notification entry for Session Insights.
+
+### If notifications do not appear
+
+The **Notifications** card in Settings shows the Windows state that the tray reported. It shows a warning when the switch is on and Windows blocks the notifications.
+
+| The card says | What it means and what to do |
+|---|---|
+| Windows allows notifications from Session Insights | Nothing to change in Windows. Check that the switch is on and the tray icon is running. |
+| Windows has notifications turned off for Session Insights | In Windows Settings, open System, then Notifications, and turn on Session Insights. |
+| Windows has notifications turned off for your account | In Windows Settings, open System, then Notifications, and turn notifications on. |
+| Your organisation's Windows policy turns notifications off | Session Insights cannot change this. Ask your administrator. |
+| The app's own registration turns notifications off | Run Setup again to repair the registration. If this stays, report it on the project's issue tracker. |
+| Session Insights is not registered for notifications on this PC | Run Setup again. An update from inside the app does not register it. |
+| Windows status not read yet | The tray icon reports the state. If the tray icon is not there, start Session Insights from the Start menu. The card updates by itself. |
+
+Do Not Disturb holds back the pop-up, and the notification then waits in the Action Center. If a click on a notification does nothing, run Setup again: the link type is registered per Windows account by Setup only, and an update from inside the app does not restore it.
 
 ## Troubleshooting
 

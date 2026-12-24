@@ -215,7 +215,7 @@ describe("buildCard hooks", () => {
 
     expect(card.charts.map((chart) => chart.emptyReason)).toEqual(["No hook runs recorded in a complete week yet."]);
     expect(card.table.rows[0].cells).toEqual(["0", "0", "not available"]);
-    expect(card.table.rows[2]).toMatchObject({ week: "This week so far", cells: ["5", "0", "too little data"] });
+    expect(card.table.rows[2]).toMatchObject({ week: "This week so far", cells: ["5", "3", "too little data"] });
   });
 
   it("buildCard_HooksNoRunsInAnyWeek_SaysNoneInThisPeriod", () => {

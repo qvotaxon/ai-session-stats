@@ -656,6 +656,36 @@ function Test-NoticeIsNew([string] $Tag) {
     return -not ((Get-StoredNoticeTag) -ceq $Tag)
 }
 
+# Restarts the server behind the scheduled task. Stopping the task ends its conhost but not the server that conhost
+# started, so the process is ended too: only the one whose image is <ServerExe>. The task ignores a start while it is
+# still Running, so it is started only once the process has exited and the task has left that state. The waits share one
+# limit of <TimeoutMs>. Restarted, NotStopped (the server or the task was still there at the limit; nothing is started)
+# or NotStarted.
+function Restart-ServerTask([string] $TaskName, [string] $ServerExe, [int] $TimeoutMs = 10000) {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
+    $servers = @(Get-Process -Name 'SessionInsights.Web' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ServerExe })
+    foreach ($server in $servers) {
+        try {
+            # Kill fails on a process that has just exited by itself; the wait decides.
+            try { $server.Kill() } catch { }
+            if (-not $server.WaitForExit([int][Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds))) { return 'NotStopped' }
+        } catch {
+            return 'NotStopped'
+        }
+    }
+    while ((Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue).State -eq 'Running') {
+        if ((Get-Date) -ge $deadline) { return 'NotStopped' }
+        Start-Sleep -Milliseconds 200
+    }
+    try {
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    } catch {
+        return 'NotStarted'
+    }
+    return 'Restarted'
+}
+
 # Draws a small bar-chart icon so the tray entry is recognisable without shipping an .ico file.
 function New-TrayIcon([System.Drawing.Color] $accent) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32
@@ -713,9 +743,13 @@ $restart.add_Click({
     $script:serverUp = $false
     $notify.Icon = $downIcon
     $notify.Text = 'Session Insights: restarting'
+    $result = Restart-ServerTask -TaskName $TaskName -ServerExe (Join-Path $PSScriptRoot 'SessionInsights.Web.exe')
     $script:graceUntil = (Get-Date).AddSeconds(4)
-    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($result -ceq 'NotStopped') {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Server not restarted. The running server did not stop. Try Restart server again, or sign out of Windows and sign in again.', [System.Windows.Forms.ToolTipIcon]::Error)
+    } elseif ($result -ceq 'NotStarted') {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Server not started. Windows could not start its scheduled task. Sign out of Windows and sign in again.', [System.Windows.Forms.ToolTipIcon]::Error)
+    }
     # Probe quickly until the server answers again; the tick handler restores the normal interval.
     $timer.Interval = 2000
     & $startProbe

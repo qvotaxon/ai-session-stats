@@ -26,6 +26,9 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
   }));
   const labels = new Map(chart.points.map((point) => [point.weekId, point.label]));
   const breaks = chart.points.filter((point, index) => point.otherKey && !chart.points[index - 1]?.otherKey);
+  // Recharts gives values that are all 0 a range of 0 to 4, which a percentage axis would show as 400%.
+  const noShare =
+    chart.format === "percent" && chart.points.every((point) => Object.values(point.values).every((v) => !v));
 
   return (
     <div aria-hidden="true" data-slot="week-chart">
@@ -47,6 +50,7 @@ export const WeekChart = ({ chart }: { chart: ChartModel }) => {
             tickLine={false}
             axisLine={false}
             tickFormatter={format}
+            {...(noShare && { domain: [0, 1] })}
             label={{
               value: chart.unit,
               angle: -90,

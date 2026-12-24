@@ -142,7 +142,7 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       {
         term: "Failed",
         meaning:
-          "the CLI recorded the run as unsuccessful. For Claude this includes a hook that was cancelled, but not one recorded as blocking an action.",
+          "the CLI recorded the run as unsuccessful. For Claude this includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn.",
       },
       { term: "Too little data", meaning: "fewer than 100 hook runs in the week, so only the counts are shown." },
     ],
@@ -151,7 +151,7 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       "A week without stored sessions is a gap in the chart, never 0.",
       "0 means that none was recorded. For hook runs, that is also the case when no hooks are set up.",
       'A week without a recorded hook run has no rate: it is "not available", not 0%.',
-      "This card does not show how often a hook blocked an action. A tool call that a hook blocked can count as a failed tool call.",
+      "This card does not show how often a hook blocked an action or stopped the turn. A tool call that a hook blocked can count as a failed tool call.",
       "A Copilot block counts as an ordinary run, or as failed when Copilot records it as unsuccessful.",
       "Claude Code may not record every hook run. The rate is a share of the recorded runs, so it can be higher than the real one.",
       "For Claude, the summary that follows Stop hooks is not counted as a run.",
@@ -163,7 +163,7 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
     howItIsCalculated: ["Recorded hook runs and failures are summed over the stored rows of the week, per source."],
     formula: "failure rate = failed hook runs ÷ hook runs",
     cardLine:
-      "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action.",
+      "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action or stopped the turn.",
   },
   skills: {
     title: "Skills and subagents",

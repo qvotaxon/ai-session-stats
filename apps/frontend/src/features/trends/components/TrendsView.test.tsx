@@ -347,7 +347,7 @@ describe("TrendsView names card", () => {
     expect(hooks.previousElementSibling).toBe(await card("Tool calls and failures"));
     expect(
       within(hooks).getByText(
-        "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action.",
+        "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action or stopped the turn.",
       ),
     ).toBeVisible();
   });

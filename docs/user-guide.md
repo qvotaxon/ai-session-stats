@@ -245,6 +245,8 @@ subagents, skills and plugins is a second, separate permission; names that are a
 transcripts are stored too. The text you are shown before you answer says exactly what is stored, and
 **More information** under it has the details.
 
+A session or folder that you reach through a link to a network location, or to a folder that is not your own, is not read and does not appear in the app.
+
 ### The question
 
 Session Insights asks about usage history in a dialog that opens by itself, once any other dialog is

@@ -230,10 +230,10 @@ public sealed class TrendRulesTests
     public void Build_HarnessSessions_CountActivationAndInvocationOnly()
     {
         var week = Build([
-            Row("2026-12-21") with { HarnessEvidence = HarnessEvidenceLevel.Activation, HarnessVersion = "1.0.0" },
-            Row("2026-12-21", session: "s2") with { HarnessEvidence = HarnessEvidenceLevel.Invocation },
+            Row("2026-12-21") with { HarnessUsed = true, HarnessVersion = "1.0.0" },
+            Row("2026-12-21", session: "s2") with { HarnessUsed = true },
             Row("2026-12-21", session: "s3"),
-            Row("2026-12-21") with { HarnessEvidence = HarnessEvidenceLevel.Invocation },
+            Row("2026-12-21") with { HarnessUsed = true },
         ]).Sources.Single().Weeks.Single();
 
         week.HarnessSessions.ShouldBe(2);

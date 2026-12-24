@@ -385,7 +385,7 @@ public sealed class ConsentTextClaimTests
             [nameof(ContributionRecord.Requests)] = "tokens and requests for each model",
             [nameof(ContributionRecord.ProjectHash)] = "the project as a code, the day",
             [nameof(ContributionRecord.SaltId)] = "which key made the project's code",
-            [nameof(ContributionRecord.HarnessEvidence)] = "whether the harness plugin was in use",
+            [nameof(ContributionRecord.HarnessUsed)] = "whether the harness plugin was in use",
             [nameof(ContributionRecord.HarnessVersion)] = "and its version",
             [nameof(ContributionRecord.CliVersion)] = "the version of the CLI",
             [nameof(ContributionRecord.ReadKind)] = "whether the transcript was read completely",

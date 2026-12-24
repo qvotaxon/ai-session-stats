@@ -760,21 +760,21 @@ public sealed class SnapshotStoreSessionTests
 
         result.Held.ShouldBeEmpty();
         var row = fx.Stored("2026-12").Single();
-        (row.InputTokens, row.ReadKind).ShouldBe((40, ReadKind.Complete));
+        row.InputTokens.ShouldBe(40);
     }
 
     [Fact]
     public async Task Upsert_FileReadKindIncompleteRowKindComplete_FileKindDecides()
     {
         await ReadyAsync();
-        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
+        await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100) with { HarnessUsed = true });
 
-        // The file was read incompletely: the raised value is written as an incomplete row, whatever the row says.
+        // The file was read incompletely: the value is raised and the stored yes stays, whatever the row says.
         var result = await fx.UpsertSessionsAsync([fx.Slice("a", Day(12, 20), tokens: 150)], [Read("s1", ReadKind.Incomplete, false, "a")]);
 
         result.Held.ShouldBeEmpty();
         var row = fx.Stored("2026-12").Single();
-        (row.InputTokens, row.ReadKind).ShouldBe((150, ReadKind.Incomplete));
+        (row.InputTokens, row.HarnessUsed).ShouldBe((150, true));
     }
 
     [Fact]

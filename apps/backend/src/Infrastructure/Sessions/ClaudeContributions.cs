@@ -266,7 +266,7 @@ internal sealed class ClaudeContributions(
         {
             slice.SeenCli(cliVersion);
             var version = windows.Of(at, startedAt, eligible).Version;
-            slice.Harness.Add(version, isActivationRow || version is not null ? HarnessEvidenceLevel.Activation : HarnessEvidenceLevel.None);
+            slice.Harness.Add(version, isActivationRow || version is not null);
         }
 
         foreach (var message in messages.Values.Where(m => Keep(m.Rows)))
@@ -404,7 +404,7 @@ internal sealed class ClaudeContributions(
             UserTurns = modelSlice ? null : slice.UserTurns,
             ProjectHash = StampedByWriter,
             SaltId = StampedByWriter,
-            HarnessEvidence = slice.Harness.Evidence,
+            HarnessUsed = slice.Harness.Used,
             HarnessVersion = slice.Harness.Version,
             CliVersion = slice.CliVersion,
             ReadKind = readKind,

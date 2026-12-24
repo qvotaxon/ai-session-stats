@@ -75,19 +75,19 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
         CopilotCounters Counters,
         TokenUsage? Tokens,
         double? PremiumRequests,
-        HarnessEvidenceLevel Evidence);
+        bool Evidence);
 
     private readonly List<Counted> events = [];
     private readonly List<(DateTimeOffset? At, string Kind, string Name)> nameEvents = [];
 
     /// <summary>A counter whose event names no model. <paramref name="startedAt"/> is the start of an event that has a duration.</summary>
     public void Count(
-        DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, CopilotCounters counters, HarnessEvidenceLevel evidence = HarnessEvidenceLevel.None) =>
+        DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, CopilotCounters counters, bool evidence = false) =>
         events.Add(new Counted(at, startedAt, eligible, null, counters, null, null, evidence));
 
     /// <summary>A <c>session.usage_record</c>: tokens and its own cost on the slice of its model, or on the modelless slice when it names none.</summary>
     public void CountUsage(DateTimeOffset? at, bool eligible, string? model, TokenUsage tokens, double? premiumRequests) =>
-        events.Add(new Counted(at, at, eligible, model, default, tokens, premiumRequests, HarnessEvidenceLevel.None));
+        events.Add(new Counted(at, at, eligible, model, default, tokens, premiumRequests, false));
 
     /// <summary>The name of a counted invocation. Ignored when the names are not asked for.</summary>
     public void Name(DateTimeOffset? at, string kind, string name)
@@ -204,7 +204,7 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             FileKey = ContributionId.MainFileKey,
             ProjectHash = StampedByWriter,
             SaltId = StampedByWriter,
-            HarnessEvidence = slice.Harness.Evidence,
+            HarnessUsed = slice.Harness.Used,
             HarnessVersion = slice.Harness.Version,
             CliVersion = cliVersion,
             ReadKind = readKind,

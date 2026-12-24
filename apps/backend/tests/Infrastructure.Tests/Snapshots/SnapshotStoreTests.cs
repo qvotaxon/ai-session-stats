@@ -687,27 +687,25 @@ public sealed class SnapshotStoreTests
     }
 
     [Fact]
-    public async Task Upsert_IncompleteReadRaisingValue_RowIsMarkedIncomplete()
+    public async Task Upsert_IncompleteReadRaisingValue_ValueIsRaised()
     {
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
 
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 150, read: ReadKind.Incomplete));
 
-        var row = fx.Stored("2026-12").Single();
-        row.InputTokens.ShouldBe(150);
-        row.ReadKind.ShouldBe(ReadKind.Incomplete);
+        fx.Stored("2026-12").Single().InputTokens.ShouldBe(150);
     }
 
     [Fact]
-    public async Task Upsert_IncompleteReadChangingNothing_KeepsCompleteKind()
+    public async Task Upsert_IncompleteReadWithALowerValue_KeepsStoredValue()
     {
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
 
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 40, read: ReadKind.Incomplete));
 
-        fx.Stored("2026-12").Single().ReadKind.ShouldBe(ReadKind.Complete);
+        fx.Stored("2026-12").Single().InputTokens.ShouldBe(100);
     }
 
     [Theory]

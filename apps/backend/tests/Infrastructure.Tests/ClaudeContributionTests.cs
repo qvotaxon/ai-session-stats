@@ -330,7 +330,7 @@ public sealed class ClaudeContributionTests
         var modelless = Slice(Read(), Main_, null);
 
         modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed class ClaudeContributionTests
         // One event of the day has no time, so no version window holds it.
         var modelless = Rows(result).Single(c => c.Model is null && c.Day == new DateOnly(2026, 1, 11));
         modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
@@ -354,7 +354,7 @@ public sealed class ClaudeContributionTests
         var model = Slice(Read(), Main_, "claude-x");
 
         model.HarnessVersion.ShouldBe("0.34.1");
-        model.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        model.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public sealed class ClaudeContributionTests
 
         var model = Slice(Read(), Main_, "claude-x");
 
-        model.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.None);
+        model.HarnessUsed.ShouldBeFalse();
         model.HarnessVersion.ShouldBeNull();
     }
 

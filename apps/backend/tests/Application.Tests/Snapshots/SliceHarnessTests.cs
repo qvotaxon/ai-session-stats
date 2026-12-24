@@ -10,32 +10,32 @@ public sealed class SliceHarnessTests
     public void HarnessFields_MixedVersionsInSlice_VersionNullEvidenceStrongest()
     {
         var harness = new SliceHarness();
-        harness.Add("1.0.0", HarnessEvidenceLevel.Invocation);
-        harness.Add("1.1.0", HarnessEvidenceLevel.Activation);
-        harness.Add("1.0.0", HarnessEvidenceLevel.None);
+        harness.Add("1.0.0", true);
+        harness.Add("1.1.0", true);
+        harness.Add("1.0.0", false);
 
         harness.Version.ShouldBeNull();
-        harness.Evidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        harness.Used.ShouldBeTrue();
     }
 
     [Fact]
     public void HarnessFields_UnattributedEventInSlice_VersionNull()
     {
         var harness = new SliceHarness();
-        harness.Add("1.0.0", HarnessEvidenceLevel.Invocation);
-        harness.Add(null, HarnessEvidenceLevel.None);
-        harness.Add("1.0.0", HarnessEvidenceLevel.None);
+        harness.Add("1.0.0", true);
+        harness.Add(null, false);
+        harness.Add("1.0.0", false);
 
         harness.Version.ShouldBeNull();
-        harness.Evidence.ShouldBe(HarnessEvidenceLevel.Invocation);
+        harness.Used.ShouldBeTrue();
     }
 
     [Fact]
     public void HarnessFields_UnattributedFirstEvent_VersionNull()
     {
         var harness = new SliceHarness();
-        harness.Add(null, HarnessEvidenceLevel.None);
-        harness.Add("1.0.0", HarnessEvidenceLevel.None);
+        harness.Add(null, false);
+        harness.Add("1.0.0", false);
 
         harness.Version.ShouldBeNull();
     }
@@ -44,11 +44,11 @@ public sealed class SliceHarnessTests
     public void HarnessFields_AllEventsSameVersion_VersionSet()
     {
         var harness = new SliceHarness();
-        harness.Add("1.0.0", HarnessEvidenceLevel.None);
-        harness.Add("1.0.0", HarnessEvidenceLevel.Invocation);
+        harness.Add("1.0.0", false);
+        harness.Add("1.0.0", true);
 
         harness.Version.ShouldBe("1.0.0");
-        harness.Evidence.ShouldBe(HarnessEvidenceLevel.Invocation);
+        harness.Used.ShouldBeTrue();
     }
 
     [Fact]
@@ -56,10 +56,10 @@ public sealed class SliceHarnessTests
     {
         // ADR-0008 record schema: `none` always carries null, even when every event has the same attributed version.
         var harness = new SliceHarness();
-        harness.Add("1.0.0", HarnessEvidenceLevel.None);
-        harness.Add("1.0.0", HarnessEvidenceLevel.None);
+        harness.Add("1.0.0", false);
+        harness.Add("1.0.0", false);
 
-        harness.Evidence.ShouldBe(HarnessEvidenceLevel.None);
+        harness.Used.ShouldBeFalse();
         harness.Version.ShouldBeNull();
     }
 
@@ -69,6 +69,6 @@ public sealed class SliceHarnessTests
         var harness = new SliceHarness();
 
         harness.Version.ShouldBeNull();
-        harness.Evidence.ShouldBe(HarnessEvidenceLevel.None);
+        harness.Used.ShouldBeFalse();
     }
 }

@@ -99,11 +99,12 @@ public sealed class SnapshotJsonTests
     [Fact]
     public void Serialize_Row_HasSchemaVersionAndLowercaseEnums()
     {
-        var json = Parse(SnapshotJson.Serialize(Row(null, "m1") with { HarnessEvidence = HarnessEvidenceLevel.Activation }));
+        var json = Parse(SnapshotJson.Serialize(Row(null, "m1") with { HarnessUsed = true }));
 
         json.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
-        json.GetProperty("readKind").GetString().ShouldBe("complete");
-        json.GetProperty("harnessEvidence").GetString().ShouldBe("activation");
+        json.TryGetProperty("readKind", out _).ShouldBeFalse();
+        json.TryGetProperty("harnessEvidence", out _).ShouldBeFalse();
+        json.GetProperty("harnessUsed").GetBoolean().ShouldBeTrue();
         json.GetProperty("day").GetString().ShouldBe("2026-12-20");
     }
 

@@ -279,7 +279,7 @@ internal sealed class CopilotSessionReader(
                             at is { } hookEnd ? hookEnd - TimeSpan.FromMilliseconds(hookDuration) : null,
                             data.Str("parentToolCallId") is null,
                             new CopilotCounters { Hooks = 1, HookFailures = failed ? 1 : 0 },
-                            startObservation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Activation);
+                            startObservation is not null);
 
                         if (failed)
                         {
@@ -311,7 +311,7 @@ internal sealed class CopilotSessionReader(
                             at,
                             string.IsNullOrEmpty(root.Str("agentId")),
                             new CopilotCounters { SkillInvocations = 1 },
-                            observation is null ? HarnessEvidenceLevel.None : HarnessEvidenceLevel.Invocation);
+                            observation is not null);
                         contributions?.Name(at, NameKinds.Skill, data.Str("name") is { Length: > 0 } skillName ? skillName : "unknown");
                         if (data.Str("pluginName") is { Length: > 0 } pluginName)
                         {

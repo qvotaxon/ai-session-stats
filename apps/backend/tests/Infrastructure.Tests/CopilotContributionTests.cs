@@ -219,7 +219,7 @@ public sealed class CopilotContributionTests
 
         var modelless = Slice(result, null);
         modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class CopilotContributionTests
 
         var modelless = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 11));
         modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Invocation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class CopilotContributionTests
 
         var modelless = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 11));
         modelless.HarnessVersion.ShouldBe("0.34.1");
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Invocation);
+        modelless.HarnessUsed.ShouldBeTrue();
         modelless.CliVersion.ShouldBe("1.0.117");
     }
 
@@ -253,7 +253,7 @@ public sealed class CopilotContributionTests
     {
         var (result, _) = Read(User(Ts(1)));
 
-        Slice(result, null).HarnessEvidence.ShouldBe(HarnessEvidenceLevel.None);
+        Slice(result, null).HarnessUsed.ShouldBeFalse();
         Slice(result, null).HarnessVersion.ShouldBeNull();
     }
 

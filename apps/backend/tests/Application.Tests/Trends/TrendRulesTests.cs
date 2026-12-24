@@ -117,6 +117,36 @@ public sealed class TrendRulesTests
     }
 
     [Fact]
+    public void Build_Hooks_AreSummedPerWeekAndSourceFromSlicesOnly()
+    {
+        var figures = Build([
+            Row("2026-12-14") with { Hooks = 7, HookFailures = 2 },
+            Row("2026-12-21") with { Hooks = 3, HookFailures = 1 },
+            Row("2026-12-22", session: "s2", model: null) with { Hooks = 4, HookFailures = 0 },
+            Row("2026-12-22", model: null) with { Hooks = null, HookFailures = null },
+            Row("2026-12-22", total: "model:m1") with { Hooks = 100, HookFailures = 100 },
+            Row("2026-12-22", source: "copilot") with { Hooks = 20, HookFailures = 5 },
+        ]);
+
+        figures.Sources.SelectMany(s => s.Weeks.Select(w => (s.Source, w.Week, w.Hooks, w.HookFailures))).ShouldBe([
+            ("claude", "2026-W51", 7L, 2L),
+            ("claude", "2026-W52", 7L, 1L),
+            ("copilot", "2026-W52", 20L, 5L),
+        ]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0L)]
+    public void Build_Hooks_KeepNotKnownApartFromNone(long? stored)
+    {
+        var week = Build([Row("2026-12-21") with { Hooks = stored, HookFailures = stored }]).Sources.Single().Weeks.Single();
+
+        week.Hooks.ShouldBe(stored);
+        week.HookFailures.ShouldBe(stored);
+    }
+
+    [Fact]
     public void Build_TokensWithoutModelName_AreOneEntryAndModelsAddUp()
     {
         var week = Build([
@@ -148,7 +178,7 @@ public sealed class TrendRulesTests
         weeks.Select(w => w.Week).ShouldBe(["2026-W50", "2026-W51", "2026-W52"]);
         var gap = weeks[1];
         gap.Models.ShouldBeEmpty();
-        gap.ShouldBe(new TrendWeekDto("2026-W51", true, null, null, null, null, null, null, gap.Models, null, null, null, null, null, null, null));
+        gap.ShouldBe(new TrendWeekDto("2026-W51", true, null, null, null, null, null, null, gap.Models, null, null, null, null, null, null, null, null, null));
     }
 
     [Theory]

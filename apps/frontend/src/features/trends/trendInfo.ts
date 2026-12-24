@@ -4,7 +4,7 @@ import type { MetricInfo } from "@/components/ui/metric-info";
 // trendInfo.test.ts keeps them equal.
 
 /** The cards with a weekly chart. The names card has none. */
-export type ChartCardId = "tokens" | "models" | "sessions" | "tools" | "skills" | "harness";
+export type ChartCardId = "tokens" | "models" | "sessions" | "tools" | "hooks" | "skills" | "harness";
 export type TrendCardId = ChartCardId | "names";
 
 export type TrendCardInfo = MetricInfo & { cardLine: string };
@@ -124,6 +124,46 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
     formula: "failure rate = failed tool calls ÷ tool calls",
     cardLine:
       "A lower rate is not better in itself. Avoiding tools that can fail lowers the rate and makes the work worse.",
+  },
+  hooks: {
+    title: "Hook runs and failures",
+    lead: "How many hook runs were recorded each week, and how many failed.",
+    source: "usage-history",
+    useItTo: [
+      "Check whether hooks fail more or less after a change to the setup.",
+      "Notice a week in which hooks started to fail.",
+    ],
+    terms: [
+      {
+        term: "Hook run",
+        meaning:
+          "one run of a command that the CLI starts by itself at a set moment, because the setup or a plugin asks for it.",
+      },
+      {
+        term: "Failed",
+        meaning:
+          "the CLI recorded the run as unsuccessful. For Claude this includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn.",
+      },
+      { term: "Too little data", meaning: "fewer than 100 hook runs in the week, so only the counts are shown." },
+    ],
+    aboutTheData: [
+      "Claude and Copilot are shown side by side and never added up.",
+      "A week without stored sessions is a gap in the chart, never 0.",
+      "0 means that none was recorded. For hook runs, that is also the case when no hooks are set up.",
+      'A week without a recorded hook run has no rate: it is "not available", not 0%.',
+      "This card does not show how often a hook blocked an action or stopped the turn. A tool call that a hook blocked can count as a failed tool call.",
+      "A Copilot block counts as an ordinary run, or as failed when Copilot records it as unsuccessful.",
+      "Claude Code may not record every hook run. The rate is a share of the recorded runs, so it can be higher than the real one.",
+      "For Claude, the summary that follows Stop hooks is not counted as a run.",
+    ],
+    readingTheFigures: [
+      "A rate says how often hooks failed, not why.",
+      "Claude and Copilot record failure differently, so their rates are not comparable.",
+    ],
+    howItIsCalculated: ["Recorded hook runs and failures are summed over the stored rows of the week, per source."],
+    formula: "failure rate = failed hook runs ÷ hook runs",
+    cardLine:
+      "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action or stopped the turn.",
   },
   skills: {
     title: "Skills and subagents",

@@ -117,3 +117,17 @@ The issue-management workflows (ADR-0018, epic #238) are GitHub Agentic Workflow
   - The expected status is Done for a closed issue, In Progress for an open issue with an open owner pull request or `status:in-progress`, else Todo.
   - A blocker in another repository shows no repository name.
   - The sync adds epics to the Project.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues (`gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The skills' five triage roles map to labels of this repository. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` (when it exists) and `docs/adr/`. See `docs/agents/domain.md`.

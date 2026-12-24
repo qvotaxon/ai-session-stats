@@ -33,7 +33,7 @@ describe("Trends page", { timeout: SLOW_TEST_MS }, () => {
 
     expect(await card("Sessions")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Trends" })).toBeInTheDocument();
-    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(7);
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
     expect(within(nav).getByRole("link", { name: "Trends" })).toHaveAttribute("aria-current", "page");
   });

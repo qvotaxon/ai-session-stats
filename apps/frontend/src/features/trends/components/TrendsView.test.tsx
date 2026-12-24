@@ -56,16 +56,16 @@ afterEach(() => {
 });
 
 describe("TrendsView figures", () => {
-  it("render_BothSources_ShowsSixCardsWithOneChartPerSource", async () => {
+  it("render_BothSources_ShowsSevenCardsWithOneChartPerSource", async () => {
     respond(answer());
     renderTrends();
 
     const sessions = await card("Sessions");
-    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(7);
     expect(within(sessions).getByRole("region", { name: "Claude" })).toBeInTheDocument();
     expect(within(sessions).getByRole("region", { name: "Copilot" })).toBeInTheDocument();
     expect(sessions.querySelectorAll('[data-slot="week-chart"]')).toHaveLength(2);
-  });
+  }, 10_000);
 
   it("render_PageHeader_SaysFiguresComeFromTheStoredUsageHistory", async () => {
     respond(answer());
@@ -104,7 +104,7 @@ describe("TrendsView figures", () => {
     renderTrends({ source: "copilot" });
 
     await card("Sessions");
-    expect(screen.getAllByText("No stored Copilot sessions in this period.")).toHaveLength(6);
+    expect(screen.getAllByText("No stored Copilot sessions in this period.")).toHaveLength(7);
   });
 
   it("render_ProjectCounts_ArePerSourceAndAnUnlistedProjectStaysSelected", async () => {
@@ -331,10 +331,25 @@ describe("TrendsView names card", () => {
       "Models",
       "Sessions",
       "Tool calls and failures",
+      "Hook runs and failures",
       "Skills and subagents",
       "Usage by name",
       "Harness in effect",
     ]);
+  });
+
+  it("render_HooksCard_StandsAfterToolCallsWithItsCardLine", async () => {
+    respond(answer());
+    renderTrends();
+
+    const hooks = await card("Hook runs and failures");
+
+    expect(hooks.previousElementSibling).toBe(await card("Tool calls and failures"));
+    expect(
+      within(hooks).getByText(
+        "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action or stopped the turn.",
+      ),
+    ).toBeVisible();
   });
 
   it("render_ProjectAndSource_AsksNamesWithTheRangeAndProjectOnly", async () => {

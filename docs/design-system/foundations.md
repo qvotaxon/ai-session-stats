@@ -216,6 +216,7 @@ Concepts and the icon to use; check the exact export name in the installed `luci
 | Delete | `Trash2` |
 | Working, loading | `LoaderCircle` (spinning) |
 | Success | `CircleCheck` |
+| Hook (the Trends card "Hook runs and failures") | `Webhook` |
 | Provider | a coloured dot (`--provider-claude`, `--provider-copilot`), never a logo |
 
 ## Layout

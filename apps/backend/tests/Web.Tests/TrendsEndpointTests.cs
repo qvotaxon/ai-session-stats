@@ -128,6 +128,19 @@ public sealed class TrendsHistoryEndpointTests(TrendsHistoryHostFactory factory)
     }
 
     [Fact]
+    public async Task Get_StoredHooks_AreReturnedAsHooksAndHookFailures()
+    {
+        using var client = await SeededClientAsync();
+
+        var response = await client.GetAsync(Path, Ct);
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var week = body.RootElement.GetProperty("sources")[0].GetProperty("weeks").EnumerateArray().Last();
+        week.GetProperty("hooks").GetInt64().ShouldBe(4);
+        week.GetProperty("hookFailures").GetInt64().ShouldBe(3);
+    }
+
+    [Fact]
     public async Task Get_MonthFileHeldByAnotherProgram_Returns500WithoutAPath()
     {
         using var client = await SeededClientAsync();
@@ -296,6 +309,8 @@ internal static class TrendsSeed
             Model = "m1",
             InputTokens = 5,
             SkillInvocations = 1,
+            Hooks = 4,
+            HookFailures = 3,
             ProjectHash = hasher.Hash("C:/work/app"),
             SaltId = hasher.SaltId,
             ReadKind = ReadKind.Complete,

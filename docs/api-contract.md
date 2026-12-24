@@ -499,6 +499,7 @@ Query, all optional: `from` and `to` (local dates `yyyy-MM-dd`, inclusive), `sou
       "inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": null,
       "models": [{ "model": "example-model", "tokens": 0, "sessions": 9 }],
       "toolCalls": 0, "toolFailures": 0,
+      "hooks": 0, "hookFailures": 0,
       "skillInvocations": 0, "sessionsWithSkills": 0,
       "subagentInvocations": 0, "sessionsWithSubagents": 0,
       "harnessSessions": 11
@@ -519,6 +520,7 @@ The consent states:
 - Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only, and so does a row without any figure (see "What the store keeps" in [metrics.md](metrics.md#what-the-store-keeps)).
 - Weeks are ISO 8601 weeks of the local day, from the later of `from` and `historyFrom` (the first stored day of the source) to the earlier of `to` and today. `complete` is true when all seven days are inside `from`..`to` and the Sunday is before today.
 - `null` means not known or not available, never 0. A week without stored rows for the filters is listed with every figure null, `sessions` included, and `models: []`.
+- `hooks` is the number of recorded hook runs and `hookFailures` the number of those stored as failed. 0 means that none was recorded, which is also the case when no hooks are set up; it does not prove that no hook ran. `null` means not known or not available, never 0. There is no separate figure for blocks by a hook.
 - `models[].tokens` is input, output, cache read and cache write tokens of the slices; reasoning is part of output. `models[].sessions` of a named model counts the sessions with any stored row for it, a per-model session total included, so a model can have sessions and `tokens: null`. Tokens stored without a model name are one entry with `model: null`, only when there are any.
 - `harnessSessions` counts the sessions with a stored row that says the harness was in use (seen as an activation or an invocation; the row holds yes or no). No harness version is stored or returned.
 - `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`. Both session counts are lists per source (`source`, `sessions`), with only the sources that have one; there is no count over both.

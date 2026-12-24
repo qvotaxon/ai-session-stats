@@ -36,17 +36,27 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
         }
     }
 
+    public IReadOnlyList<string> List()
+    {
+        lock (gate)
+        {
+            return [.. ids];
+        }
+    }
+
     public void Add(string sessionId)
     {
         lock (gate)
         {
-            if (!ids.Add(sessionId))
+            if (ids.Contains(sessionId))
             {
                 return;
             }
 
+            // The file first: an id that is in memory only would never be written again.
             fs.Directory.CreateDirectory(fs.Path.GetDirectoryName(path)!);
-            fs.File.WriteAllText(path, JsonSerializer.Serialize(ids.OrderBy(i => i, StringComparer.Ordinal)));
+            fs.File.WriteAllText(path, JsonSerializer.Serialize(ids.Append(sessionId).OrderBy(i => i, StringComparer.Ordinal)));
+            ids.Add(sessionId);
         }
     }
 

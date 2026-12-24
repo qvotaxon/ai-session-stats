@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -183,6 +184,61 @@ public sealed class UsageHistoryExclusionTests
         h.StoredRows().Select(row => row.SessionId).Distinct().ShouldBe(["s2"]);
     }
 
+    [Fact]
+    public async Task Writer_StoredSessionFoundToRunInTheAppsOwnFolder_Removed()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+        await r.PassAsync();
+        s.Stored().ShouldNotBeEmpty();
+
+        var cwd = JsonSerializer.Serialize(SkillAnalysisActivity.WorkingDirectory);
+        s.Main(Settled - TimeSpan.FromMinutes(1), $$$"""{"type":"user","timestamp":"{{{T(0)}}}","cwd":{{{cwd}}},"origin":{"kind":"human"},"message":{"content":"x"}}""", Asst(T(1), "m0"));
+        await r.PassAsync();
+
+        s.Stored().ShouldBeEmpty();
+        (await r.Index.GetAllAsync(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Writer_ListedSessionWhoseTranscriptIsGone_RemovedAndNoOtherSession()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+        var control = NewId();
+        r.WriteOther(control, Usr(T(0)), Asst(T(1), "c0"));
+        await r.PassAsync();
+        var before = r.RowsOf(control).Count;
+        r.RowsOf(s.Id).ShouldNotBeEmpty();
+
+        s.Prune(s.MainPath);
+        r.ExcludedIds.Add(s.Id);
+        await r.PassAsync();
+
+        r.RowsOf(s.Id).ShouldBeEmpty();
+        r.RowsOf(control).Count.ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Writer_ListedIdsAndNothingStored_WritesNoFile()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        await r.PassAsync();
+        var files = s.Fx.Rows.Mock!;
+        var before = files.AllFiles.ToDictionary(f => f, f => files.File.ReadAllText(f));
+        r.ExcludedIds.Add(NewId());
+
+        await r.PassAsync();
+
+        files.AllFiles.ToDictionary(f => f, f => files.File.ReadAllText(f)).ShouldBe(before, ignoreOrder: true);
+    }
+
     private static string[] Names(WriterScenario s) => [.. s.Fx.Rows.StoredNames("2026-12").Select(n => n.Name).Order()];
 
     /// <summary>A reader that can fail to read a session, as a sharing violation does; everything else goes to the real reader.</summary>
@@ -228,6 +284,7 @@ public sealed class UsageHistoryExclusionTests
         {
             var excluded = Substitute.For<IExcludedSessions>();
             excluded.Contains(Arg.Any<string>()).Returns(call => ExcludedIds.Contains(call.Arg<string>()));
+            excluded.List().Returns(_ => [.. ExcludedIds]);
             var activity = Substitute.For<IReportActivity>();
             activity.HasActiveRun.Returns(_ => RunActive);
             Index = new SessionIndex([Flaky], excluded, activity, Substitute.For<ISkillAnalysisActivity>(), Options(), S.Clock, NullLogger<SessionIndex>.Instance);

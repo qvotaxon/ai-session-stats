@@ -709,3 +709,62 @@ A withdrawal of `agent-names` records the answer first and deletes after it. Whe
 - A user who withdrew the names and sees that the withdrawal did not finish gets the same result by restarting the app as by withdrawing again.
 - An unreadable journal whose file time was changed by a restore or copy tool can be deleted too early or kept too long; the first costs metric after-images that are derived again from the transcripts, the second is finished by the next give or withdrawal. The owner accepted the same rule for the give.
 - The code that does this is in the pull request of #608.
+
+## Amendment 2026-12-24: the stored history keeps only figures with a current purpose, and a withdrawal also deletes the folder codes and their key (#728)
+
+This amendment appends to the record above and rewrites none of it. Where it changes a passage of an earlier part, it names the passage. The decisions marked as the owner's were made on 2026-12-24 (#728). They are the owner's choices on scope, not legal conclusions.
+
+### What a row holds (changes "Record schema", "Fields added to the record schema" and "Harness fields at slice grain")
+
+The owner decided that a field without a purpose today is not stored, and that hook runs and failures stay.
+
+- A row holds: its identity (`contributionId`, `source`, `sessionId`), `day`, `model`, the session-total kind on a total row, the five token fields, `toolCalls`, `toolFailures`, `skillInvocations`, `subagentInvocations`, `hooks`, `hookFailures`, `projectHash`, `saltId`, `harnessUsed` and `schemaVersion`.
+- No longer stored: `costUsd`, `costPremiumRequests`, `costNanoAiu`, `costLabel`, `cliVersion`, `permissionDenials`, `userTurns`, `assistantTurns`, `subagentAssistantTurns`, the request count of a per-model total, `harnessEvidence`, `harnessVersion` and the read kind.
+- `harnessUsed` (yes or no) replaces `harnessEvidence` and `harnessVersion`. For Claude Code it is yes for the activation row and for an event inside a version window; for Copilot CLI it is yes only when the event itself shows the harness.
+- This changes "Harness fields at slice grain" (amendment of #562): the stored history holds no harness version, so no view of it can split by version, the rule for a slice with more than one version no longer applies, and the plan to make the version part of the slice identity (#563) has no stored field to build on.
+- The kind of read is still worked out as the amendment of #562 decides, and still decides whether a stored value may be lowered, but it is not written to any file. This changes "The kind of read is stored on each row as `readKind`" (amendment of #562) and "The row's revision provenance records which kind of read wrote it" (amendment of #544). An incomplete read can turn `harnessUsed` from no to yes, never back; a complete read replaces it.
+- A user turn and a permission denial add no counter, but still create the row of their day, as a prompt or a turn does for Copilot CLI, so that a session with nothing else still counts.
+
+### Session totals and the row without a model (changes "Session totals")
+
+- The `premium-requests` and `nano-aiu` total rows are no longer written. A `model:<model>` row stays, with its kind, model and day and no figures. This changes the session-total passages of the amendments of #544 and #562. No cost of a `session.usage_record` is stored either.
+- One row is added: when Copilot CLI reported premium requests or usage units in a session, the session started at or after the Clear time, and it has no other row on its start day, one row without a model is written on that day with every measure empty (not available, never 0). Without it, such a session would drop out of the session count.
+
+### Hooks (changes the `hooks` and `hookFailures` line under "Measure fields")
+
+- A Claude Code hook row of the type `hook_blocking_error` or `hook_stopped_continuation` counts in `hooks` and not in `hookFailures`. `hook_cancelled` stays a failure. A `stop_hook_summary` row stays uncounted in both.
+- No figure for blocks is stored (the owner's decision). It is not established which rows Claude Code writes for each way a hook can block an action, so a figure built on these two row types could read zero while hooks do block, and a wrong figure that gives no sign is worse than none, above all in a consent text. Adding one later means a new stored field and a new consent question.
+- Copilot CLI gets no block figure either: a hook run counts as failed when Copilot records it as unsuccessful, and as an ordinary run otherwise.
+- The rate stays `hookFailures / hooks`, over the runs that the CLI recorded. The live Harness and session pages still count the two Claude Code row types as failed; that changes in #732, before the same release, so that "as `HarnessPage.tsx:85` does" stays true.
+
+### The app's own sessions (adds to "The exclusion removal deletes name rows")
+
+This adds to the amendment of #639. The removal, its journal and the pauses stay as they are; which sessions it reaches is wider.
+
+- Every id in `excluded-sessions.json` is removed from the history, for both sources, also when its transcript is gone.
+- A session in one of the app's own working folders (of a skill analysis or a Copilot CLI report run) stays hidden from every list and total, is removed from the history, and has its id added to that file. A failed write is logged by the type of the exception only and tried again at the next refresh.
+- Each Copilot CLI run that the app starts (a report or a skill analysis) records its session id there after the check that no session has it and before the process starts. When it cannot be recorded, the run does not start.
+- So `excluded-sessions.json` holds more than the ids of report forks: also the ids of these runs and working-folder sessions. They are ids only, without a source. A Clear and a withdrawal do not delete the file.
+- A session whose id is not recorded stays in the history when its transcript is gone before the app could remove it.
+
+### Folder codes and their key at a withdrawal (changes "Clear, withdraw and consent loss" and "The withdrawal of `usage-history`")
+
+The owner decided that a withdrawal of `usage-history` also deletes the codes of the confirmed session folders and the key that makes them (`folder-confirmation.key` in the data root, with its temporary file). This adds to "A withdrawal of the history consent deletes the history data" (amendment of #544) and to the two steps of the amendment of #562.
+
+- The one durable write that records the withdrawal also empties the `folders` list of every folder confirmation of `usage-history` in `consents.json`. The answer, its time and the emptied list stay, so the record still says that a confirmation was given, and when.
+- **This changes a field of an earlier answer, although ADR-0021 calls the list of answers append-only.** The matching sentence in ADR-0021 is added under #654.
+- The key is deleted last, after the history and the consent files renamed aside, so that a key that cannot be deleted does not stop the history from being deleted. The withdrawal then stays recorded and reports that it is not finished.
+- A start with a recorded withdrawal repeats this. A give of `usage-history` after a withdrawal finishes it before a new key is made, so an old key is not used again; when the key cannot be deleted, no give is recorded.
+- A Clear and a withdrawal of `agent-names` keep the codes and the key.
+
+### `schemaVersion` stays 1
+
+The fields change and `schemaVersion` does not, and there is no migration code. No released version (1.11.1 and earlier) has a route or screen that records the consent, so none has stored a row; only test installs hold rows of the earlier shape. Such a row stays readable, with `harnessUsed` read as no. Its dropped fields leave the file only when that month file is written again, and earlier `premium-requests` and `nano-aiu` rows stay until a delete removes them. A build from before this change cannot read a row written after it.
+
+### Consequences of this amendment
+
+- Less is stored about the user's sessions. A later view that needs a dropped figure needs new storage, a new purpose and a new consent question first, and has no history before that.
+- Stored hook failures of Claude Code and the live Harness and session pages differ until #732 lands. Owner: the repository owner. Trigger: before the release that holds this change.
+- On a test install, a row stored before this change can keep an earlier failure count and dropped fields when no later complete read changes it. Switching usage history off and on again removes such rows. Owner: the repository owner. Trigger: before the release.
+- This amendment does not change the consent texts, `docs/metrics.md` or the other documents; they are updated in the pull request of #728 before it leaves draft. Owner: whoever implements #728. Trigger: that pull request.
+- The code that does this is in the pull request of #728.

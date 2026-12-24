@@ -342,6 +342,19 @@ internal sealed class ReportCoordinator : IReportCoordinator
             throw new ReportFailure("The session could not be prepared for a report.");
         }
 
+        // Last, right before the start: the recorded id keeps this run's session out of every list and the stored
+        // history, also when the cleanup cannot remove it (#728).
+        try
+        {
+            excluded.Add(copilotSessionId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+            throw new ReportFailure("Could not start the report. Try again.");
+        }
+
         return new ProcessSpec(
             exe,
             [.. CopilotLockdown.Arguments, "--session-id", copilotSessionId],

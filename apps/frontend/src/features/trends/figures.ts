@@ -272,9 +272,7 @@ const hookSpec = (weeks: readonly TrendWeek[]): CardSpec => {
   };
 
   return {
-    charts: noRuns
-      ? [{ ...runs, value: () => null, emptyReason: () => noRunsLine }]
-      : [runs, rate],
+    charts: noRuns ? [{ ...runs, value: () => null, emptyReason: () => noRunsLine }] : [runs, rate],
     columns: ["Recorded hook runs", "Failed", "Failure rate"],
     rows: (week) => [[number(week.hooks), number(week.hookFailures), rateText(week.hooks, week.hookFailures)]],
   };

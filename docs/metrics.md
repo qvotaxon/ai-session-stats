@@ -649,7 +649,7 @@ Open points for implementation, not blocking this page: the five token fields ar
 - A week without stored sessions is a gap in the chart, never 0.
 - 0 means that none was recorded. For hook runs, that is also the case when no hooks are set up.
 - A week without a recorded hook run has no rate: it is "not available", not 0%.
-- Blocks are not shown apart. A tool call that a hook blocked can count as a failed tool call.
+- This card does not show how often a hook blocked an action. A tool call that a hook blocked can count as a failed tool call.
 - A Copilot block counts as an ordinary run, or as failed when Copilot records it as unsuccessful.
 - Claude Code may not record every hook run. The rate is a share of the recorded runs, so it can be higher than the real one.
 - For Claude, the summary that follows Stop hooks is not counted as a run.
@@ -662,7 +662,7 @@ Open points for implementation, not blocking this page: the five token fields ar
 - Recorded hook runs and failures are summed over the stored rows of the week, per source.
 - Formula: `failure rate = failed hook runs ÷ hook runs`
 
-**Card line:** A lower rate is not better in itself, and is no reason to remove a hook. Blocks are not shown apart.
+**Card line:** A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action.
 
 ### Skills and subagents, info dialog
 

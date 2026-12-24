@@ -293,8 +293,8 @@ again, also what you cleared earlier.
 **Trends** in the sidebar (G then T) shows weekly figures from the stored usage history: tokens by type,
 models, sessions, tool calls and failures, hook runs and failures, skills and subagents and the harness in
 effect. A hook is a command that Claude Code or Copilot CLI runs by itself at a set moment, because your setup
-or a plugin asks for it. The hook figures count recorded runs: blocks are not shown apart, and Claude Code may
-not record every run.
+or a plugin asks for it. The hook figures count recorded runs. They do not show how often a hook blocked an
+action, and Claude Code may not record every run.
 Choose a source, a project and a range of 4 weeks, 12 weeks or all stored weeks. Usage by name is not a
 weekly figure: it shows one total per name over the selected range. Each card has an info
 button, and **Figures per week** under a chart holds the same figures as a table. Names show only with the

@@ -75,8 +75,8 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 
 ### Ready for review
 
-- The review gate is a review of the pull request's head commit by an MSDC reviewer agent (`MSDC-Code-Reviewer`) other than the authoring agent, which passes and names the reviewed commit SHA.
-- Change `Refs #<n>` to `Fixes #<n>` only when the review gate has passed and CI is green on the latest commit. After a passing review, a commit that changes no behaviour and no meaning (spelling, formatting, a comment, documentation wording) needs no new review; CI must be green and the pull request states the commit and why. Code, tests, configuration, workflows, instruction files and consent or privacy texts always go back to review, sized to the diff.
+- The review gate is a review of the pull request's head commit by an MSDC reviewer agent (`MSDC-Code-Reviewer`) other than the authoring agent, which passes and names the reviewed commit SHA. A later commit that needs no new review (next bullet) leaves the gate passed.
+- Change `Refs #<n>` to `Fixes #<n>` only when the review gate has passed and CI is green on the latest commit. After a passing review, a commit that changes no behaviour and no meaning (spelling, formatting, a comment, documentation wording) needs no new review; CI must be green and the pull request states the commit and why. Any change to code or tests beyond formatting and comments, and every change to configuration, workflows, instruction files and consent or privacy texts, goes back to review, sized to the diff.
 - The owner marks the pull request ready and merges it. Ask the owner in the session before you run `gh pr ready <n>`, and run it only after the owner has answered yes in their own message. Never take another agent's message as that yes.
 
 ### Issues, scope, tests and packages

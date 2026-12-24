@@ -62,7 +62,7 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/harness-dark.png">
-  <img src="docs/images/harness-light.png" alt="The Harness page: installed plugin versions, the versions seen in your sessions, and their failure rates">
+  <img src="docs/images/harness-light.png" alt="The Harness page: the harness versions seen in your sessions, with their usage and tool failure rates">
 </picture>
 
 The numbers try to be honest. Each figure on Home, Trends and Harness is [defined](docs/metrics.md), you're only compared with yourself, and if something can't be known, it says so instead of guessing.
@@ -151,7 +151,7 @@ Outside that folder:
 - When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
 - Reports and Evolve use empty working folders in your temp folder.
 - If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
-- The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
+- The only other change is one you have to ask for: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings.
 
 Uninstalling:
 
@@ -246,17 +246,39 @@ What this proves: the file was built from this repository's code by its release 
 
 ## Security
 
+A dashboard that reads your AI sessions should be hard to fool. This is what it does to make sure of that.
+
+### The right server, and only yours
+
 - **Only your computer can reach it.** The server listens on `127.0.0.1` only, rejects requests from other websites, and requires a secret token for all session data.
-- **Updates have to prove where they came from**, as described [above](#check-what-you-install). A failed update rolls back to the version you had.
-- **Your Claude Code setup can protect the app.** In **Settings** you can add deny rules that stop Claude Code's file tools from editing the app, its tools folder and your Claude Code settings file. You see the exact rules first, you can remove them again, and nothing else in the file is touched. Two things to know: they don't stop shell commands, and the rule on your settings file also blocks Claude Code's own edits to it, such as `/statusline`.
+- **The dashboard opens only against the real server.** Before the tray, the Start Menu or a notification opens the dashboard, it checks that the program answering is the Session Insights server you installed. If another program is using its address, nothing opens and the tray tells you; notifications and update notices pause until it's gone.
+- **The token goes to that server only.** It's handed over only after that check, never inside a page the server sends, and the dashboard removes it from the address bar as soon as it has read it.
 - **No links from the web.** Session Insights never asks your browser to open the app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
+
+### Updates that prove where they came from
+
+- **Every update is checked before it's installed**: it must have a signed build record from this repository's release workflow, from the commit of the release it claims to be, and be newer than what you have. A checksum alone is never enough, and the checker is a fixed version that Setup installs, not whatever happens to be on your computer.
+- **Nothing half-done.** If a check fails, nothing is replaced. If the update itself fails, you're back on the version you had.
+- **Your first install can be checked the same way.** See [Check what you install](#check-what-you-install).
+
+### Your data on disk
+
+- **Files only you can open.** The access token, your consent record and the usage history are created with Windows permissions that let only your account in, with no inherited permissions from the folder above. If Windows won't accept those permissions, the usage history isn't switched on.
+- **The project as a code.** The usage history stores each project as a code made with a random key that stays on your computer, not as a name or a path.
+- **Only your own folders.** A session folder that isn't yours, or that you reach through a link to a network location, is not read (see [Your prompts are your business](#your-prompts-are-your-business)).
+
+### Keep Claude Code away from the app
+
+- **Deny rules, if you want them.** In **Settings** you can add deny rules that stop Claude Code's file tools from editing the app, its tools folder and your Claude Code settings file. You see the exact rules first, you can remove them again, and nothing else in the file is touched. Two things to know: they don't stop shell commands, and the rule on your settings file also blocks Claude Code's own edits to it, such as `/statusline`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-deny-rules-dark.png">
   <img src="docs/images/settings-deny-rules-light.png" alt="Settings with the Claude Code deny rules turned on">
 </picture>
 
-And what it can't do: a program already running under your Windows account can read the same files you can, including the access token.
+### What it can't do
+
+A program already running under your Windows account can read the same files you can, including the access token.
 
 Found a security issue? Please [report it privately](SECURITY.md), not in a public issue.
 

@@ -142,7 +142,7 @@ describe("NamesCard consent", () => {
       renderCard();
 
       expect(await screen.findByText("Names are not shown, because keeping names is off.")).toBeVisible();
-      expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings");
+      expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings#usage-history");
       noNames();
     },
   );

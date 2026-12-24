@@ -20,6 +20,13 @@ describe("trendsSchema", () => {
     expect(trendsSchema.safeParse(data).success).toBe(false);
   });
 
+  it.each(["hooks", "hookFailures"] as const)("parse_MissingHookFigure_%s_Refuses", (field) => {
+    const incomplete: Record<string, unknown> = { ...week() };
+    delete incomplete[field];
+    const data = { ...answer(), sources: [{ ...source([]), weeks: [incomplete] }] };
+    expect(trendsSchema.safeParse(data).success).toBe(false);
+  });
+
   it("parse_UnknownConsentState_Refuses", () => {
     expect(trendsSchema.safeParse({ ...answer(), usageHistory: "maybe" }).success).toBe(false);
   });

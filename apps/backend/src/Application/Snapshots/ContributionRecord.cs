@@ -3,14 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace SessionInsights.Application.Snapshots;
 
-/// <summary>The strongest harness evidence seen in a slice, ordered weakest to strongest (ADR-0008, amendment of 2026-12-20).</summary>
-public enum HarnessEvidenceLevel
-{
-    None = 0,
-    Invocation = 1,
-    Activation = 2,
-}
-
 /// <summary>Whether a read of the transcript file was complete; an incomplete read never lowers a stored value.</summary>
 public enum ReadKind
 {
@@ -38,8 +30,8 @@ public sealed record ContributionRecord
 
     /// <summary>
     /// Null on a slice. On a <c>session-total:&lt;kind&gt;</c> row, that kind (<see cref="SessionTotalKinds"/>), the same text
-    /// that went into the <c>contributionId</c>. Without it a premium-requests or nano-AIU total looks like a modelless slice
-    /// and a per-model total like a model slice, and a reader of the store could add a total to the slices of its session.
+    /// that went into the <c>contributionId</c>. Without it a per-model total looks like a model slice, and a reader of the store
+    /// could count it as one.
     /// </summary>
     public string? SessionTotalKind { get; init; }
 
@@ -68,14 +60,6 @@ public sealed record ContributionRecord
 
     public long? ReasoningTokens { get; init; }
 
-    public decimal? CostUsd { get; init; }
-
-    public double? CostPremiumRequests { get; init; }
-
-    public double? CostNanoAiu { get; init; }
-
-    public string? CostLabel { get; init; }
-
     public long? ToolCalls { get; init; }
 
     public long? ToolFailures { get; init; }
@@ -88,29 +72,19 @@ public sealed record ContributionRecord
 
     public long? HookFailures { get; init; }
 
-    public long? PermissionDenials { get; init; }
-
-    public long? UserTurns { get; init; }
-
-    public long? AssistantTurns { get; init; }
-
-    public long? SubagentAssistantTurns { get; init; }
-
-    /// <summary>Request count of a per-model session total (<c>model:&lt;model&gt;</c>); null on every other row.</summary>
-    public long? Requests { get; init; }
-
     public required string ProjectHash { get; init; }
 
     public required string SaltId { get; init; }
 
-    public HarnessEvidenceLevel HarnessEvidence { get; init; } = HarnessEvidenceLevel.None;
+    /// <summary>Whether the slice carries harness evidence: yes or no, not which kind (#728).</summary>
+    public bool HarnessUsed { get; init; }
 
-    /// <summary>Set only when every event on the slice has the same attributed version; otherwise null (unknown).</summary>
-    public string? HarnessVersion { get; init; }
-
-    public string? CliVersion { get; init; }
-
-    public required ReadKind ReadKind { get; init; }
+    /// <summary>
+    /// How completely the transcript behind this row was read. An input of the store's write only: it is not written to any file,
+    /// so it is null on a row that was read from the store.
+    /// </summary>
+    [JsonIgnore]
+    public ReadKind? ReadKind { get; init; }
 
     public required int SchemaVersion { get; init; }
 }

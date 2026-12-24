@@ -78,13 +78,13 @@ public sealed class SnapshotStoreTests
     public async Task Upsert_SessionTotalDayRecomputedAcrossMonthBoundary_UpdatesInPlaceNoSecondCopy()
     {
         await ReadyAsync();
-        await fx.UpsertAsync(fx.Total(SessionTotalKinds.PremiumRequests, Day(12, 31), requests: 5));
+        await fx.UpsertAsync(fx.Total(SessionTotalKinds.Model("m1"), Day(12, 31), tokens: 5));
 
-        await fx.UpsertAsync(fx.Total(SessionTotalKinds.PremiumRequests, Day(1, 1, 2027), requests: 6));
+        await fx.UpsertAsync(fx.Total(SessionTotalKinds.Model("m1"), Day(1, 1, 2027), tokens: 6));
 
         var december = fx.Stored("2026-12").Single();
         december.Day.ShouldBe(Day(12, 31));
-        december.Requests.ShouldBe(6);
+        december.InputTokens.ShouldBe(6);
         fx.Stored("2027-01").ShouldBeEmpty();
         fx.Fs.File.Exists(fx.MonthPath("2027-01")).ShouldBeFalse();
     }
@@ -94,14 +94,14 @@ public sealed class SnapshotStoreTests
     {
         await ReadyAsync();
         var kind = SessionTotalKinds.Model("m1");
-        await fx.UpsertAsync(fx.Total(kind, Day(12, 20), requests: 5));
+        await fx.UpsertAsync(fx.Total(kind, Day(12, 20), tokens: 5));
 
-        await fx.UpsertAsync(fx.Total(kind, Day(12, 20), requests: 3));
+        await fx.UpsertAsync(fx.Total(kind, Day(12, 20), tokens: 3));
 
         var row = fx.Stored("2026-12").Single();
         row.SessionTotalKind.ShouldBe(kind);
         row.IsSessionTotal.ShouldBeTrue();
-        row.Requests.ShouldBe(3);
+        row.InputTokens.ShouldBe(3);
         fx.Fs.File.ReadAllText(fx.MonthPath("2026-12")).ShouldNotContain("isSessionTotal");
     }
 
@@ -687,27 +687,25 @@ public sealed class SnapshotStoreTests
     }
 
     [Fact]
-    public async Task Upsert_IncompleteReadRaisingValue_RowIsMarkedIncomplete()
+    public async Task Upsert_IncompleteReadRaisingValue_ValueIsRaised()
     {
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
 
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 150, read: ReadKind.Incomplete));
 
-        var row = fx.Stored("2026-12").Single();
-        row.InputTokens.ShouldBe(150);
-        row.ReadKind.ShouldBe(ReadKind.Incomplete);
+        fx.Stored("2026-12").Single().InputTokens.ShouldBe(150);
     }
 
     [Fact]
-    public async Task Upsert_IncompleteReadChangingNothing_KeepsCompleteKind()
+    public async Task Upsert_IncompleteReadWithALowerValue_KeepsStoredValue()
     {
         await ReadyAsync();
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 100));
 
         await fx.UpsertAsync(fx.Slice("a", Day(12, 20), tokens: 40, read: ReadKind.Incomplete));
 
-        fx.Stored("2026-12").Single().ReadKind.ShouldBe(ReadKind.Complete);
+        fx.Stored("2026-12").Single().InputTokens.ShouldBe(100);
     }
 
     [Theory]

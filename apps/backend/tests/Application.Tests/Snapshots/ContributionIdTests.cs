@@ -26,7 +26,7 @@ public sealed class ContributionIdTests
     [Fact]
     public void ContributionId_SessionTotal_MatchesAdrText()
     {
-        Ids.ForSessionTotal("copilot", "s1", SessionTotalKinds.PremiumRequests)
+        Ids.ForSessionTotal("copilot", "s1", "premium-requests")
             .ShouldBe("a300c428da133c4b6ac965834416dc1247a3b8b93a185a2a6cf458691cd4bfa9"); // v1|copilot|s1|session-total:premium-requests
         Ids.ForSessionTotal("copilot", "s1", SessionTotalKinds.Model("m1"))
             .ShouldBe("9acad4204f37e429496ab41b50052d6f0a76e22bc7bbff0dde860c747b4b0461"); // v1|copilot|s1|session-total:model:m1
@@ -81,11 +81,11 @@ public sealed class ContributionIdTests
     [Fact]
     public void ContributionId_SessionTotal_DistinctFromEverySlice()
     {
-        var total = Ids.ForSessionTotal("copilot", "s1", SessionTotalKinds.PremiumRequests);
+        var total = Ids.ForSessionTotal("copilot", "s1", "premium-requests");
 
-        total.ShouldNotBe(Ids.ForSessionTotal("copilot", "s1", SessionTotalKinds.NanoAiu));
+        total.ShouldNotBe(Ids.ForSessionTotal("copilot", "s1", "nano-aiu"));
         total.ShouldNotBe(Ids.ForSlice("copilot", "s1", ContributionId.MainFileKey, s_day, null));
-        total.ShouldNotBe(Ids.ForSlice("copilot", "s1", SessionTotalKinds.PremiumRequests, s_day, null));
+        total.ShouldNotBe(Ids.ForSlice("copilot", "s1", "premium-requests", s_day, null));
     }
 
     [Fact]

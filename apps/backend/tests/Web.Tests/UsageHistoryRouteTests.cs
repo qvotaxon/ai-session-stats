@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
+using SessionInsights.Application.UsageHistory;
 using Shouldly;
 using Xunit;
 
@@ -14,20 +15,24 @@ namespace SessionInsights.Web.Tests;
 
 /// <summary>
 /// The guard on the routes under <c>/api/v1/usage-history</c> (#554, D9): the list is closed, no route is an import, and none takes a body
-/// or a parameter (the confirmation is the screen's, D11). A new route is added to the list on purpose, in the pull request that adds it.
+/// or a parameter (the confirmation is the screen's, D11), except the consent answer of #555, named below. A new route is added to the list on purpose, in the pull request that adds it.
 /// </summary>
 [Collection("IsolatedHost")]
 public sealed class UsageHistoryRouteTests(UsageHistoryReadHostFactory factory) : IClassFixture<UsageHistoryReadHostFactory>
 {
     private const string Prefix = "api/v1/usage-history";
 
-    // The consent PUT of #555 is its own.
+    // The one route with a body: the answer says which consent question and which text it answers (#555).
+    private const string ConsentAnswer = "PUT api/v1/usage-history/consent";
+
     private static readonly string[] Allowed =
     [
         "DELETE api/v1/usage-history",
         "GET api/v1/usage-history",
+        "GET api/v1/usage-history/consent",
         "GET api/v1/usage-history/export",
         "POST api/v1/usage-history/project-key",
+        ConsentAnswer,
     ];
 
     private List<RouteEndpoint> Endpoints() =>
@@ -65,6 +70,14 @@ public sealed class UsageHistoryRouteTests(UsageHistoryReadHostFactory factory) 
         {
             var action = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>().ShouldNotBeNull();
             var parameters = action.Parameters.Where(p => p.ParameterType != typeof(CancellationToken)).ToList();
+
+            if (Methods(endpoint).Single() + " " + endpoint.RoutePattern.RawText == ConsentAnswer)
+            {
+                var body = parameters.ShouldHaveSingleItem();
+                body.ParameterType.ShouldBe(typeof(AnswerConsentCommand));
+                body.BindingInfo.ShouldNotBeNull().BindingSource.ShouldBe(BindingSource.Body);
+                continue;
+            }
 
             parameters.Select(p => p.Name).ShouldBeEmpty("no parameter of " + endpoint.RoutePattern.RawText);
             action.Parameters.ShouldAllBe(p => p.BindingInfo == null || p.BindingInfo.BindingSource != BindingSource.Body);

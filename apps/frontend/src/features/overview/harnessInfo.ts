@@ -28,7 +28,8 @@ export const versionEvidenceInfo: MetricInfo = {
     },
     {
       term: "Failure rate",
-      meaning: "failed tool calls, or failed hook runs, out of all of them tied to that version.",
+      meaning:
+        "failed tool calls, or failed hook runs, out of all of them tied to that version. A Claude hook recorded as blocking an action or stopping the turn is not counted as failed.",
     },
     { term: "Session evidence", meaning: "sessions that name a harness version, out of all your sessions." },
     { term: "Health-event attribution", meaning: "tool calls and hook runs tied to a version, out of all of them." },

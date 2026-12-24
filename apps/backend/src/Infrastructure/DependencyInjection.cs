@@ -62,6 +62,7 @@ public static class DependencyInjection
         services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();
         services.AddSingleton<IUsageHistoryProjectKey, UsageHistoryProjectKey>();
         services.AddSingleton<IUsageHistoryExport, UsageHistoryExport>();
+        services.AddSingleton(sp => SessionLinkGuard.OnDisk(sp.GetRequiredService<IFileSystem>()));
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();
         services.AddSingleton<SkillAnalysisActivity>();

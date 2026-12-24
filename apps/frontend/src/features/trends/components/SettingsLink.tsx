@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 
-export const SettingsLink = () => (
-  <Link to="/settings" className="text-brand underline-offset-4 hover:underline">
+/** With a `hash`, the link jumps to that card of Settings. */
+export const SettingsLink = ({ hash }: { hash?: string }) => (
+  <Link to="/settings" hash={hash} className="text-brand underline-offset-4 hover:underline">
     Open Settings
   </Link>
 );

@@ -88,10 +88,6 @@ public sealed class ClaudeContributionTests
         Sum(result, c => c.SubagentInvocations).ShouldBe(s.SubagentTotal);
         Sum(result, c => c.Hooks).ShouldBe(s.HookTotal);
         Sum(result, c => c.HookFailures).ShouldBe(s.HookFailed);
-        Sum(result, c => c.PermissionDenials).ShouldBe(s.Guards.Where(g => g.Kind == GuardKind.PermissionDenial).Sum(g => g.Count));
-        Sum(result, c => c.UserTurns).ShouldBe(s.UserTurns);
-        Sum(result, c => c.AssistantTurns).ShouldBe(s.AssistantTurns);
-        Sum(result, c => c.SubagentAssistantTurns).ShouldBe(s.SubagentAssistantTurns);
         s.ToolCallsFailed.ShouldBe(1);
         s.SubagentTotal.ShouldBe(1);
     }
@@ -118,7 +114,6 @@ public sealed class ClaudeContributionTests
 
         slice.InputTokens.ShouldBe(100);
         slice.OutputTokens.ShouldBe(5);
-        slice.AssistantTurns.ShouldBe(1);
     }
 
     [Fact]
@@ -132,8 +127,7 @@ public sealed class ClaudeContributionTests
         Sum(result, c => c.OutputTokens).ShouldBe(10);
         result.Session.Tokens.Output.ShouldBe(10);
         Rows(result).Where(c => c.Model is not null).ShouldHaveSingleItem().FileKey.ShouldBe(s_subKey);
-        Slice(result, s_subKey, "claude-x").SubagentAssistantTurns.ShouldBe(1);
-        Sum(result, c => c.AssistantTurns).ShouldBe(0);
+        Slice(result, s_subKey, "claude-x").OutputTokens.ShouldBe(10);
     }
 
     [Fact]
@@ -148,8 +142,8 @@ public sealed class ClaudeContributionTests
         var a = Read(group: ordered);
         var b = Read(group: shuffled);
 
-        Rows(b).Select(c => (c.ContributionId, c.OutputTokens, c.AssistantTurns, c.SubagentAssistantTurns))
-            .ShouldBe(Rows(a).Select(c => (c.ContributionId, c.OutputTokens, c.AssistantTurns, c.SubagentAssistantTurns)));
+        Rows(b).Select(c => (c.ContributionId, c.InputTokens, c.OutputTokens))
+            .ShouldBe(Rows(a).Select(c => (c.ContributionId, c.InputTokens, c.OutputTokens)));
         b.Session.Tokens.ShouldBe(a.Session.Tokens);
         b.Session.SubagentAssistantTurns.ShouldBe(a.Session.SubagentAssistantTurns);
         b.Session.AssistantTurns.ShouldBe(a.Session.AssistantTurns);
@@ -157,17 +151,96 @@ public sealed class ClaudeContributionTests
     }
 
     [Fact]
-    public void Contributions_DenialRowInTwoFiles_CountedOnceOnFirstFile()
+    public void Contributions_DenialRowsInTwoFiles_ARowPerFile()
     {
         Main(Usr(Ts(0)), Asst(Ts(1), "m1"), Denial(Ts(2), "row-1"));
         Sub("1", Asst(Ts(3), "m2"), Denial(Ts(2), "row-1"), Denial(Ts(4), "row-2"));
 
         var result = Read();
 
-        Slice(result, Main_, null).PermissionDenials.ShouldBe(1);
-        Slice(result, s_subKey, null).PermissionDenials.ShouldBe(1, "only the row of the subagent file that the main file does not hold");
-        Sum(result, c => c.PermissionDenials).ShouldBe(result.Session.Guards.Where(g => g.Kind == GuardKind.PermissionDenial).Sum(g => g.Count));
+        // A denial stores no figure; it creates the row without a model of its file.
+        Rows(result).Count(c => c.Model is null && c.FileKey != s_subKey).ShouldBe(1);
+        Rows(result).Count(c => c.Model is null && c.FileKey == s_subKey).ShouldBe(1);
         result.Session.GuardTotal.ShouldBe(2);
+    }
+
+    [Fact]
+    public void Contributions_SubagentFileWithOnlyACopiedDenial_NoRowWithoutModel()
+    {
+        Main(Usr(Ts(0)), Asst(Ts(1), "m1"), Denial(Ts(2), "row-1"));
+        Sub("1", Denial(Ts(2), "row-1"));
+
+        var result = Read();
+
+        Rows(result).ShouldNotContain(c => c.FileKey == s_subKey && c.Model == null);
+    }
+
+    // ---- hook outcomes ----------------------------------------------------------------------------------------------
+
+    private static string HookRow(string type, string? exit = null) => JsonSerializer.Serialize(new
+    {
+        type = "attachment",
+        timestamp = Ts(2),
+        attachment = new { type, hookEvent = "PreToolUse", hookName = "PreToolUse:Bash", exitCode = exit, durationMs = 12 },
+    });
+
+    [Theory]
+    [InlineData("hook_success", "0", 0, null)]
+    [InlineData("hook_success", null, 0, null)]
+    [InlineData("hook_success", "1", 1, GuardKind.HookFailure)]
+    [InlineData("hook_cancelled", null, 1, GuardKind.HookFailure)]
+    [InlineData("hook_non_blocking_error", null, 1, GuardKind.HookFailure)]
+    [InlineData("hook_error_during_execution", null, 1, GuardKind.HookFailure)]
+    public void Contributions_HookOutcome_LiveSessionFigures(string type, string? exit, int failed, GuardKind? guard)
+    {
+        Main(Usr(Ts(0)), HookRow(type, exit));
+
+        var session = Read().Session;
+
+        (session.HookTotal, session.HookFailed).ShouldBe((1, failed));
+        session.Guards.Select(g => (GuardKind?)g.Kind).SingleOrDefault().ShouldBe(guard);
+    }
+
+    [Theory]
+    [InlineData("hook_blocking_error")]
+    [InlineData("hook_stopped_continuation")]
+    public void Contributions_BlockRow_LiveSessionCountsARunAndABlockAndNoFailure(string type)
+    {
+        Main(Usr(Ts(0)), HookRow(type));
+
+        var session = Read().Session;
+
+        (session.HookTotal, session.HookFailed).ShouldBe((1, 0));
+        session.Guards.ShouldHaveSingleItem().Kind.ShouldBe(GuardKind.BlockedHook);
+    }
+
+    [Theory]
+    [InlineData("hook_success", "0", 0)]
+    [InlineData("hook_success", "1", 1)]
+    [InlineData("hook_cancelled", null, 1)]
+    [InlineData("hook_non_blocking_error", null, 1)]
+    [InlineData("hook_error_during_execution", null, 1)]
+    [InlineData("hook_blocking_error", null, 0)]
+    [InlineData("hook_stopped_continuation", null, 0)]
+    public void Contributions_HookOutcome_StoredAsOneRunAndItsFailure(string type, string? exit, long failures)
+    {
+        Main(Usr(Ts(0)), HookRow(type, exit));
+
+        var slice = Slice(Read(), Main_, null);
+
+        (slice.Hooks, slice.HookFailures).ShouldBe((1L, failures));
+    }
+
+    [Theory]
+    [InlineData("hook_blocking_error")]
+    [InlineData("hook_stopped_continuation")]
+    public void Contributions_OnlyABlockRow_StillGetsARow(string type)
+    {
+        Main(HookRow(type));
+
+        var row = Rows(Read()).ShouldHaveSingleItem();
+
+        (row.Hooks, row.HookFailures).ShouldBe((1L, 0L));
     }
 
     [Fact]
@@ -178,12 +251,10 @@ public sealed class ClaudeContributionTests
         var result = Read();
         var modelless = Slice(result, Main_, null);
 
-        modelless.UserTurns.ShouldBe(1);
         modelless.Hooks.ShouldBe(1);
         modelless.HookFailures.ShouldBe(1);
-        modelless.PermissionDenials.ShouldBe(1);
         var model = Slice(result, Main_, "claude-x");
-        (model.UserTurns, model.Hooks, model.HookFailures, model.PermissionDenials).ShouldBe((null, null, null, null));
+        (model.Hooks, model.HookFailures).ShouldBe((null, null));
     }
 
     [Fact]
@@ -209,8 +280,7 @@ public sealed class ClaudeContributionTests
         var result = Read();
         var modelless = Slice(result, Main_, null);
 
-        (modelless.InputTokens, modelless.OutputTokens, modelless.AssistantTurns, modelless.SubagentAssistantTurns).ShouldBe((null, null, null, null));
-        Rows(result).ShouldAllBe(c => c.CostUsd == null && c.CostNanoAiu == null && c.CostPremiumRequests == null && c.CostLabel == "tokens-only");
+        (modelless.InputTokens, modelless.OutputTokens).ShouldBe((null, null));
         Slice(result, Main_, "claude-x").Hooks.ShouldBeNull();
         Slice(result, Main_, "claude-x").ReasoningTokens.ShouldBeNull();
         result.Session.Tokens.Reasoning.ShouldBe(0, "the live figure keeps reading an absent detail as 0");
@@ -283,58 +353,20 @@ public sealed class ClaudeContributionTests
         Sum(result, c => c.SkillInvocations).ShouldBe(1);
     }
 
-    // ---- CLI version -----------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void CliVersion_RowsAgree_IsSet_AndIsNotTheHarnessVersion()
-    {
-        Main(Usr(Ts(0)), Asst(Ts(1), "m1", extra: Ver("9.8.7")), Asst(Ts(2), "m2", extra: Ver("9.8.7")));
-
-        var slice = Slice(Read(), Main_, "claude-x");
-
-        slice.CliVersion.ShouldBe("9.8.7");
-        slice.HarnessVersion.ShouldBeNull();
-    }
-
-    [Fact]
-    public void CliVersion_RowsDisagree_IsNull()
-    {
-        Main(Usr(Ts(0)), Asst(Ts(1), "m1", extra: Ver("9.8.7")), Asst(Ts(2), "m2", extra: Ver("9.8.8")));
-
-        Slice(Read(), Main_, "claude-x").CliVersion.ShouldBeNull();
-    }
-
-    [Fact]
-    public void CliVersion_NoRowRecordsOne_IsNull()
-    {
-        Main(Usr(Ts(0)), Asst(Ts(1), "m1"));
-
-        Rows(Read()).ShouldAllBe(c => c.CliVersion == null);
-    }
-
-    [Fact]
-    public void CliVersion_RowWithoutVersionDoesNotCountAgainstTheOthers()
-    {
-        Main(Usr(Ts(0)), Asst(Ts(1), "m1", extra: Ver("9.8.7")), Asst(Ts(2), "m2"));
-
-        Slice(Read(), Main_, "claude-x").CliVersion.ShouldBe("9.8.7");
-    }
-
     // ---- harness ----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Harness_TwoVersionsInSlice_VersionNullEvidenceStrongest()
+    public void Harness_TwoActivationsInSlice_Used()
     {
         Main(Activation(Ts(1)), Usr(Ts(2)), Activation(Ts(5), OtherContract), Usr(Ts(6), "later"));
 
         var modelless = Slice(Read(), Main_, null);
 
-        modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_UnattributedEventInSlice_VersionNull()
+    public void Harness_UnattributedEventInSlice_StillUsed()
     {
         Main(Activation(Ts(1)), Usr(Ts(2)), Asst(D(11, 9, 0), "m1"), Usr(D(11, 9, 1)), Usr(null, "no time"));
 
@@ -342,30 +374,27 @@ public sealed class ClaudeContributionTests
 
         // One event of the day has no time, so no version window holds it.
         var modelless = Rows(result).Single(c => c.Model is null && c.Day == new DateOnly(2026, 1, 11));
-        modelless.HarnessVersion.ShouldBeNull();
-        modelless.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_AllEventsSameAttributedVersion_VersionSet()
+    public void Harness_EventInAnActivationWindow_Used()
     {
         Main(Activation(Ts(1)), Usr(Ts(2)), Asst(D(11, 9, 0), "m1"));
 
         var model = Slice(Read(), Main_, "claude-x");
 
-        model.HarnessVersion.ShouldBe("0.34.1");
-        model.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.Activation);
+        model.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_NoHarnessEvidence_NoneAndNullVersion()
+    public void Harness_NoHarnessEvidence_NotUsed()
     {
         Main(Usr(Ts(0)), Asst(Ts(1), "m1"));
 
         var model = Slice(Read(), Main_, "claude-x");
 
-        model.HarnessEvidence.ShouldBe(HarnessEvidenceLevel.None);
-        model.HarnessVersion.ShouldBeNull();
+        model.HarnessUsed.ShouldBeFalse();
     }
 
     // ---- report turns, read kind, day -------------------------------------------------------------------------------
@@ -380,9 +409,18 @@ public sealed class ClaudeContributionTests
         Sum(result, c => c.OutputTokens).ShouldBe(10);
         Sum(result, c => c.SkillInvocations).ShouldBe(0);
         Sum(result, c => c.Hooks).ShouldBe(0);
-        Sum(result, c => c.UserTurns).ShouldBe(2);
         result.Names!.ShouldBeEmpty();
         Sum(result, c => c.OutputTokens).ShouldBe(result.Session.Tokens.Output);
+    }
+
+    [Fact]
+    public void Contributions_ReportPromptOnADayOfItsOwn_NoRowForThatDay()
+    {
+        Main(Usr(D(10, 10, 0)), Usr(D(11, 9, 0), ReportConstants.Prompt), Usr(D(12, 9, 0), "next"));
+
+        var result = Read();
+
+        Rows(result).Select(c => c.Day).ShouldBe([new DateOnly(2026, 1, 10), new DateOnly(2026, 1, 12)]);
     }
 
     [Fact]
@@ -543,13 +581,13 @@ public sealed class ClaudeContributionTests
     }
 
     [Fact]
-    public void Contributions_SliceRows_CarryNoSessionTotalKindNorRequests()
+    public void Contributions_SliceRows_CarryNoSessionTotalKind()
     {
         Main(Usr(Ts(0)), Asst(Ts(1), "m1"), Hook(Ts(2)));
 
         var rows = Rows(Read());
 
-        rows.ShouldAllBe(c => c.SessionTotalKind == null && !c.IsSessionTotal && c.Requests == null);
+        rows.ShouldAllBe(c => c.SessionTotalKind == null && !c.IsSessionTotal);
         rows.ShouldAllBe(c => c.ContributionId == s_ids.ForSlice("claude", _id, c.FileKey!, c.Day, c.Model));
     }
 
@@ -613,7 +651,6 @@ public sealed class ClaudeContributionTests
         var result = Read();
 
         Slice(result, Main_, "claude-x").OutputTokens.ShouldBe(50);
-        Slice(result, Main_, "claude-x").AssistantTurns.ShouldBe(1);
         Rows(result).Where(c => c.FileKey == s_subKey && c.Model is not null).ShouldBeEmpty();
         result.Session.SubagentAssistantTurns.ShouldBe(0);
     }
@@ -733,7 +770,7 @@ public sealed class ClaudeContributionTests
         var result = Read(After(Ts(5)));
 
         Sum(result, c => c.OutputTokens).ShouldBe(0);
-        Sum(result, c => c.UserTurns).ShouldBe(1);
+        Rows(result).ShouldHaveSingleItem("the row of the timed user turn").Model.ShouldBeNull();
     }
 
     [Fact]
@@ -830,6 +867,6 @@ public sealed class ClaudeContributionTests
         Sum(result, c => c.OutputTokens).ShouldBe((watermarkMinute <= 2 ? 10 : 0) + 1);
         Sum(result, c => c.ToolCalls).ShouldBe(watermarkMinute <= 3 ? 1 : 0);
         Sum(result, c => c.Hooks).ShouldBe(watermarkMinute <= 4 ? 1 : 0);
-        Sum(result, c => c.UserTurns).ShouldBe(watermarkMinute <= 5 ? 1 : 0);
+        Rows(result).Any(c => c.Model is null).ShouldBe(watermarkMinute <= 5, "the user turn of minute 5 alone still has its row");
     }
 }

@@ -77,6 +77,29 @@ public static class ConsentLabels
         ConsentSurface.Settings => "settings",
         _ => throw new ArgumentOutOfRangeException(nameof(surface)),
     };
+
+    // The reverse of the maps above, exact and case-sensitive: an answer sends back the label it was given (#555).
+    public static bool TryParse(string? label, out ConsentTextVariant variant) => TryReverse(label, Of, out variant);
+
+    public static bool TryParse(string? label, out ConsentTextForm form) => TryReverse(label, Of, out form);
+
+    public static bool TryParse(string? label, out ConsentSurface surface) => TryReverse(label, Of, out surface);
+
+    private static bool TryReverse<T>(string? label, Func<T, string> labelOf, out T value)
+        where T : struct, Enum
+    {
+        foreach (var candidate in Enum.GetValues<T>())
+        {
+            if (string.Equals(labelOf(candidate), label, StringComparison.Ordinal))
+            {
+                value = candidate;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
 }
 
 /// <summary>

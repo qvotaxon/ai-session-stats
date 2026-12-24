@@ -18,7 +18,7 @@ describe("TrendsFilters", () => {
     const note = screen.getByText(/^Sessions without a known project name/);
 
     expect(note).toHaveTextContent(
-      /^Sessions without a known project name: Claude 2\. They count under All projects\. Names come from your transcripts and are not stored\.$/,
+      /^Sessions without a known project name: Claude 2\. They count under All projects\. Project names come from your transcripts and are not stored\.$/,
     );
   });
 });

@@ -61,7 +61,7 @@ public sealed class UsageHistoryDoubleCountTests
         s.Sub("1", Active, Asst(T(2), "m1", output: 10));
         await s.StepAsync();
         s.StoredTurns().ShouldBe(2);
-        s.Stored().ShouldContain(r => r.SubagentAssistantTurns == 1);
+        s.Stored().FindAll(r => r.InputTokens == 5).Count.ShouldBe(2, "one message on the main slice, one on the subagent slice");
 
         // The main file now has the same message with more tokens, so the message belongs to the main transcript. The read is still
         // incomplete and would lower the subagent slice, so the store holds the session and keeps what it has.
@@ -75,8 +75,7 @@ public sealed class UsageHistoryDoubleCountTests
         await s.StepAsync();
         s.LastHold.ShouldBeNull();
         s.StoredTurns().ShouldBe(2);
-        s.Stored().ShouldAllBe(r => r.SubagentAssistantTurns == null || r.SubagentAssistantTurns == 0);
-        s.Stored().ShouldContain(r => r.AssistantTurns == 2);
+        s.Stored().ShouldContain(r => r.InputTokens == 10, "both messages are on the main slice");
     }
 
     [Fact]
@@ -124,7 +123,6 @@ public sealed class UsageHistoryDoubleCountTests
         await s.StepAsync();
         s.LastHold.ShouldBeNull();
         s.StoredTurns().ShouldBe(3);
-        s.Stored().ShouldAllBe(r => r.SubagentAssistantTurns == null || r.SubagentAssistantTurns == 0);
-        s.Stored().ShouldContain(r => r.AssistantTurns == 3);
+        s.Stored().ShouldContain(r => r.InputTokens == 15, "all three messages are on the main slice");
     }
 }

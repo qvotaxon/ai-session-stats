@@ -44,6 +44,8 @@ public sealed record TrendWeekDto(
     IReadOnlyList<TrendModelDto> Models,
     long? ToolCalls,
     long? ToolFailures,
+    long? Hooks,
+    long? HookFailures,
     long? SkillInvocations,
     int? SessionsWithSkills,
     long? SubagentInvocations,

@@ -8,7 +8,8 @@ import { apiClient } from "@/infrastructure/api";
  * 0. A field this page does not know is dropped.
  */
 
-const consentState = z.enum([
+/** The state of one consent kind, as `/trends` and `/usage-history` send it. */
+export const consentState = z.enum([
   "record-missing",
   "record-unreadable",
   "not-asked",
@@ -35,6 +36,8 @@ const week = z.object({
   models: z.array(z.object({ model: z.string().nullable(), tokens: figure, sessions: z.number() })),
   toolCalls: figure,
   toolFailures: figure,
+  hooks: figure,
+  hookFailures: figure,
   skillInvocations: figure,
   sessionsWithSkills: figure,
   subagentInvocations: figure,

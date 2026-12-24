@@ -1,6 +1,7 @@
 // Synthetic Session Insights API for visual verification only (no dependencies).
 // Usage: node scripts/mock-api.mjs [port]   (default 5181; point the Vite proxy at it with SI_API_URL)
 import { createServer } from "node:http";
+import { usageHistoryRoutes } from "./mock-usage-history.mjs";
 
 const port = Number(process.argv[2] ?? process.env.MOCK_PORT ?? 5181);
 const MODELS = ["claude-sonnet-4.5", "gpt-5", "claude-opus-4.1"];
@@ -170,6 +171,7 @@ const protectionRules = [
 createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean);
+    if (usageHistoryRoutes(req, res, url.pathname, send)) return;
     if (url.pathname === "/health") return send(res, 200, { status: "Healthy" });
     if (url.pathname === "/startup") return send(res, 200, { status: "ready" });
     if (url.pathname === "/api/v1/settings") {

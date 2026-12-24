@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SessionInsights.Application.Snapshots;
 using Shouldly;
@@ -26,6 +28,7 @@ public sealed class ConsentTextClaimTests
     private const string HowLongKept = "How long it is kept";
     private const string SaveCopy = "Save a copy";
     private const string WhoReads = "Who can read the files";
+    private const string UseAtWork = "Use at work";
     private const string WhatStays = "What stays after deleting";
     private const string WhyAsks = "Why Session Insights asks";
 
@@ -76,6 +79,96 @@ public sealed class ConsentTextClaimTests
 
     [Theory]
     [MemberData(nameof(EveryText))]
+    public void Prompt_SaysWhoCanReadTheFiles_AndThatTakingBackChangesNothingEarlier(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var text = Text(kind, variant, form);
+
+        Says(text.Where, "If your employer or someone else manages your computer, administrators and backup tools can usually read the files.", !IsNetwork(variant));
+        Says(text.Where, "The people who manage that computer or device, and its backup tools, can usually read the files.", IsNetwork(variant));
+        Says(text.Where, "Whoever can open or manage the sync account can usually read the copies there.", IsSynchronised(variant));
+        Says(text.SwitchOff, $"Taking back your permission does not change what was done with the {(kind == History ? "figures" : "names")} before that.");
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void EveryText_OpensWithOneStrongParagraph_ThatSaysWhereTheDataIsKeptAndWhenItLeaves(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var text = Text(kind, variant, form);
+        var subject = kind == History ? "your usage history is" : "these names are";
+        var handed = kind == History ? "your prompts included" : "which includes your prompts and can include these names";
+        var kept = IsNetwork(variant)
+            ? "kept in files in a folder on a network location. Session Insights itself never sends your sessions anywhere, and sends these files nowhere else."
+            : IsSynchronised(variant)
+                ? "kept in local files on your computer, in a folder that looks synchronised. If a sync client manages it, that client copies these files to its cloud. Session Insights itself never sends your sessions or these files anywhere."
+                : "kept in local files on your computer. Session Insights itself never sends your sessions or these files anywhere.";
+
+        var first = text.Parts[0];
+
+        first.Label.ShouldBeNull();
+        first.Text.ShouldBe(
+            $"If you say yes, {subject} {kept} It hands session data, {handed}, to your own AI tool only when you start a report or analysis. That tool then sends it to the AI service it is set up to use.");
+        text.Parts.Where(part => part.Strong).ShouldBe([first]);
+        Says(text.Prompt, $"Version 1\n\n{first.Text}\n\nSession Insights asks for your permission");
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void MoreInformation_SaysOneFileAndWhereTheKeysAre(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var text = Text(kind, variant, form);
+
+        Says(Section(text, SaveCopy), "You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings.");
+        Says(
+            Section(text, WhoReads),
+            "The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.",
+            kind == History);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void MoreInformation_SaysUseAtWorkIsTheEmployersOwnProcessing(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var atWork = Section(Text(kind, variant, form), UseAtWork);
+
+        Says(atWork, "Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team.");
+        Says(atWork, "If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.");
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
+    public void MoreInformation_SaysTheOwnSessionIdsStay_AndWhatUninstallingDoesToThem(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var stays = Section(Text(kind, variant, form), WhatStays);
+        const string Listed = "The list of the ids of the sessions that Session Insights started itself also stays";
+
+        Says(stays, Listed + ", until you uninstall Session Insights.", IsDefault(variant));
+        Says(stays, Listed + ". Uninstalling Session Insights deletes both, unless it cannot reach the folder or delete a file.", !IsDefault(variant));
+    }
+
+    [Theory]
+    [MemberData(nameof(NameTexts))]
+    public void AgentNames_AsksOnlyForWhatIsStored_AndSaysEarlierNamesAreStoredToo(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    {
+        var text = Text(kind, variant, form);
+
+        text.Title.ShouldBe("Keep the names of subagents, skills and plugins");
+        Says(text.Opening, "Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use.");
+        Says(text.Covers, "The names of the subagents, skills and plugins that appear");
+        Says(text.Covers, "Names already in your transcripts are kept too.");
+        Says(text.Covers, "Names already in your transcripts are kept too. If one holds such a term, it is better to say no.", form == ConsentTextForm.Normal);
+        Says(
+            text.Covers,
+            "Names already in your transcripts are kept too. If one holds such a term, it is better to say no; if names are already kept, delete them in Settings.",
+            form == ConsentTextForm.StoredData);
+        Says(text.Covers, "Switching this off later deletes the names.", form == ConsentTextForm.Normal);
+        Says(text.Covers, "If not, say no. Do not use", form == ConsentTextForm.Normal);
+        Says(text.Covers, "If not, say no; if names are already kept, delete them in Settings.", form == ConsentTextForm.StoredData);
+        Says(text.ConsequenceOfNotGranting, "Only counts are kept, without names.");
+        Says(text.ConsequenceOfNotGranting, "No new names are kept.", form == ConsentTextForm.StoredData);
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryText))]
     public void EveryText_ShowsItsVersion(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
         var text = Text(kind, variant, form);
@@ -92,15 +185,15 @@ public sealed class ConsentTextClaimTests
         var opening = Text(kind, variant, form).Opening;
 
         Says(opening, "Session Insights asks for your permission to keep figures about your own usage.", kind == History);
-        Says(opening, "Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use.", kind == Names);
+        Says(opening, "Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use.", kind == Names);
         Says(opening, "This is your own choice.");
-        Says(opening, "For use at work, see \"Using Session Insights at work\" in the user guide.");
+        Says(opening, "For use at work, see \"Using Session Insights at work\" in the user guide.", false);
     }
 
     [Theory]
     [MemberData(nameof(EveryText))]
     public void EveryText_SaysEarlierSessionsAreIncluded(string kind, ConsentTextVariant variant, ConsentTextForm form) =>
-        Says(Text(kind, variant, form).Covers, "Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them.");
+        Says(Text(kind, variant, form).Covers, "Sessions from before you say yes count too, as far back as Claude Code and Copilot CLI still have them.");
 
     [Theory]
     [MemberData(nameof(EveryText))]
@@ -123,13 +216,13 @@ public sealed class ConsentTextClaimTests
         var not = text.ConsequenceOfNotGranting;
         var history = kind == History;
 
-        Says(granting, "The Trends page shows your figures per week.", history);
-        Says(granting, "They stay there when Claude Code or Copilot CLI removes old transcripts.", history);
-        Says(granting, "The Trends page can name the skills, subagents and plugins in your sessions.", !history);
-        Says(not, "The rest of the app works fully, and the Trends page shows no history.", history);
-        Says(not, "No usage history is stored; only your answer is recorded.", history && form == ConsentTextForm.Normal);
-        Says(not, "No new usage history is stored; only your answer is recorded.", history && form == ConsentTextForm.StoredData);
-        Says(not, "Only counts are stored, without names. No new names are stored.", !history);
+        Says(granting, "The Trends page shows your figures per week, also after Claude Code or Copilot CLI removes old transcripts.", history);
+        Says(granting, "The Trends page can show the names of the skills, subagents and plugins in your sessions.", !history);
+        Says(not, "The Trends page shows no history. The rest of the app works fully.", history);
+        Says(not, "No usage history is kept, only your answer.", history && form == ConsentTextForm.Normal);
+        Says(not, "No new usage history is kept, only your answer.", history && form == ConsentTextForm.StoredData);
+        Says(not, "Only counts are kept, without names.", !history);
+        Says(not, "No new names are kept.", !history && form == ConsentTextForm.StoredData);
         Says(not, "What is already stored stays", form == ConsentTextForm.StoredData);
     }
 
@@ -138,7 +231,7 @@ public sealed class ConsentTextClaimTests
     public void UsageHistory_SwitchingOffTakesTheNamesToo(string kind, ConsentTextVariant variant, ConsentTextForm form) =>
         Says(
             Text(kind, variant, form).Extra ?? string.Empty,
-            "Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.");
+            "Switching it off also takes back your permission to keep the names of subagents, skills and plugins, and deletes those names.");
 
     [Theory]
     [MemberData(nameof(EveryText))]
@@ -146,8 +239,8 @@ public sealed class ConsentTextClaimTests
     {
         var sections = Text(kind, variant, form).MoreInformation;
         string[] expected = kind == History
-            ? [Everything, TrendsShows, HarnessPlugin, WhichSessions, WhereKept, HowLongKept, SaveCopy, WhoReads, WhatStays, WhyAsks]
-            : [Everything, WhichSessions, WhereKept, HowLongKept, SaveCopy, WhoReads, WhatStays, WhyAsks];
+            ? [Everything, TrendsShows, HarnessPlugin, WhichSessions, WhereKept, HowLongKept, SaveCopy, WhoReads, UseAtWork, WhatStays, WhyAsks]
+            : [Everything, WhichSessions, WhereKept, HowLongKept, SaveCopy, WhoReads, UseAtWork, WhatStays, WhyAsks];
 
         sections.Select(section => section.Heading).ShouldBe(expected);
         sections.ShouldAllBe(section => !string.IsNullOrWhiteSpace(section.Text));
@@ -160,7 +253,8 @@ public sealed class ConsentTextClaimTests
         var sessions = Section(Text(kind, variant, form), WhichSessions);
 
         Says(sessions, "Sessions that Session Insights itself starts to make a report or an analysis are not included.");
-        Says(sessions, "If one was stored, it is removed the next time Session Insights stores usage history; while storing is paused, it stays.");
+        Says(sessions, "If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays.");
+        Says(sessions, "One whose transcript was gone before Session Insights could remove it can stay too.");
     }
 
     [Theory]
@@ -195,29 +289,25 @@ public sealed class ConsentTextClaimTests
     public void EveryText_SaysMakersAndNoOnlineStorage(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
         var where = Text(kind, variant, form).Where;
-        var one = kind == History && !IsNetwork(variant) && !IsSynchronised(variant);
+        var local = !IsNetwork(variant) && !IsSynchronised(variant);
 
-        Says(where, "Its makers do not receive it and have no online storage for it.", one);
-        Says(where, "Its makers do not receive them and have no online storage for them.", !one && !IsNetwork(variant));
-        Says(where, "The makers of Session Insights do not receive them and have no online storage for them.", IsNetwork(variant));
+        Says(where, "Its makers do not receive them and have no online storage for them.", local);
+        Says(where, "The makers of Session Insights do not receive the files and have no online storage for them.", !local);
     }
 
     [Theory]
     [MemberData(nameof(EveryText))]
     public void Sending_NamesTheRightDataPerVariant(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
-        var where = Text(kind, variant, form).Where;
+        var text = Text(kind, variant, form);
         var local = !IsNetwork(variant) && !IsSynchronised(variant);
-        var folder = IsDefault(variant) ? "in your own user folder." : "in the folder you configured.";
 
-        where.ShouldStartWith(
-            (kind == History ? "It is kept " : "They are kept ") + (IsNetwork(variant) ? folder : "on your computer, " + folder),
-            Case.Sensitive);
-        Says(where, "Session Insights sends it to nobody and shares it with nobody.", local && kind == History);
-        Says(where, "Session Insights sends these names to nobody and shares them with nobody.", local && kind == Names);
-        Says(where, "to nobody", local);
-        Says(where, "Session Insights sends none of these files.", IsSynchronised(variant));
-        Says(where, "sends them nowhere else.", IsNetwork(variant));
+        text.Where.ShouldStartWith(IsDefault(variant) ? "In your own user folder." : "In the folder you configured.", Case.Sensitive);
+        Says(text.Where, "Session Insights shares the files with nobody.", local);
+        Says(text.Where, "Session Insights writes the files to the computer or device that holds that folder.", IsNetwork(variant));
+        Says(text.Lead, "Session Insights itself never sends your sessions or these files anywhere.", !IsNetwork(variant));
+        Says(text.Lead, "Session Insights itself never sends your sessions anywhere, and sends these files nowhere else.", IsNetwork(variant));
+        Says(text.Full, "to nobody", expected: false);
     }
 
     [Theory]
@@ -244,10 +334,10 @@ public sealed class ConsentTextClaimTests
     [MemberData(nameof(EveryText))]
     public void SynchronisedFolder_IsConditional(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
-        var where = Text(kind, variant, form).Where;
+        var text = Text(kind, variant, form);
 
-        Says(where, "That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud.", IsSynchronised(variant));
-        Says(where, "the sync client you use", expected: false);
+        Says(text.Lead, "in a folder that looks synchronised. If a sync client manages it, that client copies these files to its cloud.", IsSynchronised(variant));
+        Says(text.Full, "the sync client you use", expected: false);
     }
 
     [Theory]
@@ -256,7 +346,7 @@ public sealed class ConsentTextClaimTests
     {
         var covers = Text(kind, variant, form).Covers;
 
-        Says(covers, "It never holds prompts, answers, file contents or paths.", kind == History);
+        Says(covers, "The usage history never holds prompts, answers, file contents or paths.", kind == History);
         Says(covers, "Besides the names, no prompts, answers, file contents or paths are kept.", kind == Names);
     }
 
@@ -287,8 +377,8 @@ public sealed class ConsentTextClaimTests
         var off = Text(kind, variant, form).SwitchOff;
         var deleted = kind == History ? "history" : "names";
 
-        Says(off, "You can take back this permission at any time by switching it off in Settings.");
-        Says(off, $"That deletes the stored {deleted} {Place(variant)} in one action.");
+        Says(off, "You can change your mind at any time: switch it off in Settings.");
+        Says(off, $"That takes back your permission and deletes the stored {deleted} {Place(variant)} in one step.");
         Says(off, "A record of your answers is kept.");
     }
 
@@ -299,14 +389,15 @@ public sealed class ConsentTextClaimTests
         var text = Text(kind, variant, form);
         var stays = Section(text, WhatStays);
 
-        Says(text.SwitchOff, "Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made.");
+        Says(text.SwitchOff, "It does not delete copies you saved, backups, or copies that another program or a sync client made.");
         Says(stays, "Copies you saved, backups, and copies that another program or a sync client made.");
         Says(stays, "what you answered, when, on which screen and which text you saw");
         Says(stays, "It is deleted when you uninstall Session Insights.", kind == Names);
         Says(
             stays,
-            "If you confirmed that session folders hold only your own sessions, it also says which CLI each folder that Session Insights asked about belongs to, why it asked, and a code made from the folder's location, not the location itself. The key that makes those codes stays too. The record and that key are deleted when you uninstall Session Insights.",
+            "If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights.",
             kind == History);
+        Says(stays, "The key that makes those codes stays too.", expected: false);
         Says(stays, "code made from", kind == History);
         Says(stays, "After a Clear, the time of that Clear stays");
     }
@@ -334,16 +425,19 @@ public sealed class ConsentTextClaimTests
 
     [Theory]
     [MemberData(nameof(HistoryTexts))]
-    public void UsageHistory_NamesTheTrendsPageAndWhatItDoesNotShow(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    public void UsageHistory_SaysWhatTheTrendsPageShowsAndWhatItIsFor(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
         var text = Text(kind, variant, form);
         var shows = Section(text, TrendsShows);
 
-        Says(text.UsedFor, "To show how your own usage changes over time on the Trends page.");
-        Says(text.UsedFor, "That page does not show every figure that is kept; More information says which.");
-        Says(shows, "Tokens by type, models, sessions, tool calls and failures, skills and subagents, and harness use.");
-        Says(shows, "The other figures are kept too.");
-        Says(shows, "No page shows their stored history in this version; they are in the copy you can save.");
+        Says(text.UsedFor, "To show on the Trends page how your own usage changes over time, and how many hook runs and failures in your setup were recorded each week.");
+        Says(shows, "Tokens by type, models, sessions, tool calls and failures, recorded hook runs and failures, skills and subagents, and harness use.");
+        Says(shows, "A hook is a command that Claude Code or Copilot CLI runs by itself at a set moment, because your setup or a plugin asks for it.");
+        Says(shows, "A failed run is one that the CLI recorded as unsuccessful.");
+        Says(shows, "For Claude Code that includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn.");
+        Says(shows, "How often a hook blocked an action or stopped the turn is not kept as a separate figure.");
+        Says(text.Full, "The other figures are kept too.", expected: false);
+        Says(text.Full, "does not show every figure that is kept", expected: false);
     }
 
     [Theory]
@@ -352,7 +446,7 @@ public sealed class ConsentTextClaimTests
     {
         // IsSessionTotal and FileKey are not written to a file: the first follows from the total's kind, the second stops double counting.
         const string CountedOnce = "Technical fields keep a row from being counted twice";
-        const string Totals = "For each Copilot CLI session: the totals";
+        const string Totals = "For each Copilot CLI session: which models it used, without figures.";
         var phrases = new Dictionary<string, string>
         {
             [nameof(ContributionRecord.ContributionId)] = CountedOnce,
@@ -368,32 +462,25 @@ public sealed class ConsentTextClaimTests
             [nameof(ContributionRecord.CacheReadTokens)] = "cache read",
             [nameof(ContributionRecord.CacheWriteTokens)] = "cache write",
             [nameof(ContributionRecord.ReasoningTokens)] = "reasoning",
-            [nameof(ContributionRecord.CostUsd)] = "For Claude Code, no costs are kept.",
-            [nameof(ContributionRecord.CostPremiumRequests)] = "permission denials, premium requests,",
-            [nameof(ContributionRecord.CostNanoAiu)] = "usage units",
-            [nameof(ContributionRecord.CostLabel)] = "whether a cost was reported",
             [nameof(ContributionRecord.ToolCalls)] = "tool calls",
             [nameof(ContributionRecord.ToolFailures)] = "tool calls and failures",
             [nameof(ContributionRecord.SkillInvocations)] = "skill and subagent runs",
             [nameof(ContributionRecord.SubagentInvocations)] = "skill and subagent runs",
             [nameof(ContributionRecord.Hooks)] = "hook runs",
             [nameof(ContributionRecord.HookFailures)] = "hook runs and failures",
-            [nameof(ContributionRecord.PermissionDenials)] = "permission denials",
-            [nameof(ContributionRecord.UserTurns)] = "turns (yours",
-            [nameof(ContributionRecord.AssistantTurns)] = "the assistant's",
-            [nameof(ContributionRecord.SubagentAssistantTurns)] = "those of subagents",
-            [nameof(ContributionRecord.Requests)] = "tokens and requests for each model",
             [nameof(ContributionRecord.ProjectHash)] = "the project as a code, the day",
             [nameof(ContributionRecord.SaltId)] = "which key made the project's code",
-            [nameof(ContributionRecord.HarnessEvidence)] = "whether the harness plugin was in use",
-            [nameof(ContributionRecord.HarnessVersion)] = "and its version",
-            [nameof(ContributionRecord.CliVersion)] = "the version of the CLI",
-            [nameof(ContributionRecord.ReadKind)] = "whether the transcript was read completely",
+            [nameof(ContributionRecord.HarnessUsed)] = "whether the harness plugin was in use",
             [nameof(ContributionRecord.SchemaVersion)] = "which format a row has",
         };
 
+        // The read kind is an input of the store's write only (#728). It needs no phrase only as long as it is not written to a file.
+        const string InMemoryOnly = nameof(ContributionRecord.ReadKind);
+        typeof(ContributionRecord).GetProperty(InMemoryOnly).ShouldNotBeNull().GetCustomAttribute<JsonIgnoreAttribute>().ShouldNotBeNull();
+
         // A new stored field needs a text decision: it fails here until it has a phrase.
-        typeof(ContributionRecord).GetProperties().Select(property => property.Name).Order().ShouldBe(phrases.Keys.Order());
+        typeof(ContributionRecord).GetProperties().Select(property => property.Name).Where(name => name != InMemoryOnly).Order()
+            .ShouldBe(phrases.Keys.Order());
         var listed = Section(Text(kind, variant, form), Everything);
         foreach (var phrase in phrases.Values.Distinct())
         {
@@ -403,27 +490,37 @@ public sealed class ConsentTextClaimTests
 
     [Theory]
     [MemberData(nameof(HistoryTexts))]
-    public void UsageHistory_CoversHooksDenialsTotalsAndTheProjectCode(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    public void UsageHistory_CoversHooksModelsAndTheProjectCode(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
         var covers = Text(kind, variant, form).Covers;
 
-        Says(covers, "turns, tool calls and failures, hook runs and failures,");
-        Says(covers, " permission denials, how often skills and subagents ran,");
-        Says(covers, "For Copilot CLI it also holds totals for each session.");
-        Says(covers, "A session is stored with its id and a project as a code, not as its folder name or path.");
+        Says(covers, "tokens by type, tool calls and failures, recorded hook runs and failures,");
+        Says(covers, " how often skills and subagents ran, and whether a harness plugin was in use.");
+        Says(covers, "For Copilot CLI, also which models a session used.");
+        Says(covers, "A session is kept with its id. Its project is kept as a code, not as a folder name or path.");
+        SaysNothingDropped(covers);
     }
 
     [Theory]
     [MemberData(nameof(HistoryTexts))]
-    public void UsageHistory_ListsHooksDenialsTotalsAndTheTimeOfAClear(string kind, ConsentTextVariant variant, ConsentTextForm form)
+    public void UsageHistory_ListsHooksModelsAndTheTimeOfAClear(string kind, ConsentTextVariant variant, ConsentTextForm form)
     {
         var listed = Section(Text(kind, variant, form), Everything);
 
-        Says(listed, "tool calls and failures, skill and subagent runs, hook runs and failures,");
-        Says(listed, " permission denials,");
-        Says(listed, "permission denials, premium requests, whether");
-        Says(listed, "For each Copilot CLI session: the totals of tokens and requests for each model, and of premium requests and usage units, that Copilot CLI reports.");
+        Says(listed, "tool calls and failures, skill and subagent runs, hook runs and failures, and whether the harness plugin was in use.");
+        Says(listed, "For each Copilot CLI session: which models it used, without figures.");
+        Says(listed, "Technical fields keep a row from being counted twice, and say which format a row has and which key made the project's code.");
         Says(listed, "If you use Clear, the time of that Clear is kept.");
+        SaysNothingDropped(listed);
+    }
+
+    /// <summary>The figures that are no longer stored (#728) are not claimed; no block figure is stored either.</summary>
+    private static void SaysNothingDropped(string part)
+    {
+        foreach (var dropped in new[] { "turns", "denial", "premium requests", "usage units", "cost", "version of the CLI", "and its version", "read completely", "block" })
+        {
+            Says(part, dropped, expected: false);
+        }
     }
 
     [Theory]
@@ -477,12 +574,13 @@ public sealed class ConsentTextClaimTests
         var text = Text(kind, variant, form);
         var listed = Section(text, Everything);
 
-        Says(text.Covers, "The names of the agents, subagents, skills and plugins");
-        Says(text.Covers, "The names are stored exactly as written, including your own.");
+        Says(text.Covers, "The names of the subagents, skills and plugins");
+        Says(text.Covers, "Names are kept exactly as written, including names you made up yourself.");
         Says(
             text.Covers,
-            "A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose.");
-        Says(listed, "Agents are named only as subagents in this version.");
+            "A name that holds a person's or a customer's name is kept too. Think about whether you want that, and whether your employer is fine with it.");
+        Says(text.Covers, "Do not use health, religious or similar terms in the names you choose.");
+        Says(listed, "Agents are named only as subagents in this version.", false);
         Says(listed, "Plugins are listed by name for Copilot CLI only.");
         Says(listed, "When a CLI records no name, \"unknown\" is stored.");
     }
@@ -504,12 +602,16 @@ public sealed class ConsentTextClaimTests
         var readers = Section(text, WhoReads);
         var why = Section(text, WhyAsks);
 
-        Says(copy, $"You can save a copy of the stored {kept} and your answers in Settings.");
+        Says(copy, "You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings.");
         Says(copy, "Session Insights does not delete that copy.");
         Says(readers, "The files are plain readable text.");
-        Says(readers, "On a computer that your employer or someone else manages, administrators and backup tools can usually read them.", !IsNetwork(variant));
-        Says(readers, "Whoever can open or manage the sync account can usually read the copies there.", IsSynchronised(variant));
-        Says(readers, "The people who manage the computer or device that holds that folder, and its backup tools, can usually read them.", IsNetwork(variant));
+        Says(text.Where, "If your employer or someone else manages your computer, administrators and backup tools can usually read the files.", !IsNetwork(variant));
+        Says(text.Where, "Whoever can open or manage the sync account can usually read the copies there.", IsSynchronised(variant));
+        Says(text.Where, "The people who manage that computer or device, and its backup tools, can usually read the files.", IsNetwork(variant));
+        Says(
+            readers,
+            "The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.",
+            kind == History);
         Says(why, $"Session Insights keeps these {kept} only after you give your permission.");
         Says(why, "That permission is meant as consent under Article 6(1)(a) of the GDPR. This text does not say whether consent is enough.");
     }
@@ -536,7 +638,7 @@ public sealed class ConsentTextClaimTests
             return;
         }
 
-        foreach (var claim in new[] { "on your computer", "on this computer", "not sent anywhere", "not shared", "sends it to nobody", "sends these names to nobody" })
+        foreach (var claim in new[] { "on your computer", "on this computer", "not sent anywhere", "not shared", "to nobody", "sends your sessions or these files anywhere" })
         {
             text.Full.ShouldNotContain(claim);
         }

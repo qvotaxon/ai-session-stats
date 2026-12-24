@@ -8,6 +8,7 @@ import {
   formatNanoAiu,
   formatPercent,
   formatRelative,
+  formatSize,
 } from "./format";
 
 describe("format", () => {
@@ -66,5 +67,20 @@ describe("format", () => {
     expect(formatDateTime("nope")).toBe("–");
     expect(formatRelative("nope")).toBe("–");
     expect(formatDateTime("2026-11-04T09:00:00Z")).toContain("2026");
+  });
+});
+
+describe("formatSize", () => {
+  const MB = 1024 * 1024;
+
+  it.each([
+    [0.05 * MB, "under 0.1 MB"],
+    [345_678, "0.3 MB"],
+    [42.74 * MB, "42.7 MB"],
+    [922.4 * MB, "922 MB"],
+    [1.5 * 1024 * MB, "1.5 GB"],
+    [184 * 1024 * MB, "184 GB"],
+  ])("formats %s bytes as %s", (input, expected) => {
+    expect(formatSize(input)).toBe(expected);
   });
 });

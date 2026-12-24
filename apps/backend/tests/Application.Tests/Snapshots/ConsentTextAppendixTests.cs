@@ -42,7 +42,7 @@ public sealed class ConsentTextAppendixTests
         Add("> **AI-assisted wording, not legal advice.** An AI agent wrote these texts (#634). This page is not the review of #653 (F1), "
             + "and it makes no statement that consent is enough or that the app meets any law.");
         Add("This page is rendered from the code, and shows the code of the same commit as this file: the test "
-            + "`ConsentTextAppendix_EqualsTheCode` fails when the two differ. No screen shows these texts yet (#555).");
+            + "`ConsentTextAppendix_EqualsTheCode` fails when the two differ. The consent prompt and the Usage history card in Settings show these texts (#555).");
         Add("Contents: the 24 consent texts (2 kinds, 6 variants, 2 forms), each with the prompt and the \"More information\" layer; "
             + "the own-sessions block; and six status messages.");
 
@@ -67,7 +67,8 @@ public sealed class ConsentTextAppendixTests
             Add($"## Own-sessions block of `{entry.Kind}`, version {entry.Version}, revision {entry.Revision}");
             Add("Shown with that text, apart from \"Keep\", only while a session folder raises a flag. It is not part of the texts above. "
                 + "The confirmation is unticked. A reason is shown only for a folder it applies to; the word before its colon is the "
-                + "name of the case in the code and is not shown.");
+                + "name of the case in the code and is not shown. The reasons `NotLocal` and `NotFullyQualified` mean the folder cannot be "
+                + "confirmed: they are shown with the `CannotCheck` message instead, and never with this block.");
             Add("---");
             Add(entry.OwnSessions!.Full);
             Add("---");
@@ -80,7 +81,9 @@ public sealed class ConsentTextAppendixTests
         Message("Paused", "when the state is given, a flag is raised and the latest confirmation does not cover it", UsageHistoryMessages.Paused);
         Message("Resume", "with `Paused`, when the raised folders can be confirmed", UsageHistoryMessages.Resume);
         Message("NotWhilePaused", "beside \"Start a new project key\", while paused", UsageHistoryMessages.NotWhilePaused);
-        Message("StoredWithoutRecord", "when usage history is stored and there is no consent record", UsageHistoryMessages.StoredWithoutRecord);
+        Message("StoredWithoutRecord", "when usage history is stored, a withdrawal of it did not finish and no permission for it is on record", UsageHistoryMessages.StoredWithoutRecord);
+        Message("RecordLost", "when usage history is stored and no permission or withdrawal for it is on record", UsageHistoryMessages.RecordLost);
+        Message("NamesRecordLost", "when names are stored, no permission or withdrawal for them is on record and the `RecordLost` message does not show", UsageHistoryMessages.NamesRecordLost);
 
         return page.ToString().TrimEnd('\n') + "\n";
 

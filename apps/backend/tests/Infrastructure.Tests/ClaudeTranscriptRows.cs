@@ -12,9 +12,6 @@ internal static class ClaudeTranscriptRows
     internal static string Asst(string? ts, string id, string model = "claude-x", int input = 5, int output = 10, int cacheRead = 0, string tools = "", string extra = "", int? thinking = null) =>
         $$$"""{"type":"assistant",{{{At(ts)}}}{{{extra}}}"message":{"id":"{{{id}}}","model":"{{{model}}}","usage":{"input_tokens":{{{input}}},"output_tokens":{{{output}}},"cache_read_input_tokens":{{{cacheRead}}}{{{Details(thinking)}}}},"content":[{{{tools}}}]}}""";
 
-    // A row's own Claude Code version field, written with single quotes to keep the literal short.
-    internal static string Ver(string version) => $"'version':'{version}',".Replace("'", ((char)34).ToString());
-
     internal static string Details(int? thinking) => thinking is null ? "" : $",\"output_tokens_details\":{{\"thinking_tokens\":{thinking}}}";
 
     internal static string Usr(string? ts, string text = "hello") =>

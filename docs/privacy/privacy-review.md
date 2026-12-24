@@ -147,7 +147,7 @@ Run this on the final wording of `usage-history` v1 and `agent-names` v1, in eve
 - [ ] What is never kept: prompts, answers, file contents, file or folder paths, project names.
 - [ ] From whose data: only your own Claude Code and Copilot CLI sessions on this computer.
 - [ ] Where: on this computer, in your own user folder, or "in the folder you configured"; in the synchronised variant, that the sync client copies it to its cloud.
-- [ ] That sessions already on the computer are included (back-fill): "as far back as Claude Code still keeps them (30 days unless you changed it)"; no depth promised for Copilot.
+- [ ] That sessions already on the computer are included (back-fill): "as far back as Claude Code still keeps them"; no depth promised for Copilot.
 - [ ] What it is used for: showing you your own usage over weeks and months, which pages show it; and that it never scores or evaluates you.
 - [ ] Consequence of granting; consequence of not granting (no history and no trend figures; the rest of the app works). The word is "consequence".
 - [ ] Session Insights sends it nowhere and shares it with nobody; its makers do not receive it.

@@ -19,10 +19,10 @@ Read it before you design, build or review anything a user sees: a page, a compo
 1. **An instrument panel, not a marketing page.** Calm and precise. Numbers first, chrome quiet. Colour carries meaning; it is never decoration.
 2. **Dense, but readable.** Desktop first, from 1280 px wide. Compact density by default, comfortable on request. More on screen beats more whitespace, as long as text stays legible and targets stay usable.
 3. **Metrics never lie.** Every number has a unit and, where it is a comparison, a sample size. Below the minimum sample a metric says "too little data" instead of showing a colour. Comparisons are against the user's own baseline. See [patterns.md](patterns.md#honest-metrics).
-4. **Explain every metric.** Each metric has an info button. Its dialog starts from what the figure is for (what you can use it to do), then what its terms mean, what the data does and does not count, and how to read it; how it is calculated is one click further, and a fixed line states that the figures stay on this machine.
+4. **Explain every metric.** Each metric has an info button. Its dialog starts from what the figure is for (what you can use it to do), then what its terms mean, what the data does and does not count, and how to read it; how it is calculated is one click further, and a fixed line states where the figures are calculated and that Session Insights does not send them anywhere.
 5. **Come to the user only when it matters.** System status (disk space, licence, consent) stays out of sight while it is fine and appears, with text, when it is not.
 6. **Never surprise with a destructive action.** Confirm inline with the exact consequence, say when it cannot be undone, and refuse in the API what must never happen.
-7. **Nothing leaves the machine.** The app makes no request to a third-party host for fonts, icons, scripts or analytics. This follows from the hard rules in `AGENTS.md` and ADR-0017.
+7. **Nothing is loaded from elsewhere.** The app makes no request to a third-party host for fonts, icons, scripts or analytics. This follows from the hard rules in `AGENTS.md` and ADR-0017.
 8. **Accessible by default.** WCAG 2.2 AA: contrast, keyboard access, visible focus, no meaning by colour alone, and reduced motion respected.
 
 ## How to use it

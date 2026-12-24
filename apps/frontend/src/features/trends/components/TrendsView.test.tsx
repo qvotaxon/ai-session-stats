@@ -5,6 +5,7 @@ import { cloneElement, useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderInRouter } from "@/common/testSetup/renderInRouter";
 import { usageHistoryApi } from "@/features/usage-history/api";
+import { makeUsageHistory } from "@/features/usage-history/testData";
 import { ApiError } from "@/infrastructure/api";
 import { createQueryClient } from "@/infrastructure/api/queryClient";
 import { trendsApi, trendsKey, type TrendsData } from "../api";
@@ -55,15 +56,22 @@ afterEach(() => {
 });
 
 describe("TrendsView figures", () => {
-  it("render_BothSources_ShowsSixCardsWithOneChartPerSource", async () => {
+  it("render_BothSources_ShowsSevenCardsWithOneChartPerSource", async () => {
     respond(answer());
     renderTrends();
 
     const sessions = await card("Sessions");
-    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-slot="trend-card"]')).toHaveLength(7);
     expect(within(sessions).getByRole("region", { name: "Claude" })).toBeInTheDocument();
     expect(within(sessions).getByRole("region", { name: "Copilot" })).toBeInTheDocument();
     expect(sessions.querySelectorAll('[data-slot="week-chart"]')).toHaveLength(2);
+  }, 10_000);
+
+  it("render_PageHeader_SaysFiguresComeFromTheStoredUsageHistory", async () => {
+    respond(answer());
+    renderTrends();
+
+    expect(await screen.findByText("Weekly figures from your stored usage history.")).toBeInTheDocument();
   });
 
   it("figuresTable_Opened_IsOutsideAnyHiddenOrImageContainer", async () => {
@@ -96,7 +104,7 @@ describe("TrendsView figures", () => {
     renderTrends({ source: "copilot" });
 
     await card("Sessions");
-    expect(screen.getAllByText("No stored Copilot sessions in this period.")).toHaveLength(6);
+    expect(screen.getAllByText("No stored Copilot sessions in this period.")).toHaveLength(7);
   });
 
   it("render_ProjectCounts_ArePerSourceAndAnUnlistedProjectStaysSelected", async () => {
@@ -323,10 +331,25 @@ describe("TrendsView names card", () => {
       "Models",
       "Sessions",
       "Tool calls and failures",
+      "Hook runs and failures",
       "Skills and subagents",
       "Usage by name",
       "Harness in effect",
     ]);
+  });
+
+  it("render_HooksCard_StandsAfterToolCallsWithItsCardLine", async () => {
+    respond(answer());
+    renderTrends();
+
+    const hooks = await card("Hook runs and failures");
+
+    expect(hooks.previousElementSibling).toBe(await card("Tool calls and failures"));
+    expect(
+      within(hooks).getByText(
+        "A lower rate is not better in itself, and is no reason to remove a hook. This card does not show how often a hook blocked an action or stopped the turn.",
+      ),
+    ).toBeVisible();
   });
 
   it("render_ProjectAndSource_AsksNamesWithTheRangeAndProjectOnly", async () => {
@@ -404,7 +427,9 @@ describe("TrendsView after a Clear that did not finish", () => {
 
   it("tryAgain_FailsAgain_KeepsTheStepsAndTheFocusOnTheButton", async () => {
     const get = respond(answer({ clearPending: true }));
-    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue(
+      makeUsageHistory({ clearPending: true, dataFolder: "C:\\Example\\Data" }),
+    );
     vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(
       new ApiError("Developer text.", 409, "Conflict", null, "clear-not-finished"),
     );
@@ -528,7 +553,9 @@ describe("TrendsView after a Clear that did not finish", () => {
     ],
   ])("tryAgain_%s_ThenFinishedElsewhere_ShowsNoFailure", async (_, error, reason) => {
     const get = respond(answer({ clearPending: true }));
-    vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: "C:\\Example\\Data" });
+    vi.spyOn(usageHistoryApi, "get").mockResolvedValue(
+      makeUsageHistory({ clearPending: true, dataFolder: "C:\\Example\\Data" }),
+    );
     vi.spyOn(usageHistoryApi, "clear").mockRejectedValue(error);
     const { queryClient } = renderTrends();
     await tryAgain();

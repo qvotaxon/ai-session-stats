@@ -242,6 +242,8 @@ unreadable or different is `scriptChanged`, which is reported before the setting
 
 `guards.permissionDenialsByDecider` splits the Copilot permission denials by who decided: `person`, `automatic` and `notRecorded` add up to `permissionDenials`. It is `null` (or absent) for Claude, where who decided is not available. The split never changes `permissionDenials`. What each part means is defined in [metrics.md](metrics.md#permission-denials).
 
+`hooks.total` and `byType[].count` are recorded hook runs. `hooks.failed` and `byType[].failed` leave out a Claude hook recorded as blocking an action or stopping the turn, which is in `guards` as `blockedHook`. See [metrics.md](metrics.md#hook-runs-and-hook-failures).
+
 `cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token, request, tool call, hook, guard, subagent, skill and interruption counts, for both CLIs. Both CLIs decide a tool call by the start of the call. They differ in three ways (see [metrics.md](metrics.md#assistant-turns)): a Claude slash command leaves the report turn open while a Copilot `/command` message ends it; a Claude subagent row belongs to the report turn when its timestamp lies in the time window of the turn, where Copilot decides by the order of events; and a Claude hook is decided by its attachment row, where Copilot decides by the start of the hook. API duration is not filtered for Claude (the cumulative `totalAPIDuration`, which includes the report turn); for Copilot it is the cumulative shutdown total, which may include report turns, plus the durations of later usage records outside a report turn. What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:
@@ -326,7 +328,9 @@ overlap between version rows when a session spans updates. `sessionIds` links ea
 evidence). A `conflicting` activation has no version and is on no row, so the two counts add up to `activations`.
 Health metrics are general session tool/hook outcomes, **not plugin-component failures or causal
 regression verdicts**. Guard counts are not added to failure totals; existing reader classifications
-are preserved, including Claude hook error/blocking-error records classified as failed executions.
+are preserved, including Claude hook error and cancelled records classified as failed executions. A Claude hook recorded as
+blocking an action or stopping the turn (`hook_blocking_error`, `hook_stopped_continuation`) counts in `hooks` and not in
+`hookFailures`.
 A guard block is not itself evidence of a regression. Lifetime tokens are never distributed between harness versions.
 
 ### GET /api/v1/harness/installations
@@ -370,14 +374,12 @@ error host that answers `/health`, `/startup` (described above) and the static f
 what to change. The uninstaller's `--remove-claude-protection` mode is refused only when the Claude Code config folder it would write to is refused (`ClaudeConfigDir`, or `CLAUDE_CONFIG_DIR` when that option is not set). It then prints one fixed sentence, changes nothing and exits with 1. A refused `ClaudeRoot`, `CopilotRoot`, `CopilotHome` or `COPILOT_HOME` does not stop it, because the removal reads and writes only that folder's `settings.json`.
 An inherited `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` is checked at start too when its option (`ClaudeConfigDir`, `CopilotHome`) is not set; an option of only white space counts as not set. It is refused when the folder belongs to another account or group (also Administrators, outside the profile), when its owner cannot be read, when it is not on a local fixed drive or cannot be resolved, or when it is not a full path. An own folder outside the profile on a local fixed drive is accepted. The CLIs that the app starts inherit the checked value. The defaults are not refused; a default folder that is not own raises the folder flag.
 
-This limit does not cover a link below an accepted folder (for example a `projects` folder
-under an accepted `ClaudeConfigDir` that is a junction to another account's folder): the folders derived from an accepted
-folder are not validated at start. That is follow-up work (#659).
+A link below the two session folders is not read when its target is on a network or is a device name, or raises the folder flag (#659); only a count is logged, and no flag is raised for it.
 
 #### The own-sessions confirmation of a usage-history give (server side, issue #657)
 When the resolved source folders are not all known to be the user's own, a source folder flag is raised. The consent layer then
-asks for a confirmation on every `usage-history` give, and pauses the storing of usage history when the confirmation no longer covers the folders. The prompt, the
-409 response at the consent PUT and the wording belong to the consent screens; this is the server side they call.
+asks for a confirmation on every `usage-history` give, and pauses the storing of usage history when the confirmation no longer covers the folders. The 409 responses are
+those of [the consent PUT](#put-apiv1usage-historyconsent); the prompt and its wording belong to the consent screens. This is the server side behind them.
 - **Input.** `ConsentShown.Confirmation` carries the kinds the user confirmed per source (`claude`, `copilot`). The kinds are the results
   that raise the flag: `other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`. It is sent on every `usage-history` give while a
   flag is raised, a re-confirmation included (a re-confirmation is a new give; there is no separate action). It is ignored when no flag is
@@ -388,8 +390,10 @@ asks for a confirmation on every `usage-history` give, and pauses the storing of
   folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
 - **Record.** The answer gets an optional field `folderConfirmation`: `{"folders":[{"source":"claude","kind":"other-owner","hash":"<64 hex>"}]}`.
   The hash is an HMAC-SHA256 of the folder's final path (as the system resolves it, never the configured text), made with a key kept in
-  `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt, is kept by withdraw and Clear and is
-  removed only at uninstall. It is never exported. The field is additive and optional, `schemaVersion` stays 1, and an answer without it reads as before.
+  `folder-confirmation.key` in the data root (user-only access). The key is created before the grant salt and is kept by a Clear and by a
+  withdrawal of `agent-names`. A withdrawal of `usage-history` empties the `folders` list of every confirmation in the same write that records the
+  withdrawal (the answer and its time stay) and deletes the key after the history; uninstall removes it too. It is never exported. The field is
+  additive and optional, `schemaVersion` stays 1, and an answer without it reads as before.
   A value of the wrong type, or a folder without `source`, `kind` or `hash`, makes the record unreadable like any other malformed answer.
 - **Pause.** While the state is `given`, a flag is raised and the latest give does not cover every raised folder (same source, same kind, same hash
   of the current final path, under the current key), the `usage-history` gate answers false: the writer, recovery at start, the removal of excluded
@@ -495,6 +499,7 @@ Query, all optional: `from` and `to` (local dates `yyyy-MM-dd`, inclusive), `sou
       "inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": null,
       "models": [{ "model": "example-model", "tokens": 0, "sessions": 9 }],
       "toolCalls": 0, "toolFailures": 0,
+      "hooks": 0, "hookFailures": 0,
       "skillInvocations": 0, "sessionsWithSkills": 0,
       "subagentInvocations": 0, "sessionsWithSubagents": 0,
       "harnessSessions": 11
@@ -512,11 +517,12 @@ The consent states:
 
 - There are also no figures while `storeUnreadable` (the store's index or journal cannot be read) or `clearPending` (a Clear is not finished) is true. While `clearPending` is true the rows are not read and `storeUnreadable` is false. In the three states with history, a stored file that cannot be read for another reason, without a pending Clear, gives `500` ProblemDetails without a path.
 - `heldSessions` is the writer's count of held sessions. It is left out until the first pass that wrote, and in every state but `given`.
-- Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only.
+- Claude and Copilot are separate entries in `sources` and are never added up. Sums use each stored slice once; session totals count towards `sessions` only, and so does a row without any figure (see "What the store keeps" in [metrics.md](metrics.md#what-the-store-keeps)).
 - Weeks are ISO 8601 weeks of the local day, from the later of `from` and `historyFrom` (the first stored day of the source) to the earlier of `to` and today. `complete` is true when all seven days are inside `from`..`to` and the Sunday is before today.
 - `null` means not known or not available, never 0. A week without stored rows for the filters is listed with every figure null, `sessions` included, and `models: []`.
+- `hooks` is the number of recorded hook runs and `hookFailures` the number of those stored as failed. 0 means that none was recorded, which is also the case when no hooks are set up; it does not prove that no hook ran. `null` means not known or not available, never 0. There is no separate figure for blocks by a hook.
 - `models[].tokens` is input, output, cache read and cache write tokens of the slices; reasoning is part of output. `models[].sessions` of a named model counts the sessions with any stored row for it, a per-model session total included, so a model can have sessions and `tokens: null`. Tokens stored without a model name are one entry with `model: null`, only when there are any.
-- `harnessSessions` counts the sessions in which the harness was seen (activation or invocation). No harness version is returned.
+- `harnessSessions` counts the sessions with a stored row that says the harness was in use (seen as an activation or an invocation; the row holds yes or no). No harness version is stored or returned.
 - `projects` follows the `source` filter only, not the dates or the project. It holds the stored projects that a session still on disk can name (the last part of its working folder, not stored); `from` is the first stored day. Sessions of projects without a name are counted in `sessionsWithoutProjectName`. Both session counts are lists per source (`source`, `sessions`), with only the sources that have one; there is no count over both.
 - With `project`, `otherProjectKeys` lists per source the day ranges stored under another project key, where the app cannot tell whether rows belong to this project. Without `project` it is empty.
 - No agent, skill, subagent or plugin name, session id, cost or version is returned. Names have their own endpoint.
@@ -554,9 +560,9 @@ The query and its `400` rules are those of `GET /api/v1/trends`. The range is on
 - A name's `invocations` is the sum of its name rows whose contribution row is in the range, and its `sessions` counts the distinct sessions of those rows. `name: null` stands for invocations the CLI recorded no name for.
 - Names are listed most used first, then A to Z.
 
-### The stored usage history: GET, DELETE, GET export and POST project-key on /api/v1/usage-history
+### The stored usage history: GET, GET and PUT consent, DELETE, GET export and POST project-key on /api/v1/usage-history
 
-What is stored, what the user can do with it, and what is left unfinished ([ADR-0008](adr/0008-usage-snapshot-store.md), [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)). No route here takes a body or a parameter, and none imports anything: the confirmation before a Clear is the screen's, and the list of routes under this path is closed. Every response, errors included (401, 403, 409, 500), carries `Cache-Control: no-store`. A `409` has a fixed kebab-case `code` and a `detail` of developer text; no answer carries a path other than `dataFolder` below, and none names a file other than the leaf names in `asideConsentFiles` (the export also lists the leaf names of the store files it holds, see its section).
+What is stored, what the user can do with it, and what is left unfinished ([ADR-0008](adr/0008-usage-snapshot-store.md), [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md)). No route here takes a parameter, only the consent PUT takes a body, and none imports anything: the confirmation before a Clear is the screen's, and the list of routes under this path is closed. Every response, errors included (401, 403, 409, 500), carries `Cache-Control: no-store`. A `409` has a fixed kebab-case `code` and a `detail` of developer text; no answer carries a path other than `dataFolder` below, and none names a file other than the leaf names in `asideConsentFiles` (the export also lists the leaf names of the store files it holds, see its section).
 
 Where a code is said to mean the request "conflicts with the current state of a local file", it can succeed later. A failure that is not an `IOException` or `UnauthorizedAccessException` is a generic `500` that names no file.
 
@@ -604,6 +610,96 @@ Where a code is said to mean the request "conflicts with the current state of a 
 - `clear`: `available: false` means a Clear now would delete nothing and record nothing; the only reason is `nothing-to-clear`. The DELETE is still accepted then and answers `200` `nothing-to-clear`. The rule follows the Clear itself (below, "no history folder" also means a folder that holds only files the app did not write; this check goes by file name only): (1) an unfinished Clear is available (trying again); (2) when the latest non-decline `usage-history` answer is a `withdraw`, `nothing-to-clear` only when there is no history folder, no unfinished Clear and no set-aside consent file, else available (the DELETE then finishes the withdrawal); (3) otherwise `nothing-to-clear` when there is no history folder and the latest non-decline answer is not a `give`; (4) else available. **The Clear rule turns on the latest non-decline `usage-history` answer being `give`, not on a state:** while it is a `give`, Clear is enabled, also with no stored rows and also when that give has an outdated text version, because a Clear then still records its time in `consents.json`, and in the Clear time file of the history folder when that folder exists. That recorded time stops a later back-fill from bringing earlier transcripts back.
 - `newProjectKey`: `available: false` means starting a new project key would be refused now, with `reason` one of the codes of that refusal, in this order: `history-not-recording` (the usage history is not being recorded: no `give`, or writing is paused), `clear-not-finished`, `project-key-present`, `project-key-unreadable` (also given for a `salt.json` of somebody else's, although the route treats that file as missing), `clear-time-unreadable` (the time of the last Clear cannot be read; a read that throws is "not known" and gives no refusal). `available: true` is no promise: the write can still be refused (`folder-not-restricted`, `project-key-failed`), or the state can have changed. The route of that action is [`POST /api/v1/usage-history/project-key`](#post-apiv1usage-historyproject-key).
 
+#### GET /api/v1/usage-history/consent
+
+The consent questions, the texts to show and what the own sessions need ([ADR-0021](adr/0021-consent-as-basis-for-retained-usage-data.md)). It takes no parameter and writes nothing. Nulls are written as `null`.
+
+```json
+{
+  "usageHistory": {
+    "state": "not-asked",
+    "asks": true,
+    "version": 1,
+    "revision": 1,
+    "variant": "default-folder",
+    "form": "normal",
+    "text": {
+      "title": "...",
+      "versionLabel": "Version 1",
+      "parts": [ { "label": null, "text": "...", "strong": true }, { "label": "What it covers", "text": "...", "strong": false } ],
+      "moreInformation": [ { "heading": "...", "text": "..." } ]
+    }
+  },
+  "agentNames": { "state": "not-asked", "asks": false, "version": 1, "revision": 1, "variant": "default-folder", "form": "normal", "text": { "...": "..." } },
+  "ownSessions": {
+    "flagRaised": false,
+    "confirmable": true,
+    "paused": false,
+    "raised": [],
+    "block": null,
+    "banner": null,
+    "notices": []
+  }
+}
+```
+
+- `usageHistory` and `agentNames` hold one consent kind each. `state` has the values of the consent states above. `version`, `revision`, `variant` and `form` name the text in `text`: the current version and revision, the location variant (`default-folder`, `configured-folder`, `synchronised-folder`, `synchronised-default-folder`, `network-folder`, `network-default-folder`) and the form (`normal`, or `stored-data` while rows of that kind are stored, in every state).
+- `text`: the first layer is `title`, `versionLabel` and `parts`, the second layer ("More information") is `moreInformation`. A screen shows every part, with `label` in front when it is not `null`, and a part with `strong` `true` in bold as a whole.
+- `asks` says whether the consent prompt opens for this kind. It is `false` for both kinds while a source folder is raised that cannot be confirmed. For `agentNames` it is `true` only while the usage history is `given` or itself asks. It decides opening only, not whether an open question stays.
+- `ownSessions.flagRaised` and `confirmable` say whether a `give` of the usage history needs a confirmation of the session folders, and whether one can be made. `raised` holds one entry per source (`claude`, `copilot`) and kind (`other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`), with the `reason` as the screen says it; it is empty when the folders could not be read at all.
+- `block` (`heading`, `warning`, `confirmation`, `consequence`, `record`) is the text of the confirmation, given only while the flag is raised and confirmable.
+- `paused` is `true` while the usage history is `given`, a folder is raised and the latest confirmation does not cover it: nothing new is stored. `banner` (`title`, `context`) is given only then.
+- `notices` is a list of `{ "id", "text" }` in the order to show them: `cannot-switch-on`, `cannot-check`, `paused`, `resume`, `not-while-paused` (shown in the place of the new project key action, only while the key is missing), `stored-without-record` (usage history is stored and no `give` is on record; shown muted beside the delete actions, not as an alert), `record-lost` (usage history is stored and no `give` or unfinished withdrawal of it is on record) and `names-record-lost` (names are stored, no `give` or `withdraw` of `agent-names` is on record, no withdrawal of `usage-history` is unfinished and `record-lost` is not sent). While `record-lost` or `names-record-lost` is sent, the screens show a notice with the choices, the consent question does not open by itself and `record-lost` replaces the muted line.
+
+The form is read under the store lock. When the lock cannot be taken (after about 10 seconds), or a file cannot be read, the whole request is a generic `500` that names no file: no form is ever guessed.
+
+#### PUT /api/v1/usage-history/consent
+
+The answer to one consent question. It is the only route of this resource with a body.
+
+```json
+{
+  "kind": "usage-history",
+  "action": "give",
+  "textVersion": 1,
+  "textRevision": 1,
+  "textVariant": "default-folder",
+  "textForm": "normal",
+  "surface": "prompt",
+  "ownSessions": [ { "source": "claude", "kind": "other-owner" } ]
+}
+```
+
+- `kind` is `usage-history` or `agent-names`, `action` is `give`, `decline` or `withdraw`, `surface` is `prompt` or `settings`.
+- `textVersion`, `textRevision`, `textVariant` and `textForm` name the text the screen showed: send back `version`, `revision`, `variant` and `form` of that kind from [the consent view](#get-apiv1usage-historyconsent). A `withdraw` needs `kind`, `action` and `surface` only; the other fields are not read.
+- `ownSessions` holds the raised folder kinds the user confirmed, one entry per `source` and `kind` as `ownSessions.raised` of the view gives them. It is used by a `give` of `usage-history` while a source folder is raised.
+
+The answer is `200`. A `give` and a `decline` delete nothing and answer `{ "deleted": null }`. A `withdraw` is accepted in every state and answers with what it deleted:
+
+```json
+{ "deleted": { "months": 3, "rows": 1200, "bytes": 345678, "nameRows": 40 } }
+```
+
+The counts are read just before the withdrawal. A count that cannot be known (an unfinished Clear, an unreadable store) is `null`, never `0`. A withdrawal of `agent-names` deletes name rows only: `months` and `rows` are `0` and `bytes` is `null`.
+
+`400` (ProblemDetails, nothing written): an unknown `kind`, `action` or `surface`; for a `give` or `decline` a missing version, a revision that does not exist, or an unknown variant or form; in `ownSessions` an unknown source, or a kind that is unknown or raises no flag. A body that cannot be read (none, `null`, broken JSON, a value of the wrong type) is also `400`, as the validation problem of the framework: an `errors` object, no `code`, and `Content-Type: application/json`. A body that is not sent as JSON is `415`.
+
+A `409` writes nothing, except the two "not finished" codes:
+
+| `code` | When |
+|---|---|
+| `text-outdated` | A `give` or `decline` of a version that is not the current one, or a `give` whose variant is not the variant of the folder today. Read the view again and ask again. A changed `form` is accepted: the record names the form that was shown. |
+| `already-given` | A `decline` while the state is `given` (another tab answered first). Switching off is a `withdraw`. |
+| `consent-required` | A `give` of `agent-names` while `usage-history` is not `given`. |
+| `folder-confirmation-required` | A `give` of `usage-history` while a source folder is raised and `ownSessions` does not name every raised kind per source. |
+| `folder-not-confirmable` | A `give` of `usage-history` while a raised source folder cannot be checked. |
+| `folder-not-restricted` | The history folder could not be limited to the user's account. |
+| `answer-not-saved` | The answer could not be written. |
+| `withdrawal-not-finished` | The withdrawal of `usage-history` is recorded and its deletes did not finish. The state is `withdrawn` and the next start finishes it. |
+| `names-withdrawal-not-finished` | The withdrawal of `agent-names` is recorded and not every name is deleted. Withdraw again to finish deleting them. The app also tries again at its next start. |
+
+A failure that is not a file failure is a generic `500` that names no file.
+
 #### DELETE /api/v1/usage-history
 
 The Clear. No body, no confirmation token. It deletes the stored history (rows, names, index) and, unless stated below, keeps the key file, the Clear time file and the set-aside consent copies, and records the time of the Clear.
@@ -628,7 +724,7 @@ It deletes only files the app wrote in the history folder. A file counts as the 
 
 #### GET /api/v1/usage-history/export
 
-The user's copy of everything stored, as a download: `200`, `application/json`, `Content-Disposition: attachment` with the file name `usage-history-export-YYYY-MM-DD.json`, where the date is the **local** date of the machine. The JSON is indented UTF-8 with the members `exportedAt` (UTC), `schemaVersion`, `consents` (the consent answers as written, `folderConfirmation` hashes included), `asideConsentFiles`, `rows`, `nameRows`, `unreadableStoreFiles` and `otherStoreFiles`. It holds neither the key of the folder hashes nor the project key salt.
+The user's copy of everything stored, as a download: `200`, `application/json`, `Content-Disposition: attachment` with the file name `usage-history-export-YYYY-MM-DD.json`, where the date is the **local** date of the machine. The JSON is indented UTF-8 with the members `exportedAt` (UTC), `schemaVersion`, `consents` (the consent answers as written, `folderConfirmation` hashes included), `asideConsentFiles`, `rows`, `nameRows`, `unreadableStoreFiles` and `otherStoreFiles`. It holds neither the key of the folder hashes nor the project key salt. After a withdrawal of `usage-history` the `folderConfirmation` of earlier answers holds an empty `folders` list.
 
 The export is available in every consent state and while a Clear is not finished or the stored index is unreadable: there is no refusal for those states. A file that cannot be read gives `409` with `code` `export-failed` and detail "The copy could not be made. A file could not be read."; it names no file.
 
@@ -653,7 +749,7 @@ Starts a new project key: it writes a new key file while the usage history is gi
 
 #### Codes of this resource
 
-All `code` values are kebab-case and are constants in one place in the backend: `clear-not-finished`, `withdrawal-not-finished`, `clear-failed`, `export-failed`, `history-not-recording`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable`, `folder-not-restricted`, `project-key-failed`, and `nothing-to-clear` (also the `result` of a DELETE). The codes of the project key action serve as `actions.newProjectKey.reason` too, so one set of codes maps to one set of texts. The words the user sees belong to the screens, not to this contract. A code describes the setup, never the person.
+All `code` values are kebab-case and are constants in one place in the backend: `clear-not-finished`, `withdrawal-not-finished`, `clear-failed`, `export-failed`, `history-not-recording`, `project-key-present`, `project-key-unreadable`, `clear-time-unreadable`, `folder-not-restricted`, `project-key-failed`, `nothing-to-clear` (also the `result` of a DELETE), and of the consent PUT `text-outdated`, `already-given`, `consent-required`, `folder-confirmation-required`, `folder-not-confirmable`, `answer-not-saved` and `names-withdrawal-not-finished`. The codes of the project key action serve as `actions.newProjectKey.reason` too, so one set of codes maps to one set of texts. The words the user sees belong to the screens, not to this contract. A code describes the setup, never the person.
 
 ## Ownership
 - Backend agent owns: `apps/backend/**`, `Directory.*.props`, solution file, `docs/adr/**`, `scripts/**`, `.editorconfig`.

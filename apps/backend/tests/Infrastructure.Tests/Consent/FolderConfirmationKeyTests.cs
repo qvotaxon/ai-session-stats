@@ -110,16 +110,24 @@ public sealed class FolderConfirmationKeyTests
     }
 
     [Fact]
-    public async Task Key_File_SurvivesWithdrawAndClear()
+    public async Task Key_File_IsGoneAfterAWithdrawal()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        KeyOf(f).Ensure();
+
+        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, CancellationToken.None);
+
+        f.Fs.File.Exists(KeyPath(f)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Key_File_SurvivesClear()
     {
         var f = new ConsentFixture();
         await f.GiveHistoryAsync();
         var key = KeyOf(f).Ensure();
 
-        await f.Service.WithdrawAsync(ConsentKinds.UsageHistory, CancellationToken.None);
-        f.Fs.File.Exists(KeyPath(f)).ShouldBeTrue();
-
-        await f.GiveHistoryAsync();
         await f.NewClear().ClearAsync(CancellationToken.None);
         f.Fs.File.Exists(KeyPath(f)).ShouldBeTrue();
         KeyOf(f).Read(out var read).ShouldBe(FolderConfirmationKeyState.Ok);

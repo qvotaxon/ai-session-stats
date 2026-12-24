@@ -42,8 +42,14 @@ internal sealed class SessionIndex(
     public async ValueTask<IReadOnlyList<SessionKeyRef>> GetExcludedAsync(CancellationToken cancellationToken)
     {
         await EnsureFreshAsync(cancellationToken);
-        return [.. snapshot!.Where(IsFilteredOut).Select(s => new SessionKeyRef(s.Source.ToString().ToLowerInvariant(), s.Id))];
+        var recognised = snapshot!.Where(IsFilteredOut).Select(s => new SessionKeyRef(SourceText(s.Source), s.Id));
+
+        // A recorded id has no source and needs no transcript: stored rows are removed also after the CLI has deleted it.
+        var recorded = excluded.List().SelectMany(id => Enum.GetValues<SessionSource>().Select(source => new SessionKeyRef(SourceText(source), id)));
+        return [.. recognised.Union(recorded)];
     }
+
+    private static string SourceText(SessionSource source) => source.ToString().ToLowerInvariant();
 
     private bool IsFilteredOut(Session s) => excluded.Contains(s.Id) || s.LooksLikeReportFork || IsSkillAnalysisSession(s);
 
@@ -119,7 +125,7 @@ internal sealed class SessionIndex(
 
         foreach (var (key, signature, session) in parsed)
         {
-            cache[key] = (signature, IsSkillAnalysisSession(session) ? null : session);
+            cache[key] = (signature, session);
         }
 
         foreach (var stale in cache.Keys.Where(k => !seen.Contains(k)).ToList())
@@ -128,8 +134,29 @@ internal sealed class SessionIndex(
         }
 
         snapshot = [.. cache.Values.Select(v => v.Session).OfType<Session>().DistinctBy(s => s.Id, StringComparer.OrdinalIgnoreCase)];
+        RecordOwnSessions();
         refreshedAt = now;
         logger.LogInformation("Session index refreshed: {SessionCount} sessions, {ReparsedCount} parsed", snapshot.Count, work.Count);
+    }
+
+    /// <summary>
+    /// Records the id of each session in one of the app's own working folders, so that it stays excluded when its transcript is gone.
+    /// Every refresh tries the ids that are not recorded yet, so a failed write is tried again.
+    /// </summary>
+    private void RecordOwnSessions()
+    {
+        foreach (var session in snapshot!.Where(s => IsSkillAnalysisSession(s) && !excluded.Contains(s.Id)))
+        {
+            try
+            {
+                excluded.Add(session.Id);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+                logger.LogWarning("Could not record an excluded session ({ExceptionType})", ex.GetType().Name);
+            }
+        }
     }
 
     private static bool IsSkillAnalysisSession(Session? session)

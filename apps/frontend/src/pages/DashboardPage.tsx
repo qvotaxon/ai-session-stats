@@ -9,6 +9,8 @@ import { AppUpdateBanner } from "@/features/app-update/AppUpdateBanner";
 import { PluginUpdateBanner } from "@/features/overview/PluginUpdateBanner";
 import { RecentSessionsCard } from "@/features/overview/RecentSessionsCard";
 import { StatusLineWarning } from "@/features/overview/StatusLineWarning";
+import { LostRecordBanner } from "@/features/usage-history/components/LostRecordBanner";
+import { UsageHistoryPausedBanner } from "@/features/usage-history/components/UsageHistoryPausedBanner";
 import { useOverview } from "@/features/overview/api";
 import {
   failureRateText,
@@ -65,10 +67,9 @@ const DashboardPage = () => {
   const query = useOverview();
   return (
     <div className="space-y-3">
-      <PageHeader
-        title="Home"
-        description="What needs your attention now, and your recent work. Analysis stays on this machine."
-      />
+      <PageHeader title="Home" description="What needs your attention now, and your recent work." />
+      <UsageHistoryPausedBanner />
+      <LostRecordBanner />
       <AppUpdateBanner />
       <PluginUpdateBanner />
       {query.isPending ? (

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Snapshots;
 
 namespace SessionInsights.Infrastructure.Common;
 
@@ -12,14 +13,7 @@ namespace SessionInsights.Infrastructure.Common;
 public sealed record OwnFolderFailure(string Option, string Reason)
 {
     /// <summary>The fixed reason for a refusal kind; <c>Own</c> and <c>Missing</c> are never refused.</summary>
-    public static string ReasonOf(OwnFolderResult result) => result switch
-    {
-        OwnFolderResult.NotFullyQualified => "not-fully-qualified",
-        OwnFolderResult.NotLocal => "not-local",
-        OwnFolderResult.OutsideProfile => "outside-profile",
-        OwnFolderResult.OtherOwner => "other-owner",
-        _ => "owner-unknown",
-    };
+    public static string ReasonOf(OwnFolderResult result) => OwnSessionsLabels.Of(result);
 }
 
 /// <summary>

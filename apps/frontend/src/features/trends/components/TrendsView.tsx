@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClearOutcome, ClearPendingNotice } from "@/features/usage-history/components/ClearPendingNotice";
+import { useUsageHistoryConsent } from "@/features/usage-history/api";
+import { lostRecordNotice } from "@/features/usage-history/cardRules";
 import { useClearRetry } from "@/features/usage-history/useClearRetry";
 import { EmptyLine } from "@/features/working-style/components/EmptyLine";
 import { cn } from "@/lib/utils";
@@ -31,6 +33,17 @@ const Instead = ({ title, children }: { title: string; children?: ReactNode }) =
     </CardContent>
   </Card>
 );
+
+/** Off says nothing about stored data by itself, so data that no permission on record covers is said. */
+const Off = () => {
+  const stored = lostRecordNotice(useUsageHistoryConsent().data)?.kind === "usage-history";
+  return (
+    <Instead title="Usage history is off, so no trends are shown.">
+      {stored && <span className="block">Usage history is still stored. Settings has the choices.</span>}
+      <SettingsLink hash="usage-history" />
+    </Instead>
+  );
+};
 
 /** The lines that stand above the cards, in a fixed order; each one that applies shows. */
 const notes = (data: TrendsData, search: TrendsSearch, shown: readonly SourceId[], withYear: boolean): string[] => {
@@ -112,7 +125,7 @@ const Figures = ({ data, search, params }: { data: TrendsData; search: TrendsSea
 
 /**
  * The Trends view (#70): the filters, the states that stand in place of the figures, and the cards. It takes the
- * filters as properties; the page that connects them to the URL comes with the route.
+ * filters as properties; `TrendsPage` connects them to the URL.
  */
 export const TrendsView = ({
   search,
@@ -171,15 +184,11 @@ export const TrendsView = ({
       case "clearPending":
         return <ClearPendingNotice retry={clearRetry} />;
       case "off":
-        return (
-          <Instead title="Usage history is off, so no trends are shown.">
-            <SettingsLink />
-          </Instead>
-        );
+        return <Off />;
       case "noRecord":
         return (
           <Instead title="The record of your permission cannot be found or read, so no history is shown.">
-            <SettingsLink />
+            <SettingsLink hash="usage-history" />
           </Instead>
         );
       case "storeUnreadable":
@@ -207,7 +216,7 @@ export const TrendsView = ({
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Trends" description="Weekly figures from your usage history." />
+      <PageHeader title="Trends" description="Weekly figures from your stored usage history." />
       {lists && <TrendsFilters search={search} onSearchChange={onSearchChange} lists={lists} />}
       <ClearOutcome
         retry={clearRetry}

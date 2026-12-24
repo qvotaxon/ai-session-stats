@@ -45,9 +45,61 @@ public sealed class SkillAnalyzerTests
     private const string CopilotHome = @"C:\data\copilot-home";
 
     private SkillAnalyzer Analyzer(IEvolveSessionCleanup? cleanupOverride = null, IOptions<SessionInsightsOptions>? optionsOverride = null) =>
-        new(locator, processes, activity, fs, optionsOverride ?? options, cleanupOverride ?? cleanup, analyzerLog);
+        new(locator, processes, activity, fs, optionsOverride ?? options, cleanupOverride ?? cleanup, excluded, analyzerLog);
 
     private readonly ListLogger<SkillAnalyzer> analyzerLog = new();
+    private readonly IExcludedSessions excluded = Substitute.For<IExcludedSessions>();
+
+    [Fact]
+    public async Task Copilot_session_id_is_recorded_before_the_process_starts()
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        var recorded = new List<string>();
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(call => recorded.Add(call.Arg<string>()));
+        var onTheListAtStart = false;
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                onTheListAtStart = recorded.Contains(SessionIdOf(call.Arg<ProcessSpec>()));
+                return Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty));
+            });
+
+        await Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
+
+        onTheListAtStart.ShouldBeTrue();
+        recorded.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Copilot_analysis_does_not_start_when_the_session_id_cannot_be_recorded(Type failureType)
+    {
+        CliInstalled(SessionSource.Copilot);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw (Exception)Activator.CreateInstance(failureType, "secret-path")!);
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() =>
+            Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("Could not start the analysis. Try again.");
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        activity.HasActiveAnalysis.ShouldBeFalse();
+        analyzerLog.AllText().ShouldNotContain(text => text.Contains("secret-path"));
+        analyzerLog.Entries.ShouldContain(entry => entry.Properties.ContainsKey("Outcome") && Equals(entry.Properties["Outcome"], "cli-error"));
+    }
+
+    [Fact]
+    public async Task An_existing_copilot_session_id_is_not_recorded()
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        var existing = Substitute.For<IEvolveSessionCleanup>();
+        existing.Exists(Arg.Any<string>()).Returns(true);
+
+        await Should.ThrowAsync<UnprocessableException>(() =>
+            Analyzer(existing).AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        excluded.DidNotReceive().Add(Arg.Any<string>());
+    }
 
     private static string SessionIdOf(ProcessSpec spec) => spec.Arguments[spec.Arguments.ToList().IndexOf("--session-id") + 1];
 
@@ -676,7 +728,7 @@ public sealed class SkillAnalyzerTests
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
         var untouched = Substitute.For<IEvolveSessionCleanup>();
-        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, untouched, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, untouched, excluded, analyzerLog) { DigestEscaper = json => json };
         const string secret = "SECRET\uFF20path";
         var session = new Session
         {
@@ -698,7 +750,7 @@ public sealed class SkillAnalyzerTests
     public async Task Copilot_input_with_a_raw_at_sign_that_slips_past_the_escape_is_refused()
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
-        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, cleanup, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, cleanup, excluded, analyzerLog) { DigestEscaper = json => json };
         var session = new Session
         {
             Id = "session-a",
@@ -727,7 +779,7 @@ public sealed class SkillAnalyzerTests
     {
         CliInstalled(cli);
         var untouched = Substitute.For<IEvolveSessionCleanup>();
-        var analyzer = new SkillAnalyzer(locator, processes, activity, system ?? fs, options, untouched, analyzerLog);
+        var analyzer = new SkillAnalyzer(locator, processes, activity, system ?? fs, options, untouched, excluded, analyzerLog);
 
         var thrown = await Should.ThrowAsync<UnprocessableException>(() => analyzer.AnalyzeAsync(
             TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));

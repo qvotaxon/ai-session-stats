@@ -8,9 +8,6 @@ namespace SessionInsights.Application.Snapshots;
 /// <summary>Kinds of a <c>session-total</c> row.</summary>
 public static class SessionTotalKinds
 {
-    public const string PremiumRequests = "premium-requests";
-    public const string NanoAiu = "nano-aiu";
-
     public static string Model(string model) => $"model:{model}";
 }
 

@@ -8,7 +8,7 @@
 
 You asked for a one-line fix. Forty minutes, three subagents and a heroic number of tokens later, you got one. What happened in there?
 
-Session Insights is a Windows dashboard that answers that for your **Claude Code** and **GitHub Copilot CLI** sessions. It reads the session files those tools already keep on your machine and turns them into something you'd want to look at.
+Session Insights is a Windows dashboard that answers that for your **Claude Code** and **GitHub Copilot CLI** sessions. It reads the session files those tools already keep and turns them into something you'd want to look at.
 
 It has no account, no cloud and no telemetry. [Your prompts are your business](#your-prompts-are-your-business).
 
@@ -54,14 +54,14 @@ The numbers try to be honest. Each figure on Home and Harness is [defined](docs/
 
 A tool that reads your AI sessions deserves some suspicion. Here is the short version:
 
-- **Browsing your sessions stays on your machine.** The dashboard runs locally and makes no AI calls.
+- **Browsing your sessions makes no AI calls.** The dashboard runs on your computer.
 - **Your prompts go to AI only when you ask.** Reports and Evolve do that, through the CLI you already use. There is no Session Insights server for them to pass through.
 - **Nobody else is in it.** Session Insights reads your own sessions, never those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md).
 - **It helps you and never judges you.** Session Insights describes your sessions, your repositories and your setup. It gives no score, rank or target for you, and has no report to print or share ([ADR-0029](docs/adr/0029-session-insights-helps-the-developer-and-never-evaluates-them.md)).
 
 ```mermaid
 flowchart LR
-    subgraph pc["Your computer"]
+    subgraph pc["Session Insights and your session files"]
         files["Claude Code and<br/>Copilot CLI session files"] --> app["Session Insights"]
         app --> dash["Dashboard in your browser"]
         app -. "only when you start<br/>a report or Evolve" .-> cli["Your own CLI"]
@@ -74,7 +74,7 @@ flowchart LR
 | You start | What your CLI gets | Before it runs |
 |---|---|---|
 | **A report on a Claude session** | The conversation, resumed as a throwaway copy | You click the button |
-| **A report on a Copilot session** | A digest: up to 60 of your prompts (first 1,000 characters each), the session's title, project folder name, recap and statistics | You click the button |
+| **A report on a Copilot session** | A digest: up to 60 of your prompts (first 1,000 characters each), the session's title, project folder name, recap and statistics, including the names of the skills and subagents it used | You click the button |
 | **Evolve** | Up to 60 of your prompts (first 1,000 characters each) | You tick a consent box, and the server refuses to run without it |
 
 Your CLI sends this to whichever AI provider it's set up to use, under that account's terms. Session Insights doesn't check which account that is, so **for work, use the one your employer approved**.
@@ -99,12 +99,17 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | Copies of earlier app versions, one per update (no personal data) | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
 | Your [Windows notifications](#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
+| [Usage history](docs/user-guide.md#usage-history), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id and the project as a code), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
+| The names of subagents, skills and plugins you use, only with a second, separate permission | You **Clear** the history, switch names or usage history off, or uninstall |
+| With usage history: the key that turns a project into its code, and the time of your last **Clear** | You switch usage history off or uninstall. A **Clear** keeps them |
+| A record of your answers to those two questions, including when you confirmed session folders | You uninstall |
+| If you confirmed session folders: a code for each folder and the key that makes the codes | You switch usage history off or uninstall |
 
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 
 Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. For [Windows notifications](#windows-notifications), Setup also writes two keys in the registry for your Windows account only, under `HKEY_CURRENT_USER\Software\Classes`: `session-insights` (the link a notification click uses, pointing at the launcher `SessionInsights.Open.exe` in the app folder, which sits inside the data folder) and `Applications\SessionInsights.Open.exe` (the name **Session Insights**, which browsers show when they ask whether to open the link). It also gives the Start Menu shortcut an application id, so Windows attributes the notifications to Session Insights. Once notifications have been shown, Windows keeps its own settings entry for that application id, under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`. The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once. When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
 
-Uninstalling deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). In a data folder you configured, it deletes Session Insights' own files and leaves the folder and other files alone; a message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder)). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
+Uninstalling deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it); the folder is deleted after Setup has closed and the result is not checked, so files can stay behind without a message. It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). In a data folder you configured, it deletes Session Insights' own files and leaves the folder and other files alone; a message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder)). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
 
 ### What goes over the network by itself
 
@@ -121,10 +126,11 @@ None of these sends your prompts or session data. The dashboard loads no outside
 Full GDPR compliance is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md) of this project: a change that can't meet it doesn't ship. In practice:
 
 - **Data minimisation:** it reads your sessions and nobody else's, and stores only what's listed above.
-- **Purpose limitation:** your data is used to show you your own sessions, and for nothing else.
+- **Purpose limitation:** your data is used to show you your own sessions and your own usage, and for nothing else.
+- **Your permission:** usage history and names are off until you give permission, and you can take it back in **Settings** at any time.
 - **Transparency:** this page says what goes where, and the source code is here to check it.
-- **Access and portability:** reports are Markdown files and the rest is ordinary files in your own folder.
-- **Deletion:** delete a file, or uninstall. Uninstalling removes the default folder, and Session Insights' own files in a data folder you configured; what it cannot remove, a message names ([details](docs/user-guide.md#uninstall-with-another-data-folder)).
+- **Access and portability:** reports are Markdown files, **Export** in **Settings** saves the stored usage history and your answers as a JSON file, and the rest is ordinary files in the data folder.
+- **Deletion:** **Clear** deletes the stored usage history, and switching it off also withdraws your permission. You can also delete a file yourself, or uninstall. Uninstalling removes the default folder after Setup has closed, without checking the result, so files can stay behind without a message; in a data folder you configured it removes Session Insights' own files, and a message names what stays or says that files can still be there ([details](docs/user-guide.md#uninstall-with-another-data-folder)). None of these reaches copies you saved, backups, or copies that a sync or backup program made.
 
 ## Install it
 

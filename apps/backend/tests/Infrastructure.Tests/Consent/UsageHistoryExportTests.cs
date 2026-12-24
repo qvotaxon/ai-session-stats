@@ -61,7 +61,7 @@ public sealed class UsageHistoryExportTests
             f.Rows.Slice("main.jsonl", StoreFixture.Day(11, 30), tokens: 11, session: "s2"),
             CopilotSlice(f, StoreFixture.Day(12, 3), "gpt-x"),
             CopilotSlice(f, StoreFixture.Day(12, 3), null),
-            f.Rows.Total(SessionTotalKinds.PremiumRequests, StoreFixture.Day(12, 3), requests: 4),
+            f.Rows.Total(SessionTotalKinds.Model("gpt-x"), StoreFixture.Day(12, 3), tokens: 4),
         ];
         NameRecord[] names = withNames
             ? [new NameRecord(main.ContributionId, NameKinds.Skill, "review", 2), new NameRecord(rows[4].ContributionId, NameKinds.Plugin, "helper", 1)]
@@ -108,7 +108,7 @@ public sealed class UsageHistoryExportTests
         Items(export, "nameRows").Select(r => ((string)r["contributionId"]!, (string)r["kind"]!, (string)r["name"]!))
             .ShouldBe(Items(export, "nameRows").Select(r => ((string)r["contributionId"]!, (string)r["kind"]!, (string)r["name"]!)).OrderBy(k => k.Item1, StringComparer.Ordinal).ThenBy(k => k.Item2, StringComparer.Ordinal).ThenBy(k => k.Item3, StringComparer.Ordinal), "name rows are ordered");
         Items(export, "rows").Any(r => r["model"] is null).ShouldBeTrue("a modelless slice is exported");
-        Items(export, "rows").Any(r => (string?)r["sessionTotalKind"] == SessionTotalKinds.PremiumRequests).ShouldBeTrue("a session total is exported");
+        Items(export, "rows").Any(r => (string?)r["sessionTotalKind"] == SessionTotalKinds.Model("gpt-x")).ShouldBeTrue("a session total is exported");
 
         // The control: a fixture with nothing stored exports empty arrays.
         var empty = await new ConsentFixture().NewExport().BuildAsync(Ct);

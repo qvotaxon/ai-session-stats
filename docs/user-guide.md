@@ -240,9 +240,10 @@ session history. Evolve does not create or install skill files.
 
 Usage history is a stored record of figures about your own Claude Code and Copilot CLI sessions, so that
 they stay after the CLIs remove old transcripts. It is off until you give permission, and the app works
-without it. It never holds prompts, answers, file contents or paths. Keeping the names of agents,
-subagents, skills and plugins is a second, separate permission. The text you are shown before you answer
-says exactly what is stored, and **More information** under it has the details.
+without it. It never holds prompts, answers, file contents or paths. Keeping the names of
+subagents, skills and plugins is a second, separate permission; names that are already in your
+transcripts are stored too. The text you are shown before you answer says exactly what is stored, and
+**More information** under it has the details.
 
 ### The question
 
@@ -268,7 +269,7 @@ nothing without it.
 
 **Settings** has a **Usage history** card. It shows the state of both permissions and has:
 
-- **Keep usage history** and **Keep names of agents, skills and plugins.** Switching one on shows the
+- **Keep usage history** and **Keep names of subagents, skills and plugins.** Switching one on shows the
   text first, with **Keep** and **Cancel**. Switching one off asks for confirmation, withdraws that
   permission and deletes what it covered. Switching usage history off also switches names off, and deletes
   the codes of the session folders you confirmed and the key that makes them.
@@ -280,8 +281,8 @@ nothing without it.
   added again, unless you switch usage history off and on. A Clear keeps the project key, so rows stored after it can be linked by project to copies
   made before it. If a Clear does not finish, the card offers **Try again** and, if that fails, the steps
   to delete the files yourself.
-- **Export** saves a copy of what is stored, with your answers, as a JSON file. The project key is not in
-  it. Session Insights cannot protect a saved file.
+- **Export** saves one JSON file with the stored figures, the stored names if there are any, and your
+  answers. The project key is not in it. Session Insights cannot protect a saved file.
 - **Project key.** If the key is missing, **Start a new project key** makes a new one. Rows stored after
   it are not linked by project to the rows stored before.
 
@@ -392,7 +393,7 @@ are not) and the reason.
 | Text | Version | Class | Reason | Date |
 |---|---|---|---|---|
 | Usage history, with the box about your session folders | 1 | Initial | Initial text | Not released yet |
-| Names of agents, skills and plugins | 1 | Initial | Initial text | Not released yet |
+| Names of subagents, skills and plugins | 1 | Initial | Initial text | Not released yet |
 
 ## Troubleshooting
 

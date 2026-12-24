@@ -173,7 +173,7 @@ if ($handlers.Count -eq 1) {
     Invoke-Handler 'NotStopped'
     Assert-That ($script:balloons.Count -eq 1 -and $script:balloons[0] -cmatch '^Server not restarted\.') 'a server that did not stop is reported.'
     Invoke-Handler 'NotStarted'
-    Assert-That ($script:balloons.Count -eq 1 -and $script:balloons[0] -cmatch '^Server not started\.') 'a task that did not start is reported.'
+    Assert-That ($script:balloons.Count -eq 1 -and $script:balloons[0] -ceq 'Server not started. Windows could not start its scheduled task. Run Setup again.') 'a task that did not start is reported, with advice that registers the task again.'
 }
 
 if ($script:failures.Count -gt 0) {

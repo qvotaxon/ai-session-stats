@@ -748,7 +748,7 @@ $restart.add_Click({
     if ($result -ceq 'NotStopped') {
         $notify.ShowBalloonTip(5000, 'Session Insights', 'Server not restarted. The running server did not stop. Try Restart server again, or sign out of Windows and sign in again.', [System.Windows.Forms.ToolTipIcon]::Error)
     } elseif ($result -ceq 'NotStarted') {
-        $notify.ShowBalloonTip(5000, 'Session Insights', 'Server not started. Windows could not start its scheduled task. Sign out of Windows and sign in again.', [System.Windows.Forms.ToolTipIcon]::Error)
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'Server not started. Windows could not start its scheduled task. Run Setup again.', [System.Windows.Forms.ToolTipIcon]::Error)
     }
     # Probe quickly until the server answers again; the tick handler restores the normal interval.
     $timer.Interval = 2000

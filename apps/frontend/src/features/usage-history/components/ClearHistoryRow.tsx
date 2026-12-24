@@ -62,7 +62,7 @@ export function ClearHistoryRow({ usage, clear, retry, withoutRecord }: ClearHis
         <div className="min-w-0">
           <p className="font-medium">Clear usage history</p>
           <p id="usage-history-clear-description" className="max-w-xl text-xs text-muted-foreground">
-            Deletes the stored history. Your permission stays as it is.
+            Deletes the stored history and names. Your permission stays as it is.
             {unavailable && ` ${usageHistoryCodeText(action.reason)}`}
           </p>
         </div>

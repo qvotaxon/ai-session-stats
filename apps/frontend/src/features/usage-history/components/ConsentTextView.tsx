@@ -108,7 +108,7 @@ function OwnSessionsBlock({
       {confirmRequired && (
         <p id={requiredId} role="alert" className="flex items-center gap-1.5 text-destructive">
           <OctagonAlert aria-hidden="true" className="size-3.5 shrink-0" />
-          Tick this box to keep your usage history.
+          Tick this box only if it is true. Without it, no usage history is stored.
         </p>
       )}
       <p id={consequenceId} className="text-muted-foreground">

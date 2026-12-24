@@ -55,7 +55,7 @@ export const LostRecordNotice = ({
               aria-describedby={giveReason ? reasonId : undefined}
               onClick={(event) => onGive(event.currentTarget)}
             >
-              Give permission again
+              Give permission
             </Button>
             <Button
               variant="outline"

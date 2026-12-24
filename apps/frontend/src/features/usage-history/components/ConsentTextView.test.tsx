@@ -150,10 +150,12 @@ describe("ConsentTextView", () => {
     rerender(<ConsentTextView text={text} ownSessions={{ ...value, confirmRequired: true }} />);
 
     const box = screen.getByRole("checkbox");
-    expect(screen.getByRole("alert")).toHaveTextContent("Tick this box to keep your usage history.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Tick this box only if it is true. Without it, no usage history is stored.",
+    );
     expect(box).toHaveAttribute("aria-invalid", "true");
     expect(box).toHaveAccessibleDescription(
-      "Tick this box to keep your usage history. A made-up consequence. A made-up record.",
+      "Tick this box only if it is true. Without it, no usage history is stored. A made-up consequence. A made-up record.",
     );
   });
 

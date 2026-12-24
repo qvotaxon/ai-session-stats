@@ -77,7 +77,7 @@ export const historyConfirmation = (usage: UsageHistory | undefined, withNames: 
     : `This withdraws your permission and deletes all stored usage history${storedFigures(usage)}. It cannot be undone.`;
 
 export const clearConfirmation = (usage: UsageHistory | undefined): string =>
-  `This deletes all stored usage history${storedFigures(usage)}. Older sessions will not be added later. It cannot be undone.`;
+  `This deletes all stored usage history${storedFigures(usage)} and the stored names. Older sessions are not added again unless you switch usage history off and on. It cannot be undone.`;
 
 /** `heldSessions` of the writer: nothing is said for 0 or when it is not there. */
 export const heldSessionsText = (count: number | undefined): string => {

@@ -12,7 +12,7 @@ import { ConsentQuestionBody } from "./ConsentQuestionBody";
 
 const KEPT = {
   "usage-history": { field: "usageHistory", toast: "Usage history is on." },
-  "agent-names": { field: "agentNames", toast: "Names are kept from now on." },
+  "agent-names": { field: "agentNames", toast: "Names are kept, also from earlier sessions." },
 } as const;
 
 interface ConsentCardDialogProps {

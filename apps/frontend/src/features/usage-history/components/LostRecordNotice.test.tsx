@@ -71,7 +71,7 @@ describe("Lost record notice on the card", () => {
     const shown = await notice();
 
     expect(shown).toHaveTextContent(BODY);
-    for (const name of ["Remove stored data", "Give permission again", "Restore the file"]) {
+    for (const name of ["Remove stored data", "Give permission", "Restore the file"]) {
       expect(within(shown).getByRole("button", { name })).toBeEnabled();
     }
     expect(screen.queryByText(WITHOUT_RECORD)).not.toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("Lost record notice on the card", () => {
     renderWithQuery(<UsageHistoryCard />);
     await notice();
 
-    await user.click(button("Give permission again"));
+    await user.click(button("Give permission"));
     const dialog = await screen.findByRole("dialog", { name: "Keep your usage history" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -192,7 +192,7 @@ describe("Lost record notice on the card", () => {
     renderWithQuery(<UsageHistoryCard />);
     const shown = await notice();
 
-    const give = within(shown).getByRole("button", { name: "Give permission again" });
+    const give = within(shown).getByRole("button", { name: "Give permission" });
 
     expect(give).toBeDisabled();
     expect(give).toHaveAccessibleDescription("See the warning above.");
@@ -239,7 +239,7 @@ describe("Lost record notice on the card", () => {
     renderWithQuery(<UsageHistoryCard />);
     const shown = await namesNotice();
 
-    const give = within(shown).getByRole("button", { name: "Give permission again" });
+    const give = within(shown).getByRole("button", { name: "Give permission" });
 
     expect(give).toBeDisabled();
     expect(give).toHaveAccessibleDescription("Switch usage history on first.");

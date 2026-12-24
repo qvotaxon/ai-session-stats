@@ -275,8 +275,8 @@ nothing without it.
   answer. **Delete names**, when names are still stored while their permission is off.
 - **Stored usage history:** the folder, months, rows and size. It can also say that some sessions are no
   longer updated, so that nothing is counted twice, or that a file of the history cannot be read.
-- **Clear** deletes the stored history and keeps your permission. Usage from before a Clear is not
-  added again. A Clear keeps the project key, so rows stored after it can be linked by project to copies
+- **Clear** deletes the stored history and names and keeps your permission. Usage from before a Clear is not
+  added again, unless you switch usage history off and on. A Clear keeps the project key, so rows stored after it can be linked by project to copies
   made before it. If a Clear does not finish, the card offers **Try again** and, if that fails, the steps
   to delete the files yourself.
 - **Export** saves a copy of what is stored, with your answers, as a JSON file. The project key is not in
@@ -325,7 +325,7 @@ had already confirmed and that was interrupted is still finished at the next sta
 - **Remove stored data** (or **Remove stored names**) deletes it after a confirmation. For usage history
   this also deletes the names, the project key, a consent file that cannot be read and those that were
   put aside. It does not delete copies you saved or backups.
-- **Give permission again** shows the text first, with **Keep** and **Cancel**. After a permission for
+- **Give permission** shows the text first, with **Keep** and **Cancel**. After a permission for
   usage history, stored names have their own warning until you choose about them too.
 - **Restore the file** shows the steps: close Session Insights, rename the newest file that was put aside
   to `consents.json` (or put back your own backup under that name), and start Session Insights again. If

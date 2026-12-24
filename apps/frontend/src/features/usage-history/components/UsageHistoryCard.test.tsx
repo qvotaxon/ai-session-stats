@@ -229,7 +229,7 @@ describe("UsageHistoryCard, switching on", () => {
       action: "give",
       ownSessions: undefined,
     });
-    expect(showToast).toHaveBeenCalledWith("success", "Names are kept from now on.");
+    expect(showToast).toHaveBeenCalledWith("success", "Names are kept, also from earlier sessions.");
   });
 
   it("On_TextAboutStoredData_ShowsWhereItIsBesideTheText", async () => {
@@ -250,7 +250,9 @@ describe("UsageHistoryCard, switching on", () => {
     await user.click(await toggle(HISTORY));
 
     await user.click(await screen.findByRole("button", { name: "Keep" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Tick this box to keep your usage history.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Tick this box only if it is true. Without it, no usage history is stored.",
+    );
     expect(put).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("checkbox"));
@@ -753,7 +755,7 @@ const UNREADABLE = "Usage history cannot be updated because one of its files can
 const CLEARED = "Your usage history is cleared.";
 const NOTHING_TO_CLEAR = "There is nothing to clear.";
 const CLEAR_QUESTION =
-  "This deletes all stored usage history: 3 months, 1,200 rows, 0.3 MB. Older sessions will not be added later. It cannot be undone.";
+  "This deletes all stored usage history: 3 months, 1,200 rows, 0.3 MB and the stored names. Older sessions are not added again unless you switch usage history off and on. It cannot be undone.";
 
 const facts = async () => (await card()).findByLabelText("What is stored");
 const clearButton = async () => (await card()).findByRole("button", { name: "Clear" });
@@ -894,7 +896,7 @@ describe("UsageHistoryCard, Clear", () => {
 
     expect(
       screen.getByText(
-        "This deletes all stored usage history. Older sessions will not be added later. It cannot be undone.",
+        "This deletes all stored usage history and the stored names. Older sessions are not added again unless you switch usage history off and on. It cannot be undone.",
       ),
     ).toBeInTheDocument();
   });
@@ -1356,5 +1358,16 @@ describe("UsageHistoryCard, what a switch and a removal say", () => {
 
     expect(screen.getByText(NOT_REACHED)).toBeInTheDocument();
     expect(button("Yes, delete")).toHaveAccessibleDescription(expect.stringContaining(NOT_REACHED));
+  });
+});
+
+describe("UsageHistoryCard, the Clear row", () => {
+  it("ClearRow_SaysThatNamesGoToo", async () => {
+    serve(view({ state: "given" }));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(
+      await screen.findByText("Deletes the stored history and names. Your permission stays as it is."),
+    ).toBeInTheDocument();
   });
 });

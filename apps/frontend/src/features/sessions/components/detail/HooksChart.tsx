@@ -12,14 +12,14 @@ import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
 
 const config = {
-  succeeded: { label: "Succeeded", color: "var(--chart-1)" },
+  notFailed: { label: "Not failed", color: "var(--chart-1)" },
   failed: { label: "Failed", color: "var(--chart-failed)" },
 } satisfies ChartConfig;
 
 export const HooksChart = ({ hooks }: { hooks: SessionDetail["hooks"] }) => {
   const data = hooks.byType.map((h) => ({
     type: h.type,
-    succeeded: Math.max(h.count - h.failed, 0),
+    notFailed: Math.max(h.count - h.failed, 0),
     failed: h.failed,
     avgDurationMs: h.avgDurationMs,
   }));
@@ -27,11 +27,11 @@ export const HooksChart = ({ hooks }: { hooks: SessionDetail["hooks"] }) => {
   return (
     <ChartCard
       title="Hooks by type"
-      description="Success vs failure, with average duration"
+      description="Runs that failed and runs that did not, with average duration"
       summary={data
         .map(
           (d) =>
-            `${d.type}: ${formatInteger(d.succeeded + d.failed)} runs, ${formatInteger(d.failed)} failed, average ${formatDurationMs(d.avgDurationMs)}`,
+            `${d.type}: ${formatInteger(d.notFailed + d.failed)} runs, ${formatInteger(d.failed)} failed, average ${formatDurationMs(d.avgDurationMs)}`,
         )
         .join("; ")}
       empty={data.length === 0}
@@ -44,7 +44,7 @@ export const HooksChart = ({ hooks }: { hooks: SessionDetail["hooks"] }) => {
           <XAxis type="number" allowDecimals={false} />
           <ChartTooltip content={<ChartTooltipContent />} />
           <ChartLegend content={<ChartLegendContent />} />
-          <Bar dataKey="succeeded" stackId="hooks" fill="var(--color-succeeded)" />
+          <Bar dataKey="notFailed" stackId="hooks" fill="var(--color-notFailed)" />
           <Bar dataKey="failed" stackId="hooks" fill="var(--color-failed)" />
         </BarChart>
       </ChartContainer>

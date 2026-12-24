@@ -242,6 +242,8 @@ unreadable or different is `scriptChanged`, which is reported before the setting
 
 `guards.permissionDenialsByDecider` splits the Copilot permission denials by who decided: `person`, `automatic` and `notRecorded` add up to `permissionDenials`. It is `null` (or absent) for Claude, where who decided is not available. The split never changes `permissionDenials`. What each part means is defined in [metrics.md](metrics.md#permission-denials).
 
+`hooks.total` and `byType[].count` are recorded hook runs. `hooks.failed` and `byType[].failed` leave out a Claude hook recorded as blocking an action or stopping the turn, which is in `guards` as `blockedHook`. See [metrics.md](metrics.md#hook-runs-and-hook-failures).
+
 `cost` and `codeChanges` are `null` when the CLI does not expose them. `timeline` has at most 60 equal-width buckets spanning the session. `notes` lists human-readable "not available for this CLI" remarks. Report turns are excluded from the user turn, assistant turn, token, request, tool call, hook, guard, subagent, skill and interruption counts, for both CLIs. Both CLIs decide a tool call by the start of the call. They differ in three ways (see [metrics.md](metrics.md#assistant-turns)): a Claude slash command leaves the report turn open while a Copilot `/command` message ends it; a Claude subagent row belongs to the report turn when its timestamp lies in the time window of the turn, where Copilot decides by the order of events; and a Claude hook is decided by its attachment row, where Copilot decides by the start of the hook. API duration is not filtered for Claude (the cumulative `totalAPIDuration`, which includes the report turn); for Copilot it is the cumulative shutdown total, which may include report turns, plus the durations of later usage records outside a report turn. What counts as a user turn, an assistant turn (main agent only), an interruption, a permission denial and an input token is defined in [metrics.md](metrics.md#session-counts).
 
 SessionDetail also includes `harness`:
@@ -326,7 +328,9 @@ overlap between version rows when a session spans updates. `sessionIds` links ea
 evidence). A `conflicting` activation has no version and is on no row, so the two counts add up to `activations`.
 Health metrics are general session tool/hook outcomes, **not plugin-component failures or causal
 regression verdicts**. Guard counts are not added to failure totals; existing reader classifications
-are preserved, including Claude hook error/blocking-error records classified as failed executions.
+are preserved, including Claude hook error and cancelled records classified as failed executions. A Claude hook recorded as
+blocking an action or stopping the turn (`hook_blocking_error`, `hook_stopped_continuation`) counts in `hooks` and not in
+`hookFailures`.
 A guard block is not itself evidence of a regression. Lifetime tokens are never distributed between harness versions.
 
 ### GET /api/v1/harness/installations

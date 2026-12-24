@@ -42,6 +42,7 @@ This page defines every figure that Home and the MSDC harness page show, and the
 | Interruptions | Session detail (API only) | none |
 | Permission denials | Sessions (Guards) and session detail | none |
 | Permission denials by who decided | Session detail (Overview tile, Usage Guards card) | none |
+| Hook runs and hook failures | Session detail (Overview tile, Usage Hooks by type chart) | none |
 | Input tokens | Every token figure | none |
 
 ## Home
@@ -105,9 +106,9 @@ The update banner (the count of available plugin updates) and the installed plug
 
 ### Hook failures, total line
 
-- **Meaning:** how many hook runs failed, and what share of all hook runs that is, all indexed history, whether or not a harness version is attributed.
-- **Computation:** failures = the sum of failed hook runs of every indexed session (`HookFailures`); runs = the sum of all hook runs (`Hooks`); rate = failures / runs. Home does not show hooks.
-- **Threshold:** warning from 2% (the rate as shown is 2% or more), only with at least 100 hook runs. No red. Below 100 runs the line says "too little data for a verdict" and shows no status. Observed baseline: 0.9% (8 of 903), 0.0% (0 of 411), 0.0% (0 of 123), about 0.6% overall.
+- **Meaning:** how many recorded hook runs failed, and what share of all recorded hook runs that is, all indexed history, whether or not a harness version is attributed. What counts as failed is defined in [Hook runs and hook failures](#hook-runs-and-hook-failures); a Claude hook recorded as blocking an action or stopping the turn is not counted as failed. Claude may not record every hook run, so the rate is a share of the recorded runs and can be higher than the real one.
+- **Computation:** failures = the sum of failed hook runs of every indexed session (`HookFailures`); runs = the sum of all recorded hook runs (`Hooks`); rate = failures / runs. Home does not show hooks.
+- **Threshold:** warning from 2% (the rate as shown is 2% or more), only with at least 100 hook runs. No red. Below 100 runs the line says "too little data for a verdict" and shows no status. Observed baseline: 0.9% (8 of 903), 0.0% (0 of 411), 0.0% (0 of 123), about 0.6% overall. The baseline was counted with Claude blocks as failures, so without them it is an upper bound.
 - **Status:** a warning badge "Warning: 2% or more" with an icon.
 
 ### Per-version table
@@ -138,7 +139,7 @@ These are session-health comparisons, not a measure of how well a plugin compone
 - **Harness version:** the version of the MSDC harness plugin that was loaded when the activity happened.
 - **Start:** a moment the harness was loaded and reported its version. For Claude, that is a new, resumed or compacted session; for Copilot, a session start.
 - **Tied to a version:** a tool call or hook that began after a start counts for that start's version, until the next start.
-- **Failure rate:** failed tool calls, or failed hook runs, out of all of them tied to that version.
+- **Failure rate:** failed tool calls, or failed hook runs, out of all of them tied to that version. A Claude hook recorded as blocking an action or stopping the turn is not counted as failed.
 - **Session evidence:** sessions that name a harness version, out of all your sessions.
 - **Health-event attribution:** tool calls and hook runs tied to a version, out of all of them.
 
@@ -252,6 +253,14 @@ These counts are produced by the Claude and Copilot session readers from the run
 - **Who decided (Claude):** not available. The Claude transcripts record a decision source on tool results, but a person's refusal was seen only twice, in one session, and a refusal recorded through a tool denial kind has no source. The split is `null` and the interface says "not available for this CLI".
 - **Limit:** `permission.completed` is read to attribute a counted denial, using only three of its fields: the tool call id, the result kind and the decision source (an enum such as `human_response` or `host_policy`), and, for blocked time, its `requestId` and timestamp, for every result kind. Of `permission.requested`, only the `requestId` and the timestamp are used, for blocked time (see Developer insights, Blocked time per prompt). No other field of either event is used, kept or logged (no feedback text, path, message, rule or `data.permissionRequest`): the line is parsed whole in memory and discarded, as for every event the reader reads. For denials only the three counts are kept, in memory; for blocked time only the per-prompt count of permission waits (metric 3) is kept; the duration is computed at read time from the session's transcript and is not kept. A permission event does not count as session activity: it never moves the start, last activity, end or duration. Permission events exist only in some Copilot sessions (in 24 of 106 sessions in the owner's own history, spread across the versions seen), so denials in the other sessions are "not recorded". `decisionSource` is experimental in the Copilot SDK: if it changes, the split shifts to "not recorded"; the count does not change. The denial count itself still comes from the error code, so a refusal that a Copilot version records only in a permission event is not counted, without any signal.
 - **Availability:** the Guards figures on the Sessions page and the session detail. The split by who decided is in the session detail, on Overview (the "Permission denials" tile, as a summary) and on Usage (the Guards card, as a table). Both show the same figure.
+
+### Hook runs and hook failures
+
+- **Meaning:** how many hook runs the CLI recorded in the session, and how many of them failed. A hook is a command that the CLI runs by itself at a set moment, because the setup or a plugin asks for it.
+- **Claude:** each hook attachment row of a transcript is one run, outside a report turn. It is failed when it is a `hook_success` row with an exit code other than 0, or a `hook_non_blocking_error`, `hook_error_during_execution` or `hook_cancelled` row. A `hook_blocking_error` or `hook_stopped_continuation` row is a run that is not failed: the hook blocked an action or stopped the turn. Claude may not record every hook run.
+- **Copilot:** each `hook.end` event outside a report turn is one run, failed when its `success` is `false`.
+- **Blocks:** a run that blocked stays visible under Guards as "Blocked by hook". For Claude, the summary that follows Stop hooks can add a guard but is not a run, so Guards can show more blocks than there are hook runs. A tool call that a hook blocked can count as a failed tool call and as a permission denial.
+- **Availability:** the Hooks tile on the session's Overview tab, and the "Hooks by type" chart on its Usage tab, as "Not failed" and "Failed".
 
 ### Input tokens
 

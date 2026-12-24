@@ -185,7 +185,8 @@ const HarnessPage = () => {
               A failure rate is marked from {TOOL_FAILURE_WARNING_FROM_PERCENT}% of tool calls or{" "}
               {HOOK_FAILURE_WARNING_FROM_PERCENT}% of hook runs, and only with at least {MIN_SAMPLE} calls or runs; a
               row below that stays unmarked. The thresholds are based on observed data and are revisited as more data
-              exists.
+              exists. A Claude hook that is recorded as blocking an action or stopping the turn does not count as a
+              failed hook run.
             </p>
             <p>
               These are session-health comparisons, not measured plugin-component effectiveness. Projects, models, and

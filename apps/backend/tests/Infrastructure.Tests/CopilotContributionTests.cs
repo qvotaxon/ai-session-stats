@@ -84,12 +84,8 @@ public sealed class CopilotContributionTests
             Usage(Ts(12), "m1"));
 
         var modelless = Slice(result, null);
-        modelless.UserTurns.ShouldBe(1);
-        modelless.AssistantTurns.ShouldBe(1);
-        modelless.SubagentAssistantTurns.ShouldBe(1);
         modelless.ToolCalls.ShouldBe(2);
         modelless.ToolFailures.ShouldBe(1);
-        modelless.PermissionDenials.ShouldBe(1);
         modelless.Hooks.ShouldBe(1);
         modelless.HookFailures.ShouldBe(1);
         modelless.SkillInvocations.ShouldBe(1);
@@ -99,7 +95,7 @@ public sealed class CopilotContributionTests
         var modelSlice = Slice(result, "m1");
         modelSlice.InputTokens.ShouldBe(100);
         modelSlice.ToolCalls.ShouldBeNull();
-        modelSlice.UserTurns.ShouldBeNull();
+        modelSlice.Hooks.ShouldBeNull();
     }
 
     [Fact]
@@ -112,8 +108,6 @@ public sealed class CopilotContributionTests
         var slices = result.Contributions.ShouldNotBeNull().Where(c => !c.IsSessionTotal).ToList();
         slices.Sum(s => s.InputTokens ?? 0).ShouldBe(session.Tokens.Input);
         slices.Sum(s => s.OutputTokens ?? 0).ShouldBe(session.Tokens.Output);
-        slices.Sum(s => s.UserTurns ?? 0).ShouldBe(session.UserTurns);
-        slices.Sum(s => s.AssistantTurns ?? 0).ShouldBe(session.AssistantTurns);
         slices.Sum(s => s.ToolCalls ?? 0).ShouldBe(session.ToolCallsSucceeded + session.ToolCallsFailed);
         slices.Select(s => s.Day).Distinct().Count().ShouldBe(2);
     }
@@ -173,8 +167,6 @@ public sealed class CopilotContributionTests
             Usage(Ts(5), "m1"), Json("skill.invoked", Ts(6), """{"name":"report-skill"}"""), User(Ts(7), "second prompt"));
 
         var modelless = Slice(result, null);
-        modelless.UserTurns.ShouldBe(2);
-        modelless.AssistantTurns.ShouldBe(0);
         modelless.ToolCalls.ShouldBe(0);
         modelless.SkillInvocations.ShouldBe(0);
         result.Contributions!.Any(c => c.Model == "m1").ShouldBeFalse();
@@ -207,23 +199,21 @@ public sealed class CopilotContributionTests
         var (result, _) = Read(SessionStart(Day(10, 10, 0)), """{"type":"user.message","data":{"content":"no time"}}""");
 
         Slice(result, null).Day.ShouldBe(new DateOnly(2026, 1, 10));
-        Slice(result, null).UserTurns.ShouldBe(1);
     }
 
     [Fact]
-    public void Harness_TwoVersionsInSlice_VersionNullEvidenceStrongest()
+    public void Harness_TwoActivationsInSlice_Used()
     {
         var (result, _) = Read(
             SessionStart(Day(10, 10, 0)), Activation(Day(10, 10, 1)), User(Day(10, 10, 2)),
             Activation(Day(10, 10, 5), OtherContract), User(Day(10, 10, 6)));
 
         var modelless = Slice(result, null);
-        modelless.HarnessVersion.ShouldBeNull();
         modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_UnattributedEventInSlice_VersionNull()
+    public void Harness_UnattributedEventInSlice_StillUsed()
     {
         var (result, _) = Read(
             SessionStart(Day(10, 10, 0)), Activation(Day(10, 10, 1)),
@@ -231,30 +221,26 @@ public sealed class CopilotContributionTests
             Json("tool.execution_complete", Day(11, 9, 2), """{"toolCallId":"c","success":true}"""));
 
         var modelless = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 11));
-        modelless.HarnessVersion.ShouldBeNull();
         modelless.HarnessUsed.ShouldBeTrue();
     }
 
     [Fact]
-    public void Harness_AllEventsSameAttributedVersion_VersionSet()
+    public void Harness_HarnessSkillOnTheSlice_Used()
     {
         var (result, _) = Read(
             SessionStart(Day(10, 10, 0)), Activation(Day(10, 10, 1)),
             HarnessSkill(Day(11, 9, 0)), ToolEnd(Day(11, 9, 1), Day(11, 9, 2), "a"));
 
         var modelless = result.Contributions!.Single(c => c.Day == new DateOnly(2026, 1, 11));
-        modelless.HarnessVersion.ShouldBe("0.34.1");
         modelless.HarnessUsed.ShouldBeTrue();
-        modelless.CliVersion.ShouldBe("1.0.117");
     }
 
     [Fact]
-    public void Harness_NoHarnessEvidence_NoneAndNullVersion()
+    public void Harness_NoHarnessEvidence_NotUsed()
     {
         var (result, _) = Read(User(Ts(1)));
 
         Slice(result, null).HarnessUsed.ShouldBeFalse();
-        Slice(result, null).HarnessVersion.ShouldBeNull();
     }
 
     [Fact]
@@ -318,7 +304,6 @@ public sealed class CopilotContributionTests
             Json("session.shutdown", Ts(7), """{"totalPremiumRequests":1,"totalNanoAiu":2,"modelMetrics":{"m1":{"requests":{"count":1},"usage":{"inputTokens":1}}}}"""));
 
         var modelless = result.Contributions!.Single(c => !c.IsSessionTotal);
-        modelless.UserTurns.ShouldBe(2);
         modelless.SkillInvocations.ShouldBe(1);
         result.Names!.Select(n => n.Name).ShouldBe(["late-skill"]);
         // The session started before the watermark: its cumulative totals are not written (ADR-0008, amendment of #544).
@@ -423,10 +408,10 @@ public sealed class CopilotContributionTests
     public void Copilot_EventWithoutId_CountedInItsSlice()
     {
         var (result, _) = Read(
-            """{"type":"user.message","id":"e1","timestamp":"2026-01-10T10:01:00.000Z","data":{"content":"a"}}""",
-            """{"type":"user.message","timestamp":"2026-01-10T10:02:00.000Z","data":{"content":"b"}}""");
+            """{"type":"tool.execution_complete","id":"e1","timestamp":"2026-01-10T10:01:00.000Z","data":{"toolCallId":"a","success":true}}""",
+            """{"type":"tool.execution_complete","timestamp":"2026-01-10T10:02:00.000Z","data":{"toolCallId":"b","success":true}}""");
 
-        Slice(result, null).UserTurns.ShouldBe(2);
+        Slice(result, null).ToolCalls.ShouldBe(2);
     }
 
     [Fact]

@@ -869,10 +869,6 @@ internal sealed class SnapshotStore : ISnapshotStore
         || Lower(stored.SubagentInvocations, incoming.SubagentInvocations)
         || Lower(stored.Hooks, incoming.Hooks)
         || Lower(stored.HookFailures, incoming.HookFailures)
-        || Lower(stored.PermissionDenials, incoming.PermissionDenials)
-        || Lower(stored.UserTurns, incoming.UserTurns)
-        || Lower(stored.AssistantTurns, incoming.AssistantTurns)
-        || Lower(stored.SubagentAssistantTurns, incoming.SubagentAssistantTurns)
         || Lower(stored.Requests, incoming.Requests);
 
     /// <summary>A stored name count that the batch drops or lowers.</summary>
@@ -891,7 +887,6 @@ internal sealed class SnapshotStore : ISnapshotStore
             return incoming with { Day = stored.Day };
         }
 
-        var firstEvidence = incoming.HarnessUsed && !stored.HarnessUsed;
         return stored with
         {
             InputTokens = Max(stored.InputTokens, incoming.InputTokens),
@@ -908,15 +903,9 @@ internal sealed class SnapshotStore : ISnapshotStore
             SubagentInvocations = Max(stored.SubagentInvocations, incoming.SubagentInvocations),
             Hooks = Max(stored.Hooks, incoming.Hooks),
             HookFailures = Max(stored.HookFailures, incoming.HookFailures),
-            PermissionDenials = Max(stored.PermissionDenials, incoming.PermissionDenials),
-            UserTurns = Max(stored.UserTurns, incoming.UserTurns),
-            AssistantTurns = Max(stored.AssistantTurns, incoming.AssistantTurns),
-            SubagentAssistantTurns = Max(stored.SubagentAssistantTurns, incoming.SubagentAssistantTurns),
             Requests = Max(stored.Requests, incoming.Requests),
             CostLabel = stored.CostLabel ?? incoming.CostLabel,
-            CliVersion = stored.CliVersion ?? incoming.CliVersion,
             HarnessUsed = stored.HarnessUsed || incoming.HarnessUsed,
-            HarnessVersion = firstEvidence ? incoming.HarnessVersion : stored.HarnessVersion ?? incoming.HarnessVersion,
         };
     }
 

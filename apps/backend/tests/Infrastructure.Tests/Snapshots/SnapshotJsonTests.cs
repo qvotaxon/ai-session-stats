@@ -109,6 +109,22 @@ public sealed class SnapshotJsonTests
     }
 
     [Theory]
+    [InlineData("userTurns")]
+    [InlineData("assistantTurns")]
+    [InlineData("subagentAssistantTurns")]
+    [InlineData("permissionDenials")]
+    [InlineData("harnessVersion")]
+    [InlineData("cliVersion")]
+    public void ReadThenSerialize_OldLineWithDroppedField_DoesNotWriteItBack(string name)
+    {
+        var line = """{"contributionId":"abc","source":"claude","sessionId":"s1","day":"2026-12-20","projectHash":"p","saltId":"salt","userTurns":1,"assistantTurns":1,"subagentAssistantTurns":1,"permissionDenials":1,"harnessVersion":"1.0.0","cliVersion":"1.0.0","schemaVersion":1}""";
+
+        SnapshotJson.TryParse(line, out ContributionRecord? row).ShouldBeTrue();
+
+        Parse(SnapshotJson.Serialize(row!)).TryGetProperty(name, out _).ShouldBeFalse();
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("not json")]
     [InlineData("""{"contributionId":"abc"}""")]

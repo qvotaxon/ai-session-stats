@@ -130,7 +130,7 @@ public sealed class UsageHistoryExclusionTests
 
         (await r.Index.GetAllAsync(Ct)).Select(x => x.Id).ShouldBe([control], "the unreadable session is not listed");
         r.RowsOf(s.Id).Select(row => row.ContributionId).Order().ShouldBe(before);
-        r.RowsOf(control).Sum(row => row.AssistantTurns ?? 0).ShouldBe(2, "control: the pass ran and wrote the other session");
+        r.RowsOf(control).Sum(row => row.InputTokens ?? 0).ShouldBe(10, "control: the pass ran and wrote the other session, both messages");
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class UsageHistoryExclusionTests
 
         (await r.Index.GetAllAsync(Ct)).Select(x => x.Id).ShouldBe([control], "the session is held back, not in the snapshot");
         r.RowsOf(s.Id).Select(row => row.ContributionId).Order().ShouldBe(before);
-        r.RowsOf(control).Sum(row => row.AssistantTurns ?? 0).ShouldBe(2, "control: the pass ran and wrote the other session");
+        r.RowsOf(control).Sum(row => row.InputTokens ?? 0).ShouldBe(10, "control: the pass ran and wrote the other session, both messages");
     }
 
     [Fact]

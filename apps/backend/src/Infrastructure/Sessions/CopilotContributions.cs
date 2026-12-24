@@ -21,14 +21,6 @@ internal readonly record struct CopilotCounters
 
     public long HookFailures { get; init; }
 
-    public long PermissionDenials { get; init; }
-
-    public long UserTurns { get; init; }
-
-    public long AssistantTurns { get; init; }
-
-    public long SubagentAssistantTurns { get; init; }
-
     public static CopilotCounters operator +(CopilotCounters a, CopilotCounters b) => new()
     {
         ToolCalls = a.ToolCalls + b.ToolCalls,
@@ -37,10 +29,6 @@ internal readonly record struct CopilotCounters
         SubagentInvocations = a.SubagentInvocations + b.SubagentInvocations,
         Hooks = a.Hooks + b.Hooks,
         HookFailures = a.HookFailures + b.HookFailures,
-        PermissionDenials = a.PermissionDenials + b.PermissionDenials,
-        UserTurns = a.UserTurns + b.UserTurns,
-        AssistantTurns = a.AssistantTurns + b.AssistantTurns,
-        SubagentAssistantTurns = a.SubagentAssistantTurns + b.SubagentAssistantTurns,
     };
 }
 
@@ -69,8 +57,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
 
     private readonly record struct Counted(
         DateTimeOffset? At,
-        DateTimeOffset? StartedAt,
-        bool Eligible,
         string? Model,
         CopilotCounters Counters,
         TokenUsage? Tokens,
@@ -80,14 +66,16 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
     private readonly List<Counted> events = [];
     private readonly List<(DateTimeOffset? At, string Kind, string Name)> nameEvents = [];
 
-    /// <summary>A counter whose event names no model. <paramref name="startedAt"/> is the start of an event that has a duration.</summary>
-    public void Count(
-        DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, CopilotCounters counters, bool evidence = false) =>
-        events.Add(new Counted(at, startedAt, eligible, null, counters, null, null, evidence));
+    /// <summary>
+    /// A counted event that names no model. It creates the row of its day even when it adds no counter (a prompt or a turn), so
+    /// that a session with nothing else still counts. <paramref name="evidence"/> is true when the event itself shows the harness.
+    /// </summary>
+    public void Count(DateTimeOffset? at, CopilotCounters counters = default, bool evidence = false) =>
+        events.Add(new Counted(at, null, counters, null, null, evidence));
 
     /// <summary>A <c>session.usage_record</c>: tokens and its own cost on the slice of its model, or on the modelless slice when it names none.</summary>
-    public void CountUsage(DateTimeOffset? at, bool eligible, string? model, TokenUsage tokens, double? premiumRequests) =>
-        events.Add(new Counted(at, at, eligible, model, default, tokens, premiumRequests, false));
+    public void CountUsage(DateTimeOffset? at, string? model, TokenUsage tokens, double? premiumRequests) =>
+        events.Add(new Counted(at, model, default, tokens, premiumRequests, false));
 
     /// <summary>The name of a counted invocation. Ignored when the names are not asked for.</summary>
     public void Name(DateTimeOffset? at, string kind, string name)
@@ -101,14 +89,11 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
     public ParseResult Build(
         Session session,
         DateTimeOffset started,
-        string? cliVersion,
         ReadKind readKind,
-        IReadOnlyList<HarnessObservation> observations,
         CopilotShutdownTotals? shutdown)
     {
         DateOnly DayOf(DateTimeOffset? at) => LocalDay(at ?? started);
 
-        var windows = new HarnessEvidence.Windows(observations);
         var slices = new Dictionary<(DateOnly Day, string? Model), Slice>();
         foreach (var e in events.Where(e => AfterWatermark(e.At)))
         {
@@ -129,23 +114,22 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
                 slice.PremiumRequests = (slice.PremiumRequests ?? 0) + premium;
             }
 
-            slice.Harness.Add(windows.Of(e.At, e.StartedAt, e.Eligible).Version, e.Evidence);
+            slice.HarnessUsed |= e.Evidence;
         }
 
-        var safeCliVersion = HarnessEvidence.Version(cliVersion);
         var rows = new List<ContributionRecord>();
         if (contributions)
         {
             foreach (var ((day, model), slice) in slices.OrderBy(s => s.Key.Day).ThenBy(s => s.Key.Model, StringComparer.Ordinal))
             {
-                rows.Add(SliceRow(day, model, slice, safeCliVersion, readKind));
+                rows.Add(SliceRow(day, model, slice, readKind));
             }
 
             // A session total is kept only for a session that started at or after the watermark (ADR-0008, amendment of #544): a
             // Copilot session that straddles a Clear never brings its earlier cumulative total back.
             if (shutdown is not null && (notBefore is not { } watermark || started >= watermark))
             {
-                rows.AddRange(TotalRows(shutdown, LocalDay(started), safeCliVersion, readKind));
+                rows.AddRange(TotalRows(shutdown, LocalDay(started), readKind));
             }
         }
 
@@ -171,7 +155,7 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
     // Every Copilot event is its own unit (ADR-0008, amendment of #580): kept only when it records its own time, at or after the watermark.
     private bool AfterWatermark(DateTimeOffset? at) => notBefore is not { } watermark || (at is { } time && time >= watermark);
 
-    private ContributionRecord SliceRow(DateOnly day, string? model, Slice slice, string? cliVersion, ReadKind readKind)
+    private ContributionRecord SliceRow(DateOnly day, string? model, Slice slice, ReadKind readKind)
     {
         var c = slice.Counters;
         var modelSlice = model is not null;
@@ -197,22 +181,16 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             SubagentInvocations = modelSlice ? null : c.SubagentInvocations,
             Hooks = modelSlice ? null : c.Hooks,
             HookFailures = modelSlice ? null : c.HookFailures,
-            PermissionDenials = modelSlice ? null : c.PermissionDenials,
-            UserTurns = modelSlice ? null : c.UserTurns,
-            AssistantTurns = modelSlice ? null : c.AssistantTurns,
-            SubagentAssistantTurns = modelSlice ? null : c.SubagentAssistantTurns,
             FileKey = ContributionId.MainFileKey,
             ProjectHash = StampedByWriter,
             SaltId = StampedByWriter,
-            HarnessUsed = slice.Harness.Used,
-            HarnessVersion = slice.Harness.Version,
-            CliVersion = cliVersion,
+            HarnessUsed = slice.HarnessUsed,
             ReadKind = readKind,
             SchemaVersion = SchemaVersion,
         };
     }
 
-    private IEnumerable<ContributionRecord> TotalRows(CopilotShutdownTotals shutdown, DateOnly day, string? cliVersion, ReadKind readKind)
+    private IEnumerable<ContributionRecord> TotalRows(CopilotShutdownTotals shutdown, DateOnly day, ReadKind readKind)
     {
         ContributionRecord Total(string kind, string? model) => new()
         {
@@ -224,7 +202,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
             SessionTotalKind = kind,
             ProjectHash = StampedByWriter,
             SaltId = StampedByWriter,
-            CliVersion = cliVersion,
             ReadKind = readKind,
             SchemaVersion = SchemaVersion,
         };
@@ -270,6 +247,6 @@ internal sealed class CopilotContributions(string sessionId, bool contributions,
 
         public double? PremiumRequests { get; set; }
 
-        public SliceHarness Harness { get; } = new();
+        public bool HarnessUsed { get; set; }
     }
 }

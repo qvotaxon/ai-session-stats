@@ -11,7 +11,7 @@ namespace SessionInsights.Infrastructure.Sessions;
 /// (<see cref="Own"/>, null when it records none or an unreadable one) and the time the live reader gives it
 /// (<see cref="Inherited"/>: its own, else that of the row before it in the file).
 /// </summary>
-internal readonly record struct ClaudeRow(int File, DateTimeOffset? Own, DateTimeOffset? Inherited, string? CliVersion = null);
+internal readonly record struct ClaudeRow(int File, DateTimeOffset? Own, DateTimeOffset? Inherited);
 
 /// <summary>
 /// Collects what a Claude Code session counts, at the lines where <see cref="ClaudeSessionReader"/> counts it, and turns it into
@@ -168,30 +168,6 @@ internal sealed class ClaudeContributions(
 
         public bool HasReasoning { get; set; }
 
-        private string? cliVersion;
-        private bool cliMixed;
-
-        /// <summary>
-        /// The Claude Code version the counted rows of the slice record: set only when every row that records one agrees, null when none
-        /// does or two differ (never one picked). A row that records none does not count against it. Not the harness version.
-        /// </summary>
-        public string? CliVersion => cliMixed ? null : cliVersion;
-
-        public void SeenCli(string? version)
-        {
-            if (version is null)
-            {
-                return;
-            }
-
-            if (cliVersion is not null && !string.Equals(cliVersion, version, StringComparison.Ordinal))
-            {
-                cliMixed = true;
-            }
-
-            cliVersion ??= version;
-        }
-
         public long ToolCalls { get; set; }
 
         public long ToolFailures { get; set; }
@@ -204,15 +180,7 @@ internal sealed class ClaudeContributions(
 
         public long HookFailures { get; set; }
 
-        public long Denials { get; set; }
-
-        public long UserTurns { get; set; }
-
-        public long AssistantTurns { get; set; }
-
-        public long SubagentAssistantTurns { get; set; }
-
-        public SliceHarness Harness { get; } = new();
+        public bool HarnessUsed { get; set; }
 
         public Dictionary<(string Kind, string Name), long> Names { get; } = [];
     }
@@ -260,14 +228,10 @@ internal sealed class ClaudeContributions(
             return slice;
         }
 
-        // The version of an event is the one the harness attribution gives it (ADR-0026). Claude has one kind of harness evidence, the
-        // SessionStart activation: the activation row itself, and every event whose version window it opened, carry it.
-        void Event(Slice slice, DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, string? cliVersion, bool isActivationRow = false)
-        {
-            slice.SeenCli(cliVersion);
-            var version = windows.Of(at, startedAt, eligible).Version;
-            slice.Harness.Add(version, isActivationRow || version is not null);
-        }
+        // Claude has one kind of harness evidence, the SessionStart activation (ADR-0026): the activation row itself, and every
+        // event whose version window it opened, carry it.
+        void Event(Slice slice, DateTimeOffset? at, DateTimeOffset? startedAt, bool eligible, bool isActivationRow = false) =>
+            slice.HarnessUsed |= isActivationRow || windows.Of(at, startedAt, eligible).Version is not null;
 
         foreach (var message in messages.Values.Where(m => Keep(m.Rows)))
         {
@@ -275,16 +239,7 @@ internal sealed class ClaudeContributions(
             var slice = SliceOf(message.Kept.File, day, message.Model);
             slice.Tokens = (slice.Tokens ?? TokenUsage.Empty).Plus(message.Tokens);
             slice.HasReasoning |= message.HasReasoning;
-            if (message.Main)
-            {
-                slice.AssistantTurns++;
-            }
-            else
-            {
-                slice.SubagentAssistantTurns++;
-            }
-
-            Event(slice, message.Kept.Own, message.Kept.Own, message.Main, message.Kept.CliVersion);
+            Event(slice, message.Kept.Own, message.Kept.Own, message.Main);
         }
 
         foreach (var call in calls.Values.Where(c => Keep(c.Rows)))
@@ -292,7 +247,7 @@ internal sealed class ClaudeContributions(
             var slice = SliceOf(call.Row.File, Day(call.Row), call.Model);
             slice.ToolCalls++;
             slice.ToolFailures += call.Failed ? 1 : 0;
-            Event(slice, call.Row.Own, call.StartedAt, call.Main, call.Row.CliVersion);
+            Event(slice, call.Row.Own, call.StartedAt, call.Main);
         }
 
         foreach (var invocation in invocations.Values.Where(i => Keep(i.Rows)))
@@ -308,7 +263,7 @@ internal sealed class ClaudeContributions(
             }
 
             slice.Names[(invocation.Kind, invocation.Name)] = slice.Names.GetValueOrDefault((invocation.Kind, invocation.Name)) + 1;
-            Event(slice, invocation.Row.Own, invocation.Row.Own, invocation.Main, invocation.Row.CliVersion);
+            Event(slice, invocation.Row.Own, invocation.Row.Own, invocation.Main);
         }
 
         foreach (var hook in hooks.Where(h => Keep([h.Row])))
@@ -317,21 +272,14 @@ internal sealed class ClaudeContributions(
             slice.Hooks++;
             slice.HookFailures += hook.Failed ? 1 : 0;
             var activation = hook.IsSessionStart && hook.Main && hook.Row.Own is { } time && activations.Contains(time);
-            Event(slice, hook.Row.Own, hook.StartedAt, hook.Main, hook.Row.CliVersion, activation);
+            Event(slice, hook.Row.Own, hook.StartedAt, hook.Main, activation);
         }
 
-        foreach (var turn in userTurns.Where(t => Keep([t.Row])))
+        // A user turn or a permission denial adds no stored counter, but it creates the row of its day, so that a session with
+        // nothing else still counts, and it can carry harness evidence.
+        foreach (var turn in userTurns.Concat(denials).Where(t => Keep([t.Row])))
         {
-            var slice = SliceOf(turn.Row.File, Day(turn.Row), null);
-            slice.UserTurns++;
-            Event(slice, turn.Row.Own, turn.Row.Own, turn.Main, turn.Row.CliVersion);
-        }
-
-        foreach (var denial in denials.Where(t => Keep([t.Row])))
-        {
-            var slice = SliceOf(denial.Row.File, Day(denial.Row), null);
-            slice.Denials++;
-            Event(slice, denial.Row.Own, denial.Row.Own, denial.Main, denial.Row.CliVersion);
+            Event(SliceOf(turn.Row.File, Day(turn.Row), null), turn.Row.Own, turn.Row.Own, turn.Main);
         }
 
         // The count of subagent transcripts that no call matches cannot be split by file: it goes on the modelless slice of the
@@ -343,7 +291,7 @@ internal sealed class ClaudeContributions(
             var slice = SliceOf(mainIndex, DayOf(mainFirstDay ?? sessionFirst.Value), null);
             slice.Subagents += paddedSubagents;
             slice.Names[(NameKinds.Subagent, "unknown")] = slice.Names.GetValueOrDefault((NameKinds.Subagent, "unknown")) + paddedSubagents;
-            Event(slice, null, null, false, null);
+            // No time, so no harness evidence.
         }
 
         var rows = new List<ContributionRecord>();
@@ -391,22 +339,16 @@ internal sealed class ClaudeContributions(
             // Claude Code reports no cost: the fields are null (not available), labelled as tokens only.
             CostLabel = "tokens-only",
 
-            // Assistant turns come with a model; hooks, denials and user turns have none, so they are not available on a model slice.
+            // Hooks have no model, so they are not available on a model slice.
             ToolCalls = slice.ToolCalls,
             ToolFailures = slice.ToolFailures,
             SkillInvocations = slice.Skills,
             SubagentInvocations = slice.Subagents,
-            AssistantTurns = modelSlice ? slice.AssistantTurns : null,
-            SubagentAssistantTurns = modelSlice ? slice.SubagentAssistantTurns : null,
             Hooks = modelSlice ? null : slice.Hooks,
             HookFailures = modelSlice ? null : slice.HookFailures,
-            PermissionDenials = modelSlice ? null : slice.Denials,
-            UserTurns = modelSlice ? null : slice.UserTurns,
             ProjectHash = StampedByWriter,
             SaltId = StampedByWriter,
-            HarnessUsed = slice.Harness.Used,
-            HarnessVersion = slice.Harness.Version,
-            CliVersion = slice.CliVersion,
+            HarnessUsed = slice.HarnessUsed,
             ReadKind = readKind,
             SchemaVersion = SchemaVersion,
         };

@@ -80,14 +80,6 @@ public sealed record ContributionRecord
 
     public long? HookFailures { get; init; }
 
-    public long? PermissionDenials { get; init; }
-
-    public long? UserTurns { get; init; }
-
-    public long? AssistantTurns { get; init; }
-
-    public long? SubagentAssistantTurns { get; init; }
-
     /// <summary>Request count of a per-model session total (<c>model:&lt;model&gt;</c>); null on every other row.</summary>
     public long? Requests { get; init; }
 
@@ -97,11 +89,6 @@ public sealed record ContributionRecord
 
     /// <summary>Whether the slice carries harness evidence: yes or no, not which kind (#728).</summary>
     public bool HarnessUsed { get; init; }
-
-    /// <summary>Set only when every event on the slice has the same attributed version; otherwise null (unknown).</summary>
-    public string? HarnessVersion { get; init; }
-
-    public string? CliVersion { get; init; }
 
     /// <summary>
     /// How completely the transcript behind this row was read. An input of the store's write only: it is not written to any file,

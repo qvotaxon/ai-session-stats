@@ -12,14 +12,18 @@ export const InlineConfirm = ({
   onYes,
   onNo,
   align = "end",
+  note,
 }: {
   question: string;
+  /** A sentence under the question, about what the deletion leaves behind. */
+  note?: string;
   yes: string;
   onYes: () => void;
   onNo: () => void;
   align?: "start" | "end";
 }) => {
   const questionId = useId();
+  const noteId = useId();
   return (
     <div
       data-align={align}
@@ -31,8 +35,19 @@ export const InlineConfirm = ({
       <p id={questionId} className="text-xs">
         {question}
       </p>
+      {note && (
+        <p id={noteId} className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      )}
       <div className="flex gap-2">
-        <Button autoFocus size="sm" variant="destructive" aria-describedby={questionId} onClick={onYes}>
+        <Button
+          autoFocus
+          size="sm"
+          variant="destructive"
+          aria-describedby={note ? `${questionId} ${noteId}` : questionId}
+          onClick={onYes}
+        >
           {yes}
         </Button>
         <Button size="sm" variant="outline" onClick={onNo}>

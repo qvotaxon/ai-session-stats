@@ -706,3 +706,30 @@ describe("ConsentPrompt, settled elsewhere", () => {
     expect(screen.getByRole("dialog", { name: HISTORY_TITLE })).toBeInTheDocument();
   });
 });
+
+describe("ConsentPrompt, closing", () => {
+  const CLOSING = "Closing this counts as Do not keep. You can change it in Settings.";
+
+  it.each([
+    ["history", view(), HISTORY_TITLE],
+    ["names", afterKeep({ asks: true }), NAMES_TITLE],
+  ])("ConsentPrompt_%sQuestion_SaysThatClosingDeclines", async (_name, asked, title) => {
+    consent().mockResolvedValue(asked);
+    renderPrompt();
+
+    expect(within(await dialog(title)).getByText(CLOSING)).toBeInTheDocument();
+  });
+
+  it("ConsentPrompt_AfterAFailedSave_DoesNotSayThatClosingDeclines", async () => {
+    // After a failed save, closing sends nothing.
+    consent().mockResolvedValue(view());
+    vi.spyOn(usageHistoryApi, "answerConsent").mockRejectedValue(new Error("made up"));
+    renderPrompt();
+    await dialog(HISTORY_TITLE);
+
+    await userEvent.click(button("Do not keep"));
+
+    await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText(CLOSING)).not.toBeInTheDocument();
+  });
+});

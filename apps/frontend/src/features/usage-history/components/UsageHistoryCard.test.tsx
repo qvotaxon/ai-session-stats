@@ -1308,3 +1308,53 @@ describe("UsageHistoryCard, project key", () => {
     expect(showToast).not.toHaveBeenCalled();
   });
 });
+
+describe("UsageHistoryCard, what a switch and a removal say", () => {
+  const DELETES_HISTORY = "Switching off deletes the stored history, after a confirmation.";
+  const DELETES_NAMES = "Switching off deletes the stored names, after a confirmation.";
+  const SHOWS_TEXT = "Switching on shows the text to read first.";
+  const NOT_REACHED = "It does not delete copies you saved or backups.";
+
+  it("Row_Off_DoesNotSayThatSwitchingOffDeletes", async () => {
+    serve(view());
+    renderWithQuery(<UsageHistoryCard />);
+
+    for (const name of [HISTORY, NAMES]) {
+      expect(await toggle(name)).toHaveAccessibleDescription(expect.stringContaining(SHOWS_TEXT));
+    }
+    expect(screen.queryByText(/Switching off deletes/)).not.toBeInTheDocument();
+  });
+
+  it("Row_On_SaysThatSwitchingOffDeletes", async () => {
+    serve(view({ state: "given" }, { state: "given" }));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await toggle(HISTORY)).toHaveAccessibleDescription(expect.stringContaining(DELETES_HISTORY));
+    expect(await toggle(NAMES)).toHaveAccessibleDescription(expect.stringContaining(DELETES_NAMES));
+    expect(screen.queryByText(/Switching on shows/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [40, "They are kept until you delete them."],
+    [1, "It is kept until you delete it."],
+    [null, "They are kept until you delete them."],
+  ])("HeldNames_%s_SaysUntilWhen", async (nameRows, until) => {
+    serve(view({ state: "given" }, { state: "declined" }), {
+      summary: { months: 1, earliestDay: null, rows: 5, bytes: 10, namesHeld: true, nameRows },
+    });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await toggle(NAMES)).toHaveAccessibleDescription(expect.stringContaining(until));
+  });
+
+  it.each([HISTORY, NAMES])("Off_%s_SaysThatCopiesAndBackupsStay", async (name) => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }, { state: "given" }));
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await toggle(name));
+
+    expect(screen.getByText(NOT_REACHED)).toBeInTheDocument();
+    expect(button("Yes, delete")).toHaveAccessibleDescription(expect.stringContaining(NOT_REACHED));
+  });
+});

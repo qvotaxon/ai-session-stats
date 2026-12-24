@@ -54,6 +54,8 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
   };
 
   const busy = sending !== null;
+  // After a failed save, closing sends nothing.
+  const closingDeclines = !stopped && problem?.kind !== "failed";
 
   return (
     <Dialog open={view !== null} onOpenChange={(open) => !open && dismiss()}>
@@ -94,6 +96,11 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
                     problem.kind === "failed" && problem.action === "give" ? keep() : answer("decline")
                   }
                 />
+              )}
+              {closingDeclines && (
+                <p className="text-xs text-muted-foreground">
+                  Closing this counts as Do not keep. You can change it in Settings.
+                </p>
               )}
               <div className="flex justify-end gap-2">
                 {stopped ? (

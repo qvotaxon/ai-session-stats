@@ -18,6 +18,7 @@ import {
   type UsageHistoryConsent,
 } from "../api";
 import {
+  COPIES_STAY,
   folderNotices,
   heldNamesText,
   historyConfirmation,
@@ -42,6 +43,13 @@ import { PROJECT_KEY_REASON_ID, ProjectKeyRow } from "./ProjectKeyRow";
 import { UsageHistoryStorage } from "./UsageHistoryStorage";
 
 type Kind = ConsentAnswer["kind"];
+
+/** What a switch does from where it stands. */
+const SWITCH_ON = "Switching on shows the text to read first.";
+const SWITCH_OFF: Record<Kind, string> = {
+  "usage-history": "Switching off deletes the stored history, after a confirmation.",
+  "agent-names": "Switching off deletes the stored names, after a confirmation.",
+};
 
 /** Which confirmation is open. "history" serves both the switch and "Withdraw and delete". */
 type Confirming = "history" | "names" | "held-names" | "lost";
@@ -222,6 +230,8 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
       <InlineConfirm
         align={align}
         question={question}
+        // The question of a removal after a lost record says it itself.
+        note={of === "lost" ? undefined : COPIES_STAY}
         yes="Yes, delete"
         onNo={closeConfirmation}
         onYes={() => {
@@ -274,11 +284,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
       <KindRow
         id={SWITCH_IDS["usage-history"]}
         title="Keep usage history"
-        description={[
-          STATE_WORDS[history],
-          "Switching on shows the text to read first. Switching off deletes the stored history, after a confirmation.",
-          historyReason,
-        ]}
+        description={[STATE_WORDS[history], historyOn ? SWITCH_OFF["usage-history"] : SWITCH_ON, historyReason]}
         checked={historyOn}
         disabled={isPending || historyReason !== ""}
         onToggle={(control) => toggle("usage-history", historyOn, control)}
@@ -295,7 +301,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         title="Keep names of agents, skills and plugins"
         description={[
           STATE_WORDS[consent.agentNames.state],
-          "Switching on shows the text to read first. Switching off deletes the stored names, after a confirmation.",
+          namesOn ? SWITCH_OFF["agent-names"] : SWITCH_ON,
           namesReason,
           namesHeld ? heldNamesText(usage.data) : "",
         ]}

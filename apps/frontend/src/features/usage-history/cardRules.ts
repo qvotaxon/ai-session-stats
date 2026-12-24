@@ -67,6 +67,9 @@ const storedFigures = (usage: UsageHistory | undefined): string => {
     : "";
 };
 
+/** What no removal reaches, said at each of them. */
+export const COPIES_STAY = "It does not delete copies you saved or backups.";
+
 /** `withNames`: the permission for names is given or names are still stored, and both go with the history. */
 export const historyConfirmation = (usage: UsageHistory | undefined, withNames: boolean): string =>
   withNames
@@ -101,8 +104,10 @@ export const namesConfirmation = (usage: UsageHistory | undefined): string =>
 
 export const heldNamesText = (usage: UsageHistory | undefined): string => {
   const rows = usage?.summary?.nameRows;
-  if (rows === null || rows === undefined) return "Stored names are held.";
-  return `${counted(rows, "stored name row")} ${rows === 1 ? "is" : "are"} held.`;
+  if (rows === null || rows === undefined) return "Stored names are held. They are kept until you delete them.";
+  return rows === 1
+    ? "1 stored name row is held. It is kept until you delete it."
+    : `${counted(rows, "stored name row")} are held. They are kept until you delete them.`;
 };
 
 /** The notices for stored data that the consent record says nothing about (#711), by their server id. */
@@ -124,7 +129,7 @@ export const lostRecordNotice = (view: UsageHistoryConsent | undefined) => {
   return undefined;
 };
 
-const NOT_REACHED = "It does not delete copies you saved or backups. It cannot be undone.";
+const NOT_REACHED = `${COPIES_STAY} It cannot be undone.`;
 
 /**
  * The consent files that removing the usage history deletes besides the data: an unreadable one that is still in place

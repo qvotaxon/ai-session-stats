@@ -188,7 +188,7 @@ public static class ConsentTexts
                         + "For each Copilot CLI session: which models it used, without figures. Technical fields keep a row from being counted twice, and say which format a row has and which key made the project's code. If you use Clear, the time of that Clear is kept. " + RecordIsKeptToo),
                 new("What the Trends page shows",
                     "Tokens by type, models, sessions, tool calls and failures, recorded hook runs and failures, skills and subagents, and harness use. A hook is a command that Claude Code or Copilot CLI runs by itself at a set moment, because your setup or a plugin asks for it. "
-                        + "A failed run is one that the CLI recorded as unsuccessful. For Claude Code that includes a hook that was cancelled, but not one recorded as blocking an action. How often a hook blocked an action is not kept as a separate figure."),
+                        + "A failed run is one that the CLI recorded as unsuccessful. For Claude Code that includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn. How often a hook blocked an action or stopped the turn is not kept as a separate figure."),
                 new("The harness plugin",
                     "A plugin that adds instructions and checks to Claude Code or Copilot CLI. Session Insights looks for the plugin named in its configuration, which is msdc-harness by default."),
                 .. CommonSections(
@@ -209,7 +209,7 @@ public static class ConsentTexts
                 + "Names already in your transcripts are stored too. "
                 + (storedDataExists
                     ? "If one holds such a term, do not give this permission; if names are already kept, delete them in Settings. "
-                    : "If one holds such a term, choose \"Do not keep\"; if names are already kept, switch this off, which deletes them. ")
+                    : "If one holds such a term, do not give this permission. Switching this off later deletes the names. ")
                 + "Besides the names, no prompts, answers, file contents or paths are kept. "
                 + BeforeYouAgreed,
             "To show on the Trends page which skills, subagents and plugins you use. Session Insights does not use the names to score or evaluate you.",

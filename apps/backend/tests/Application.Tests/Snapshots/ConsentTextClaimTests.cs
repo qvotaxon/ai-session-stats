@@ -132,7 +132,7 @@ public sealed class ConsentTextClaimTests
         text.Title.ShouldBe("Keep the names of subagents, skills and plugins");
         Says(text.Opening, "Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use.");
         Says(text.Covers, "The names of the subagents, skills and plugins that appear");
-        Says(text.Covers, "Names already in your transcripts are stored too. If one holds such a term, choose \"Do not keep\"; if names are already kept, switch this off, which deletes them.", form == ConsentTextForm.Normal);
+        Says(text.Covers, "Names already in your transcripts are stored too. If one holds such a term, do not give this permission. Switching this off later deletes the names.", form == ConsentTextForm.Normal);
         Says(text.Covers, "Names already in your transcripts are stored too. If one holds such a term, do not give this permission; if names are already kept, delete them in Settings.", form == ConsentTextForm.StoredData);
         Says(text.ConsequenceOfNotGranting, "No names are stored.", form == ConsentTextForm.Normal);
         Says(text.ConsequenceOfNotGranting, "No new names are stored.", form == ConsentTextForm.StoredData);
@@ -410,8 +410,8 @@ public sealed class ConsentTextClaimTests
         Says(shows, "Tokens by type, models, sessions, tool calls and failures, recorded hook runs and failures, skills and subagents, and harness use.");
         Says(shows, "A hook is a command that Claude Code or Copilot CLI runs by itself at a set moment, because your setup or a plugin asks for it.");
         Says(shows, "A failed run is one that the CLI recorded as unsuccessful.");
-        Says(shows, "For Claude Code that includes a hook that was cancelled, but not one recorded as blocking an action.");
-        Says(shows, "How often a hook blocked an action is not kept as a separate figure.");
+        Says(shows, "For Claude Code that includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn.");
+        Says(shows, "How often a hook blocked an action or stopped the turn is not kept as a separate figure.");
         Says(text.Full, "The other figures are kept too.", expected: false);
         Says(text.Full, "does not show every figure that is kept", expected: false);
     }

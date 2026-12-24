@@ -78,12 +78,13 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
         {formatDuration(session.durationSeconds)}
       </p>
       <p className="font-mono text-[11.5px] break-all text-subtle-foreground">{session.id}</p>
+      {/* Size sm, so the three actions fit on one row of the narrow panel next to its scrollbar. */}
       <div className="flex flex-wrap items-start gap-2">
         <ContinueButton sessionId={session.id} canContinue={session.canContinue} />
         {session.source === "claude" && (
           <OpenInDesktopButton sessionId={session.id} canContinue={session.canContinue} />
         )}
-        <Button asChild variant="outline">
+        <Button asChild variant="outline" size="sm">
           <Link to="/evolve" search={{ sessionId: session.id }}>
             Find skill opportunities
           </Link>

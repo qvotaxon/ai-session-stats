@@ -31,6 +31,7 @@ export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) 
   const button = (
     <div className="inline-flex rounded-md shadow-xs">
       <Button
+        size="sm"
         className="rounded-r-none"
         state={state}
         icon={<Terminal aria-hidden />}
@@ -42,7 +43,7 @@ export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            size="icon"
+            size="icon-sm"
             className="rounded-l-none border-l border-primary-foreground/30"
             aria-label="Choose terminal"
             disabled={!settings.data || setTerminal.isPending}

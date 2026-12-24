@@ -18,7 +18,14 @@ export const OpenInDesktopButton = ({ sessionId, canContinue }: OpenInDesktopBut
   );
 
   const button = (
-    <Button variant="outline" state={state} icon={<Monitor aria-hidden />} disabled={!canContinue} onClick={start}>
+    <Button
+      variant="outline"
+      size="sm"
+      state={state}
+      icon={<Monitor aria-hidden />}
+      disabled={!canContinue}
+      onClick={start}
+    >
       Open in Desktop
     </Button>
   );

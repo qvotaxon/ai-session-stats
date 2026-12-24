@@ -36,6 +36,8 @@ const week = z.object({
   models: z.array(z.object({ model: z.string().nullable(), tokens: figure, sessions: z.number() })),
   toolCalls: figure,
   toolFailures: figure,
+  hooks: figure,
+  hookFailures: figure,
   skillInvocations: figure,
   sessionsWithSkills: figure,
   subagentInvocations: figure,

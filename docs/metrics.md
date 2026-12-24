@@ -629,6 +629,41 @@ Open points for implementation, not blocking this page: the five token fields an
 
 **Card line:** A lower rate is not better in itself. Avoiding tools that can fail lowers the rate and makes the work worse.
 
+### Hook runs and failures, info dialog
+
+**Title:** Hook runs and failures
+
+**Lead:** How many hook runs were recorded each week, and how many failed.
+
+**Use it to**
+- Check whether hooks fail more or less after a change to the setup.
+- Notice a week in which hooks started to fail.
+
+**What the terms mean**
+- **Hook run:** one run of a command that the CLI starts by itself at a set moment, because the setup or a plugin asks for it.
+- **Failed:** the CLI recorded the run as unsuccessful. For Claude this includes a hook that was cancelled, but not one recorded as blocking an action.
+- **Too little data:** fewer than 100 hook runs in the week, so only the counts are shown.
+
+**About the data**
+- Claude and Copilot are shown side by side and never added up.
+- A week without stored sessions is a gap in the chart, never 0.
+- 0 means that none was recorded. For hook runs, that is also the case when no hooks are set up.
+- A week without a recorded hook run has no rate: it is "not available", not 0%.
+- Blocks are not shown apart. A tool call that a hook blocked can count as a failed tool call.
+- A Copilot block counts as an ordinary run, or as failed when Copilot records it as unsuccessful.
+- Claude Code may not record every hook run. The rate is a share of the recorded runs, so it can be higher than the real one.
+- For Claude, the summary that follows Stop hooks is not counted as a run.
+
+**Reading the figures**
+- A rate says how often hooks failed, not why.
+- Claude and Copilot record failure differently, so their rates are not comparable.
+
+**How it is calculated**
+- Recorded hook runs and failures are summed over the stored rows of the week, per source.
+- Formula: `failure rate = failed hook runs ÷ hook runs`
+
+**Card line:** A lower rate is not better in itself, and is no reason to remove a hook. Blocks are not shown apart.
+
 ### Skills and subagents, info dialog
 
 **Title:** Skills and subagents

@@ -186,10 +186,8 @@ type CardSpec = {
   rows: (week: TrendWeek) => string[][];
 };
 
-const rateOf = (week: TrendWeek): number | null =>
-  week.toolCalls !== null && week.toolFailures !== null && hasEnoughSample(week.toolCalls)
-    ? week.toolFailures / week.toolCalls
-    : null;
+const rateOf = (calls: number | null, failures: number | null): number | null =>
+  calls !== null && failures !== null && hasEnoughSample(calls) ? failures / calls : null;
 
 export const rateText = (calls: number | null, failures: number | null): string => {
   if (calls === null || failures === null || calls === 0) return NOT_AVAILABLE;
@@ -249,6 +247,35 @@ const modelSpec = (weeks: readonly TrendWeek[]): CardSpec => {
   };
 };
 
+const hookSpec = (weeks: readonly TrendWeek[]): CardSpec => {
+  const known = weeks.filter((week) => week.complete && week.hooks !== null);
+  // Known and 0 in every complete week: one line stands for both charts. Null is "not available", not "none".
+  const noRuns = known.length > 0 && known.every((week) => week.hooks === 0);
+  const runs: ChartSpec = {
+    id: "hook-runs",
+    unit: "recorded hook runs",
+    series: [{ key: "hooks", label: "Recorded hook runs" }],
+    value: (week) => week.hooks,
+  };
+  const rate: ChartSpec = {
+    id: "hook-failure-rate",
+    unit: "failure rate",
+    format: "percent",
+    series: [{ key: "rate", label: "Failure rate" }],
+    value: (week) => rateOf(week.hooks, week.hookFailures),
+    emptyReason: (complete) =>
+      complete.some((week) => (week.hooks ?? 0) > 0) ? "Too little data: a week needs 100 hook runs." : null,
+  };
+
+  return {
+    charts: noRuns
+      ? [{ ...runs, value: () => null, emptyReason: () => "No hook runs recorded in this period." }]
+      : [runs, rate],
+    columns: ["Recorded hook runs", "Failed", "Failure rate"],
+    rows: (week) => [[number(week.hooks), number(week.hookFailures), rateText(week.hooks, week.hookFailures)]],
+  };
+};
+
 const SPECS: Record<ChartCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
   tokens: () => ({
     charts: [
@@ -282,7 +309,7 @@ const SPECS: Record<ChartCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
         unit: "failure rate",
         format: "percent",
         series: [{ key: "rate", label: "Failure rate" }],
-        value: rateOf,
+        value: (week) => rateOf(week.toolCalls, week.toolFailures),
         emptyReason: (complete) =>
           complete.some((week) => (week.toolCalls ?? 0) > 0) ? "Too little data: a week needs 100 tool calls." : null,
       },
@@ -290,6 +317,7 @@ const SPECS: Record<ChartCardId, (weeks: readonly TrendWeek[]) => CardSpec> = {
     columns: ["Tool calls", "Failed", "Failure rate"],
     rows: (week) => [[number(week.toolCalls), number(week.toolFailures), rateText(week.toolCalls, week.toolFailures)]],
   }),
+  hooks: hookSpec,
   skills: () => ({
     charts: [
       {

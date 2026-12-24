@@ -180,3 +180,57 @@ describe("buildCard figures", () => {
     expect(cells("harness")).toEqual([["7 of 14 sessions", "50%"]]);
   });
 });
+
+describe("buildCard hooks", () => {
+  const hooks = (...weeks: Parameters<typeof source>[0]) => buildCard("hooks", source(weeks), false);
+
+  it("buildCard_Hooks_ShowsRecordedRunsFailuresAndRate", () => {
+    const card = hooks(week({ hooks: 200, hookFailures: 6 }));
+
+    expect(card.charts.map((chart) => [chart.unit, chart.points[0].values])).toEqual([
+      ["recorded hook runs", { hooks: 200 }],
+      ["failure rate", { rate: 0.03 }],
+    ]);
+    expect(card.table.columns).toEqual(["Recorded hook runs", "Failed", "Failure rate"]);
+    expect(card.table.rows[0].cells).toEqual(["200", "6", "3%"]);
+  });
+
+  it("buildCard_HooksHundredRuns_HasARate", () => {
+    const card = hooks(week({ hooks: 100, hookFailures: 1 }));
+
+    expect(card.charts[1].points[0].values).toEqual({ rate: 0.01 });
+  });
+
+  it("buildCard_HooksUnderHundredRuns_KeepsTheRunsChartAndSaysTooLittleData", () => {
+    const card = hooks(week({ hooks: 99, hookFailures: 1 }));
+
+    expect(card.charts[0].emptyReason).toBeNull();
+    expect(card.charts[1].emptyReason).toBe("Too little data: a week needs 100 hook runs.");
+    expect(card.table.rows[0].cells).toEqual(["99", "1", "too little data"]);
+  });
+
+  it("buildCard_HooksNoRunsInAnyCompleteWeek_SaysSoOnceAndKeepsTheTable", () => {
+    const none = { hooks: 0, hookFailures: 0 };
+    const card = hooks(week(none), gap("2026-W50"), week({ week: "2026-W51", complete: false, hooks: 5 }));
+
+    expect(card.charts.map((chart) => chart.emptyReason)).toEqual(["No hook runs recorded in this period."]);
+    expect(card.table.rows[0].cells).toEqual(["0", "0", "not available"]);
+  });
+
+  it("buildCard_HooksOneWeekWithoutRuns_IsZeroRunsAndAGapInTheRate", () => {
+    const card = hooks(week({ hooks: 0, hookFailures: 0 }), week({ week: "2026-W50", hooks: 100, hookFailures: 0 }));
+
+    expect(card.charts[0].points.map((point) => point.values.hooks)).toEqual([0, 100]);
+    expect(card.charts[1].points.map((point) => point.values.rate)).toEqual([null, 0]);
+  });
+
+  it("buildCard_HooksNotAvailable_NeverReadsAsZero", () => {
+    const card = hooks(week({ hooks: null, hookFailures: null }));
+
+    expect(card.charts.map((chart) => chart.emptyReason)).toEqual([
+      "Not available in this period.",
+      "Not available in this period.",
+    ]);
+    expect(card.table.rows[0].cells).toEqual(["not available", "not available", "not available"]);
+  });
+});

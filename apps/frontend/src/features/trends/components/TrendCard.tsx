@@ -1,4 +1,14 @@
-import { Bot, CalendarDays, CalendarOff, Cpu, Layers, ShieldCheck, Wrench, type LucideIcon } from "lucide-react";
+import {
+  Bot,
+  CalendarDays,
+  CalendarOff,
+  Cpu,
+  Layers,
+  ShieldCheck,
+  Webhook,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoDialog } from "@/components/ui/info-dialog";
 import { EmptyLine } from "@/features/working-style/components/EmptyLine";
@@ -14,6 +24,7 @@ const ICONS: Record<ChartCardId, LucideIcon> = {
   models: Cpu,
   sessions: CalendarDays,
   tools: Wrench,
+  hooks: Webhook,
   skills: Bot,
   harness: ShieldCheck,
 };

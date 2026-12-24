@@ -122,8 +122,7 @@ export const TREND_CARD_INFO: Record<TrendCardId, TrendCardInfo> = {
       "Failed tool calls and all tool calls are summed over the stored rows of the week, per source.",
     ],
     formula: "failure rate = failed tool calls ÷ tool calls",
-    cardLine:
-      "A lower rate is not better in itself. The rate also falls when tools that can fail are used less.",
+    cardLine: "A lower rate is not better in itself. The rate also falls when tools that can fail are used less.",
   },
   hooks: {
     title: "Hook runs and failures",

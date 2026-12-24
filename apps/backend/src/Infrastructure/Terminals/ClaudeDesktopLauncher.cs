@@ -14,8 +14,8 @@ namespace SessionInsights.Infrastructure.Terminals;
 
 /// <summary>
 /// Runs <c>claude --desktop --resume &lt;id&gt;</c> (ADR-0030). The CLI refuses <c>--desktop</c> when its output is redirected, so it
-/// runs in a hidden console and only its exit code is known. Every refusal has the same exit code; only a CLI that is too old
-/// can be told apart, by asking for its version afterwards.
+/// runs in a hidden console and only its exit code is known. The refusals checked by hand share one exit code; only a CLI that is
+/// too old can be told apart, by asking for its version afterwards.
 /// </summary>
 internal sealed partial class ClaudeDesktopLauncher(
     IExecutableLocator locator,
@@ -31,7 +31,7 @@ internal sealed partial class ClaudeDesktopLauncher(
     public const string NotOpened =
         "Claude Code did not open this session. It may still be open in a terminal or running in the background: close it there and try again. The desktop app must be installed, and Claude Code signed in with a Claude subscription.";
     public const string TimedOut =
-        "Claude Code did not answer in time. Check whether the session opened in the desktop app. If not, use Continue in CLI and type /desktop there.";
+        "Claude Code did not answer in time. It may be asking something that only a terminal can show, for example because the desktop app is not installed or Claude Code is not signed in with a Claude subscription. If the session did not open, use Continue in CLI and type /desktop there.";
 
     /// <summary>How long the hand-over may take. Only the tests change it.</summary>
     public TimeSpan OpenTimeout { get; init; } = TimeSpan.FromSeconds(20);

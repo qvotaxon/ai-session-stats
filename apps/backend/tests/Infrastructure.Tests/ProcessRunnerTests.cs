@@ -86,6 +86,22 @@ public sealed class ProcessRunnerTests
         result.ShouldBe(new ProcessResult(7, "", ""));
     }
 
+    // Claude Code refuses --desktop when its output is redirected, so discarding a redirected stream is not enough (ADR-0030).
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 0)]
+    public async Task The_child_sees_redirected_streams_only_with_capture(bool capture, int expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows PowerShell and a Windows console.");
+        const string Script = "exit ([int][Console]::IsOutputRedirected + 2 * [int][Console]::IsErrorRedirected)";
+
+        var result = await new ProcessRunner().RunAsync(
+            new ProcessSpec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", Script], Path.GetTempPath(), CaptureOutput: capture),
+            TestContext.Current.CancellationToken);
+
+        result.ExitCode.ShouldBe(expected);
+    }
+
     [Fact]
     public async Task Without_capture_standard_input_is_refused() =>
         await Should.ThrowAsync<ArgumentException>(() => new ProcessRunner().RunAsync(

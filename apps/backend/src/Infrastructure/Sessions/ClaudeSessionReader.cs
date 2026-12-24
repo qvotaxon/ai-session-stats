@@ -696,8 +696,8 @@ internal sealed class ClaudeSessionReader(
 
                 break;
             case "hook_blocking_error" or "hook_stopped_continuation":
-                acc.Hook(hookEvent, true, duration, at, isMainFile);
-                // A block is a hook that did what it is for, so the stored figures count a run and no failure (#728).
+                // A block is a hook that did what it is for, so the live and the stored figures count a run and no failure.
+                acc.Hook(hookEvent, false, duration, at, isMainFile);
                 collector?.Hook(row, false, isMainFile, SessionAccumulator.HookStartedAt(at, duration), hookEvent);
                 acc.Guard(GuardKind.BlockedHook, name, at);
                 break;

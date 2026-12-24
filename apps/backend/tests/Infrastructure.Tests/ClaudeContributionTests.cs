@@ -201,17 +201,16 @@ public sealed class ClaudeContributionTests
         session.Guards.Select(g => (GuardKind?)g.Kind).SingleOrDefault().ShouldBe(guard);
     }
 
-    // The live pages still count a block as a failed run. #732 changes that, in exactly this test.
     [Theory]
     [InlineData("hook_blocking_error")]
     [InlineData("hook_stopped_continuation")]
-    public void Contributions_BlockRow_LiveSessionCountsAFailedRunAndABlock(string type)
+    public void Contributions_BlockRow_LiveSessionCountsARunAndABlockAndNoFailure(string type)
     {
         Main(Usr(Ts(0)), HookRow(type));
 
         var session = Read().Session;
 
-        (session.HookTotal, session.HookFailed).ShouldBe((1, 1));
+        (session.HookTotal, session.HookFailed).ShouldBe((1, 0));
         session.Guards.ShouldHaveSingleItem().Kind.ShouldBe(GuardKind.BlockedHook);
     }
 

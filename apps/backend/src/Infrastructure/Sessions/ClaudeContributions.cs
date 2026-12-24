@@ -16,8 +16,7 @@ internal readonly record struct ClaudeRow(int File, DateTimeOffset? Own, DateTim
 /// <summary>
 /// Collects what a Claude Code session counts, at the lines where <see cref="ClaudeSessionReader"/> counts it, and turns it into
 /// the rows of the snapshot store (ADR-0008, amendments of 2026-12-19, 2026-12-20 and #580): one slice per (session, transcript
-/// file, local day, model). Every counter is counted once, on the slice the live <c>Session</c> takes it from. One counter differs
-/// from the live value: a hook run recorded as blocking an action or stopping the turn is not a failure here. Holds counts,
+/// file, local day, model). Every counter is counted once, on the slice the live <c>Session</c> takes it from. Holds counts,
 /// names and dates only: no prompt, tool input, path or file name (the file key is a hash).
 /// </summary>
 internal sealed class ClaudeContributions(

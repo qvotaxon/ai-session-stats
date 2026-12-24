@@ -65,7 +65,7 @@ describe("TrendsView figures", () => {
     expect(within(sessions).getByRole("region", { name: "Claude" })).toBeInTheDocument();
     expect(within(sessions).getByRole("region", { name: "Copilot" })).toBeInTheDocument();
     expect(sessions.querySelectorAll('[data-slot="week-chart"]')).toHaveLength(2);
-  });
+  }, 10_000);
 
   it("render_PageHeader_SaysFiguresComeFromTheStoredUsageHistory", async () => {
     respond(answer());

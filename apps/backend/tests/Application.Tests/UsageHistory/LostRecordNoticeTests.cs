@@ -66,6 +66,7 @@ public sealed class LostRecordNoticeTests
     public void Messages_SayWhatHappenedInTheSecondSentence()
     {
         // Home shows the first two sentences, so the second one has to say what happened in every state that sends the notice.
+        Sentences(UsageHistoryMessages.NamesRecordLost)[0].ShouldBe("Names of subagents, skills and plugins are still stored");
         Sentences(UsageHistoryMessages.RecordLost)[1].ShouldBe("The file with your answers is missing, cannot be read or holds no permission for it");
         Sentences(UsageHistoryMessages.NamesRecordLost)[1].ShouldBe("The file with your answers is missing, cannot be read or holds no permission for them");
     }

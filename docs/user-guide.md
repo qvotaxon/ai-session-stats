@@ -381,7 +381,7 @@ Session Insights is for your own voluntary use, on your own sessions. It has no 
 team, and it sends your usage history to nobody. Session Insights is not meant for
 collecting this data from employees centrally.
 
-If an employer deploys it, or reads the files it stores or a copy you exported, the employer does its own
+If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own
 processing of personal data. That is the employer's responsibility and likely needs its own data
 protection impact assessment (DPIA). On a managed computer, administrators and backup tools can usually
 read the files.

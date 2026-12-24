@@ -43,7 +43,7 @@ public static class UsageHistoryMessages
 
     /// <summary>Names are held and the record says nothing about them (issue #711).</summary>
     public const string NamesRecordLost =
-        "Names of skills, agents, subagents and plugins are still stored. "
+        "Names of subagents, skills and plugins are still stored. "
         + "The file with your answers is missing, cannot be read or holds no permission for them. "
         + "No new names are stored and the stored ones are kept until you choose.";
 }

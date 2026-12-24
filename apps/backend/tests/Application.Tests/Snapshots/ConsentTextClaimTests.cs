@@ -120,7 +120,7 @@ public sealed class ConsentTextClaimTests
         const string Listed = "The list of the ids of the sessions that Session Insights started itself also stays";
 
         Says(stays, Listed + ", until you uninstall Session Insights.", IsDefault(variant));
-        Says(stays, Listed + ". Uninstalling Session Insights deletes it, unless it cannot reach the folder or delete the file.", !IsDefault(variant));
+        Says(stays, Listed + ". Uninstalling Session Insights deletes both, unless it cannot reach the folder or delete a file.", !IsDefault(variant));
     }
 
     [Theory]
@@ -132,7 +132,8 @@ public sealed class ConsentTextClaimTests
         text.Title.ShouldBe("Keep the names of subagents, skills and plugins");
         Says(text.Opening, "Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use.");
         Says(text.Covers, "The names of the subagents, skills and plugins that appear");
-        Says(text.Covers, "Names already in your transcripts are stored too. If one holds such a term, choose \"Do not keep\"; if names are already kept, switch this off, which deletes them.");
+        Says(text.Covers, "Names already in your transcripts are stored too. If one holds such a term, choose \"Do not keep\"; if names are already kept, switch this off, which deletes them.", form == ConsentTextForm.Normal);
+        Says(text.Covers, "Names already in your transcripts are stored too. If one holds such a term, do not give this permission; if names are already kept, delete them in Settings.", form == ConsentTextForm.StoredData);
         Says(text.ConsequenceOfNotGranting, "No names are stored.", form == ConsentTextForm.Normal);
         Says(text.ConsequenceOfNotGranting, "No new names are stored.", form == ConsentTextForm.StoredData);
     }
@@ -225,7 +226,7 @@ public sealed class ConsentTextClaimTests
 
         Says(sessions, "Sessions that Session Insights itself starts to make a report or an analysis are not included.");
         Says(sessions, "If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays.");
-        Says(sessions, "One whose transcript was gone before Session Insights could remove it stays too.");
+        Says(sessions, "One whose transcript was gone before Session Insights could remove it can stay too.");
     }
 
     [Theory]

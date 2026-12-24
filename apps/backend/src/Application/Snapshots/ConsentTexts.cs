@@ -206,7 +206,10 @@ public static class ConsentTexts
             "Keep the names of subagents, skills and plugins",
             "The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. "
                 + "The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. "
-                + "Names already in your transcripts are stored too. If one holds such a term, choose \"Do not keep\"; if names are already kept, switch this off, which deletes them. "
+                + "Names already in your transcripts are stored too. "
+                + (storedDataExists
+                    ? "If one holds such a term, do not give this permission; if names are already kept, delete them in Settings. "
+                    : "If one holds such a term, choose \"Do not keep\"; if names are already kept, switch this off, which deletes them. ")
                 + "Besides the names, no prompts, answers, file contents or paths are kept. "
                 + BeforeYouAgreed,
             "To show on the Trends page which skills, subagents and plugins you use. Session Insights does not use the names to score or evaluate you.",
@@ -289,7 +292,7 @@ public static class ConsentTexts
         yield return new(
             "Which sessions are included",
             "If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again."
-                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One whose transcript was gone before Session Insights could remove it stays too.");
+                + " Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One whose transcript was gone before Session Insights could remove it can stay too.");
 
         var where = isDefault
             ? "The user folder is that of the Windows account that runs Session Insights."
@@ -322,7 +325,7 @@ public static class ConsentTexts
             + " The list of the ids of the sessions that Session Insights started itself also stays"
             + (isDefault
                 ? ", until you uninstall Session Insights."
-                : ". Uninstalling Session Insights deletes it, unless it cannot reach the folder or delete the file.");
+                : ". Uninstalling Session Insights deletes both, unless it cannot reach the folder or delete a file.");
 
         yield return new("What stays after deleting", stays + " After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.");
         yield return new(

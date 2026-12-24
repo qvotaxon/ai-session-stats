@@ -197,7 +197,7 @@ public sealed class UsageHistoryPassOwnSessionsTests
     }
 
     [Fact]
-    public async Task Withdraw_WhilePaused_DeletesTheHistoryAndKeepsTheKey()
+    public async Task Withdraw_WhilePaused_DeletesTheHistoryAndTheKey()
     {
         O.Folders.Reading = Raised(ClaudeOtherOwner());
         await GiveAsync(ClaudeKind());
@@ -208,7 +208,7 @@ public sealed class UsageHistoryPassOwnSessionsTests
         (await O.Service.WithdrawAsync(History, ConsentSurface.Settings, Ct)).ShouldBe(ConsentChangeResult.Done);
 
         O.Fx.Fs.Directory.Exists(O.Fx.Rows.Folder).ShouldBeFalse();
-        O.Fx.Fs.File.Exists(O.Fx.Fs.Path.Combine(O.Fx.Root, "folder-confirmation.key")).ShouldBeTrue();
+        O.Fx.Fs.File.Exists(O.Fx.Fs.Path.Combine(O.Fx.Root, "folder-confirmation.key")).ShouldBeFalse();
     }
 
     [Fact]

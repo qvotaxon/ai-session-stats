@@ -6,21 +6,22 @@ import { useUsageHistoryConsent } from "../api";
 import { lostRecordNotice } from "../cardRules";
 
 /**
- * Home's warning while stored data has no consent record (#711): what happened in the server's first sentence, and a
- * link to the Settings card with the choices.
+ * Home's warning while stored data has no consent record (#711): what happened, in the server's first two sentences,
+ * and a link to the Settings card with the choices.
  */
 export const LostRecordBanner = () => {
   const { data } = useUsageHistoryConsent();
   const lost = lostRecordNotice(data);
   if (!lost) return null;
-  const end = lost.text.indexOf(". ");
+  const sentences = lost.text.split(". ");
+  const happened = sentences.length > 2 ? `${sentences.slice(0, 2).join(". ")}.` : lost.text;
   return (
     <Alert variant="warning" role="status" aria-label="Stored data" className="flex items-center gap-3">
       <TriangleAlert aria-hidden />
       <div className="min-w-0 flex-1 space-y-0.5">
         <AlertTitle className="line-clamp-none">{lost.title}</AlertTitle>
         <AlertDescription>
-          <p>{end < 0 ? lost.text : lost.text.slice(0, end + 1)}</p>
+          <p>{happened}</p>
         </AlertDescription>
       </div>
       <Button asChild variant="outline" size="sm">

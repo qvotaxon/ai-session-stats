@@ -18,7 +18,7 @@ type State = UsageHistoryConsent["usageHistory"]["state"];
 
 const HISTORY_TITLE = "There is no record of your permission for the stored usage history";
 const NAMES_TITLE = "There is no record of your permission for stored names";
-const BODY = "A made-up first sentence about the lost record. A made-up second sentence.";
+const BODY = "A made-up first sentence about stored data. A made-up cause. A made-up third sentence.";
 const WITHOUT_RECORD = "A made-up stored-without-record notice.";
 const NEWEST = "consents.unreadable-20261220T100000Z.json";
 const OLDER = "consents.unreadable-20261201T100000Z.json";
@@ -392,13 +392,13 @@ describe("Lost record banner", () => {
   it.each([
     ["record-lost", HISTORY_TITLE],
     ["names-record-lost", NAMES_TITLE],
-  ] as const)("Banner_%s_HasTitleFirstSentenceAndALink", async (id, title) => {
+  ] as const)("Banner_%s_HasTitleWhatHappenedAndALink", async (id, title) => {
     serve(view(id));
     renderBanner();
 
     const shown = await screen.findByRole("status", { name: "Stored data" });
 
-    expect(shown.textContent).toBe(`${title}A made-up first sentence about the lost record.Open Settings`);
+    expect(shown.textContent).toBe(`${title}A made-up first sentence about stored data. A made-up cause.Open Settings`);
     expect(within(shown).getByRole("link", { name: "Open Settings" })).toBeInTheDocument();
     expect(within(shown).queryByRole("button")).not.toBeInTheDocument();
   });

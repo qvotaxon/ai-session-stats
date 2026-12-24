@@ -323,7 +323,7 @@ This amendment records the owner's decision in #711 and his answers on its open 
 
 **Decisions.**
 
-1. While usage history or names are stored and the consent record holds no permission and no withdrawal for them, the dashboard shows a notice that explains what happened. It follows what is stored and what is on record, not the reason the record is lost, so it stays after the unreadable file is put aside and after a restart. A decline does not end it.
+1. While usage history or names are stored and the consent record holds no permission and no withdrawal for them, the dashboard shows a notice that explains what happened: the file with the answers is missing, cannot be read or holds no permission for them. It follows what is stored and what is on record, not the reason the record is lost, so it stays after the unreadable file is put aside and after a restart. A decline does not end it.
 2. The notice offers three choices: remove the stored data, with a confirmation; give permission again; or restore the file. The user restores the file by hand, with the steps in the notice. The app has no restore button and no new route.
 3. Until the user chooses, nothing new is stored, nothing is deleted and the notice stays. A Clear that the user confirmed earlier and that was interrupted is still finished at start-up, because it carries out an earlier choice.
 4. The consent question does not open by itself while the notice shows; the notice takes its place.

@@ -62,6 +62,16 @@ public sealed class LostRecordNoticeTests
         names.Single(notice => notice.Id == "names-record-lost").Text.ShouldBe(UsageHistoryMessages.NamesRecordLost);
     }
 
+    [Fact]
+    public void Messages_SayWhatHappenedInTheSecondSentence()
+    {
+        // Home shows the first two sentences, so the second one has to say what happened in every state that sends the notice.
+        Sentences(UsageHistoryMessages.RecordLost)[1].ShouldBe("The file with your answers is missing, cannot be read or holds no permission for it");
+        Sentences(UsageHistoryMessages.NamesRecordLost)[1].ShouldBe("The file with your answers is missing, cannot be read or holds no permission for them");
+    }
+
+    private static string[] Sentences(string text) => text.Split(". ");
+
     private static string[] Ids(
         bool historyHeld = false,
         bool namesHeld = false,

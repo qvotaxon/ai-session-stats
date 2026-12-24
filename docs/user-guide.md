@@ -306,7 +306,9 @@ file is deleted, damaged, locked by another program, or written by a newer versi
 cannot read aside as `consents.unreadable-<time>.json`.
 
 While usage history or names are still stored and there is no record of your permission for them,
-**Home** shows a warning with **Open Settings**, and the **Usage history** card shows what happened.
+**Home** shows a warning with **Open Settings**, and the **Usage history** card shows the same with the
+choices. Both say what happened: the file is missing, cannot be read or holds no permission for what is
+stored.
 Nothing new is stored and nothing is deleted until you choose, and the warning stays. A **Clear** that you
 had already confirmed and that was interrupted is still finished at the next start.
 

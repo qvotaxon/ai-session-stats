@@ -1306,7 +1306,7 @@ Shown when usage history is stored and no permission or withdrawal for it is on 
 
 ---
 
-Session Insights still has stored usage history, but it has no record of your permission for it. No new usage history is stored and what is stored is kept until you choose.
+Session Insights still has stored usage history, but it has no record of your permission for it. The file with your answers is missing, cannot be read or holds no permission for it. No new usage history is stored and what is stored is kept until you choose.
 
 ---
 
@@ -1316,6 +1316,6 @@ Shown when names are stored, no permission or withdrawal for them is on record a
 
 ---
 
-Names of skills, agents, subagents and plugins are still stored. No new names are stored and the stored ones are kept until you choose.
+Names of skills, agents, subagents and plugins are still stored. The file with your answers is missing, cannot be read or holds no permission for them. No new names are stored and the stored ones are kept until you choose.
 
 ---

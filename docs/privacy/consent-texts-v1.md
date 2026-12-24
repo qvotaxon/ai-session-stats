@@ -1212,7 +1212,7 @@ Why Session Insights asks: Session Insights keeps these names only after you giv
 
 ## Own-sessions block of `usage-history`, version 1, revision 1
 
-Shown with that text, apart from "Keep", only while a session folder raises a flag. It is not part of the texts above. The confirmation is unticked. A reason is shown only for a folder it applies to; the word before its colon is the name of the case in the code and is not shown.
+Shown with that text, apart from "Keep", only while a session folder raises a flag. It is not part of the texts above. The confirmation is unticked. A reason is shown only for a folder it applies to; the word before its colon is the name of the case in the code and is not shown. The reasons `NotLocal` and `NotFullyQualified` mean the folder cannot be confirmed: they are shown with the `CannotCheck` message instead, and never with this block.
 
 ---
 

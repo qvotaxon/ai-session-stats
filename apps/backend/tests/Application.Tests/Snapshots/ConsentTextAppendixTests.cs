@@ -67,7 +67,8 @@ public sealed class ConsentTextAppendixTests
             Add($"## Own-sessions block of `{entry.Kind}`, version {entry.Version}, revision {entry.Revision}");
             Add("Shown with that text, apart from \"Keep\", only while a session folder raises a flag. It is not part of the texts above. "
                 + "The confirmation is unticked. A reason is shown only for a folder it applies to; the word before its colon is the "
-                + "name of the case in the code and is not shown.");
+                + "name of the case in the code and is not shown. The reasons `NotLocal` and `NotFullyQualified` mean the folder cannot be "
+                + "confirmed: they are shown with the `CannotCheck` message instead, and never with this block.");
             Add("---");
             Add(entry.OwnSessions!.Full);
             Add("---");

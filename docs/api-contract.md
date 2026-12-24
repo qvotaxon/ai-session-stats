@@ -462,6 +462,9 @@ Storage: `%LOCALAPPDATA%\SessionInsights\reports\<sessionId>\v<version>.md` and 
   - `409` a report run is active for the session (never forceable).
   - `409` with ProblemDetails extension `"code": "session_active"` when the session had activity in the last 5 minutes; resend with `force: true` to proceed.
   - `422` the working folder no longer exists, or the terminal cannot be started.
+- `POST /api/v1/sessions/{id}/open-in-desktop` body `{ "force": false }` → `204`. Runs `claude --desktop --resume <id>` in the session's folder without a window, and answers when the command has finished (ADR-0030).
+  - `404`, `400` and both `409` answers as for `continue`.
+  - `422` a Copilot session, a working folder that no longer exists, or Claude Code did not open the session (too old, not found, no answer in time, or any other refusal).
 - `GET /api/v1/settings` → `200 { "terminal": "wt-pwsh", "terminals": [{ "id":"", "label":"", "available":true }] }`.
 - `PUT /api/v1/settings` body `{ "terminal": "<id>" }` → `200` same shape. `400` for an id outside the fixed set: `wt-pwsh`, `wt-powershell`, `wt-cmd`, `pwsh`, `powershell`, `cmd`. Stored in `%LOCALAPPDATA%\SessionInsights\settings.json`. A stored choice that is unavailable falls back to `wt-pwsh` at launch time.
 

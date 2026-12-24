@@ -1,17 +1,6 @@
 import { ChevronDown, Terminal } from "lucide-react";
-import { useEffect, useState } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,9 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSetTerminal, useSettings } from "@/features/settings/hooks/useSettings";
-import { useContinueSession } from "../hooks/useContinueSession";
-
-const DONE_FLASH_MS = 1300;
+import { useContinueButton } from "../hooks/useContinueButton";
+import { ActiveSessionDialog } from "./ActiveSessionDialog";
 
 interface ContinueButtonProps {
   sessionId: string;
@@ -33,23 +21,12 @@ interface ContinueButtonProps {
 }
 
 export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) => {
-  const { continueSession, forceContinue, isPending, isSuccess, failure, confirmOpen, setConfirmOpen } =
-    useContinueSession(sessionId);
+  const { forceContinue, failure, failureTitle, confirmOpen, setConfirmOpen, state, start } = useContinueButton(
+    sessionId,
+    "cli",
+  );
   const settings = useSettings();
   const setTerminal = useSetTerminal();
-
-  // "Done" is a flash of about 1.3 s, then the button returns to rest (components.md, Button states).
-  const [flashOver, setFlashOver] = useState(false);
-  useEffect(() => {
-    if (!isSuccess) return;
-    const timer = setTimeout(() => setFlashOver(true), DONE_FLASH_MS);
-    return () => clearTimeout(timer);
-  }, [isSuccess]);
-  const state = isPending ? "busy" : failure ? "failed" : isSuccess && !flashOver ? "done" : "idle";
-  const start = () => {
-    setFlashOver(false);
-    continueSession();
-  };
 
   const button = (
     <div className="inline-flex rounded-md shadow-xs">
@@ -107,25 +84,11 @@ export const ContinueButton = ({ sessionId, canContinue }: ContinueButtonProps) 
 
       {failure && (
         <div className="w-full">
-          <QueryErrorAlert title="Could not open the terminal" error={failure} onRetry={start} />
+          <QueryErrorAlert title={failureTitle} error={failure} onRetry={start} />
         </div>
       )}
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>This session looks active</AlertDialogTitle>
-            <AlertDialogDescription>
-              It had activity in the last few minutes and may still be open in another terminal. Resuming it twice can
-              mix up the history.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={forceContinue}>Continue anyway</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ActiveSessionDialog open={confirmOpen} onOpenChange={setConfirmOpen} onConfirm={forceContinue} />
     </>
   );
 };

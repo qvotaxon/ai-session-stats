@@ -73,4 +73,22 @@ public sealed class ProcessRunnerTests
             Environment.SetEnvironmentVariable(name, null);
         }
     }
+
+    [Fact]
+    public async Task Without_capture_only_the_exit_code_is_known()
+    {
+        string[] arguments = OperatingSystem.IsWindows() ? ["/d", "/c", "echo hidden& exit 7"] : ["sh", "-c", "exit 7"];
+
+        var result = await new ProcessRunner().RunAsync(
+            new ProcessSpec(FileName, arguments, Path.GetTempPath(), CaptureOutput: false),
+            TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new ProcessResult(7, "", ""));
+    }
+
+    [Fact]
+    public async Task Without_capture_standard_input_is_refused() =>
+        await Should.ThrowAsync<ArgumentException>(() => new ProcessRunner().RunAsync(
+            new ProcessSpec(FileName, Arguments, Path.GetTempPath(), StandardInput: "x", CaptureOutput: false),
+            TestContext.Current.CancellationToken));
 }

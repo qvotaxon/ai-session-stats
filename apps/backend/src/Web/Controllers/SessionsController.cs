@@ -66,6 +66,13 @@ public sealed class SessionsController(IMediator mediator) : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("{id}/open-in-desktop")]
+    public async Task<IActionResult> OpenInDesktop(string id, [FromBody] ContinueSessionRequest? request, CancellationToken cancellationToken)
+    {
+        await mediator.Send(new OpenInDesktopCommand(id, request?.Force ?? false), cancellationToken);
+        return NoContent();
+    }
+
     [HttpPost("{id}/reports/{runId}/cancel")]
     public async Task<IActionResult> CancelReport(string id, string runId, CancellationToken cancellationToken) =>
         Accepted(await mediator.Send(new CancelReportCommand(id, runId), cancellationToken));

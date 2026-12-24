@@ -14,17 +14,25 @@ internal sealed class ProcessRunner : IProcessRunner
 
     public async Task<ProcessResult> RunAsync(ProcessSpec spec, CancellationToken cancellationToken)
     {
+        if (!spec.CaptureOutput && spec.StandardInput is not null)
+        {
+            throw new ArgumentException("Standard input needs a captured process.", nameof(spec));
+        }
+
         var info = new ProcessStartInfo(spec.FileName)
         {
             WorkingDirectory = spec.WorkingDirectory,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
+            RedirectStandardInput = spec.CaptureOutput,
+            RedirectStandardOutput = spec.CaptureOutput,
+            RedirectStandardError = spec.CaptureOutput,
             UseShellExecute = false,
             CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
         };
+        if (spec.CaptureOutput)
+        {
+            info.StandardOutputEncoding = Encoding.UTF8;
+            info.StandardErrorEncoding = Encoding.UTF8;
+        }
 
         // Arguments are always passed as a list, never concatenated into a command line.
         foreach (var argument in spec.Arguments)
@@ -52,8 +60,8 @@ internal sealed class ProcessRunner : IProcessRunner
         using var process = new Process { StartInfo = info };
         process.Start();
 
-        var stdout = ReadCappedAsync(process.StandardOutput);
-        var stderr = ReadCappedAsync(process.StandardError);
+        var stdout = spec.CaptureOutput ? ReadCappedAsync(process.StandardOutput) : Task.FromResult(string.Empty);
+        var stderr = spec.CaptureOutput ? ReadCappedAsync(process.StandardError) : Task.FromResult(string.Empty);
 
         try
         {
@@ -62,7 +70,11 @@ internal sealed class ProcessRunner : IProcessRunner
                 await process.StandardInput.WriteAsync(spec.StandardInput.AsMemory(), cancellationToken);
             }
 
-            process.StandardInput.Close();
+            if (spec.CaptureOutput)
+            {
+                process.StandardInput.Close();
+            }
+
             await process.WaitForExitAsync(cancellationToken);
         }
         catch (OperationCanceledException)

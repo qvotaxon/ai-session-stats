@@ -16,7 +16,7 @@ type KindView = UsageHistoryConsent["usageHistory"];
 type State = KindView["state"];
 
 const HISTORY = "Keep usage history";
-const NAMES = "Keep names of agents, skills and plugins";
+const NAMES = "Keep names of subagents, skills and plugins";
 const TEXT_TITLE = "Keep your usage history";
 const NAMES_TITLE = "Keep the names of agents, skills and plugins";
 const WITHDRAW = "Withdraw and delete";

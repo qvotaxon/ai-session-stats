@@ -134,7 +134,7 @@ The screen the user sees before the app shell exists, while the server starts or
 
 ## Consent prompt
 
-A question for permission that the app asks by itself: usage history, and after it the names of agents, skills and plugins (ADR-0021). The one dialog for this is `ConsentPrompt`; Settings holds the same choices afterwards.
+A question for permission that the app asks by itself: usage history, and after it the names of subagents, skills and plugins (ADR-0021). The one dialog for this is `ConsentPrompt`; Settings holds the same choices afterwards.
 
 - **Once, and first.** It opens when the server says a question is due, one question at a time in the same dialog. It comes before "what is new", and waits for any other dialog and for an update restart.
 - **The words are the server's.** Title, text and folder warnings are shown unchanged. Figures about stored data stand beside the text, never in it.

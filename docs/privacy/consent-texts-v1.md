@@ -18,11 +18,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in your own user folder. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it.
+Where it is kept: It is kept on your computer, in your own user folder. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -32,9 +32,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No usage history is stored; only your answer is recorded.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -50,9 +50,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -70,11 +72,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in your own user folder. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it.
+Where it is kept: It is kept on your computer, in your own user folder. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -84,9 +86,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No new usage history is stored; only your answer is recorded. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -102,9 +104,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -122,11 +126,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in the folder you configured. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it. If another program copies or shares that folder, the files also go where that program sends them.
+Where it is kept: It is kept on your computer, in the folder you configured. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it. If another program copies or shares that folder, the files also go where that program sends them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -136,9 +140,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No usage history is stored; only your answer is recorded.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -154,9 +158,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -174,11 +180,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in the folder you configured. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it. If another program copies or shares that folder, the files also go where that program sends them.
+Where it is kept: It is kept on your computer, in the folder you configured. Session Insights sends it to nobody and shares it with nobody. Its makers do not receive it and have no online storage for it. If another program copies or shares that folder, the files also go where that program sends them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -188,9 +194,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No new usage history is stored; only your answer is recorded. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -206,9 +212,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -226,11 +234,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: It is kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -240,9 +248,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No usage history is stored; only your answer is recorded.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -258,9 +266,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -278,11 +288,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: It is kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -292,9 +302,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No new usage history is stored; only your answer is recorded. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -310,9 +320,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -330,11 +342,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: It is kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -344,9 +356,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No usage history is stored; only your answer is recorded.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -362,9 +374,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -382,11 +396,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: It is kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -396,9 +410,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No new usage history is stored; only your answer is recorded. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -414,9 +428,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -434,11 +450,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: It is kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -448,9 +464,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No usage history is stored; only your answer is recorded.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -466,9 +482,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -486,11 +504,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: It is kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -500,9 +518,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No new usage history is stored; only your answer is recorded. What is already stored stays in that folder until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -518,9 +536,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -538,11 +558,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: It is kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -552,9 +572,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No usage history is stored; only your answer is recorded.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -570,9 +590,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -590,11 +612,11 @@ Keep your usage history
 
 Version 1
 
-Session Insights asks for your permission to keep figures about your own usage. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep figures about your own usage. This is your own choice.
 
 What it covers: Numbers from your own Claude Code and Copilot CLI transcripts, for each session, transcript file, day and model: tokens by type, tool calls and failures, recorded hook runs and failures, how often skills and subagents ran, and whether a harness plugin was in use. For Copilot CLI it also holds which models a session used. A session is stored with its id and a project as a code, not as its folder name or path. It never holds prompts, answers, file contents or paths. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: It is kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: It is kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. It is kept until you clear it, switch this off or uninstall Session Insights.
 
@@ -604,9 +626,9 @@ The consequence of granting it: The Trends page shows your figures per week. The
 
 The consequence of not granting it: The rest of the app works fully, and the Trends page shows no history. No new usage history is stored; only your answer is recorded. What is already stored stays in that folder until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored history in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the figures before that.
 
-Switching it off also withdraws your consent to keep the names of agents, skills and plugins, and deletes those names.
+Switching it off also withdraws your consent to keep the names of subagents, skills and plugins, and deletes those names.
 
 More information
 
@@ -622,9 +644,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored figures and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them. The keys that make the codes are in the same folder, so whoever can read these files can check whether a code belongs to a folder they know.
+Who can read the files: The files are plain readable text. The keys that make the codes are stored with the files, so whoever can read the files can check whether a code belongs to a folder they know.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. If you confirmed that session folders hold only your own sessions, it also says that you did, and when. While usage history is on, it holds for each folder that Session Insights asked about which CLI it belongs to, why it asked, and a code made from the folder's location, not the location itself. Switching usage history off deletes those details and the key that makes the codes. The record is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -640,15 +664,15 @@ Shown when the data is in the default folder, and no data of this kind is stored
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in your own user folder. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them.
+Where it is kept: They are kept on your computer, in your own user folder. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -656,15 +680,15 @@ What it is used for: To show on the Trends page which skills, subagents and plug
 
 The consequence of granting it: The Trends page can name the skills, subagents and plugins in your sessions.
 
-The consequence of not granting it: Only counts are stored, without names. No new names are stored.
+The consequence of not granting it: Only counts are stored, without names. No names are stored.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -672,9 +696,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -688,15 +714,15 @@ Shown when the data is in the default folder, and data of this kind is already s
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in your own user folder. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them.
+Where it is kept: They are kept on your computer, in your own user folder. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -706,13 +732,13 @@ The consequence of granting it: The Trends page can name the skills, subagents a
 
 The consequence of not granting it: Only counts are stored, without names. No new names are stored. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -720,9 +746,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -736,15 +764,15 @@ Shown when the data is in a configured folder, and no data of this kind is store
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in the folder you configured. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them. If another program copies or shares that folder, the files also go where that program sends them.
+Where it is kept: They are kept on your computer, in the folder you configured. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them. If another program copies or shares that folder, the files also go where that program sends them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -752,15 +780,15 @@ What it is used for: To show on the Trends page which skills, subagents and plug
 
 The consequence of granting it: The Trends page can name the skills, subagents and plugins in your sessions.
 
-The consequence of not granting it: Only counts are stored, without names. No new names are stored.
+The consequence of not granting it: Only counts are stored, without names. No names are stored.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -768,9 +796,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -784,15 +814,15 @@ Shown when the data is in a configured folder, and data of this kind is already 
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in the folder you configured. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them. If another program copies or shares that folder, the files also go where that program sends them.
+Where it is kept: They are kept on your computer, in the folder you configured. Session Insights sends these names to nobody and shares them with nobody. Its makers do not receive them and have no online storage for them. If another program copies or shares that folder, the files also go where that program sends them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -802,13 +832,13 @@ The consequence of granting it: The Trends page can name the skills, subagents a
 
 The consequence of not granting it: Only counts are stored, without names. No new names are stored. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -816,9 +846,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -832,15 +864,15 @@ Shown when the data is in a configured folder that looks synchronised, and no da
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: They are kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -848,15 +880,15 @@ What it is used for: To show on the Trends page which skills, subagents and plug
 
 The consequence of granting it: The Trends page can name the skills, subagents and plugins in your sessions.
 
-The consequence of not granting it: Only counts are stored, without names. No new names are stored.
+The consequence of not granting it: Only counts are stored, without names. No names are stored.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -864,9 +896,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -880,15 +914,15 @@ Shown when the data is in a configured folder that looks synchronised, and data 
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: They are kept on your computer, in the folder you configured. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -898,13 +932,13 @@ The consequence of granting it: The Trends page can name the skills, subagents a
 
 The consequence of not granting it: Only counts are stored, without names. No new names are stored. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -912,9 +946,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -928,15 +964,15 @@ Shown when the data is in the default folder and that folder looks synchronised,
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: They are kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -944,15 +980,15 @@ What it is used for: To show on the Trends page which skills, subagents and plug
 
 The consequence of granting it: The Trends page can name the skills, subagents and plugins in your sessions.
 
-The consequence of not granting it: Only counts are stored, without names. No new names are stored.
+The consequence of not granting it: Only counts are stored, without names. No names are stored.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -960,9 +996,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -976,15 +1014,15 @@ Shown when the data is in the default folder and that folder looks synchronised,
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them.
+Where it is kept: They are kept on your computer, in your own user folder. That folder looks synchronised. If a sync client manages it, that client copies the files in it to its cloud. Session Insights sends none of these files. Its makers do not receive them and have no online storage for them. On a computer that your employer or someone else manages, administrators and backup tools can usually read the files. Whoever can open or manage the sync account can usually read the copies there.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -994,13 +1032,13 @@ The consequence of granting it: The Trends page can name the skills, subagents a
 
 The consequence of not granting it: Only counts are stored, without names. No new names are stored. What is already stored stays on your computer until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names on your computer in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -1008,9 +1046,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. On a computer that your employer or someone else manages, administrators and backup tools can usually read them. Whoever can open or manage the sync account can usually read the copies there.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -1024,15 +1064,15 @@ Shown when the data is in a configured folder on a network location, and no data
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: They are kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -1040,15 +1080,15 @@ What it is used for: To show on the Trends page which skills, subagents and plug
 
 The consequence of granting it: The Trends page can name the skills, subagents and plugins in your sessions.
 
-The consequence of not granting it: Only counts are stored, without names. No new names are stored.
+The consequence of not granting it: Only counts are stored, without names. No names are stored.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -1056,9 +1096,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -1072,15 +1114,15 @@ Shown when the data is in a configured folder on a network location, and data of
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: They are kept in the folder you configured. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -1090,13 +1132,13 @@ The consequence of granting it: The Trends page can name the skills, subagents a
 
 The consequence of not granting it: Only counts are stored, without names. No new names are stored. What is already stored stays in that folder until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -1104,9 +1146,11 @@ Where it is kept: Session Insights uses the folder in its configuration.
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again. Uninstalling Session Insights deletes its own files in the folder you configured, not the folder itself or other files in it. If it cannot delete a file, it says which one.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -1120,15 +1164,15 @@ Shown when the data is in the default folder and that folder is on a network loc
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: They are kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -1136,15 +1180,15 @@ What it is used for: To show on the Trends page which skills, subagents and plug
 
 The consequence of granting it: The Trends page can name the skills, subagents and plugins in your sessions.
 
-The consequence of not granting it: Only counts are stored, without names. No new names are stored.
+The consequence of not granting it: Only counts are stored, without names. No names are stored.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -1152,9 +1196,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 
@@ -1168,15 +1214,15 @@ Shown when the data is in the default folder and that folder is on a network loc
 
 ---
 
-Keep the names of agents, skills and plugins
+Keep the names of subagents, skills and plugins
 
 Version 1
 
-Session Insights asks for your permission to keep the names of the agents, subagents, skills and plugins you use. This is your own choice. For use at work, see "Using Session Insights at work" in the user guide.
+Session Insights asks for your permission to keep the names of the subagents, skills and plugins you use. This is your own choice.
 
-What it covers: The names of the agents, subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
+What it covers: The names of the subagents, skills and plugins that appear in your own Claude Code and Copilot CLI transcripts, with how often each was used, stored for each session, transcript file, day and model. The names are stored exactly as written, including your own. A name that holds a personal or customer name is stored too, so do not use personal names, customer names or health, religious or similar terms in the names you choose. Names already in your transcripts are stored too. If one holds such a term, choose "Do not keep"; if names are already kept, switch this off, which deletes them. Besides the names, no prompts, answers, file contents or paths are kept. Sessions from before you agree are included, as far back as Claude Code and Copilot CLI still keep them. If you used Clear before, More information says what is included.
 
-Where it is kept: They are kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them.
+Where it is kept: They are kept in your own user folder. That folder is a network location: Session Insights writes the files to the computer or device that holds it and sends them nowhere else. If another program, such as a sync client, copies files from that folder, they also go where that program sends them. The makers of Session Insights do not receive them and have no online storage for them. The people who manage the computer or device that holds that folder, and its backup tools, can usually read the files.
 
 How long it is kept: There is no time limit. The names are kept until you clear your usage history, switch this off or uninstall Session Insights.
 
@@ -1186,13 +1232,13 @@ The consequence of granting it: The Trends page can name the skills, subagents a
 
 The consequence of not granting it: Only counts are stored, without names. No new names are stored. What is already stored stays in that folder until you delete it in Settings.
 
-Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept.
+Switching it off: You can take back this permission at any time by switching it off in Settings. That deletes the stored names in that folder in one action. Session Insights does not delete copies you saved, backups, or copies that another program or a sync client made. A record of your answers is kept. Taking it back does not change what was done with the names before that.
 
 This works only while usage history is on. Switching usage history off also switches this off and deletes the names.
 
 More information
 
-Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Agents are named only as subagents in this version. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
+Everything that is kept: The CLI, whether it is a skill, a subagent or a plugin, the name, and how often it was used, linked to the figures of that session, transcript file, day and model. Plugins are listed by name for Copilot CLI only. The name of a skill or subagent can itself hold the name of a plugin or a folder, because it is stored as the CLI writes it. When a CLI records no name, "unknown" is stored. A record of your answers is kept too; "What stays after deleting" says what it holds.
 
 Which sessions are included: If you used Clear, usage from before that Clear is not stored again, unless you switched usage history off after it: then everything that the transcripts still hold is stored again. Sessions that Session Insights itself starts to make a report or an analysis are not included. If one was stored, Session Insights removes it once it recognises it, the next time it stores usage history; while storing is paused, it stays. One that it never recognised before its transcript was gone stays too.
 
@@ -1200,9 +1246,11 @@ Where it is kept: The user folder is that of the Windows account that runs Sessi
 
 How long it is kept: Nothing is deleted because of its age. Figures can change when Session Insights reads a transcript again.
 
-Save a copy: You can save a copy of the stored names and your answers in Settings. Session Insights does not delete that copy.
+Save a copy: You can save one file with the stored figures, the stored names if there are any, and your answers, in Settings. Session Insights does not delete that copy.
 
-Who can read the files: The files are plain readable text. The people who manage the computer or device that holds that folder, and its backup tools, can usually read them.
+Who can read the files: The files are plain readable text.
+
+Use at work: Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a team. If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own processing of personal data. That is the employer's responsibility.
 
 What stays after deleting: Copies you saved, backups, and copies that another program or a sync client made. The record of your answers also stays: what you answered, when, on which screen and which text you saw. It is deleted when you uninstall Session Insights. After a Clear, the time of that Clear stays, so that what you cleared is not stored again, and so does the key that turns a project into its code.
 

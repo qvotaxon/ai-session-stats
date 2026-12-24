@@ -298,7 +298,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
       </KindRow>
       <KindRow
         id={SWITCH_IDS["agent-names"]}
-        title="Keep names of agents, skills and plugins"
+        title="Keep names of subagents, skills and plugins"
         description={[
           STATE_WORDS[consent.agentNames.state],
           namesOn ? SWITCH_OFF["agent-names"] : SWITCH_ON,

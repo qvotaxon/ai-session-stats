@@ -102,7 +102,7 @@ internal sealed class CopilotSessionReader(
         {
             return fs.Directory.GetDirectories(root);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (DirectoryNotFoundException ex)
         {
             // No exception object: a file exception names the folder, which holds the user name (ADR-0008).
             logger.LogWarning("Could not read the Copilot session folder ({ExceptionType})", ex.GetType().Name);

@@ -4,12 +4,16 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Common;
 using SessionInsights.Infrastructure.Sessions;
 using Shouldly;
 using Xunit;
@@ -191,6 +195,44 @@ public sealed class SessionLinksDiskTests : IDisposable
         IEnumerable<string> text = claude ? claudeLog.AllText() : copilotLog.AllText();
         text.ShouldContain(t => t.StartsWith("Could not read the", StringComparison.Ordinal));
         ShouldHoldNoPath(text);
+    }
+
+    [Fact]
+    public void Discover_JunctionToAnOwnFolderNamedByItsVolume_Read()
+    {
+        var id = NewId();
+        var target = Folder("on-volume");
+        Transcript(target, id + ".jsonl");
+        var byVolume = OwnFolderProbe.Inspect(target).FinalPath!;
+        byVolume.ShouldStartWith(@"\\?\Volume{");
+        Junction(Path.Combine(ClaudeFolder, "project"), byVolume);
+
+        Claude().Discover().Select(g => g.SessionId).ShouldBe([id]);
+
+        claudeLog.Entries.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [SupportedOSPlatform("windows")]
+    public void Discover_SessionFolderThatMayNotBeListed_Throws(bool claude)
+    {
+        var folder = new DirectoryInfo(claude ? ClaudeFolder : CopilotFolder);
+        var denied = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var security = folder.GetAccessControl();
+        security.AddAccessRule(denied);
+        folder.SetAccessControl(security);
+        try
+        {
+            Should.Throw<UnauthorizedAccessException>(() => claude ? Claude().Discover() : Copilot().Discover());
+        }
+        finally
+        {
+            security.RemoveAccessRule(denied);
+            folder.SetAccessControl(security);
+        }
     }
 
     [Fact]

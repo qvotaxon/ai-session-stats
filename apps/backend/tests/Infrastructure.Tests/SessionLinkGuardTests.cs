@@ -126,18 +126,76 @@ public sealed class SessionLinkGuardTests
     [InlineData(@"\??\GLOBALROOT\Device\Mup\server\share")]
     [InlineData(@"\\?\UNC\server\share")]
     [InlineData(@"\\?\pipe\name")]
-    [InlineData(@"\\?\Volume{00000000-0000-0000-0000-000000000000}\folder")]
+    [InlineData(@"\\?\Volume{not-a-guid}\folder")]
+    [InlineData(@"\\?\Volume{00000000-0000-0000-0000-000000000000}\..\GLOBALROOT\Device\Mup")]
+    [InlineData(@"Volume{00000000-0000-0000-0000-000000000000}suffix\folder")]
     [InlineData(@"UNC\server\share")]
     [InlineData(@"GLOBALROOT\Device\Mup\server\share")]
     [InlineData(@"Global\UNC\server\share")]
     [InlineData(@"Device\Mup\server\share")]
     [InlineData(@"pipe\name")]
-    [InlineData(@"Volume{00000000-0000-0000-0000-000000000000}\folder")]
     public void Allows_LinkToDeviceName_RefusedWithoutOpeningIt(string target)
     {
         var link = Link("to-device", target);
 
         Guard().Allows(link).ShouldBeFalse();
+
+        checkedPaths.ShouldBeEmpty();
+    }
+
+    private const string Volume = "Volume{00000000-0000-0000-0000-000000000000}";
+
+    [Theory]
+    [InlineData(@"\\?\" + Volume + @"\folder")]
+    [InlineData(@"\??\" + Volume + @"\folder")]
+    [InlineData(Volume + @"\folder")]
+    public void Allows_LinkToAVolumeByGuid_JudgedByTheOwnFolderCheck(string target)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Volume names are Windows only.");
+        var link = Link("to-volume", target);
+
+        Guard().Allows(link).ShouldBeTrue();
+        result = OwnFolderResult.OtherOwner;
+        Guard().Allows(link).ShouldBeFalse();
+
+        checkedPaths.ShouldBe([link, link]);
+    }
+
+    // A junction to a volume reads like a relative link. With an entry of that name beside the link, the text does not say which it is.
+    [Fact]
+    public void Allows_VolumeTextThatAlsoNamesAnEntryBesideTheLink_RefusedWithoutOpeningIt()
+    {
+        Folder(Volume);
+        var link = Link("ambiguous", Volume);
+
+        Guard().Allows(link).ShouldBeFalse();
+
+        checkedPaths.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Allows_LinkThroughALinkOnAVolumeToTheNetwork_RefusedWithoutOpeningIt()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Volume names are Windows only.");
+        var onVolume = @"\\?\" + Volume + @"\share-link";
+        fs.Directory.CreateDirectory(@"\\?\" + Volume + @"\");
+        fs.Directory.CreateSymbolicLink(onVolume, @"\\server\share");
+        var link = Link("via-volume", onVolume + @"\below");
+
+        Guard().Allows(link).ShouldBeFalse();
+
+        checkedPaths.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Allows_RootedTargetOfALinkOnAnotherDrive_FollowedOnTheDriveOfTheLink()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Drive letters are Windows only.");
+        fs.Directory.CreateDirectory(@"D:\below");
+        fs.Directory.CreateSymbolicLink(@"D:\folder", @"\\server\share");
+        fs.Directory.CreateSymbolicLink(@"D:\below\link", @"\folder");
+
+        Guard().Allows(@"D:\below\link").ShouldBeFalse();
 
         checkedPaths.ShouldBeEmpty();
     }

@@ -111,14 +111,40 @@ internal sealed class SessionLinkGuard(IFileSystem fs, Func<string, OwnFolderRes
             return null;
         }
 
-        var full = fs.Path.GetFullPath(name, fs.Path.GetDirectoryName(link) ?? string.Empty);
+        var folder = fs.Path.GetDirectoryName(link) ?? string.Empty;
+        if (name.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            return name;
+        }
+
+        if (IsVolumePath(name))
+        {
+            // A junction to a volume reads without its prefix, like a relative link. With an entry of that name beside the link
+            // the text does not say which of the two is meant.
+            var beside = fs.Path.Combine(folder, name.Split('\\', '/')[0]);
+            return fs.Directory.Exists(beside) || fs.File.Exists(beside) ? null : @"\\?\" + name;
+        }
+
+        var full = fs.Path.GetFullPath(name, folder);
         return fs.Path.GetPathRoot(full) is { Length: > 0 } root && isNetworkDrive(root) ? null : full;
     }
 
+    /// <summary>A volume named by its GUID, which is always a local volume, and a path on it without <c>.</c> or <c>..</c>.</summary>
+    private static bool IsVolumePath(string path)
+    {
+        const int start = 6;
+        const int end = start + 38;
+        return path.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase)
+            && path.Length >= end
+            && Guid.TryParseExact(path.AsSpan(start, end - start), "B", out _)
+            && (path.Length == end || path[end] is '\\' or '/')
+            && !path.Split('\\', '/').Any(part => part is "." or "..");
+    }
+
     /// <summary>
-    /// The path part of a link text; null unless it is a drive path, a rooted path or a relative one. Behind a device prefix only a
-    /// drive letter is accepted. A junction to a device name reads without its prefix, so that such a text looks relative: it is
-    /// refused by its first segment.
+    /// The path part of a link text; null unless it is a drive path, a volume path, a rooted path or a relative one. Behind a device
+    /// prefix only a drive letter and a volume named by its GUID are accepted. A junction to a device name reads without its prefix,
+    /// so that such a text looks relative: it is refused by its first segment.
     /// </summary>
     private static string? LocalName(string target)
     {
@@ -126,7 +152,12 @@ internal sealed class SessionLinkGuard(IFileSystem fs, Func<string, OwnFolderRes
         if (DevicePrefixes.Any(p => text.StartsWith(p, StringComparison.Ordinal)))
         {
             var rest = target[4..];
-            return rest.Length >= 3 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && rest[2] is '\\' or '/' ? rest : null;
+            if (rest.Length >= 3 && char.IsAsciiLetter(rest[0]) && rest[1] == ':' && rest[2] is '\\' or '/')
+            {
+                return rest;
+            }
+
+            return IsVolumePath(rest) ? @"\\?\" + rest : null;
         }
 
         if (NetworkFolderProbe.IsNetworkName(target) || text.StartsWith(@"\\", StringComparison.Ordinal))
@@ -135,9 +166,7 @@ internal sealed class SessionLinkGuard(IFileSystem fs, Func<string, OwnFolderRes
         }
 
         var first = text.Split('\\')[0];
-        return DeviceNames.Contains(first, StringComparer.OrdinalIgnoreCase)
-            || first.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase)
-                ? null
-                : target;
+        var isOtherVolume = first.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) && !IsVolumePath(target);
+        return DeviceNames.Contains(first, StringComparer.OrdinalIgnoreCase) || isOtherVolume ? null : target;
     }
 }

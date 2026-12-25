@@ -50,16 +50,18 @@ Known reports against this behaviour: [anthropics/claude-code#41458](https://git
 | Project and local settings | Only for folders the app knows from transcripts. A new or moved project is unknown. |
 | `--settings` of another start, or a mod that changes settings when read | No. |
 
-So the app reports **what the user settings file says**, adds that managed settings override it when a managed source exists (presence only), and says that a project or command-line setting can differ. A later step can warn about known project folders with a shorter value (follow-up 3).
+So the app reports **what the user settings file says**, adds that managed settings can override it when a managed source exists (presence only), and says that a project or command-line setting can differ. A later step can warn about known project folders with a shorter value (follow-up 3).
 
 ### 2. When does the banner show, and how is it dismissed for good?
 
 Show it on Home when all of these hold:
 
-- the app has at least one Claude session that was not last used in Claude Desktop;
+- the app has at least one Claude session;
 - the user settings file is readable and does not set `cleanupPeriodDays` (or does not exist);
 - no managed source was found;
 - the user has not dismissed it.
+
+The app does not know whether a session was last used in Claude Desktop (it reads that field only to recognise SDK runs and does not keep it), so this is no condition. A user with only Desktop sessions also sees the banner; its body says those are kept longer by default.
 
 Any value the user set, short or long, ends the banner: it is their choice, and the app does not judge it. "Don't show again" hides it for good, stored in the browser's local storage (it returns in another browser or profile, which is acceptable). The Settings card stays.
 
@@ -77,10 +79,14 @@ The server reads the file and returns which case applies, so the copied text is 
 
 | Case | What is copied | Instruction |
 | --- | --- | --- |
-| No file, empty file, or `{}` | `{ "cleanupPeriodDays": 90 }` | Replace the whole content, or create the file with this content. |
-| Object with other settings, key absent | `"cleanupPeriodDays": 90,` (with the comma) | Paste it on a new line directly after the first `{`. |
-| Key already present | `90` | Replace the number after `"cleanupPeriodDays"`. Do not add a second line. |
+| No file, empty file, or `{}` | `{ "cleanupPeriodDays": 90 }` (the chosen number) | Replace the whole content, or create the file with this content. |
+| Object with other settings, key absent | `"cleanupPeriodDays": 90,` (the chosen number, with the comma) | Paste it on a new line directly after the first `{`. |
+| Key present, a whole number lower than the chosen one | The chosen number | Replace the number after `"cleanupPeriodDays"`. Do not add a second line. |
+| Key present, a whole number equal to or higher than the chosen one | Nothing | Nothing to do. |
+| Key present, not a valid value | Nothing | Set it to a whole number of at least 1. The app cannot tell which period was meant, so it suggests none. |
 | Not valid JSON | Nothing | Fix the file first. Claude Code pauses the deletion while it cannot read it. |
+
+**The app never leads the user to a shorter period.** A shorter value in the settings file makes Claude Code delete older sessions, from the next session start. So the app offers to copy only a period longer than the one set, and says what a shorter one does.
 
 One snippet cannot be valid in every case, which is why the case is detected. The line with a trailing comma is valid only when another setting follows it, which the second row guarantees.
 
@@ -107,7 +113,7 @@ How Windows 11 Notepad behaves when started on a missing file or from a backgrou
 
 ### 6. Which periods, and how is the downside explained?
 
-Offer **90 days** (preselected), **1 year** (365) and **10 years** (3650), and say any whole number from 1 works. 90 is preselected because longer storage of possibly sensitive text should be a deliberate step (storage limitation). The downsides to state: more disk use, and prompts, code, command output and possibly secrets or personal data stay longer in plain text. Deleted sessions do not come back. The app has no figure for the disk growth and should not invent one.
+Offer **90 days**, **1 year** (365) and **10 years** (3650), but only those longer than the value set, with the shortest of them preselected. With no value set that is 90; with 3650 or more there is no choice and no copy button. Say that a larger whole number works too, and that a shorter one deletes older sessions. 90 comes first because longer storage of possibly sensitive text should be a deliberate step (storage limitation). The downsides to state: more disk use, and prompts, code, command output and possibly secrets or personal data stay longer in plain text. Deleted sessions do not come back. The app has no figure for the disk growth and should not invent one.
 
 ### 7. How do we avoid promising that sessions are safe?
 
@@ -127,8 +133,8 @@ Numbers in braces come from the settings file.
 
 **Home banner** (`info`)
 
-- Title: "Claude Code deletes session transcripts after 30 days"
-- Body: "Claude Code's user settings set no retention period, so the default applies. A project or command-line setting can differ."
+- Title: "Claude Code's user settings set no retention period"
+- Body: "Claude Code uses 30 days unless another setting says otherwise. It keeps sessions from Claude Desktop or Cowork longer by default."
 - Actions: "Change retention period" (opens the Settings card), "Don't show again"
 
 **Settings card**
@@ -140,16 +146,18 @@ Numbers in braces come from the settings file.
 | --- | --- |
 | Not set | "User settings: not set. Claude Code's default is 30 days." |
 | Set | "User settings: {days} days." |
-| Managed source present | "This computer has managed Claude Code settings. They override the user settings." |
+| Managed source present | "This computer has managed Claude Code settings. They can override the user settings." |
 | Invalid value | "User settings: the retention value is not valid. Claude Code pauses the deletion until it is fixed." |
 | Unreadable | "Claude Code's user settings file could not be read (it may be locked or not valid JSON)." |
 
 - Always shown: "A project or command-line setting can differ, and a shorter one also applies to sessions of other projects."
 - Always shown: "This is not a backup. Copy sessions that must not be lost."
-- Choice "Retention period": "90 days", "1 year", "10 years"
+- Choice "Retention period": "90 days", "1 year", "10 years" (only those longer than the value set)
+- Always shown: "A shorter period deletes older sessions. From the next session start, Claude Code deletes transcripts older than the new value."
 - Note: "A longer period uses more disk space and keeps prompts, code and command output longer in plain text, possibly including secrets or personal data. Deleted sessions do not come back."
 - Desktop note: "By default Claude Code keeps sessions started or last continued in Claude Desktop or Cowork past this period."
 - Buttons: "Copy setting", "Open settings.json" (or "Open settings folder" when the file does not exist)
+- No copy button when the value set is at least the longest choice, or is not valid. Text for an invalid value: "Set the retention value to a whole number of at least 1. A shorter period than you meant deletes older sessions."
 - Instructions, per case: the third column of the table under question 4, then "Save the file. The new period counts for sessions started after that."
 - Copy failed: "Could not copy. The browser refused access to the clipboard. Select the text and copy it."
 - Open failed: "Could not open the file. Open settings.json in Claude Code's configuration folder yourself."
@@ -164,7 +172,7 @@ A Claude report run starts `claude -p --resume` in the working folder of the rep
 
 The owner decided on 2026-12-25 that this does not go into 1.12.0 and that the banner is for 1.13.0. This section estimates effort and risk.
 
-**Content:** the Home banner, a Settings card with one fixed suggestion (90 days, no choice list), copy per case, open the file or folder.
+**Content:** the Home banner, a Settings card with one fixed suggestion (90 days, no choice list), copy per case, open the file or folder. The copy button shows only when no value is set or the value is below 90, so the suggestion can never shorten a period; the warning about a shorter period is always shown.
 
 **Files and areas:**
 
@@ -174,7 +182,7 @@ The owner decided on 2026-12-25 that this does not go into 1.12.0 and that the b
 
 **Size:** about 6 new files and 6 changed files, 500 to 800 lines including tests. About 1 to 2 hours of agent time to build and pass the gates, plus review rounds and screenshots.
 
-**Tests:** reader cases (no file, empty, `{}`, other keys, key present, invalid value, invalid JSON, managed source present); opener (refuses network and linked paths, fixed program and argument, no body accepted, API token required); banner and card states, dismissal, clipboard failure. One manual check on Windows that Notepad opens the right file.
+**Tests:** reader cases (no file, empty, `{}`, other keys, key present below, at and above 90, invalid value, invalid JSON, managed source present); no copy button at 90 or higher or on an invalid value; opener (refuses network and linked paths, fixed program and argument, no body accepted, API token required); banner and card states, dismissal, clipboard failure. One manual check on Windows that Notepad opens the right file.
 
 **Privacy (ADR-0017):** reads one key of the running user's own settings, the presence of managed settings, and facts about their sessions the app already holds. Nothing new is stored on the server or sent; the dismissal flag in the browser holds no personal data. No new consent is needed. Following the advice makes Claude Code keep transcripts longer, so the texts state that before the user acts. **Help, never evaluate (ADR-0029):** describes the setup; no score, target or judgement of the period chosen.
 

@@ -678,7 +678,7 @@ public sealed class SkillAnalyzerTests
         await AnalyzeAtRequests(SessionSource.Claude, "Prepare release notes");
 
         captured.ShouldNotBeNull();
-        captured.Arguments.ShouldBe(["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true,"cleanupPeriodDays":36500}"""]);
+        captured.Arguments.ShouldBe(["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true,"cleanupPeriodDays":36500,"env":{"CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}}"""]);
         captured.Arguments.ShouldNotContain(argument => argument.Contains('\n') || argument.Contains('\r'));
         var input = captured.StandardInput.ShouldNotBeNull();
         input.ShouldStartWith("Find repeated task patterns");
@@ -1077,7 +1077,7 @@ public sealed class SkillAnalyzerTests
                 && spec.Arguments.Contains("--strict-mcp-config")
                 && spec.Arguments.Contains("--no-session-persistence")
                 && spec.Arguments.Contains("--settings")
-                && spec.Arguments.Contains("""{"disableAllHooks":true,"cleanupPeriodDays":36500}""")
+                && spec.Arguments.Contains("""{"disableAllHooks":true,"cleanupPeriodDays":36500,"env":{"CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}}""")
                 && spec.Environment != null
                 && spec.Environment["CLAUDE_CONFIG_DIR"] == options.Value.ClaudeConfigDir
                 && spec.Environment.Count == 1

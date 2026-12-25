@@ -7,4 +7,7 @@ namespace SessionInsights.Infrastructure.Sessions;
 internal static class ClaudeRunSettings
 {
     public const string Json = """{"disableAllHooks":true,"cleanupPeriodDays":36500}""";
+
+    /// <summary>For Evolve, whose input is sent as written.</summary>
+    public const string AnalysisJson = """{"disableAllHooks":true,"cleanupPeriodDays":36500,"env":{"CLAUDE_CODE_DISABLE_ATTACHMENTS":"1"}}""";
 }

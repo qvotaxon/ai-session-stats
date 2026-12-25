@@ -128,7 +128,7 @@ internal sealed class SkillAnalyzer(
         if (cli == SessionSource.Claude)
         {
             // Only single-line constants go on the command line; the instructions are on standard input with the data.
-            arguments = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", ClaudeRunSettings.Json];
+            arguments = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", ClaudeRunSettings.AnalysisJson];
         }
         else
         {

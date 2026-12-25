@@ -323,7 +323,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
     // Locked down like Evolve: the report needs only the resumed context. --tools, --settings and the MCP config
     // are not restored on resume, so they are passed on every call (ADR-0002 amendment, #52).
     private static string[] BuildClaudeArguments(ReportRun run) =>
-        ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}""", "--setting-sources", "user"];
+        ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", ClaudeRunSettings.Json, "--setting-sources", "user"];
 
     // Nothing derived from the session goes on the command line (the Windows .cmd shim has cmd.exe parse it again):
     // constants plus the generated id. The instruction and the digest go on standard input (ADR-0002 amendment, #57).

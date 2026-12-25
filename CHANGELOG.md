@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.12.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.11.1...v1.12.0) (2026-12-25)
+
+
+### Features
+
+* add the Trends page, with weekly figures about your sessions and, with your permission, use by subagent, skill and plugin name ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* ask before keeping a usage history, with a separate permission for subagent, skill and plugin names ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* manage your usage history in Settings, with export, Clear and switching it off ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* show a banner on Home while storing your usage history is paused ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* show a notice when the consent record is lost and data is still stored ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* show hook runs and failures on the Trends page ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+
+
+### Bug Fixes
+
+* keep sessions and the overview loading when a Claude Code or Copilot CLI session folder is a link to a missing folder ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* load only your own Claude Code settings for report runs ([#755](https://github.com/qvotaxon/ai-session-stats/pull/755)) ([78e8da0](https://github.com/qvotaxon/ai-session-stats/commit/78e8da0a30ee44cfca5ac4ed3049905810f268db))
+* skip links in a session folder that lead to a network location or outside your own folders ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* start the app when a folder you set for Claude Code or Copilot CLI does not exist yet in a user folder that another account owns ([d02317b](https://github.com/qvotaxon/ai-session-stats/commit/d02317bc48b1e7a311790dae35db7e36015361a7))
+* stop counting a Claude hook that blocked an action or stopped the turn as failed ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* stop saying that your sessions and their analysis always stay on this computer ([198f78a](https://github.com/qvotaxon/ai-session-stats/commit/198f78a659c8cd7d65345d0fc0cd82dc66448269))
+* tighten the settings of report and Evolve runs ([#754](https://github.com/qvotaxon/ai-session-stats/pull/754)) ([df2e0d5](https://github.com/qvotaxon/ai-session-stats/commit/df2e0d5b2b75f7beaad89367e593e6cc9a8a0a59))
+
 ## [1.11.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.11.0...v1.11.1) (2026-12-24)
 
 

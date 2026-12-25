@@ -67,11 +67,11 @@ Consequences:
 
 ## Amendment 2026-12-25: Claude report runs load only the user's own settings (#265)
 
-A Claude report run is headless and runs in the session's own project folder, because `--resume` looks the session up there. It needs none of that project's configuration, so it now passes `--setting-sources user`. The repository's `.claude/settings.json` and `.claude/settings.local.json`, and its `CLAUDE.md`, are no longer loaded for the run. The user's own settings and managed settings still apply. Evolve's Claude run, which already runs in its own empty folder, passes the same arguments.
+A Claude report run is headless and runs in the session's own project folder, because `--resume` looks the session up there. It needs none of that project's configuration, so it now passes `--setting-sources user`. The repository's `.claude/settings.json` and `.claude/settings.local.json`, and its `CLAUDE.md`, are no longer loaded for the run. The user's own settings and managed settings still apply. Evolve's Claude run, which already runs in its own empty folder, is unchanged.
 
 Checked with Claude Code 2.1.358 against a local stand-in for the API, on throwaway sessions: resume and fork still work, the original session file is unchanged and no new session file is written.
 
 Consequences:
 
-- A value that is set only in a project's settings, such as an `env` entry or a model, no longer applies to the report run. A user whose access to the model is configured only there gets a report run that uses their own configuration instead, or fails.
-- What the CLI already recorded in the session, including instructions it loaded then, is still part of the resumed context.
+- A value that is set only in a project's settings, such as an `env` entry, no longer applies to the report run. A user whose access to the model is configured only there gets a report run that uses their own configuration instead, or fails.
+- What the CLI already recorded in the session, including instructions it loaded then and the model it used, still applies to the resumed run.

@@ -127,7 +127,7 @@ internal sealed class SkillAnalyzer(
         var existedBeforeRun = false;
         if (cli == SessionSource.Claude)
         {
-            arguments = ["-p", prompt, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}""", "--setting-sources", "user"];
+            arguments = ["-p", prompt, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""];
         }
         else
         {

@@ -160,9 +160,9 @@ That a session already running keeps the old value is **unverified**, so the tex
 
 A Claude report run starts `claude -p --resume` in the working folder of the reported session, so that folder's project settings apply, and the run can start the deletion for all projects. This is Claude Code's normal behaviour on any start, but here the user asked for a report, not for a cleanup. The report run already passes `--settings`; adding a long `cleanupPeriodDays` there would keep the run from deleting anything, because the command line is above project and user settings (managed settings still win). Other sessions keep deleting as the user set. To verify before building: the run with `--resume`, and `--settings` over a project file.
 
-## Smallest useful version for release 1.12.0
+## Smallest useful version, for release 1.13.0
 
-This estimates the effort only. Whether it ships in 1.12.0 is the owner's decision.
+The owner decided on 2026-12-25 that this does not go into 1.12.0 and that the banner is for 1.13.0. This section estimates effort and risk.
 
 **Content:** the Home banner, a Settings card with one fixed suggestion (90 days, no choice list), copy per case, open the file or folder.
 
@@ -185,7 +185,7 @@ This estimates the effort only. Whether it ships in 1.12.0 is the owner's decisi
 - The user reads it as a guarantee and loses sessions anyway.
 - Notepad does not come to the front, or behaves differently on a missing or large file (unverified).
 - A new endpoint that starts a program adds attack surface; it takes no input and needs the API token.
-- Late additions to a release get less testing on a real install.
+- Claude Code can change this behaviour before 1.13.0 is built; check the settings reference again then.
 
 A smaller cut without the open button (card, banner and copy only) removes the only new process start.
 

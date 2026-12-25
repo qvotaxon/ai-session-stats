@@ -102,7 +102,7 @@ internal sealed class SkillAnalyzer(
         string standardInput;
         if (cli == SessionSource.Claude)
         {
-            standardInput = JsonSerializer.Serialize(digest);
+            standardInput = $"{prompt}\n\n{JsonSerializer.Serialize(digest)}";
         }
         else
         {
@@ -127,7 +127,8 @@ internal sealed class SkillAnalyzer(
         var existedBeforeRun = false;
         if (cli == SessionSource.Claude)
         {
-            arguments = ["-p", prompt, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""];
+            // Only single-line constants go on the command line; the instructions are on standard input with the data.
+            arguments = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", ClaudeRunSettings.AnalysisJson];
         }
         else
         {

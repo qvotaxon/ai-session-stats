@@ -7,16 +7,20 @@ How to install, use, check and troubleshoot Session Insights. The [README](../RE
 - [Updates](#stable-updates)
 - [Verify a release](#verify-a-release)
 - [Dashboard and MSDC harness health](#dashboard-and-msdc-harness-health)
+- [Reports](#reports)
 - [Evolve](#evolve-find-skill-opportunities)
+- [Usage history](#usage-history)
+- [Using Session Insights at work](#using-session-insights-at-work)
+- [Windows notifications](#windows-notifications)
 - [Troubleshooting](#troubleshooting)
 
 ## Install
 
-Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option show a local startup page while the server starts, and open the dashboard in a new tab once the server answers. On the first start after an install or update this can take up to about three minutes, so there is no need to click again. The tray icon does the same when the server is down. A page opened from a notification while the server starts ends on "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu": do exactly that once the server runs. If the server does not answer in time, the startup page says so; start Session Insights from the Start Menu, or choose **Restart** in the tray icon menu. If another program is using the dashboard port, Session Insights opens nothing and the tray tells you. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder, read [Uninstall with another data folder](#uninstall-with-another-data-folder). **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
+Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option show a local startup page while the server starts, and open the dashboard in a new tab once the server answers. On the first start after an install or update this can take up to about three minutes, so there is no need to click again. The tray icon does the same when the server is down. A page opened from a notification while the server starts ends on "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu": do exactly that once the server runs. If the server does not answer in time, the startup page says so; start Session Insights from the Start Menu, or choose **Restart** in the tray icon menu. If another program is using the dashboard port, Session Insights opens nothing. The tray tells you when you open the dashboard from its icon; the Start Menu and a notification may show no message. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder, read [Uninstall with another data folder](#uninstall-with-another-data-folder). **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
 
 For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
 
-Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](../README.md#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 
 ### Uninstall with another data folder
 
@@ -222,6 +226,38 @@ Sources (Claude Code documentation, read 2026-12-12):
 [status line](https://code.claude.com/docs/en/statusline.md) and
 [permissions](https://code.claude.com/docs/en/permissions.md).
 
+## Reports
+
+A report is a Markdown summary of one session, written by the CLI that the session came from. Nothing runs until
+you choose **Generate session report** on the session's page, or **Re-run analysis** for a new version. You can
+cancel a run, and download a finished report. Reports are kept in the `reports` folder of the data folder until
+you delete them or uninstall, and they can quote your session.
+
+What a run reads and sends depends on the CLI:
+
+- **Claude Code:** the CLI resumes the whole conversation as a throwaway copy, so the full content of the session
+  is processed by it.
+- **GitHub Copilot CLI:** the CLI gets a digest: up to 60 of your prompts (first 1,000 characters each), the
+  session's title, project folder name, recap and statistics, including the names of the skills and subagents it
+  used.
+
+The CLI sends this to the AI provider it is set up to use, under that account's terms. Session Insights does not
+check which account that is, so for work, use the one your employer approved.
+
+Where it runs:
+
+- A Claude report runs in the session's own project folder, and fails if that folder no longer exists. It loads
+  only your own Claude Code settings and `CLAUDE.md`, not the project's settings or `CLAUDE.md`, so an API address
+  or sign-in set only in the project is not used. Managed settings still apply. Hooks that your organisation sets in
+  Claude Code's managed settings can still run in a Claude run. What the session already recorded, including
+  instructions loaded then, is still part of the resumed conversation.
+- A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
+  session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
+  digest. Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or
+  if the copy can't be deleted.
+
+The README lists [how these runs are locked down](../README.md#what-happens-when-you-do-ask-ai).
+
 ## Evolve: find skill opportunities
 
 Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions recorded in the
@@ -245,7 +281,7 @@ subagents, skills and plugins is a second, separate permission; names that are a
 transcripts are stored too. The text you are shown before you answer says exactly what is stored, and
 **More information** under it has the details.
 
-A session or folder that you reach through a link to a network location, or to a folder that is not your own, is not read and does not appear in the app.
+A session folder you set yourself (a Session Insights option for a Claude Code or Copilot CLI folder, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`) that is not your own stops the app from starting, and the start screen names the setting. One set in a Session Insights option must also be inside your Windows user folder; one named by `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` need not be. This does not apply to the data folder. A session folder that does not exist yet is accepted when the folder it would be made in passes the same check, or is your profile folder. A link inside a session folder that leads to a network location, or to a folder that is not your own, is not followed, so what it points to does not appear in the app.
 
 ### The question
 
@@ -384,9 +420,9 @@ Use this when a Clear does not finish.
 
 Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a
 team, and it sends the files of your usage history to nobody. A report or analysis that you start gives
-session data to your own AI tool; see [Evolve](#evolve-find-skill-opportunities) and the table of what is
-sent in the [README](../README.md). Session Insights is not meant for collecting this data from employees
-centrally.
+session data to your own AI tool; see [Reports](#reports), [Evolve](#evolve-find-skill-opportunities) and the
+table of what is sent in the [README](../README.md). Session Insights is not meant for collecting this data from
+employees centrally.
 
 If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own
 processing of personal data. That is the employer's responsibility and likely needs its own data
@@ -402,6 +438,60 @@ are not) and the reason.
 |---|---|---|---|---|
 | Usage history, with the box about your session folders | 1 | Initial | Initial text | First shown in 1.12.0 |
 | Names of subagents, skills and plugins | 1 | Initial | Initial text | First shown in 1.12.0 |
+
+## Windows notifications
+
+Session Insights can show a Windows notification (a toast) when a session needs you. The notifications are off until you turn them on. The tray icon shows them, so they need the installed app with its tray icon running. Today the only notification you can raise yourself is the test notification below: the features that raise real ones, the disk watcher (#349) and the waiting-session alert (#408), are separate work.
+
+### What a notification shows
+
+A notification shows exactly three things: the project label, the session source (Claude or Copilot) and a fixed line of text. It never shows a session title, a prompt, a transcript, a file path or a token. A session title can come from the first prompt of a session, which is why it is left out. Nothing leaves your machine for this: the tray asks your own local server, and no push service or other host is involved. Like the rest of the app, it reads only your own sessions (see [Your prompts are your business](../README.md#your-prompts-are-your-business) and [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md); the design is in [ADR-0022](adr/0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md)).
+
+Clicking a notification opens the matching page of the dashboard (`sessions`, `settings`, `changelog` or one session). The notification itself carries no token: the click goes to a small launcher that Setup installs, which reads the token at that moment and opens the page. The tray checks for new notifications about every 15 seconds while the server runs, so one can arrive up to about 15 seconds late. While the tray is running, it removes a notification when its incident ends, and when you turn notifications off it clears all of Session Insights' notifications, older ones included. After a tray restart, an incident that is still open is shown again and replaces its old notification, and the tray then tracks it and removes it when the incident ends. Only what happened while the tray was not running is missed: a notification whose incident ended then, and all notifications when you turned notifications off then, stay until Windows restarts or you clear them in the Action Center.
+
+### Turning them on
+
+Open **Settings** and use the **Windows notifications** switch in the **Notifications** card. It is off by default. Below the switch the card shows what Windows says about notifications from Session Insights, and it refreshes by itself every 30 seconds while it is open. Your choice is kept in `notifications.json` in the data folder; the file holds that one switch and nothing else.
+
+To check that it works, right-click the tray icon and choose **Show a test notification**. It is a testing aid: the item appears only in preview builds (a version ending in `-preview`) and in installs from a source checkout, never in a stable release. It shows a fixed text, a click opens the settings page, and it works with the switch off too. If Session Insights is not registered for notifications (see below), the tray says so in a balloon instead of showing it.
+
+### Setup registers the notifications; updates do not
+
+Notifications need what only `SessionInsights-Setup.exe` sets up, for your Windows account only (no admin rights):
+
+- the `session-insights:` link type, pointing at the launcher `SessionInsights.Open.exe` in the app folder, and the name **Session Insights** that browsers show for it;
+- an application id on the Start Menu shortcut, so Windows attributes the notifications to Session Insights.
+
+An update from inside the app (the tray's **Update to vX.Y.Z**) does not register these, so an install that was only updated shows no notifications. Run `SessionInsights-Setup.exe` again once; your data and settings are kept. An install from a source checkout does not register them either, so it shows none. If another program already owns the `session-insights:` link type for your account, Setup tells you and registers Session Insights as the handler for your account.
+
+Session Insights never asks your browser to open an app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
+
+### What Windows keeps and shows
+
+Windows decides where and for how long a notification stays. Notifications can stay in the Action Center, and they can show the project label on a shared screen and, on some Windows builds, on the lock screen. Session Insights does not control this, and some Windows builds have a setting for it. Each notification is also set to expire when Windows restarts. While the tray is running, Session Insights removes its own notifications when the incident ends and when you turn notifications off, and uninstall clears them too. What stays behind is a notification whose incident ended while the tray was not running, and every notification if you turned notifications off while the tray was not running; they stay until Windows restarts or you clear them in the Action Center. Session Insights cannot know how long Windows keeps one you did not dismiss. Because a notification holds only a project label, the source and fixed text, what stays behind is limited to that.
+
+### Privacy
+
+- Own sessions only: the tray polls your own server, and notifications come only from your own sessions.
+- Data minimisation: the three things above and nothing else. The incident id is not shown; it only keeps a repeat from stacking up.
+- Stored by the app: the switch in `notifications.json`, and a status file `notifications-state.json` that the tray writes. The status file holds only the Windows state of the notifications (for example allowed, turned off, or not registered) and is how the settings page knows it. Neither file holds a session, a label or a token. The tray's list of notifications it already showed lives in memory only.
+- Deletion: uninstalling removes both files, also from a data folder you configured (see [What is stored, and for how long](../README.md#what-is-stored-and-for-how-long)). Uninstall also clears the notifications from the Action Center, removes the link type, the launcher's name and Windows' own per-app notification entry for Session Insights.
+
+### If notifications do not appear
+
+The **Notifications** card in Settings shows the Windows state that the tray reported. It shows a warning when the switch is on and Windows blocks the notifications.
+
+| The card says | What it means and what to do |
+|---|---|
+| Windows allows notifications from Session Insights | Nothing to change in Windows. Check that the switch is on and the tray icon is running. |
+| Windows has notifications turned off for Session Insights | In Windows Settings, open System, then Notifications, and turn on Session Insights. |
+| Windows has notifications turned off for your account | In Windows Settings, open System, then Notifications, and turn notifications on. |
+| Your organisation's Windows policy turns notifications off | Session Insights cannot change this. Ask your administrator. |
+| The app's own registration turns notifications off | Run Setup again to repair the registration. If this stays, report it on the project's issue tracker. |
+| Session Insights is not registered for notifications on this PC | Run Setup again. An update from inside the app does not register it. |
+| Windows status not read yet | The tray icon reports the state. If the tray icon is not there, start Session Insights from the Start menu. The card updates by itself. |
+
+Do Not Disturb holds back the pop-up, and the notification then waits in the Action Center. If a click on a notification does nothing, run Setup again: the link type is registered per Windows account by Setup only, and an update from inside the app does not restore it.
 
 ## Troubleshooting
 

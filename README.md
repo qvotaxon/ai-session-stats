@@ -29,26 +29,37 @@ It has no account, no cloud and no telemetry. [Your prompts are your business](#
 | **Reports** | Have your own CLI write up a session in Markdown, ready to download. |
 | **Evolve** | Typed the same request for the fifth time this week? Evolve spots the pattern and drafts a reusable skill. It never installs one for you. |
 | **Claude allowance** | How much of your 5-hour and 7-day limits is left, before you find out the hard way. Needs a [one-time setup](#set-up-the-claude-allowance). |
-| **Harness health** | For MSDC harness users: which version you run, how it behaves, and whether there's an update. |
+| **Harness health** | For MSDC harness users: which version you run, how it behaves, and whether there's an update. Info dialogs explain how version usage is worked out. |
+
+| New in 1.10 to 1.12 | |
+|---|---|
+| **Trends** | Week by week: tokens, models, sessions, tool calls and failures, hook runs, and how often skills and subagents are used, with a second permission also by name. Only with your permission, from a [usage history](#usage-history-only-if-you-say-yes) that outlives the CLIs' own transcripts. |
+| **Updates from the dashboard** | Home tells you when a new version is out and links to **Settings**, where you can update. The tray icon's menu offers it too. After an update, a short note shows what changed. |
+| **Who said no** | For Copilot sessions, permission denials are split by who decided: a person, automatically, or not recorded. |
 
 Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and actions in one search box.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
-  <img src="docs/images/sessions-light.png" alt="The Sessions list with the detail panel of one session open">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/trends-dark.png">
+  <img src="docs/images/trends-light.png" alt="The Trends page, filtered to Claude: weekly charts of tokens, models, sessions, tool calls, hook runs, skills and subagents and the harness in effect, and usage by skill and subagent name">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-usage-dark.png">
-  <img src="docs/images/session-usage-light.png" alt="The Usage tab of a session: tokens by model, and the turns of the main agent next to those of its subagents">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
+  <img src="docs/images/sessions-light.png" alt="The Sessions list, with a filter for all sources, Copilot or Claude">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/evolve-dark.png">
-  <img src="docs/images/evolve-light.png" alt="Evolve after an analysis, with suggested skills and the sessions they came from">
+  <img src="docs/images/evolve-light.png" alt="Evolve after an analysis, with a suggested skill and the sessions it came from">
 </picture>
 
-The numbers try to be honest. Each figure on Home and Harness is [defined](docs/metrics.md), you're only compared with yourself, and if something can't be known, it says so instead of guessing.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/harness-dark.png">
+  <img src="docs/images/harness-light.png" alt="The Harness page: the installed harness versions and the versions seen in your sessions, with their usage and tool and hook failure rates">
+</picture>
+
+The numbers try to be honest. Each figure on Home, Trends and Harness is [defined](docs/metrics.md), you're only compared with yourself, and if something can't be known, it says so instead of guessing.
 
 ## Your prompts are your business
 
@@ -56,8 +67,9 @@ A tool that reads your AI sessions deserves some suspicion. Here is the short ve
 
 - **Browsing your sessions makes no AI calls.** The dashboard runs on your computer.
 - **Your prompts go to AI only when you ask.** Reports and Evolve do that, through the CLI you already use. There is no Session Insights server for them to pass through.
-- **Nobody else is in it.** Session Insights reads your own sessions, never those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md).
+- **Nobody else is in it.** Session Insights is made to read your own sessions, not those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md). A session folder you set yourself that isn't your own stops the app from starting (one set in a Session Insights option must also be inside your Windows user folder), and a link inside a session folder that leads to a network location or to someone else's folder isn't followed. Sessions in a default folder that Session Insights can't tell is yours are still listed, but usage history isn't stored unless you confirm that the folder holds only your own sessions.
 - **It helps you and never judges you.** Session Insights describes your sessions, your repositories and your setup. It gives no score, rank or target for you, and has no report to print or share ([ADR-0029](docs/adr/0029-session-insights-helps-the-developer-and-never-evaluates-them.md)).
+- **It's for your own use.** Session Insights is made for your own voluntary use. If your employer or a customer asks you to install it, to share its figures or to send an export, that is their processing, not the app's, and it needs its own legal basis. On a computer that your employer manages, its administrators and backup tools can usually read the files Session Insights keeps. More in [Using Session Insights at work](docs/user-guide.md#using-session-insights-at-work).
 
 ```mermaid
 flowchart LR
@@ -79,14 +91,36 @@ flowchart LR
 
 Your CLI sends this to whichever AI provider it's set up to use, under that account's terms. Session Insights doesn't check which account that is, so **for work, use the one your employer approved**.
 
-These runs are locked down. Claude gets no tools, no MCP servers and no hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights deletes that copy afterwards.
+These runs are locked down. Claude gets no tools, no MCP servers and none of your own hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights deletes that copy afterwards.
 
-A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings, not that project's settings or `CLAUDE.md`, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
+A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings and `CLAUDE.md`, not the project's, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
 
 What isn't covered yet:
 
 - Hooks and plugins from your own Copilot setup can still run and see the digest.
-- Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out.
+- Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or if the copy can't be deleted.
+- Hooks that your organisation sets in Claude Code's managed settings can still run in a Claude run.
+
+### Usage history, only if you say yes
+
+Claude Code and Copilot CLI clean up old transcripts after a while. If you want your Trends to go back further than that, Session Insights can keep its own record of figures about your sessions. It asks first, and works fine if you say no.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-history-question-dark.png">
+  <img src="docs/images/usage-history-question-light.png" alt="The question about keeping a usage history, with the buttons Keep and Do not keep, and neither chosen in advance">
+</picture>
+
+- **Two separate questions.** One for the figures (counts, tokens, dates, model names, a session id, the project as a code and whether a harness plugin was in use) and one for the names of the subagents, skills and plugins you use. Neither answer is chosen for you.
+- **Not your conversations.** No prompts, answers, file contents or paths. With the second permission, the names of subagents, skills and plugins are kept exactly as written, including names you made up.
+- **Not sent by the app.** Session Insights itself never sends these files anywhere. A sync or backup program that copies the data folder copies them too.
+- **Yours to manage.** In **Settings** you can see what's stored, **Export** it as a JSON file, **Clear** it, or switch it off, which also withdraws your permission.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-usage-history-dark.png">
+  <img src="docs/images/settings-usage-history-light.png" alt="The Usage history card in Settings with permission given: both switches on, what is stored, and Clear and Export">
+</picture>
+
+The [user guide](docs/user-guide.md#usage-history) explains the questions, the Settings card, and what happens when something goes wrong.
 
 ### What is stored, and for how long
 
@@ -99,18 +133,35 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | The update log | You uninstall |
 | Copies of earlier app versions, one per update (no personal data) | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
-| Your [Windows notifications](#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
-| [Usage history](docs/user-guide.md#usage-history), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id and the project as a code), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
+| Your [Windows notifications](docs/user-guide.md#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
+| [Usage history](#usage-history-only-if-you-say-yes), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id, the project as a code and whether a harness plugin was in use), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
 | The names of subagents, skills and plugins you use, only with a second, separate permission | You **Clear** the history, switch names or usage history off, or uninstall |
 | With usage history: the key that turns a project into its code, and the time of your last **Clear** | You switch usage history off or uninstall. A **Clear** keeps them |
 | A record of your answers to those two questions, including when you confirmed session folders | You uninstall |
 | If you confirmed session folders: a code for each folder and the key that makes the codes | You switch usage history off or uninstall |
 
+Your browser keeps a few things for the dashboard too: your theme, density, sidebar and shortcut choices, and the last version whose What's new note you saw, until you clear the browser's site data. The access token and the version you just updated to are kept for the open tab only.
+
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 
-Outside that folder, the installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon. For [Windows notifications](#windows-notifications), Setup also writes two keys in the registry for your Windows account only, under `HKEY_CURRENT_USER\Software\Classes`: `session-insights` (the link a notification click uses, pointing at the launcher `SessionInsights.Open.exe` in the app folder, which sits inside the data folder) and `Applications\SessionInsights.Open.exe` (the name **Session Insights**, which browsers show when they ask whether to open the link). It also gives the Start Menu shortcut an application id, so Windows attributes the notifications to Session Insights. Once notifications have been shown, Windows keeps its own settings entry for that application id, under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`. The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once. When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself. Reports and Evolve use empty working folders in your temp folder. If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog. The only other change is one you have to ask for: a set of [deny rules](#security) in your Claude Code settings.
+Outside that folder:
 
-Uninstalling deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it); the folder is deleted after Setup has closed and the result is not checked, so files can stay behind without a message. It also removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and it tries to clear Session Insights' notifications from the Action Center first (if that step fails, the uninstall goes on). It removes those deny rules again (or tells you if it couldn't). In a data folder you configured, it deletes Session Insights' own files and leaves the folder and other files alone; a message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder)). Your original sessions belong to Claude Code and Copilot, so those stay where they are.
+- The installer adds a Start Menu shortcut, an entry in Windows **Installed apps**, and two scheduled tasks that start the app at logon.
+- For [Windows notifications](docs/user-guide.md#windows-notifications), Setup also writes two keys in the registry for your Windows account only, under `HKEY_CURRENT_USER\Software\Classes`: `session-insights` (the link a notification click uses, pointing at the launcher `SessionInsights.Open.exe` in the app folder, which sits inside the data folder) and `Applications\SessionInsights.Open.exe` (the name **Session Insights**, which browsers show when they ask whether to open the link). It also gives the Start Menu shortcut an application id, so Windows attributes the notifications to Session Insights. Once notifications have been shown, Windows keeps its own settings entry for that application id, under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`.
+- The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once.
+- When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
+- Evolve, and reports on Copilot sessions, use empty working folders in your temp folder. A report on a Claude session runs in that session's own project folder.
+- If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
+- Two other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, and **Update** on the Harness page, which updates the MSDC harness plugin of that CLI.
+
+Uninstalling:
+
+- deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). The folder is deleted after Setup has closed and the result is not checked, so files can stay behind without a message;
+- removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and first tries to clear Session Insights' notifications from the Action Center (if that step fails, the uninstall goes on);
+- removes those deny rules again, or tells you if it couldn't;
+- in a data folder you configured, deletes Session Insights' own files and leaves the folder and other files alone. A message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder)).
+
+Your original sessions belong to Claude Code and Copilot, so those stay where they are.
 
 ### What goes over the network by itself
 
@@ -124,14 +175,14 @@ None of these sends your prompts or session data. The dashboard loads no outside
 
 ### GDPR (or AVG, if you're Dutch)
 
-Full GDPR compliance is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md) of this project: a change that can't meet it doesn't ship. In practice:
+The GDPR is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md) for how this project is built: a change that can't meet it doesn't ship. That describes the design, not a legal judgement of how you use the app. In practice:
 
-- **Data minimisation:** it reads your sessions and nobody else's, and stores only what's listed above.
+- **Data minimisation:** it is made to read your sessions and nobody else's, and stores only what's listed above.
 - **Purpose limitation:** your data is used to show you your own sessions and your own usage, and for nothing else.
 - **Your permission:** usage history and names are off until you give permission, and you can take it back in **Settings** at any time.
 - **Transparency:** this page says what goes where, and the source code is here to check it.
 - **Access and portability:** reports are Markdown files, **Export** in **Settings** saves the stored usage history and your answers as a JSON file, and the rest is ordinary files in the data folder.
-- **Deletion:** **Clear** deletes the stored usage history, and switching it off also withdraws your permission. You can also delete a file yourself, or uninstall. Uninstalling removes the default folder after Setup has closed, without checking the result, so files can stay behind without a message; in a data folder you configured it removes Session Insights' own files, and a message names what stays or says that files can still be there ([details](docs/user-guide.md#uninstall-with-another-data-folder)). None of these reaches copies you saved, backups, or copies that a sync or backup program made.
+- **Deletion:** **Clear** deletes the stored usage history, and switching it off also withdraws your permission. You can also delete a file yourself, or uninstall (what that removes is listed above). None of these reaches copies you saved, backups, or copies that a sync or backup program made.
 
 ## Install it
 
@@ -141,7 +192,7 @@ You need Windows and some Claude Code or Copilot CLI sessions. You don't need ad
 2. Windows may warn you, because the installer isn't code-signed yet. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
 3. Open **Session Insights** from the Start Menu. A startup page shows while the server starts, and the dashboard opens in a new tab once the server answers. The first start can take up to three minutes, so there is no need to click again.
 
-After that, the dashboard (Home and **Settings**) and the tray icon's menu offer an update when there is one, and check it before installing. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](#windows-notifications) needs Setup run again to register them.
+After that, **Settings** in the dashboard (Home links to it) and the tray icon's menu offer an update when there is one, and it is checked before it is installed. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](docs/user-guide.md#windows-notifications) needs Setup run again to register them.
 
 ### Set up the Claude allowance
 
@@ -196,85 +247,59 @@ What this proves: the file was built from this repository's code by its release 
 
 ## Security
 
+A dashboard that reads your AI sessions should be hard to fool. This is what it does to make sure of that.
+
+### The right server, and only yours
+
 - **Only your computer can reach it.** The server listens on `127.0.0.1` only, rejects requests from other websites, and requires a secret token for all session data.
-- **Updates have to prove where they came from**, as described [above](#check-what-you-install). A failed update rolls back to the version you had.
-- **Your Claude Code setup can protect the app.** In **Settings** you can add deny rules that stop Claude Code's file tools from editing the app, its tools folder and your Claude Code settings file. You see the exact rules first, you can remove them again, and nothing else in the file is touched. Two things to know: they don't stop shell commands, and the rule on your settings file also blocks Claude Code's own edits to it, such as `/statusline`.
+- **The dashboard opens only against the real server.** Before the tray, the Start Menu or a notification opens the dashboard, it checks that the program answering is the Session Insights server you installed. If another program is using its address, nothing opens, and notifications and update notices pause until it's gone. The tray tells you when you open the dashboard from its icon; the Start Menu and a notification may show no message.
+- **The token goes to that server only.** It's handed over only after that check, never inside a page the server sends, and the dashboard removes it from the address bar as soon as it has read it.
+- **No links from the web.** Session Insights never asks your browser to open the app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
+
+### Updates that prove where they came from
+
+- **From version 1.8.2 on, every update is checked before it's installed**: it must have a signed build record from this repository's release workflow, from the commit of the release it claims to be, and be newer than what you have. A checksum alone is never enough, and the checker comes with Session Insights, not whatever happens to be on your computer.
+- **Nothing half-done.** If a check fails, nothing is replaced. If the update itself fails, the updater puts back the version you had, and tells you if that fails too.
+- **Your first install can be checked the same way.** See [Check what you install](#check-what-you-install).
+
+### Your data on disk
+
+- **Files restricted to your account.** The access token, your consent record and the usage history are created with Windows permissions for your account only, with no inherited permissions from the folder above. Administrators and backup tools can usually still read them. If Windows won't accept those permissions, the usage history isn't switched on. Reports, logs and the other files have the permissions of the folder they are in.
+- **The project as a code.** The usage history stores each project as a code made with a random key, not as a name or a path. The key is kept in the same folder, so whoever can read the files, or a copy of them, can check whether a code belongs to a folder they know.
+- **Folders are checked.** A session folder you set yourself that isn't your own stops the app from starting (one set in a Session Insights option must also be inside your Windows user folder), and links inside a session folder that lead to a network location or to someone else's folder aren't followed (see [Your prompts are your business](#your-prompts-are-your-business)).
+
+### Keep Claude Code away from the app
+
+- **Deny rules, if you want them.** In **Settings** you can add deny rules that stop Claude Code's file tools from editing the app, its tools folder and your Claude Code settings file. You see the exact rules first, you can remove them again, and nothing else in the file is touched. Two things to know: they don't stop shell commands, and the rule on your settings file also blocks Claude Code's own edits to it, such as `/statusline`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-deny-rules-dark.png">
   <img src="docs/images/settings-deny-rules-light.png" alt="Settings with the Claude Code deny rules turned on">
 </picture>
 
-And what it can't do: a program already running under your Windows account can read the same files you can, including the access token.
+### What it can't do
+
+A program already running under your Windows account can read the same files you can, including the access token.
 
 Found a security issue? Please [report it privately](SECURITY.md), not in a public issue.
 
-## What's next
-
-The new design has shipped. Next, the plan is to go from *what happened* to *what could go better*:
-
-- **Notifications:** a Windows notification when something needs you
-- **Working style:** how you work with agents, and what that does to the result
-- **Repositories:** which of your projects trip up your agent, and why
-- **Recommendations:** what to change, with the evidence next to it
-- **Periodic reports:** your week, month or year in review
-- **This machine:** find out what your agents left on your disk before it's full
-
-These are plans, so they may change. Follow along in [the epic](https://github.com/qvotaxon/ai-session-stats/issues/247), or see what already shipped in the [changelog](CHANGELOG.md).
-
 ## Windows notifications
 
-Session Insights can show a Windows notification (a toast) when a session needs you. The notifications are off until you turn them on. The tray icon shows them, so they need the installed app with its tray icon running. Today the only notification you can raise yourself is the test notification below: the features that raise real ones, the disk watcher (#349) and the waiting-session alert (#408), are separate work.
+Session Insights can show a Windows notification (a toast) from the tray. They are off until you turn them on in **Settings**, and a notification shows only the project label, Claude or Copilot, and a fixed line of text: never a title, prompt, path or token. Today nothing in a stable release raises one yet; the notifications that matter are planned (see [What's next](#whats-next)). How they work, what Windows keeps, and what to do when they don't appear: see [Windows notifications](docs/user-guide.md#windows-notifications) in the user guide.
 
-### What a notification shows
+## What's next
 
-A notification shows exactly three things: the project label, the session source (Claude or Copilot) and a fixed line of text. It never shows a session title, a prompt, a transcript, a file path or a token. A session title can come from the first prompt of a session, which is why it is left out. Nothing leaves your machine for this: the tray asks your own local server, and no push service or other host is involved. Like the rest of the app, it reads only your own sessions (see [Your prompts are your business](#your-prompts-are-your-business) and [ADR-0017](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md); the design is in [ADR-0022](docs/adr/0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md)).
+From *what happened* towards *what could go better*, without ever grading you:
 
-Clicking a notification opens the matching page of the dashboard (`sessions`, `settings`, `changelog` or one session). The notification itself carries no token: the click goes to a small launcher that Setup installs, which reads the token at that moment and opens the page. The tray checks for new notifications about every 15 seconds while the server runs, so one can arrive up to about 15 seconds late. While the tray is running, it removes a notification when its incident ends, and when you turn notifications off it clears all of Session Insights' notifications, older ones included. After a tray restart, an incident that is still open is shown again and replaces its old notification, and the tray then tracks it and removes it when the incident ends. Only what happened while the tray was not running is missed: a notification whose incident ended then, and all notifications when you turned notifications off then, stay until Windows restarts or you clear them in the Action Center.
+- **Notifications that matter:** a Windows notification when a session is waiting for you, or when your disk is filling up
+- **This machine:** find out what your agents left on your disk (worktrees, task output, build folders) before it's full, and clean it up safely
+- **Working style:** patterns in how your sessions run, described, never scored
+- **Repositories:** which of your projects trip up your agent, and why
+- **Recommendations:** what to change, with the evidence next to it
+- **Periodic reviews:** your week, month or year in the app
+- **A signed installer**, so Windows stops warning you about it
 
-### Turning them on
-
-Open **Settings** and use the **Windows notifications** switch in the **Notifications** card. It is off by default. Below the switch the card shows what Windows says about notifications from Session Insights, and it refreshes by itself every 30 seconds while it is open. Your choice is kept in `notifications.json` in the data folder; the file holds that one switch and nothing else.
-
-To check that it works, right-click the tray icon and choose **Show a test notification**. It is a testing aid: the item appears only in preview builds (a version ending in `-preview`) and in installs from a source checkout, never in a stable release. It shows a fixed text, a click opens the settings page, and it works with the switch off too. If Session Insights is not registered for notifications (see below), the tray says so in a balloon instead of showing it.
-
-### Setup registers the notifications; updates do not
-
-Notifications need what only `SessionInsights-Setup.exe` sets up, for your Windows account only (no admin rights):
-
-- the `session-insights:` link type, pointing at the launcher `SessionInsights.Open.exe` in the app folder, and the name **Session Insights** that browsers show for it;
-- an application id on the Start Menu shortcut, so Windows attributes the notifications to Session Insights.
-
-An update from inside the app (the tray's **Update to vX.Y.Z**) does not register these, so an install that was only updated shows no notifications. Run `SessionInsights-Setup.exe` again once; your data and settings are kept. An install from a source checkout does not register them either, so it shows none. If another program already owns the `session-insights:` link type for your account, Setup tells you and registers Session Insights as the handler for your account.
-
-Session Insights never asks your browser to open an app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
-
-### What Windows keeps and shows
-
-Windows decides where and for how long a notification stays. Notifications can stay in the Action Center, and they can show the project label on a shared screen and, on some Windows builds, on the lock screen. Session Insights does not control this, and some Windows builds have a setting for it. Each notification is also set to expire when Windows restarts. While the tray is running, Session Insights removes its own notifications when the incident ends and when you turn notifications off, and uninstall clears them too. What stays behind is a notification whose incident ended while the tray was not running, and every notification if you turned notifications off while the tray was not running; they stay until Windows restarts or you clear them in the Action Center. Session Insights cannot know how long Windows keeps one you did not dismiss. Because a notification holds only a project label, the source and fixed text, what stays behind is limited to that.
-
-### Privacy
-
-- Own sessions only: the tray polls your own server, and notifications come only from your own sessions.
-- Data minimisation: the three things above and nothing else. The incident id is not shown; it only keeps a repeat from stacking up.
-- Stored by the app: the switch in `notifications.json`, and a status file `notifications-state.json` that the tray writes. The status file holds only the Windows state of the notifications (for example allowed, turned off, or not registered) and is how the settings page knows it. Neither file holds a session, a label or a token. The tray's list of notifications it already showed lives in memory only.
-- Deletion: uninstalling removes both files, also from a data folder you configured (see [What is stored, and for how long](#what-is-stored-and-for-how-long)). Uninstall also clears the notifications from the Action Center, removes the link type, the launcher's name and Windows' own per-app notification entry for Session Insights.
-
-### If notifications do not appear
-
-The **Notifications** card in Settings shows the Windows state that the tray reported. It shows a warning when the switch is on and Windows blocks the notifications.
-
-| The card says | What it means and what to do |
-|---|---|
-| Windows allows notifications from Session Insights | Nothing to change in Windows. Check that the switch is on and the tray icon is running. |
-| Windows has notifications turned off for Session Insights | In Windows Settings, open System, then Notifications, and turn on Session Insights. |
-| Windows has notifications turned off for your account | In Windows Settings, open System, then Notifications, and turn notifications on. |
-| Your organisation's Windows policy turns notifications off | Session Insights cannot change this. Ask your administrator. |
-| The app's own registration turns notifications off | Run Setup again to repair the registration. If this stays, report it on the project's issue tracker. |
-| Session Insights is not registered for notifications on this PC | Run Setup again. An update from inside the app does not register it. |
-| Windows status not read yet | The tray icon reports the state. If the tray icon is not there, start Session Insights from the Start menu. The card updates by itself. |
-
-Do Not Disturb holds back the pop-up, and the notification then waits in the Action Center. If a click on a notification does nothing, run Setup again: the link type is registered per Windows account by Setup only, and an update from inside the app does not restore it.
+These are plans, so they may change. See what already shipped in the [changelog](CHANGELOG.md).
 
 ## Read more
 

@@ -1021,7 +1021,7 @@ public sealed class SkillAnalyzerTests
                 && spec.Arguments.Contains("--strict-mcp-config")
                 && spec.Arguments.Contains("--no-session-persistence")
                 && spec.Arguments.Contains("--settings")
-                && spec.Arguments.Contains("""{"disableAllHooks":true}""")
+                && spec.Arguments.Contains("""{"disableAllHooks":true,"cleanupPeriodDays":36500}""")
                 && spec.Environment != null
                 && spec.Environment["CLAUDE_CONFIG_DIR"] == options.Value.ClaudeConfigDir
                 && spec.Environment.Count == 1

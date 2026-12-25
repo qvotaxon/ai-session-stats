@@ -1022,6 +1022,7 @@ public sealed class SkillAnalyzerTests
                 && spec.Arguments.Contains("--no-session-persistence")
                 && spec.Arguments.Contains("--settings")
                 && spec.Arguments.Contains("""{"disableAllHooks":true}""")
+                && spec.Arguments.SkipWhile(argument => argument != "--setting-sources").Skip(1).FirstOrDefault() == "user"
                 && spec.Environment != null
                 && spec.Environment["CLAUDE_CONFIG_DIR"] == options.Value.ClaudeConfigDir
                 && spec.Environment.Count == 1

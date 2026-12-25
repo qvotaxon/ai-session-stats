@@ -41,7 +41,7 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/trends-dark.png">
-  <img src="docs/images/trends-light.png" alt="The Trends page: weekly charts of tokens, models, sessions and tool calls, and usage by subagent, skill and plugin name">
+  <img src="docs/images/trends-light.png" alt="The Trends page, filtered to Claude: weekly charts of tokens, models, sessions, tool calls, hook runs, skills and subagents and the harness in effect, and usage by skill and subagent name">
 </picture>
 
 <picture>
@@ -51,12 +51,12 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/evolve-dark.png">
-  <img src="docs/images/evolve-light.png" alt="Evolve after an analysis, with suggested skills and the sessions they came from">
+  <img src="docs/images/evolve-light.png" alt="Evolve after an analysis, with a suggested skill and the sessions it came from">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/harness-dark.png">
-  <img src="docs/images/harness-light.png" alt="The Harness page: the harness versions seen in your sessions, with their usage and tool failure rates">
+  <img src="docs/images/harness-light.png" alt="The Harness page: the installed harness versions and the versions seen in your sessions, with their usage and tool and hook failure rates">
 </picture>
 
 The numbers try to be honest. Each figure on Home, Trends and Harness is [defined](docs/metrics.md), you're only compared with yourself, and if something can't be known, it says so instead of guessing.
@@ -113,6 +113,11 @@ Claude Code and Copilot CLI clean up old transcripts after a while. If you want 
 - **Never your words.** No prompts, answers, file contents or paths.
 - **Not sent by the app.** Session Insights itself never sends these files anywhere. A sync or backup program that copies the data folder copies them too.
 - **Yours to manage.** In **Settings** you can see what's stored, **Export** it as a JSON file, **Clear** it, or switch it off, which also withdraws your permission.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-usage-history-dark.png">
+  <img src="docs/images/settings-usage-history-light.png" alt="The Usage history card in Settings with permission given: both switches on, what is stored, and Clear and Export">
+</picture>
 
 The [user guide](docs/user-guide.md#usage-history) explains the questions, the Settings card, and what happens when something goes wrong.
 

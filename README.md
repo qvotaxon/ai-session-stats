@@ -67,7 +67,7 @@ A tool that reads your AI sessions deserves some suspicion. Here is the short ve
 
 - **Browsing your sessions makes no AI calls.** The dashboard runs on your computer.
 - **Your prompts go to AI only when you ask.** Reports and Evolve do that, through the CLI you already use. There is no Session Insights server for them to pass through.
-- **Nobody else is in it.** Session Insights is made to read your own sessions, not those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md). A session folder you set yourself that isn't your own stops the app from starting, and a link inside a session folder that leads to a network location or to someone else's folder isn't followed. Sessions in a default folder that Session Insights can't tell is yours are still listed, but usage history isn't stored unless you confirm that the folder holds only your own sessions.
+- **Nobody else is in it.** Session Insights is made to read your own sessions, not those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md). A session folder you set yourself that isn't your own stops the app from starting (one set in a Session Insights option must also be inside your Windows user folder), and a link inside a session folder that leads to a network location or to someone else's folder isn't followed. Sessions in a default folder that Session Insights can't tell is yours are still listed, but usage history isn't stored unless you confirm that the folder holds only your own sessions.
 - **It helps you and never judges you.** Session Insights describes your sessions, your repositories and your setup. It gives no score, rank or target for you, and has no report to print or share ([ADR-0029](docs/adr/0029-session-insights-helps-the-developer-and-never-evaluates-them.md)).
 - **It's for your own use.** Session Insights is made for your own voluntary use. If your employer or a customer asks you to install it, to share its figures or to send an export, that is their processing, not the app's, and it needs its own legal basis. On a computer that your employer manages, its administrators and backup tools can usually read the files Session Insights keeps. More in [Using Session Insights at work](docs/user-guide.md#using-session-insights-at-work).
 
@@ -98,7 +98,7 @@ A Claude report runs in the session's own project folder, but it loads only your
 What isn't covered yet:
 
 - Hooks and plugins from your own Copilot setup can still run and see the digest.
-- Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out.
+- Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or if the copy can't be deleted.
 - Hooks that your organisation sets in Claude Code's managed settings can still run in a Claude run.
 
 ### Usage history, only if you say yes
@@ -111,7 +111,7 @@ Claude Code and Copilot CLI clean up old transcripts after a while. If you want 
 </picture>
 
 - **Two separate questions.** One for the figures (counts, tokens, dates, model names, a session id, the project as a code and whether a harness plugin was in use) and one for the names of the subagents, skills and plugins you use. Neither answer is chosen for you.
-- **Never your words.** No prompts, answers, file contents or paths.
+- **Not your conversations.** No prompts, answers, file contents or paths. With the second permission, the names of subagents, skills and plugins are kept exactly as written, including names you made up.
 - **Not sent by the app.** Session Insights itself never sends these files anywhere. A sync or backup program that copies the data folder copies them too.
 - **Yours to manage.** In **Settings** you can see what's stored, **Export** it as a JSON file, **Clear** it, or switch it off, which also withdraws your permission.
 
@@ -152,7 +152,7 @@ Outside that folder:
 - When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
 - Evolve, and reports on Copilot sessions, use empty working folders in your temp folder. A report on a Claude session runs in that session's own project folder.
 - If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
-- The only other change is one you have to ask for: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings.
+- Two other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, and **Update** on the Harness page, which updates the MSDC harness plugin of that CLI.
 
 Uninstalling:
 
@@ -252,21 +252,21 @@ A dashboard that reads your AI sessions should be hard to fool. This is what it 
 ### The right server, and only yours
 
 - **Only your computer can reach it.** The server listens on `127.0.0.1` only, rejects requests from other websites, and requires a secret token for all session data.
-- **The dashboard opens only against the real server.** Before the tray, the Start Menu or a notification opens the dashboard, it checks that the program answering is the Session Insights server you installed. If another program is using its address, nothing opens and the tray tells you; notifications and update notices pause until it's gone.
+- **The dashboard opens only against the real server.** Before the tray, the Start Menu or a notification opens the dashboard, it checks that the program answering is the Session Insights server you installed. If another program is using its address, nothing opens, and notifications and update notices pause until it's gone. The tray tells you when you open the dashboard from its icon; the Start Menu and a notification may show no message.
 - **The token goes to that server only.** It's handed over only after that check, never inside a page the server sends, and the dashboard removes it from the address bar as soon as it has read it.
 - **No links from the web.** Session Insights never asks your browser to open the app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
 
 ### Updates that prove where they came from
 
-- **Every update is checked before it's installed**: it must have a signed build record from this repository's release workflow, from the commit of the release it claims to be, and be newer than what you have. A checksum alone is never enough, and the checker is a fixed version that Setup installs, not whatever happens to be on your computer.
-- **Nothing half-done.** If a check fails, nothing is replaced. If the update itself fails, you're back on the version you had.
+- **From version 1.8.2 on, every update is checked before it's installed**: it must have a signed build record from this repository's release workflow, from the commit of the release it claims to be, and be newer than what you have. A checksum alone is never enough, and the checker comes with Session Insights, not whatever happens to be on your computer.
+- **Nothing half-done.** If a check fails, nothing is replaced. If the update itself fails, the updater puts back the version you had, and tells you if that fails too.
 - **Your first install can be checked the same way.** See [Check what you install](#check-what-you-install).
 
 ### Your data on disk
 
-- **Files restricted to your account.** The access token, your consent record and the usage history are created with Windows permissions for your account only, with no inherited permissions from the folder above. Administrators and backup tools can usually still read them. If Windows won't accept those permissions, the usage history isn't switched on.
+- **Files restricted to your account.** The access token, your consent record and the usage history are created with Windows permissions for your account only, with no inherited permissions from the folder above. Administrators and backup tools can usually still read them. If Windows won't accept those permissions, the usage history isn't switched on. Reports, logs and the other files have the permissions of the folder they are in.
 - **The project as a code.** The usage history stores each project as a code made with a random key, not as a name or a path. The key is kept in the same folder, so whoever can read the files, or a copy of them, can check whether a code belongs to a folder they know.
-- **Folders are checked.** A session folder you set yourself that isn't your own stops the app from starting, and links inside a session folder that lead to a network location or to someone else's folder aren't followed (see [Your prompts are your business](#your-prompts-are-your-business)).
+- **Folders are checked.** A session folder you set yourself that isn't your own stops the app from starting (one set in a Session Insights option must also be inside your Windows user folder), and links inside a session folder that lead to a network location or to someone else's folder aren't followed (see [Your prompts are your business](#your-prompts-are-your-business)).
 
 ### Keep Claude Code away from the app
 

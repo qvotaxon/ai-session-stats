@@ -9,12 +9,11 @@ Claude Code deletes session transcripts after `cleanupPeriodDays` (30 days by de
 1. Show a card "Claude Code session retention" on Settings, and one dismissible `info` banner on Home while Claude Code's user settings set no value.
 2. Let the user **copy** the setting and **open** `settings.json`. The app does not write the value. Writing it can be reconsidered later; it needs a new ADR.
 3. Never state which value "applies", and never state that sessions are safe. State what the user settings file says, and that other sources can differ.
-4. Stop the app's own report runs from deleting transcripts (they start Claude Code, so they can start the deletion). See follow-up 4.
 
 ## How the facts were checked
 
 - **Docs:** the Claude Code pages listed under [Sources](#sources), fetched on 2026-12-25.
-- **Tests:** Claude Code 2.1.358 on Windows, with a throwaway `CLAUDE_CONFIG_DIR`, a throwaway home, temp and project folder, a made-up API key and an unreachable API address, and made-up transcripts whose file times were set in the past. No real settings file or transcript was read or changed. Each scenario ran `claude -p` with made-up input and then checked which files still existed.
+- **Tests:** Claude Code 2.1.358 on Windows, with a throwaway `CLAUDE_CONFIG_DIR`, a throwaway home, temp and project folder, a made-up API key and an unreachable API address, and made-up transcripts whose file times were set in the past. No real settings file or transcript was read or changed. Each scenario started Claude Code once with made-up input and then checked which files still existed.
 - Everything marked **unverified** was neither tested nor found in the docs.
 
 ## How Claude Code deletes sessions
@@ -24,9 +23,7 @@ Claude Code deletes session transcripts after `cleanupPeriodDays` (30 days by de
 | `cleanupPeriodDays` is a whole number of days, minimum 1, default 30. No maximum is stated; the docs suggest `3650` for long retention. | Docs |
 | `0` is a validation error. It does not mean "keep for ever" or "keep nothing". While it is in the file, the deletion is paused. (Before 2.1.89 it silently stopped transcripts from being written.) | Docs, changelog; pause tested |
 | Precedence, highest first: managed settings, `--settings` on the command line, project `.claude/settings.local.json`, project `.claude/settings.json`, user `settings.json`. | Docs; project over user, local over project, and command line over user tested. Managed not tested |
-| **The value of the folder a session starts in is used for all projects.** With `3650` in the user settings and `7` in one project's settings, a session started in that project deleted a 10-day-old transcript of another project. | Tested |
 | The deletion is a background job that runs after a session starts, at most once per session. In the tests it started within seconds. If any session ran it in the last 24 hours, the next run is delayed by at least 10 minutes. | Docs; only the first part observed |
-| `claude -p` runs it too, also with the flags the app's report run uses (`--no-session-persistence`, `--tools ""`, `--strict-mcp-config`, hooks disabled). `--bare` does not. | `-p` and the report flags tested (without `--resume`); `--bare` from docs |
 | Age is the file's modification time, not the dates inside the transcript. | Tested |
 | A settings file that is not valid JSON, or a retention key with an invalid value, pauses the deletion; `/status` shows a warning. A missing file means the default of 30. | Docs; tested |
 | Deleted: transcripts with their subagent and tool result files, plan files, paste cache, usage reports, debug logs, task lists, backups and more. | Docs; transcript, subagent, tool result, plan, paste cache and usage report tested |
@@ -40,7 +37,7 @@ Known reports against this behaviour: [anthropics/claude-code#41458](https://git
 
 ### 1. Can the app reliably tell which value applies?
 
-**No.** There is no single value: each session computes its own from its sources, and the sweep then covers all projects.
+**No.** There is no single value: each session computes its own from its sources.
 
 | Source | Can the app read it? |
 | --- | --- |
@@ -50,7 +47,7 @@ Known reports against this behaviour: [anthropics/claude-code#41458](https://git
 | Project and local settings | Only for folders the app knows from transcripts. A new or moved project is unknown. |
 | `--settings` of another start, or a mod that changes settings when read | No. |
 
-So the app reports **what the user settings file says**, adds that managed settings can override it when a managed source exists (presence only), and says that a project or command-line setting can differ. A later step can warn about known project folders with a shorter value (follow-up 3).
+So the app reports **what the user settings file says**, adds that managed settings can override it when a managed source exists (presence only), and says that a project or command-line setting can differ.
 
 ### 2. When does the banner show, and how is it dismissed for good?
 
@@ -150,7 +147,7 @@ Numbers in braces come from the settings file.
 | Invalid value | "User settings: the retention value is not valid. Claude Code pauses the deletion until it is fixed." |
 | Unreadable | "Claude Code's user settings file could not be read (it may be locked or not valid JSON)." |
 
-- Always shown: "A project or command-line setting can differ, and a shorter one also applies to sessions of other projects."
+- Always shown: "A project or command-line setting can differ."
 - Always shown: "This is not a backup. Copy sessions that must not be lost."
 - Choice "Retention period": "90 days", "1 year", "10 years" (only those longer than the value set)
 - Always shown: "A shorter period deletes older sessions. From the next session start, Claude Code deletes transcripts older than the new value."
@@ -163,10 +160,6 @@ Numbers in braces come from the settings file.
 - Open failed: "Could not open the file. Open settings.json in Claude Code's configuration folder yourself."
 
 That a session already running keeps the old value is **unverified**, so the text promises only new sessions.
-
-## The app's own report runs
-
-A Claude report run starts `claude -p --resume` in the working folder of the reported session, so that folder's project settings apply, and the run can start the deletion for all projects. This is Claude Code's normal behaviour on any start, but here the user asked for a report, not for a cleanup. The report run already passes `--settings`; adding a long `cleanupPeriodDays` there would keep the run from deleting anything, because the command line is above project and user settings (managed settings still win). Other sessions keep deleting as the user set. To verify before building: the run with `--resume`, and `--settings` over a project file.
 
 ## Smallest useful version, for release 1.13.0
 
@@ -203,9 +196,7 @@ Not filed.
 
 1. `feat`: Claude Code session retention card on Settings, with copy and open.
 2. `feat`: dismissible Home banner while no retention period is set; record the pattern in the design system. Depends on 1.
-3. `feat`: warn when a project the app knows sets a shorter period than the user settings. Depends on 1.
-4. `fix`: a report run must not start the deletion of transcripts.
-5. `investigation`: let the app write the value after confirmation (new ADR). Only if 1 shows that manual editing fails.
+3. `investigation`: let the app write the value after confirmation (new ADR). Only if 1 shows that manual editing fails.
 
 ## Sources
 

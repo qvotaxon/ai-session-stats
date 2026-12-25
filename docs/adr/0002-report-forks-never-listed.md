@@ -64,3 +64,14 @@ Consequences:
 - User-level hooks, plugins and MCP servers of the user's Copilot configuration still run in the report session: they receive the digest and their context reaches the model. This is accepted for now, because policies already restrict which hooks users can install. Reconsideration is tracked in #220.
 - A cancelled or timed-out run, or a failed delete, leaves the report session in the user's Copilot history, with the digest in the CLI's own history files. This is accepted as a known limit; a sweep is tracked in #201.
 - The CLI's own session index and logs keep residue that the backend cannot clean.
+
+## Amendment 2026-12-25: Claude report runs load only the user's own settings (#265)
+
+A Claude report run is headless and runs in the session's own project folder, because `--resume` looks the session up there. It needs none of that project's configuration, so it now passes `--setting-sources user`. The repository's `.claude/settings.json` and `.claude/settings.local.json`, and its `CLAUDE.md`, are no longer loaded for the run. The user's own settings and managed settings still apply. Evolve's Claude run, which already runs in its own empty folder, passes the same arguments.
+
+Checked with Claude Code 2.1.358 against a local stand-in for the API, on throwaway sessions: resume and fork still work, the original session file is unchanged and no new session file is written.
+
+Consequences:
+
+- A value that is set only in a project's settings, such as an `env` entry or a model, no longer applies to the report run. A user whose access to the model is configured only there gets a report run that uses their own configuration instead, or fails.
+- What the CLI already recorded in the session, including instructions it loaded then, is still part of the resumed context.

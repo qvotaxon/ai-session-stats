@@ -367,7 +367,8 @@ fully qualified path of a local fixed drive (no network path, device path or alt
 the running user's profile (the profile of the Windows token, not the `USERPROFILE` variable) and is owned by that user, or by the
 Administrators group while the user's token holds that group (enabled or deny-only). Links are followed, and the
 folder they lead to is checked. A folder that does not exist yet is accepted when the nearest existing parent passes and
-is not itself a link. A folder that cannot be opened, or whose owner cannot be read, is refused.
+is not itself a link. When that parent is the user's profile folder itself, it passes whichever account owns it, as long as
+it is on a local fixed drive and its owner can be read. A folder that cannot be opened, or whose owner cannot be read, is refused.
 
 This is checked once, at start. When a configured value or an inherited `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` fails, the server does not start the dashboard: it starts only a small
 error host that answers `/health`, `/startup` (described above) and the static frontend, so the start-up screen names the option or the environment variable and
@@ -386,7 +387,7 @@ those of [the consent PUT](#put-apiv1usage-historyconsent); the prompt and its w
   raised, and by decline, withdraw and `agent-names`.
 - **Refusals, before the lock and before anything is written** (a refused give leaves no file, no lock and no data root).
   `FolderNotConfirmable` when a raised folder has no final path (a network location, a folder that cannot be opened, a missing folder
-  below a folder owned by someone else, an unresolved user profile, or a reading that failed): no box can be shown. A change of the
+  below a folder owned by someone else other than the user's profile folder itself, an unresolved user profile, or a reading that failed): no box can be shown. A change of the
   folder setting can resolve a network location, an entry that cannot be opened by that setting and a folder below another owner's folder; it cannot resolve an unresolved user profile, and a failed reading may resolve on a later reading. `FolderConfirmationRequired` when the confirmation does not name every raised kind per source. `FolderNotConfirmable` wins.
 - **Record.** The answer gets an optional field `folderConfirmation`: `{"folders":[{"source":"claude","kind":"other-owner","hash":"<64 hex>"}]}`.
   The hash is an HMAC-SHA256 of the folder's final path (as the system resolves it, never the configured text), made with a key kept in

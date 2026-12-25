@@ -7,6 +7,7 @@ How to install, use, check and troubleshoot Session Insights. The [README](../RE
 - [Updates](#stable-updates)
 - [Verify a release](#verify-a-release)
 - [Dashboard and MSDC harness health](#dashboard-and-msdc-harness-health)
+- [Reports](#reports)
 - [Evolve](#evolve-find-skill-opportunities)
 - [Usage history](#usage-history)
 - [Using Session Insights at work](#using-session-insights-at-work)
@@ -225,6 +226,36 @@ Sources (Claude Code documentation, read 2026-12-12):
 [status line](https://code.claude.com/docs/en/statusline.md) and
 [permissions](https://code.claude.com/docs/en/permissions.md).
 
+## Reports
+
+A report is a Markdown summary of one session, written by the CLI that the session came from. Nothing runs until
+you choose **Generate session report** on the session's page, or **Re-run analysis** for a new version. You can
+cancel a run, and download a finished report. Reports are kept in the `reports` folder of the data folder until
+you delete them or uninstall, and they can quote your session.
+
+What a run reads and sends depends on the CLI:
+
+- **Claude Code:** the CLI resumes the whole conversation as a throwaway copy, so the full content of the session
+  is processed by it.
+- **GitHub Copilot CLI:** the CLI gets a digest: up to 60 of your prompts (first 1,000 characters each), the
+  session's title, project folder name, recap and statistics, including the names of the skills and subagents it
+  used.
+
+The CLI sends this to the AI provider it is set up to use, under that account's terms. Session Insights does not
+check which account that is, so for work, use the one your employer approved.
+
+Where it runs:
+
+- A Claude report runs in the session's own project folder, and fails if that folder no longer exists. It loads
+  only your own Claude Code settings and `CLAUDE.md`, not the project's settings or `CLAUDE.md`, so an API address
+  or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded,
+  including instructions loaded then, is still part of the resumed conversation.
+- A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
+  session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
+  digest. Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out.
+
+The README lists [how these runs are locked down](../README.md#what-happens-when-you-do-ask-ai).
+
 ## Evolve: find skill opportunities
 
 Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions recorded in the
@@ -248,7 +279,7 @@ subagents, skills and plugins is a second, separate permission; names that are a
 transcripts are stored too. The text you are shown before you answer says exactly what is stored, and
 **More information** under it has the details.
 
-A session or folder that you reach through a link to a network location, or to a folder that is not your own, is not read and does not appear in the app.
+A folder you set yourself (a Session Insights folder option, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`) that is not your own stops the app from starting, and the start screen names the setting. A folder that does not exist yet is accepted when the folder it would be made in passes the same check, or is your profile folder. A link inside a session folder that leads to a network location, or to a folder that is not your own, is not followed, so what it points to does not appear in the app.
 
 ### The question
 
@@ -387,9 +418,9 @@ Use this when a Clear does not finish.
 
 Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a
 team, and it sends the files of your usage history to nobody. A report or analysis that you start gives
-session data to your own AI tool; see [Evolve](#evolve-find-skill-opportunities) and the table of what is
-sent in the [README](../README.md). Session Insights is not meant for collecting this data from employees
-centrally.
+session data to your own AI tool; see [Reports](#reports), [Evolve](#evolve-find-skill-opportunities) and the
+table of what is sent in the [README](../README.md). Session Insights is not meant for collecting this data from
+employees centrally.
 
 If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own
 processing of personal data. That is the employer's responsibility and likely needs its own data

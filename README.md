@@ -26,7 +26,6 @@ It has no account, no cloud and no telemetry. [Your prompts are your business](#
 | **Home** | What needs your attention now: recent sessions, usage totals, and a warning when a figure crosses its [threshold](docs/metrics.md). |
 | **Sessions** | Tokens, models, tool calls, hooks, blocked actions, subagents and a timeline for every session. See which tools ran longest, and which kept failing. |
 | **Continue in CLI** | Found the session you were looking for? Reopen it in your terminal with one click. |
-| **Open in Desktop** | Rather work in the Claude desktop app? Open a Claude Code session there instead. Needs a Claude subscription. |
 | **Reports** | Have your own CLI write up a session in Markdown, ready to download. |
 | **Evolve** | Typed the same request for the fifth time this week? Evolve spots the pattern and drafts a reusable skill. It never installs one for you. |
 | **Claude allowance** | How much of your 5-hour and 7-day limits is left, before you find out the hard way. Needs a [one-time setup](#set-up-the-claude-allowance). |
@@ -35,7 +34,7 @@ It has no account, no cloud and no telemetry. [Your prompts are your business](#
 | New in 1.10 to 1.12 | |
 |---|---|
 | **Trends** | Week by week: tokens, models, sessions, tool calls and failures, hook runs, and how often skills and subagents are used, with a second permission also by name. Only with your permission, from a [usage history](#usage-history-only-if-you-say-yes) that outlives the CLIs' own transcripts. |
-| **Updates from the dashboard** | Home tells you when a new version is out, and you can update from there or from **Settings**. After an update, a short note shows what changed. |
+| **Updates from the dashboard** | Home tells you when a new version is out and links to **Settings**, where you can update. The tray icon's menu offers it too. After an update, a short note shows what changed. |
 | **Who said no** | For Copilot sessions, permission denials are split by who decided: a person, automatically, or not recorded. |
 
 Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and actions in one search box.
@@ -48,11 +47,6 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
   <img src="docs/images/sessions-light.png" alt="The Sessions list, with a filter for all sources, Copilot or Claude">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-header-dark.png">
-  <img src="docs/images/session-header-light.png" alt="The header of a session with the buttons Continue in CLI, Open in Desktop and Find skill opportunities">
 </picture>
 
 <picture>
@@ -73,7 +67,7 @@ A tool that reads your AI sessions deserves some suspicion. Here is the short ve
 
 - **Browsing your sessions makes no AI calls.** The dashboard runs on your computer.
 - **Your prompts go to AI only when you ask.** Reports and Evolve do that, through the CLI you already use. There is no Session Insights server for them to pass through.
-- **Nobody else is in it.** Session Insights reads your own sessions, never those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md). A session folder that isn't your own, or that you reach through a link to a network location, is not read.
+- **Nobody else is in it.** Session Insights is made to read your own sessions, not those of colleagues. There is no manager view, and [no setting to create one](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md). A session folder you set yourself that isn't your own stops the app from starting, and a link inside a session folder that leads to a network location or to someone else's folder isn't followed. Sessions in a default folder that Session Insights can't tell is yours are still listed, but usage history isn't stored unless you confirm that the folder holds only your own sessions.
 - **It helps you and never judges you.** Session Insights describes your sessions, your repositories and your setup. It gives no score, rank or target for you, and has no report to print or share ([ADR-0029](docs/adr/0029-session-insights-helps-the-developer-and-never-evaluates-them.md)).
 - **It's for your own use.** Session Insights is made for your own voluntary use. If your employer or a customer asks you to install it, to share its figures or to send an export, that is their processing, not the app's, and it needs its own legal basis. On a computer that your employer manages, its administrators and backup tools can usually read the files Session Insights keeps. More in [Using Session Insights at work](docs/user-guide.md#using-session-insights-at-work).
 
@@ -99,7 +93,7 @@ Your CLI sends this to whichever AI provider it's set up to use, under that acco
 
 These runs are locked down. Claude gets no tools, no MCP servers and no hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights deletes that copy afterwards.
 
-A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings, not that project's settings or `CLAUDE.md`, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
+A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings and `CLAUDE.md`, not the project's, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
 
 What isn't covered yet:
 
@@ -115,9 +109,9 @@ Claude Code and Copilot CLI clean up old transcripts after a while. If you want 
   <img src="docs/images/usage-history-question-light.png" alt="The question about keeping a usage history, with the buttons Keep and Do not keep, and neither chosen in advance">
 </picture>
 
-- **Two separate questions.** One for the figures (counts, tokens, dates, model names, a session id and the project as a code) and one for the names of the subagents, skills and plugins you use. Neither answer is chosen for you.
+- **Two separate questions.** One for the figures (counts, tokens, dates, model names, a session id, the project as a code and whether a harness plugin was in use) and one for the names of the subagents, skills and plugins you use. Neither answer is chosen for you.
 - **Never your words.** No prompts, answers, file contents or paths.
-- **Stays with you.** The files are not sent anywhere.
+- **Not sent by the app.** Session Insights itself never sends these files anywhere. A sync or backup program that copies the data folder copies them too.
 - **Yours to manage.** In **Settings** you can see what's stored, **Export** it as a JSON file, **Clear** it, or switch it off, which also withdraws your permission.
 
 The [user guide](docs/user-guide.md#usage-history) explains the questions, the Settings card, and what happens when something goes wrong.
@@ -134,7 +128,7 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | Copies of earlier app versions, one per update (no personal data) | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
 | Your [Windows notifications](docs/user-guide.md#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
-| [Usage history](#usage-history-only-if-you-say-yes), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id and the project as a code), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
+| [Usage history](#usage-history-only-if-you-say-yes), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id, the project as a code and whether a harness plugin was in use), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
 | The names of subagents, skills and plugins you use, only with a second, separate permission | You **Clear** the history, switch names or usage history off, or uninstall |
 | With usage history: the key that turns a project into its code, and the time of your last **Clear** | You switch usage history off or uninstall. A **Clear** keeps them |
 | A record of your answers to those two questions, including when you confirmed session folders | You uninstall |
@@ -150,7 +144,7 @@ Outside that folder:
 - For [Windows notifications](docs/user-guide.md#windows-notifications), Setup also writes two keys in the registry for your Windows account only, under `HKEY_CURRENT_USER\Software\Classes`: `session-insights` (the link a notification click uses, pointing at the launcher `SessionInsights.Open.exe` in the app folder, which sits inside the data folder) and `Applications\SessionInsights.Open.exe` (the name **Session Insights**, which browsers show when they ask whether to open the link). It also gives the Start Menu shortcut an application id, so Windows attributes the notifications to Session Insights. Once notifications have been shown, Windows keeps its own settings entry for that application id, under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`.
 - The tray keeps one Windows registry value, `LastNotifiedUpdateTag` (just a version tag such as `v1.2.4`), under `HKEY_CURRENT_USER\Software\SessionInsights\Tray`, so it tells you about a release only once.
 - When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
-- Reports and Evolve use empty working folders in your temp folder.
+- Evolve, and reports on Copilot sessions, use empty working folders in your temp folder. A report on a Claude session runs in that session's own project folder.
 - If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
 - The only other change is one you have to ask for: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings.
 
@@ -177,7 +171,7 @@ None of these sends your prompts or session data. The dashboard loads no outside
 
 The GDPR is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md) for how this project is built: a change that can't meet it doesn't ship. That describes the design, not a legal judgement of how you use the app. In practice:
 
-- **Data minimisation:** it reads your sessions and nobody else's, and stores only what's listed above.
+- **Data minimisation:** it is made to read your sessions and nobody else's, and stores only what's listed above.
 - **Purpose limitation:** your data is used to show you your own sessions and your own usage, and for nothing else.
 - **Your permission:** usage history and names are off until you give permission, and you can take it back in **Settings** at any time.
 - **Transparency:** this page says what goes where, and the source code is here to check it.
@@ -192,7 +186,7 @@ You need Windows and some Claude Code or Copilot CLI sessions. You don't need ad
 2. Windows may warn you, because the installer isn't code-signed yet. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
 3. Open **Session Insights** from the Start Menu. A startup page shows while the server starts, and the dashboard opens in a new tab once the server answers. The first start can take up to three minutes, so there is no need to click again.
 
-After that, the dashboard (Home and **Settings**) and the tray icon's menu offer an update when there is one, and check it before installing. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](docs/user-guide.md#windows-notifications) needs Setup run again to register them.
+After that, **Settings** in the dashboard (Home links to it) and the tray icon's menu offer an update when there is one, and it is checked before it is installed. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](docs/user-guide.md#windows-notifications) needs Setup run again to register them.
 
 ### Set up the Claude allowance
 
@@ -264,9 +258,9 @@ A dashboard that reads your AI sessions should be hard to fool. This is what it 
 
 ### Your data on disk
 
-- **Files only you can open.** The access token, your consent record and the usage history are created with Windows permissions that let only your account in, with no inherited permissions from the folder above. If Windows won't accept those permissions, the usage history isn't switched on.
+- **Files restricted to your account.** The access token, your consent record and the usage history are created with Windows permissions for your account only, with no inherited permissions from the folder above. Administrators and backup tools can usually still read them. If Windows won't accept those permissions, the usage history isn't switched on.
 - **The project as a code.** The usage history stores each project as a code made with a random key that stays on your computer, not as a name or a path.
-- **Only your own folders.** A session folder that isn't yours, or that you reach through a link to a network location, is not read (see [Your prompts are your business](#your-prompts-are-your-business)).
+- **Folders are checked.** A session folder you set yourself that isn't your own stops the app from starting, and links inside a session folder that lead to a network location or to someone else's folder aren't followed (see [Your prompts are your business](#your-prompts-are-your-business)).
 
 ### Keep Claude Code away from the app
 

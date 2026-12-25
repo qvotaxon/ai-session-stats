@@ -32,6 +32,9 @@ internal sealed class ProcessRunner : IProcessRunner
             info.ArgumentList.Add(argument);
         }
 
+        // Fixed for every child; set before the caller's variables, so a spec can override it.
+        info.Environment["NoDefaultCurrentDirectoryInExePath"] = "1";
+
         if (spec.Environment is not null)
         {
             foreach (var (key, value) in spec.Environment)

@@ -281,7 +281,7 @@ subagents, skills and plugins is a second, separate permission; names that are a
 transcripts are stored too. The text you are shown before you answer says exactly what is stored, and
 **More information** under it has the details.
 
-A folder you set yourself (a Session Insights folder option, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`) that is not your own stops the app from starting, and the start screen names the setting. A folder set in a Session Insights folder option must also be inside your Windows user folder; one named by `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` need not be. A folder that does not exist yet is accepted when the folder it would be made in passes the same check, or is your profile folder. A link inside a session folder that leads to a network location, or to a folder that is not your own, is not followed, so what it points to does not appear in the app.
+A session folder you set yourself (a Session Insights option for a Claude Code or Copilot CLI folder, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`) that is not your own stops the app from starting, and the start screen names the setting. One set in a Session Insights option must also be inside your Windows user folder; one named by `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` need not be. This does not apply to the data folder. A session folder that does not exist yet is accepted when the folder it would be made in passes the same check, or is your profile folder. A link inside a session folder that leads to a network location, or to a folder that is not your own, is not followed, so what it points to does not appear in the app.
 
 ### The question
 

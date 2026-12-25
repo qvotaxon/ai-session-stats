@@ -91,7 +91,7 @@ flowchart LR
 
 Your CLI sends this to whichever AI provider it's set up to use, under that account's terms. Session Insights doesn't check which account that is, so **for work, use the one your employer approved**.
 
-These runs are locked down. Claude gets no tools, no MCP servers and no hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights deletes that copy afterwards.
+These runs are locked down. Claude gets no tools, no MCP servers and none of your own hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights deletes that copy afterwards.
 
 A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings and `CLAUDE.md`, not the project's, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
 
@@ -99,6 +99,7 @@ What isn't covered yet:
 
 - Hooks and plugins from your own Copilot setup can still run and see the digest.
 - Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out.
+- Hooks that your organisation sets in Claude Code's managed settings can still run in a Claude run.
 
 ### Usage history, only if you say yes
 
@@ -264,7 +265,7 @@ A dashboard that reads your AI sessions should be hard to fool. This is what it 
 ### Your data on disk
 
 - **Files restricted to your account.** The access token, your consent record and the usage history are created with Windows permissions for your account only, with no inherited permissions from the folder above. Administrators and backup tools can usually still read them. If Windows won't accept those permissions, the usage history isn't switched on.
-- **The project as a code.** The usage history stores each project as a code made with a random key that stays on your computer, not as a name or a path.
+- **The project as a code.** The usage history stores each project as a code made with a random key, not as a name or a path. The key is kept in the same folder, so whoever can read the files, or a copy of them, can check whether a code belongs to a folder they know.
 - **Folders are checked.** A session folder you set yourself that isn't your own stops the app from starting, and links inside a session folder that lead to a network location or to someone else's folder aren't followed (see [Your prompts are your business](#your-prompts-are-your-business)).
 
 ### Keep Claude Code away from the app

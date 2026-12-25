@@ -248,8 +248,9 @@ Where it runs:
 
 - A Claude report runs in the session's own project folder, and fails if that folder no longer exists. It loads
   only your own Claude Code settings and `CLAUDE.md`, not the project's settings or `CLAUDE.md`, so an API address
-  or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded,
-  including instructions loaded then, is still part of the resumed conversation.
+  or sign-in set only in the project is not used. Managed settings still apply. Hooks that your organisation sets in
+  Claude Code's managed settings can still run in a Claude run. What the session already recorded, including
+  instructions loaded then, is still part of the resumed conversation.
 - A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
   session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
   digest. Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out.

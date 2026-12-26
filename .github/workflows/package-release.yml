@@ -347,8 +347,8 @@ jobs:
             [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
             pr="$(gh pr view "$PR_NUMBER" --json state,headRefOid)"
             if ! echo "$pr" | jq -e --arg sha "$RELEASE_REF" '.state == "OPEN" and .headRefOid == $sha'; then
-              echo "::error::Release PR changed or closed; refusing to publish this obsolete preview."
-              exit 1
+              echo "::notice::Release PR changed or closed; not publishing this obsolete preview."
+              exit 0
             fi
             # A preview is a draft that is never published (#598). A draft has no git tag until it is published, and a tag
             # is public once it is pushed, so no tag is created here. A rerun of an unfinished run finds its own draft.

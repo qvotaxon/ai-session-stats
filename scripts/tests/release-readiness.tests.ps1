@@ -322,6 +322,16 @@ Assert ($stableCheck.Success) 'The stable-only asset presence check was not foun
 Assert ($stableCheck.Groups[1].Value -match 'index\("SessionInsights-Setup\.exe\.sigstore\.json"\) != null') 'The stable-only presence check does not require the installer provenance bundle before publishing.'
 Assert (-not ($publishJob -match 'id-token:\s*write') -and -not ($publishJob -match 'attestations:\s*write')) 'The publish job must not request id-token or attestations write permissions.'
 
+# An obsolete preview (release PR changed or closed) ends the publish step successfully and never publishes: the guard
+# comes before every release write, and its branch ends the step (#718). A failing `gh pr view` still fails the step.
+$guard = [regex]::Match($publishJob, '(?s)if ! echo "\$pr" \| jq -e[^\n]*\.state == "OPEN" and \.headRefOid == \$sha[^\n]*; then\r?\n(.*?)\r?\n\s+fi\r?\n')
+Assert ($guard.Success) 'The obsolete preview guard was not found in the publish job.'
+Assert ($guard.Groups[1].Value -match '^\s*echo "::notice::[^\r\n]*"\r?\n\s*exit 0$') 'The obsolete preview branch must report a notice and end with exit 0, so it cannot fall through to publishing and does not fail the run.'
+Assert ($publishJob -match '(?m)^\s+pr="\$\(gh pr view "\$PR_NUMBER" --json state,headRefOid\)"\r?$') 'A failing gh pr view would no longer fail the publish step.'
+$releaseWrites = [regex]::Matches($publishJob, 'gh release (create|upload)\b')
+Assert (@($releaseWrites | Where-Object { $_.Groups[1].Value -eq 'create' }).Count -ge 1 -and @($releaseWrites | Where-Object { $_.Groups[1].Value -eq 'upload' }).Count -ge 1) 'The release create and upload commands were not found in the publish job.'
+Assert (@($releaseWrites | Where-Object { $_.Index -lt ($guard.Index + $guard.Length) }).Count -eq 0) 'A release is created or uploaded before the obsolete preview guard.'
+
 # GitHub rejects a reusable workflow call when a callee job requests more than the caller grants, even
 # for jobs skipped by `if`. Both callers must therefore grant the attestation scopes as a ceiling.
 $release = Get-Content (Join-Path $root '.github/workflows/release.yml') -Raw

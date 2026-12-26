@@ -81,7 +81,8 @@ switch ($Phase) {
       }
     }
     foreach ($file in $paths) {
-      Assert-SignTool @('sign', '/fd', 'SHA256', '/di', $DigestDirectory, $file) 'Attach' $file
+      # No /fd here: signtool refuses it next to /di. The digest algorithm was fixed by Prepare.
+      Assert-SignTool @('sign', '/di', $DigestDirectory, $file) 'Attach' $file
     }
   }
   'Timestamp' {

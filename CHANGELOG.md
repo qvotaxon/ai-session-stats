@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.12.0...v1.12.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* align how Continue in CLI and Evolve start Claude Code and Copilot CLI ([673adfc](https://github.com/qvotaxon/ai-session-stats/commit/673adfc8dec7d6abb5ed3d4cc707aacf9062ef7a))
+
 ## [1.12.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.11.1...v1.12.0) (2026-12-25)
 
 

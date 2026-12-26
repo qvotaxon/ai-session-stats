@@ -89,6 +89,37 @@ $sbomCheck = [regex]::Match($workflow, '(?m)^[ \t]*node apps/frontend/scripts/re
 Assert-That ($sbomCheck.Success) 'The release workflow does not check the finished SBOM.'
 Assert-That ($sbomCheck.Index -gt $workflow.IndexOf('anchore/sbom-action@') -and $sbomCheck.Index -lt $workflow.IndexOf('name: package-archive')) 'The SBOM check is not between SBOM generation and its upload.'
 
+# --- A stable installer is released only after its signature is checked (#715) ------------------------------------------
+# The owner signs it by hand. So the installer job of a stable release hands over an unsigned file under a name that
+# publish does not download, and the job signed puts the checked, signed file under the name it does download.
+$jobNames = @([regex]::Matches($workflow, '(?m)^  ([\w-]+):[ \t]*\r?$') | ForEach-Object { $_.Groups[1].Value })
+$signedAt = [array]::IndexOf($jobNames, 'signed')
+Assert-That ($signedAt -gt 0 -and $jobNames[$signedAt - 1] -eq 'installer' -and $jobNames[$signedAt + 1] -eq 'attest-installer') 'The release workflow has no job signed between installer and attest-installer.'
+$jobBlock = { param([string] $name) [regex]::Match($workflow, "(?ms)^  $name`:\r?\n.*?(?=^  \w[\w-]*:\r?$)").Value }
+$signedJob = & $jobBlock 'signed'
+Assert-That ($signedJob -match '(?m)^    needs: installer[ \t]*\r?$') 'signed does not need installer.'
+Assert-That ($signedJob -match '(?m)^    if: inputs\.preview == false[ \t]*\r?$') 'signed does not run for stable releases only.'
+Assert-That ($signedJob -match '(?m)^    environment: release[ \t]*\r?$') 'signed does not wait for approval in the release environment.'
+Assert-That ($signedJob -match '(?m)^    permissions:\r?\n      contents: write\r?\n    steps:') 'signed does not set its own permissions to contents: write and nothing else.'
+# A step that runs after a failed check, or a failure that does not stop the job, would let an unchecked file through.
+Assert-That ($signedJob -notmatch 'continue-on-error' -and $signedJob -notmatch '(?m)^(      - |        )if:') 'A step of signed runs on a condition of its own or may fail without stopping the job.'
+Assert-That ($signedJob -match 'name: unsigned-installer\r?\n\s+path: \$\{\{ runner\.temp \}\}/built\r?\n') 'signed does not download the built installer into its own folder.'
+Assert-That ($signedJob -match 'gh release download \$env:RELEASE_TAG --pattern SessionInsights-Setup\.exe --dir \$folder' -and $signedJob -match "\`$folder = Join-Path \`$env:RUNNER_TEMP 'signed'") 'signed does not download the signed installer from the draft release into another folder.'
+Assert-That (([regex]::Matches($signedJob, 'GH_TOKEN')).Count -eq 1 -and $signedJob -match '(?m)^        env:\r?\n          GH_TOKEN: \$\{\{ github\.token \}\}\r?\n        run: \|\r?\n(?:          .*\r?\n)*?          gh release download ') 'The token is not given to the download step only.'
+Assert-That ($signedJob -match 'Re-run failed jobs' -and $signedJob -match "Never choose 'Re-run all jobs'") 'A missing signed installer does not say what to do.'
+Assert-That ($signedJob -match "\`$built = Join-Path \`$env:RUNNER_TEMP 'built\\SessionInsights-Setup\.exe'" -and $signedJob -match "\`$signed = Join-Path \`$env:RUNNER_TEMP 'signed\\SessionInsights-Setup\.exe'") 'The names of the built and the signed file are not the two downloads.'
+Assert-That ($signedJob -match 'Get-Content -LiteralPath tools\\signing\\certificate-thumbprint\.txt') 'The expected thumbprint does not come from the repository.'
+$check = [regex]::Match($signedJob, '(?m)^          \.\\tools\\signing\\check-signed-file\.ps1 -BuiltPath \$built -SignedPath \$signed -ExpectedThumbprint \$thumbprint[ \t]*\r?$')
+$write = [regex]::Match($signedJob, 'Set-Content')
+$upload = [regex]::Match($signedJob, 'actions/upload-artifact@[0-9a-f]{40}')
+Assert-That ($check.Success -and $signedJob -match '(?m)^        shell: powershell[ \t]*\r?$' -and $signedJob -notmatch 'shell: (pwsh|bash)') 'signed does not check the signed installer with Windows PowerShell.'
+Assert-That ($check.Success -and $write.Success -and $check.Index -lt $write.Index) 'The installer is hashed for release before its signature is checked.'
+Assert-That ($check.Success -and $upload.Success -and $check.Index -lt $upload.Index -and ([regex]::Matches($signedJob, 'upload-artifact@')).Count -eq 1) 'The installer is uploaded before its signature is checked.'
+Assert-That ($signedJob -match 'name: package-installer\r?\n\s+if-no-files-found: error\r?\n\s+path: \|\r?\n\s+\$\{\{ runner\.temp \}\}/signed/SessionInsights-Setup\.exe\r?\n\s+\$\{\{ runner\.temp \}\}/signed/SessionInsights-Setup\.exe\.sha256\r?\n') 'signed does not upload the checked installer and its checksum as package-installer.'
+Assert-That ((& $jobBlock 'attest-installer') -match '(?m)^    needs: signed\r?\n    if: inputs\.preview == false') 'The installer can be attested before its signature is checked.'
+$installerJob = & $jobBlock 'installer'
+Assert-That (([regex]::Matches($installerJob, 'upload-artifact@')).Count -eq 1 -and $installerJob -match "(?m)^          name: \`$\{\{ inputs\.preview == true && 'package-installer' \|\| 'unsigned-installer' \}\}[ \t]*\r?$") 'A stable installer job uploads its unsigned file under a name that publish downloads.'
+
 # --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null

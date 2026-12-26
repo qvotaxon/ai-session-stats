@@ -1,13 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDetail } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
+import { continueApi } from "@/features/continue/api/continueApi";
 import { reportsApi } from "@/features/reports/api/reportsApi";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
 import { ApiError } from "@/infrastructure/api";
 
 vi.mock("@/features/sessions/api/sessionsApi", () => ({ sessionsApi: { list: vi.fn(), get: vi.fn() } }));
+vi.mock("@/features/continue/api/continueApi", () => ({ continueApi: { start: vi.fn(), openInDesktop: vi.fn() } }));
 vi.mock("@/features/reports/api/reportsApi", () => ({
   reportsApi: { list: vi.fn(), create: vi.fn(), cancel: vi.fn(), content: vi.fn(), download: vi.fn() },
 }));
@@ -61,6 +64,65 @@ describe("SessionDetailPage", () => {
 
     expect(await screen.findByRole("button", { name: "Continue in CLI" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open in Desktop" })).not.toBeInTheDocument();
+  });
+
+  describe.each([
+    ["Open in Desktop", "openInDesktop", "Could not open the session in Claude Desktop"],
+    ["Continue in CLI", "start", "Could not open the terminal"],
+  ] as const)("%s, after switching to a session that is still cached", (name, method, failureTitle) => {
+    const request = vi.mocked(continueApi[method]);
+    const button = () => screen.getByRole("button", { name });
+    const heading = (title: string) => screen.findByRole("heading", { name: title });
+
+    /** Visits B, then A, so that going back to B renders it from the cache, without a skeleton in between. */
+    const openAWithBCached = async () => {
+      request.mockReset();
+      get.mockImplementation((id) =>
+        Promise.resolve(makeDetail({ id, title: id === "s-1" ? "Session A" : "Session B", source: "claude" })),
+      );
+      // The shared test client drops a session as soon as it is left (gcTime 0); this one keeps it.
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+      const { router } = renderApp("/sessions/s-2", client);
+      const show = (sessionId: string) =>
+        act(() => router.navigate({ to: "/sessions/$sessionId", params: { sessionId } }));
+      await heading("Session B");
+      await show("s-1");
+      await heading("Session A");
+      return async () => {
+        await show("s-2");
+        await heading("Session B");
+      };
+    };
+
+    it("does not show the other session's failure", async () => {
+      const showB = await openAWithBCached();
+      request.mockRejectedValue(new ApiError("too old", 422, "Unprocessable", "too old", null));
+      await userEvent.setup().click(button());
+      expect(await screen.findByText(failureTitle)).toBeInTheDocument();
+
+      await showB();
+
+      expect(screen.queryByText(failureTitle)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+      expect(button()).not.toHaveClass("si-shake");
+    });
+
+    it("is not busy with the other session's request, and a click sends this session once", async () => {
+      const user = userEvent.setup();
+      const showB = await openAWithBCached();
+      request.mockReturnValue(new Promise<never>(() => {}));
+      await user.click(button());
+      await waitFor(() => expect(button()).toHaveAttribute("aria-busy", "true"));
+
+      await showB();
+
+      expect(button()).not.toHaveAttribute("aria-busy");
+      await user.click(button());
+      expect(request.mock.calls).toEqual([
+        ["s-1", false],
+        ["s-2", false],
+      ]);
+    });
   });
 
   it("shows the recap banner with its timestamp", async () => {

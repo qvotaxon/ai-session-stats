@@ -13,6 +13,8 @@ const BACKEND = "http://127.0.0.1:5180";
  */
 const bundleInventory = (out: string): Plugin => {
   let root = "";
+  // Collected per chunk while it renders: Vite removes a chunk that holds only CSS before generateBundle.
+  const moduleIds = new Set<string>();
   return {
     name: "si-bundle-inventory",
     apply: "build",
@@ -20,16 +22,17 @@ const bundleInventory = (out: string): Plugin => {
     configResolved(config) {
       root = config.root;
     },
+    renderChunk(_code, chunk) {
+      for (const id of chunk.moduleIds) moduleIds.add(id);
+      return null;
+    },
     generateBundle: {
       order: "post",
       handler(_options, bundle) {
-        const files = Object.values(bundle);
-        const chunks = files.filter((file) => file.type === "chunk");
         const record = {
           root,
-          moduleIds: [...new Set(chunks.flatMap((chunk) => chunk.moduleIds))].sort(),
-          chunks: chunks.map((chunk) => chunk.fileName).sort(),
-          assets: files
+          moduleIds: [...moduleIds].sort(),
+          assets: Object.values(bundle)
             .filter((file) => file.type === "asset")
             .map(({ fileName, originalFileNames }) => ({ fileName, originalFileNames }))
             .sort((a, b) => a.fileName.localeCompare(b.fileName)),

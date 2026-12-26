@@ -80,6 +80,11 @@ function bundledPackages(record) {
     function addFile(id) {
         const virtual = id.startsWith("\0");
         if (BUNDLER_HELPERS.has(id)) return;
+        // A worker is built on its own, also when it is inlined, so the record does not hold its packages.
+        if (/[?&](?:shared)?worker(?:[&=]|$)/.test(id)) {
+            problems.push(`web worker import, its packages are not recorded: ${id.replace(/^.*\//, "")}`);
+            return;
+        }
         const raw = slashes(virtual ? id.slice(1) : id);
         const full = slashes(path.resolve(root, raw));
         const file = withoutQuery(full);
@@ -98,7 +103,7 @@ function bundledPackages(record) {
         const manifest = addPackage(folder);
         if (!manifest) return;
         const own = [
-            ...Object.keys(manifest.dependencies ?? {}),
+            ...Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies }),
             ...Object.keys(manifest.peerDependencies ?? {}).filter(
                 (name) => !manifest.peerDependenciesMeta?.[name]?.optional,
             ),

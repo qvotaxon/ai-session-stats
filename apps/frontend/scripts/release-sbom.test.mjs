@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -244,6 +245,27 @@ describe("release-sbom stage", () => {
         expect(project({ assets: [{ fileName, originalFileNames: [] }] }).run).toThrow(fileName);
     });
 
+    it.each(["x.ts?worker&inline", "x.ts?worker", "x.ts?sharedworker&inline"])(
+        "fails on the worker import %s",
+        (id) => {
+            const fixture = project();
+            const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+            record.moduleIds.push(`${fixture.root}/src/${id}`);
+            writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+            expect(fixture.run).toThrow("web worker");
+        },
+    );
+
+    it("fails on a CSS package with optional dependencies of its own", () => {
+        const fixture = project({
+            css: `${APP_CSS}@import "heavy";\n`,
+            packages: { heavy: { optionalDependencies: { other: "^1" } } },
+        });
+
+        expect(fixture.run).toThrow("heavy");
+    });
+
     it("fails when a required package is not in the record", () => {
         expect(project({ css: '@import "tailwindcss";\n' }).run).toThrow("tw-animate-css");
     });
@@ -251,4 +273,34 @@ describe("release-sbom stage", () => {
     it("fails when a dependency is not in the record", () => {
         expect(project({ dependencies: ["react", "lost"] }).run).toThrow("lost");
     });
+});
+
+describe("the bundle record of vite.config.ts", () => {
+    it("holds the modules of a lazy chunk that has only CSS", () => {
+        const root = mkdtempSync(path.join(tmpdir(), "sbom-vite-"));
+        mkdirSync(path.join(root, "src"));
+        const files = {
+            "index.html": '<!doctype html><script type="module" src="/src/main.js"></script>\n',
+            "src/main.js": 'onclick = () => import("./lazy.css");\nonkeyup = () => import("./only-css.js");\n',
+            "src/lazy.css": ".lazy { color: red; }\n",
+            "src/only-css.js": 'import "./other.css";\n',
+            "src/other.css": ".other { color: blue; }\n",
+        };
+        for (const [file, text] of Object.entries(files)) writeFileSync(path.join(root, file), text);
+        const record = path.join(root, "record.json");
+
+        execFileSync(
+            process.execPath,
+            ["node_modules/vite/bin/vite.js", "build", root, "--config", "vite.config.ts", "--logLevel", "error"],
+            { env: { ...process.env, NODE_ENV: "production", SI_BUNDLE_INVENTORY: record } },
+        );
+
+        const ids = JSON.parse(readFileSync(record, "utf8")).moduleIds;
+        for (const file of ["src/lazy.css", "src/only-css.js", "src/other.css"]) {
+            expect(
+                ids.some((id) => id.endsWith(file)),
+                file,
+            ).toBe(true);
+        }
+    }, 60_000);
 });

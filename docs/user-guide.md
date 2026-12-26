@@ -397,6 +397,17 @@ deleted.
 - **Managed computers.** On a computer that your employer or someone else manages, administrators and
   backup tools can usually read the files. **Clear** and withdrawing do not reach backups.
 
+### When a file cannot be read: excluded-sessions.json
+
+`excluded-sessions.json` in the data folder lists the sessions that Session Insights made itself for reports and
+analyses, so that they are never listed or counted. If the file is damaged or cannot be read, Session Insights
+leaves it as it is and deletes nothing. Until it can be read, usage history is not updated, and a Copilot report
+or a Copilot skill analysis does not start.
+
+Repair the file (it is a list of session ids in JSON) or remove it. Close a program that holds it open. You do
+not need to restart Session Insights. **Removing it can let a few of the app's own older sessions into the
+usage history**, because the app can no longer tell that it made them.
+
 ### Deleting the files yourself
 
 Use this when a Clear does not finish.

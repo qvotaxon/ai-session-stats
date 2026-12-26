@@ -162,6 +162,13 @@ internal sealed class SkillAnalyzer(
                 {
                     excluded.Add(copilotSessionId);
                 }
+                catch (ExcludedSessionsUnreadableException ex)
+                {
+                    logger.LogWarning("Could not record the analysis session id ({ExceptionType})", ex.GetType().Name);
+                    LogAnalysis("cli-error");
+                    throw new UnprocessableException(
+                        "Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
+                }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // No exception object: a file exception names the file path, which holds the user name (ADR-0008).

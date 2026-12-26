@@ -854,6 +854,21 @@ describe("UsageHistoryCard, storage", () => {
     expect(screen.queryByText(UNREADABLE)).not.toBeInTheDocument();
   });
 
+  it("UnreadableExcludedSessions_NamesTheFile", async () => {
+    serve(view({ state: "given" }), { excludedSessionsUnreadable: true });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expectMutedLine(await (await card()).findByText(`${UNREADABLE} Repair or remove the file excluded-sessions.json.`));
+  });
+
+  it("UnreadableStoreAndExcludedSessions_NamesNoFile", async () => {
+    serve(view({ state: "given" }), { storeUnreadable: true, excludedSessionsUnreadable: true });
+    renderWithQuery(<UsageHistoryCard />);
+
+    expectMutedLine(await (await card()).findByText(UNREADABLE));
+    expect(screen.queryByText(/excluded-sessions\.json/)).not.toBeInTheDocument();
+  });
+
   it("StoredWithoutRecord_IsOneMutedLine", async () => {
     serve(view({ state: "record-missing" }, {}, { notices: [{ id: "stored-without-record", text: WITHOUT_RECORD }] }));
     renderWithQuery(<UsageHistoryCard />);

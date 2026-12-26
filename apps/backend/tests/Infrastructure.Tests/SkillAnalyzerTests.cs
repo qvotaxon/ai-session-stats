@@ -90,6 +90,20 @@ public sealed class SkillAnalyzerTests
     }
 
     [Fact]
+    public async Task Copilot_analysis_names_the_list_of_own_sessions_when_it_cannot_be_read()
+    {
+        CliInstalled(SessionSource.Copilot);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw new ExcludedSessionsUnreadableException());
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() =>
+            Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        activity.HasActiveAnalysis.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task An_existing_copilot_session_id_is_not_recorded()
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");

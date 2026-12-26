@@ -23,6 +23,9 @@ public static class UsageHistoryRules
             new ConsentTextVersionsDto(catalogue.CurrentVersion(ConsentKinds.AgentNames), AgentNamesGivenVersion(facts)),
             pending,
             status.StoreUnreadable,
+            // Only while the permission is given: without it nothing is stored that could wait for the list.
+            !pending && inputs.ExcludedSessionsUnreadable
+                && inputs.UsageHistory is ConsentState.Given or ConsentState.NewTextPending or ConsentState.NewTextDeclined,
             pending ? null : status.HeldSessions,
             projectKey,
             pending ? null : SummaryOf(inputs.Read, facts),

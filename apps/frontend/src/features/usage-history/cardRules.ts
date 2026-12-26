@@ -90,6 +90,18 @@ export const heldSessionsText = (count: number | undefined): string => {
 export const UNREADABLE_STORE_TEXT =
   "Usage history cannot be updated because one of its files cannot be read. Nothing was deleted.";
 
+/**
+ * The line about a file that cannot be read, or nothing. The list of the app's own sessions is named only when it is the one
+ * file that cannot be read (#743). Nothing with an unfinished Clear, where "Nothing was deleted" can be untrue.
+ */
+export const unreadableText = (usage: UsageHistory | undefined): string => {
+  if (!usage || usage.clearPending) return "";
+  if (usage.storeUnreadable) return UNREADABLE_STORE_TEXT;
+  return usage.excludedSessionsUnreadable
+    ? `${UNREADABLE_STORE_TEXT} Repair or remove the file excluded-sessions.json.`
+    : "";
+};
+
 /** A consent record that was put aside (ADR-0021). In `withdrawn` there is nothing left to withdraw: Clear finishes it. */
 export const asideText = (withdrawn: boolean): string =>
   `A copy of a consent file that was put aside is in the data folder. ${withdrawn ? "Clear deletes it." : "Withdrawing usage history deletes it."}`;

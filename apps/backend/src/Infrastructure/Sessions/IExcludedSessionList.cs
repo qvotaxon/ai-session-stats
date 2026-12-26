@@ -13,6 +13,6 @@ namespace SessionInsights.Infrastructure.Sessions;
 /// </summary>
 internal interface IExcludedSessionList
 {
-    /// <summary>The source (lower case) and id of each excluded session, never a path or a name.</summary>
+    /// <summary>The source (lower case) and id of each excluded session, never a path or a name. Throws when the recorded ids cannot be read (#743).</summary>
     ValueTask<IReadOnlyList<SessionKeyRef>> GetExcludedAsync(CancellationToken cancellationToken);
 }

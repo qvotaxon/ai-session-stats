@@ -146,6 +146,8 @@ jobs:
         run: ./scripts/tests/installer-registration.tests.ps1
       - name: Test summary tests
         run: ./scripts/tests/write-test-summary.tests.ps1
+      - name: Prerequisites check tests
+        run: ./scripts/tests/check-prerequisites.tests.ps1
 
   # The Node tests of the issue-management workflows and of release-please. Those scripts run on ubuntu-24.04 in
   # production, so the tests run there too (issue 502).

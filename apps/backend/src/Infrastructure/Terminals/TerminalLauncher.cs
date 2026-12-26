@@ -16,6 +16,7 @@ internal sealed record TerminalCommand(string FileName, IReadOnlyList<string> Ar
 internal static class TerminalCommandBuilder
 {
     private const string ForbiddenInCli = "\"&|<>^%\r\n";
+    private const string PathLookupOnly = "NoDefaultCurrentDirectoryInExePath";
 
     /// <summary>Builds the launch command. Never concatenates untrusted text into a shell string: the CLI comes from configuration, the rest are fixed or GUID values.</summary>
     public static TerminalCommand Build(string terminalId, string shellExe, string? wtExe, string workingDirectory, string cli, IReadOnlyList<string> cliArguments)
@@ -54,11 +55,26 @@ internal static class TerminalCommandBuilder
             ? $"/k \"{arguments[1]}\""
             : JoinArguments(arguments);
 
-    private static string PowerShellLine(string cli, IReadOnlyList<string> args) =>
-        "& " + string.Join(' ', new[] { cli }.Concat(args).Select(a => "'" + a.Replace("'", "''", StringComparison.Ordinal) + "'"));
+    // A script launcher looks up its programs on PATH. No ';': wt splits on it.
+    // A full path counts unless it is a program: without an extension the shell starts the .cmd or .bat next to it.
+    private static bool IsScript(string cli) =>
+        System.IO.Path.IsPathFullyQualified(cli)
+        && !cli.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        && !cli.EndsWith(".com", StringComparison.OrdinalIgnoreCase);
 
-    private static string CmdLine(string cli, IReadOnlyList<string> args) =>
-        string.Join(' ', new[] { cli.Any(char.IsWhiteSpace) ? "\"" + cli + "\"" : cli }.Concat(args));
+    private static string PowerShellLine(string cli, IReadOnlyList<string> args)
+    {
+        var call = "& " + string.Join(' ', new[] { cli }.Concat(args).Select(a => "'" + a.Replace("'", "''", StringComparison.Ordinal) + "'"));
+        return IsScript(cli)
+            ? $"if ($env:{PathLookupOnly} = '1') {{ try {{ {call} }} finally {{ $env:{PathLookupOnly} = $null }} }}"
+            : call;
+    }
+
+    private static string CmdLine(string cli, IReadOnlyList<string> args)
+    {
+        var call = string.Join(' ', new[] { cli.Any(char.IsWhiteSpace) ? "\"" + cli + "\"" : cli }.Concat(args));
+        return IsScript(cli) ? $"set {PathLookupOnly}=1&{call}&set {PathLookupOnly}=" : call;
+    }
 
     private static string QuoteArgument(string arg)
     {

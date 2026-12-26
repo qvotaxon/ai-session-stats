@@ -99,27 +99,20 @@ internal sealed class SkillAnalyzer(
 
         var prompt = BuildPrompt();
         var digest = examples.Select(example => new { id = example.Id, prompt = example.Text }).ToArray();
-        string standardInput;
-        if (cli == SessionSource.Claude)
+        // Stdin is pure ASCII for both CLIs: every other character, and every "@", is a JSON escape (same JSON
+        // meaning). The Copilot CLI folds look-alike characters and then turns "@<path>" in piped input into a file
+        // attachment.
+        var standardInput = $"{prompt}\n\n{DigestEscaper(JsonSerializer.Serialize(digest, RelaxedJson))}";
+        var (nonAscii, atSigns) = CountForbidden(standardInput);
+        if (nonAscii > 0 || atSigns > 0)
         {
-            standardInput = $"{prompt}\n\n{JsonSerializer.Serialize(digest)}";
-        }
-        else
-        {
-            // The Copilot CLI folds look-alike characters and then turns "@<path>" in piped input into a file
-            // attachment, so its stdin is pure ASCII: every other character is a JSON escape (same JSON meaning).
-            standardInput = $"{prompt}\n\n{DigestEscaper(JsonSerializer.Serialize(digest, RelaxedJson))}";
-            var (nonAscii, atSigns) = CountForbidden(standardInput);
-            if (nonAscii > 0 || atSigns > 0)
-            {
-                // Counts only: the input is the user's prompts.
-                logger.LogWarning(
-                    "Skill analysis input refused: {NonAsciiCount} non-ASCII characters and {AtSignCount} at signs remain after escaping",
-                    nonAscii,
-                    atSigns);
-                LogAnalysis("input-refused");
-                throw new UnprocessableException("The analysis input could not be made safe to send, so no analysis was started.");
-            }
+            // Counts only: the input is the user's prompts.
+            logger.LogWarning(
+                "Skill analysis input refused: {NonAsciiCount} non-ASCII characters and {AtSignCount} at signs remain after escaping",
+                nonAscii,
+                atSigns);
+            LogAnalysis("input-refused");
+            throw new UnprocessableException("The analysis input could not be made safe to send, so no analysis was started.");
         }
 
         string[] arguments;

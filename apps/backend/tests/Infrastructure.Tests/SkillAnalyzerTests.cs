@@ -652,7 +652,7 @@ public sealed class SkillAnalyzerTests
     }
 
     [Fact]
-    public async Task Claude_input_keeps_at_signs_and_ends_with_the_bare_json()
+    public async Task Claude_input_escapes_at_signs_and_ends_with_the_bare_json()
     {
         locator.Locate("claude").Returns("/usr/bin/claude");
         ProcessSpec? captured = null;
@@ -672,8 +672,53 @@ public sealed class SkillAnalyzerTests
             Non-ASCII characters in the requests may be written as JSON unicode escapes; read them as the characters they stand for.
             Analyze the JSON requests provided on standard input.
             """;
-        const string data = """[{"id":"R001","prompt":"Summarize @C:\\x\\secret.txt"},{"id":"R002","prompt":"Summarize @C:\\x\\secret.txt"}]""";
+        const string escapedAt = "\\" + "u0040";
+        const string data = $$"""[{"id":"R001","prompt":"Summarize {{escapedAt}}C:\\x\\secret.txt"},{"id":"R002","prompt":"Summarize {{escapedAt}}C:\\x\\secret.txt"}]""";
         captured.StandardInput.ShouldBe(instructions + "\n\n" + data);
+    }
+
+    [Fact]
+    public async Task Claude_input_is_ascii_json()
+    {
+        locator.Locate("claude").Returns("/usr/bin/claude");
+        ProcessSpec? captured = null;
+        processes.RunAsync(Arg.Do<ProcessSpec>(spec => captured = spec), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProcessResult(0, """{"result":"{\"opportunities\":[]}"}""", string.Empty)));
+        const string request = "Mail a@b.example about caf\u00e9 \uFF20 \uFE6B \U0001F600 and a < b";
+
+        await AnalyzeAtRequests(SessionSource.Claude, request);
+
+        captured.ShouldNotBeNull();
+        var input = captured.StandardInput.ShouldNotBeNull();
+        input.All(character => character <= 0x7F).ShouldBeTrue();
+        input.ShouldNotContain("@");
+        using var document = JsonDocument.Parse(DataPart(input));
+        document.RootElement[0].GetProperty("prompt").GetString().ShouldBe(request);
+    }
+
+    [Theory]
+    [InlineData("SECRET\uFF20path")]
+    [InlineData("SECRET@path")]
+    public async Task Claude_input_with_a_character_that_slips_past_the_escape_starts_nothing(string secret)
+    {
+        locator.Locate("claude").Returns("/usr/bin/claude");
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProcessResult(0, """{"result":"{\"opportunities\":[]}"}""", string.Empty)));
+        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, cleanup, excluded, analyzerLog) { DigestEscaper = json => json };
+        var session = new Session
+        {
+            Id = "session-a",
+            Source = SessionSource.Claude,
+            SkillPrompts = [new SkillPrompt(secret, Start), new SkillPrompt(secret, Start.AddMinutes(1))],
+        };
+
+        var thrown = await Should.ThrowAsync<UnprocessableException>(() => analyzer.AnalyzeAsync(
+            [session], null, null, SessionSource.Claude, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        thrown.Message.ShouldBe("The analysis input could not be made safe to send, so no analysis was started.");
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        analyzerLog.AllText().ShouldNotContain(text => text.Contains("SECRET"));
+        analyzerLog.Entries.ShouldContain(entry => entry.Properties.ContainsKey("Outcome") && Equals(entry.Properties["Outcome"], "input-refused"));
     }
 
     [Fact]

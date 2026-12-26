@@ -44,6 +44,7 @@ internal static class CopilotLockdown
     /// For serialised JSON headed for the CLI's stdin: every '@' and every UTF-16 code unit above U+007F becomes a JSON
     /// escape (same meaning), so the text is pure ASCII. The CLI folds look-alike characters (such as a fullwidth at sign)
     /// before it parses "@path", so only plain ASCII is safe. Other ASCII characters stay as they are.
+    /// Evolve writes its input for Claude Code in the same form.
     /// </summary>
     public static string EscapeForCli(string json)
     {

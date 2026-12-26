@@ -500,6 +500,7 @@ Do Not Disturb holds back the pop-up, and the notification then waits in the Act
 - **"Session Insights was copied but could not be registered to start at logon".** Run `SessionInsights-Setup.exe` again.
 - **An update is refused.** The tray or the dashboard says why. If it says the verifier is missing or cannot start, run the latest `SessionInsights-Setup.exe` once. If the release is not ready yet, try again later. See [verify a release](#verify-a-release).
 - **The Claude allowance stays empty, or Home warns about the status line.** Check the `statusLine` command from the [README](../README.md#set-up-the-claude-allowance).
+- **A script in the current folder is not found in a session opened with Continue in CLI.** When Copilot CLI or Claude Code is installed through npm, commands that run in Command Prompt inside that session are looked up on your `PATH` only. Write `.\` in front of the name, for example `.\build.cmd`.
 
 ### Changelog
 

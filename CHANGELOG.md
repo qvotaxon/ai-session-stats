@@ -7,6 +7,12 @@
 
 * align how Continue in CLI and Evolve start Claude Code and Copilot CLI ([673adfc](https://github.com/qvotaxon/ai-session-stats/commit/673adfc8dec7d6abb5ed3d4cc707aacf9062ef7a))
 
+
+### Security advisories
+
+* Fixed in this release: [GHSA-hf7c-9w7f-h495](https://github.com/qvotaxon/ai-session-stats/security/advisories/GHSA-hf7c-9w7f-h495)
+* Fixed in 1.12.0, published now: [GHSA-vf5g-m39v-wv2j](https://github.com/qvotaxon/ai-session-stats/security/advisories/GHSA-vf5g-m39v-wv2j)
+
 ## [1.12.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.11.1...v1.12.0) (2026-12-25)
 
 

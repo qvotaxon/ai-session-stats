@@ -88,7 +88,13 @@ jobs:
       - name: Startup page tests
         run: node --test scripts/tests/startup-page.test.mjs
       - name: Build
+        env:
+          SI_BUNDLE_INVENTORY: ${{ runner.temp }}/frontend-bundle.json
         run: pnpm --dir apps/frontend run build
+      # The release build turns this record into the input of its bill of materials (package-release.yml). Running that
+      # here makes a change that breaks its rules fail in its own pull request, not in a release.
+      - name: Check the bundle record for the release SBOM
+        run: node apps/frontend/scripts/release-sbom.mjs stage "$RUNNER_TEMP/frontend-bundle.json" pnpm-lock.yaml "$RUNNER_TEMP/sbom/pnpm-lock.yaml" "$RUNNER_TEMP/sbom/bundled-packages.json"
 
   scripts:
     needs: changes

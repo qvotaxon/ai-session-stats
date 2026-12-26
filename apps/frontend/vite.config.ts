@@ -9,7 +9,8 @@ const BACKEND = "http://127.0.0.1:5180";
 /**
  * For the release SBOM (scripts/release-sbom.mjs): writes what this build bundled to `out`, and changes nothing in the
  * build itself. A web worker is built separately and would need this under `worker.plugins` too; there is none today,
- * and release-sbom.mjs fails on the script file a worker would emit.
+ * and release-sbom.mjs fails on a worker import (also an inline one, which emits no file) and on the script file a
+ * worker would emit.
  */
 const bundleInventory = (out: string): Plugin => {
   let root = "";

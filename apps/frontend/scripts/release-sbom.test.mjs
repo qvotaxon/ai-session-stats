@@ -1,9 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { check, stage } from "./release-sbom.mjs";
+
+// Every folder a test creates, so that only those are removed afterwards.
+const created = [];
+const tempFolder = (prefix) => {
+    const folder = mkdtempSync(path.join(tmpdir(), prefix));
+    created.push(folder);
+    return folder;
+};
+afterAll(() => {
+    for (const folder of created) rmSync(folder, { recursive: true, force: true });
+});
 
 const REQUIRED = [
     "react",
@@ -32,7 +43,7 @@ function project({
     assets = [],
     lockExtra = [],
 } = {}) {
-    const root = mkdtempSync(path.join(tmpdir(), "sbom-")).replaceAll("\\", "/");
+    const root = tempFolder("sbom-").replaceAll("\\", "/");
     const write = (file, text) => {
         const full = path.resolve(root, file);
         mkdirSync(path.dirname(full), { recursive: true });
@@ -306,7 +317,7 @@ describe("release-sbom check", () => {
     };
 
     function run(purls, pin = "2.5.0") {
-        const root = mkdtempSync(path.join(tmpdir(), "sbom-check-"));
+        const root = tempFolder("sbom-check-");
         const write = (name, value) => {
             writeFileSync(path.join(root, name), JSON.stringify(value));
             return path.join(root, name);
@@ -355,7 +366,7 @@ describe("release-sbom check", () => {
 
 describe("the bundle record of vite.config.ts", () => {
     it("holds the modules of a lazy chunk that has only CSS", () => {
-        const root = mkdtempSync(path.join(tmpdir(), "sbom-vite-"));
+        const root = tempFolder("sbom-vite-");
         mkdirSync(path.join(root, "src"));
         const files = {
             "index.html": '<!doctype html><script type="module" src="/src/main.js"></script>\n',

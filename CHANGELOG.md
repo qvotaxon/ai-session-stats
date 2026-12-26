@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.2](https://github.com/qvotaxon/ai-session-stats/compare/v1.12.1...v1.12.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* say that a Copilot report sends a digest, not the whole session ([#778](https://github.com/qvotaxon/ai-session-stats/pull/778)) ([5620570](https://github.com/qvotaxon/ai-session-stats/commit/562057041afc4209e2bd62c10ce1b3738392b8df))
+* security advisory for a fix in an earlier release: [GHSA-hf7c-9w7f-h495](https://github.com/qvotaxon/ai-session-stats/security/advisories/GHSA-hf7c-9w7f-h495) (fixed in 1.12.1) ([5620570](https://github.com/qvotaxon/ai-session-stats/commit/562057041afc4209e2bd62c10ce1b3738392b8df))
+
 ## [1.12.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.12.0...v1.12.1) (2026-12-26)
 
 

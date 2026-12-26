@@ -13,8 +13,9 @@ using Xunit;
 namespace SessionInsights.Infrastructure.Tests;
 
 /// <summary>Runs the built line in a real shell, through the launcher that npm writes, with made-up programs.</summary>
-public sealed class TerminalShellTests : IDisposable
+public sealed class TerminalShellTests : IAsyncDisposable
 {
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
     private const string Variable = "NoDefaultCurrentDirectoryInExePath";
     private const string Id = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
 
@@ -60,7 +61,7 @@ public sealed class TerminalShellTests : IDisposable
         File.WriteAllText(Path.Combine(work, "node.cmd"), "@echo local> \"%~dp0local.txt\"\r\n");
     }
 
-    public void Dispose() => Directory.Delete(root, recursive: true);
+    public async ValueTask DisposeAsync() => await DeleteAsync(() => Directory.Delete(root, recursive: true));
 
     private string Ran => Path.Combine(script, "ran.txt");
 
@@ -80,9 +81,12 @@ public sealed class TerminalShellTests : IDisposable
         await RunShellAsync(isCmd, isCmd
             ? $"/k \"\"{configured}\" --resume={Id}\""
             : $"-NoExit -Command \"& '{configured}' '--resume={Id}'\"");
+        // A shell may not wait for the program it starts, so wait for the result. The node.cmd writes once: after its
+        // full text is there, nothing of this run can write it again.
+        await WaitForAsync(() => TextOf(LocalRan)?.Trim() == "local");
         File.Exists(LocalRan).ShouldBeTrue("baseline: the node.cmd of the working folder should answer");
         File.Exists(Ran).ShouldBeFalse();
-        File.Delete(LocalRan);
+        await DeleteAsync(() => File.Delete(LocalRan));
 
         var command = TerminalCommandBuilder.Build(terminal, "shell.exe", null, work, configured, [$"--resume={Id}"]);
 
@@ -90,9 +94,58 @@ public sealed class TerminalShellTests : IDisposable
             ? TerminalCommandBuilder.JoinCmdArguments(command.Arguments)
             : TerminalCommandBuilder.JoinArguments(command.Arguments));
 
+        var answered = await WaitForAsync(() => TextOf(Ran) == $"--resume={Id}");
         File.Exists(LocalRan).ShouldBeFalse();
+        answered.ShouldBeTrue($"the launcher's script did not write its full result within {Limit.TotalSeconds} seconds");
         File.ReadAllText(Ran).ShouldBe($"--resume={Id}");
         state.ShouldBe("gone");
+    }
+
+    // The text of the file, or null while it is missing or still being written.
+    private static string? TextOf(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<bool> WaitForAsync(Func<bool> condition)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (watch.Elapsed > Limit)
+            {
+                return false;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        }
+
+        return true;
+    }
+
+    // A program that is just ending can still hold a file or folder for a moment.
+    private static async Task DeleteAsync(Action delete)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                delete();
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && watch.Elapsed < Limit)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
+            }
+        }
     }
 
     // Starts the shell hidden, asks on standard input whether the variable is still set, and ends it.

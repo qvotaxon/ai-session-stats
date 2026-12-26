@@ -37,9 +37,10 @@ loopback-only and token-protected (ADR-0001), but it must still never become a w
 
 ## Amendment 2026-12-26: report runs and Continue in CLI set `NoDefaultCurrentDirectoryInExePath` for the CLI (#766)
 
-The CLI starts in the session's folder. A launcher script, such as the one npm installs, can look up `node` by name, and
-Command Prompt searches the current folder before `PATH`, so a program planted in that folder could run. The variable
-`NoDefaultCurrentDirectoryInExePath` switches that search of the current folder off. See
+Continue in CLI and Claude report runs start the CLI in the session's folder. A launcher script, such as the one npm
+installs, can look up `node` by name, and Command Prompt searches the current folder before `PATH`, so a program planted
+in that folder could run. The variable `NoDefaultCurrentDirectoryInExePath` switches that search of the current folder
+off. See
 [GHSA-hf7c-9w7f-h495](https://github.com/qvotaxon/ai-session-stats/security/advisories/GHSA-hf7c-9w7f-h495) (Continue in
 CLI) and [GHSA-vf5g-m39v-wv2j](https://github.com/qvotaxon/ai-session-stats/security/advisories/GHSA-vf5g-m39v-wv2j)
 (report runs).

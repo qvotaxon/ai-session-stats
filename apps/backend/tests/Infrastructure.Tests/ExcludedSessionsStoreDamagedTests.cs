@@ -48,6 +48,19 @@ public sealed class ExcludedSessionsStoreDamagedTests
     }
 
     [Fact]
+    public void Id_that_was_refused_while_the_list_was_unreadable_is_recorded_when_it_loads_again()
+    {
+        fs.AddFile(ListFile, new MockFileData("{"));
+        var store = Store();
+        Should.Throw<ExcludedSessionsUnreadableException>(() => store.Add("fork"));
+
+        fs.File.WriteAllText(ListFile, """["a"]""");
+
+        store.List().ShouldBe(["a", "fork"], ignoreOrder: true);
+        Store().List().ShouldBe(["a", "fork"], ignoreOrder: true);
+    }
+
+    [Fact]
     public void Locked_file_that_is_released_is_read_on_the_next_use()
     {
         fs.AddFile(ListFile, new MockFileData("""["a"]"""));

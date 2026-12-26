@@ -458,8 +458,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
         fs.File.WriteAllText(path, JsonSerializer.Serialize(run, JsonOptions));
     }
 
-    // For a fork that already exists, so a failure does not stop the caller: the id stays in the run's own JSON, and every
-    // start tries to record it again (#743).
+    // For a fork that already exists, so a failure does not stop the caller. The store records a refused id once the list can be
+    // read again, and the id stays in the run's own JSON, from which every start records it (#743).
     private void RecordFork(string forkId)
     {
         try

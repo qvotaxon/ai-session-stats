@@ -19,6 +19,7 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
     private readonly string path;
     private readonly HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock gate = new();
+    private readonly HashSet<string> waiting = new(StringComparer.OrdinalIgnoreCase); // refused while the list was unreadable
     private bool loaded;
     private string? loggedFailure;
 
@@ -43,7 +44,8 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
         lock (gate)
         {
             EnsureLoaded();
-            return [.. ids];
+            // The waiting ids too, also when writing them failed just now: they must not reach the usage history.
+            return [.. ids.Union(waiting, ids.Comparer)];
         }
     }
 
@@ -51,7 +53,17 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
     {
         lock (gate)
         {
-            EnsureLoaded();
+            try
+            {
+                EnsureLoaded();
+            }
+            catch (ExcludedSessionsUnreadableException)
+            {
+                // A report fork exists already and its caller goes on, so the id is recorded once the list can be read.
+                waiting.Add(sessionId);
+                throw;
+            }
+
             if (ids.Contains(sessionId))
             {
                 return;
@@ -83,6 +95,29 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
         if (!loaded && !TryLoad())
         {
             throw new ExcludedSessionsUnreadableException();
+        }
+
+        RecordWaiting();
+    }
+
+    private void RecordWaiting()
+    {
+        if (waiting.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Write(ids.Union(waiting, ids.Comparer));
+            ids.UnionWith(waiting);
+            waiting.Clear();
+            loaded = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Kept for the next use of the list.
+            logger.LogWarning("Could not record the waiting session ids ({ExceptionType})", ex.GetType().Name);
         }
     }
 

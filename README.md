@@ -53,6 +53,11 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and 
 </picture>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-header-dark.png">
+  <img src="docs/images/session-header-light.png" alt="The header of a session with the buttons Continue in CLI, Open in Desktop and Find skill opportunities">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/evolve-dark.png">
   <img src="docs/images/evolve-light.png" alt="Evolve after an analysis, with a suggested skill and the sessions it came from">
 </picture>

@@ -292,16 +292,79 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'ISCC failed.' }
           $setup = 'scripts\installer\output\SessionInsights-Setup.exe'
           "$((Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())  SessionInsights-Setup.exe" | Set-Content -NoNewline -Path "$setup.sha256"
+      # A stable release still needs the signature, so its file gets a name that publish does not download (#715).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-installer
+          name: ${{ inputs.preview == true && 'package-installer' || 'unsigned-installer' }}
           if-no-files-found: error
           path: |
             scripts/installer/output/SessionInsights-Setup.exe
             scripts/installer/output/SessionInsights-Setup.exe.sha256
 
-  attest-installer:
+  # The installer of a stable release is signed by hand, outside this workflow (#715). This job waits for approval in the
+  # release environment, takes the signed file from the draft release, and goes on only when it is the installer built
+  # above plus a valid, timestamped signature of the expected certificate. Nothing reads the draft's file again after
+  # this job: publish replaces it with the checked one. A preview stays unsigned and skips this job.
+  signed:
     needs: installer
+    if: inputs.preview == false
+    runs-on: windows-2025
+    environment: release
+    # contents: write is what reading a draft release takes. No attestation rights.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-installer
+          path: ${{ runner.temp }}/built
+      - name: Verify the checksum of the built installer
+        shell: powershell
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'built\SessionInsights-Setup.exe'
+          $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($setup))).Replace('-', '').ToLower()
+          if ((Get-Content -LiteralPath "$setup.sha256" -Raw).Trim() -cne "$hash  SessionInsights-Setup.exe") {
+            throw 'The built installer does not match its checksum.'
+          }
+      - name: Download the signed installer from the draft release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'signed'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          gh release download $env:RELEASE_TAG --pattern SessionInsights-Setup.exe --dir $folder
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not download SessionInsights-Setup.exe from the draft release $env:RELEASE_TAG. If it is not there yet: sign the installer from the artifact unsigned-installer, add it to the draft release, then choose 'Re-run failed jobs'. Never choose 'Re-run all jobs': that builds no new installer and leaves the draft behind."
+          }
+      # Windows PowerShell, which the check is tested in. It throws on the first thing that is wrong.
+      - name: Check the signed installer
+        shell: powershell
+        run: |
+          $built = Join-Path $env:RUNNER_TEMP 'built\SessionInsights-Setup.exe'
+          $signed = Join-Path $env:RUNNER_TEMP 'signed\SessionInsights-Setup.exe'
+          $thumbprint = (Get-Content -LiteralPath tools\signing\certificate-thumbprint.txt -Raw).Trim()
+          .\tools\signing\check-signed-file.ps1 -BuiltPath $built -SignedPath $signed -ExpectedThumbprint $thumbprint
+      - name: Write the checksum of the signed installer
+        shell: powershell
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'signed\SessionInsights-Setup.exe'
+          $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($setup))).Replace('-', '').ToLower()
+          "$hash  SessionInsights-Setup.exe" | Set-Content -NoNewline -Path "$setup.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-installer
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/signed/SessionInsights-Setup.exe
+            ${{ runner.temp }}/signed/SessionInsights-Setup.exe.sha256
+
+  attest-installer:
+    needs: signed
     if: inputs.preview == false
     runs-on: ubuntu-24.04
     permissions:

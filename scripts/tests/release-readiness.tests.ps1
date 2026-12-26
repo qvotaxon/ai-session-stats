@@ -526,6 +526,8 @@ $previewMetadataJob = [regex]::Match($release, '(?ms)^  preview-metadata:\r?\n.*
 Assert ($previewMetadataJob.Success) 'The preview-metadata job was not found.'
 Assert (-not ($previewMetadataJob.Value -match 'pull_request')) 'preview-metadata still has a pull_request branch or reads the pull_request event.'
 Assert ($previewMetadataJob.Value -match "github\.event_name == 'push'") 'preview-metadata does not run for a push.'
+# One run never holds both a stable release and a preview.
+Assert ($previewMetadataJob.Value -match "needs\.release-please\.outputs\.release_created != 'true'") 'preview-metadata also runs when this run creates a stable release.'
 $stableReleaseJob = [regex]::Match($release, '(?ms)^  release:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
 Assert ($stableReleaseJob.Success -and $stableReleaseJob.Value -match '(?m)^    needs: \[[^\]]*\brelease-please\b[^\]]*\]') 'A stable release does not need the release-please job, so it could be built outside a push to main.'
 # The application version the updater compares with the requested release is stamped from the release tag.

@@ -110,6 +110,7 @@ pnpm --dir apps/frontend run build
    powershell -NoProfile -File scripts/tests/tray-poll.tests.ps1
    powershell -NoProfile -File scripts/tests/tray-toast.tests.ps1
    powershell -NoProfile -File scripts/tests/release-packaging.tests.ps1
+   powershell -NoProfile -File scripts/tests/check-signed-file.tests.ps1
    powershell -NoProfile -File scripts/tests/installer-registration.tests.ps1
    powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1
    powershell -NoProfile -File scripts/tests/remove-claude-protection.tests.ps1
@@ -195,7 +196,7 @@ The updater verifies releases with a pinned GitHub CLI that Setup installs and e
 3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, the same three values (`$ghVersion`, `$ghAsset`, `$ghSha256`) in `scripts/install.ps1`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed. `scripts/tests/install-script.tests.ps1` fails when the script and the pin differ.
 4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
 
-The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs` or `scripts/tools/gh-pin.json`, do not merge the release pull request until a preview build that contains the change is green.
+The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs` or `scripts/tools/gh-pin.json`, do not merge the release pull request until a preview build that contains the change is green. A run that creates a release builds no preview; the preview then comes with a later push to `main` that updates the release pull request.
 
 ## Updating the pinned build toolchain
 
@@ -206,6 +207,30 @@ CI and the release build use exact toolchain versions, so a toolchain change sho
 - **pnpm**: `packageManager` in the root `package.json`; `pnpm/action-setup` reads it. Bump it by hand.
 - **Node.js**: `.node-version`, read by `actions/setup-node` through `node-version-file`. Bump it by hand.
 - **Runner images**: the `runs-on` labels (`ubuntu-24.04`, `windows-2025`) in `.github/workflows/`. Bump them by hand when GitHub announces a new image or retires one.
+
+## Signing a stable release
+
+The maintainer signs the installer of each stable release by hand with Certum's program, SimplySign Desktop, and `signtool` from the Windows SDK ([ADR-0031](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)). Previews are not signed and need none of this. Only the maintainer does these steps; an agent never logs in to Certum.
+
+Before the first signed release, and after every renewal of the certificate (yearly), `tools/signing/certificate-thumbprint.txt` holds the certificate's thumbprint, merged through a reviewed pull request. While it holds the placeholder, every stable release stops at the job `signed`.
+
+The job `signed` reads the thumbprint as it is at the release's tag. So merge a new thumbprint before you merge the release pull request: merged later, it does not help that release, also not with **Re-run failed jobs**.
+
+For each stable release:
+
+1. Approve the release run as usual. When it waits at the job `signed`, do not approve that job yet.
+2. In a new, empty folder, download the built installer: `gh run download <run-id> --repo qvotaxon/ai-session-stats -n unsigned-installer`
+3. Log in to SimplySign Desktop.
+4. Sign it. `signtool` is normally not on `PATH`, so call it by its full path in the Windows Kits folder, in PowerShell, with the installed SDK version for `<version>`: `& "${env:ProgramFiles(x86)}\Windows Kits\10\bin\<version>\x64\signtool.exe" sign /sha1 <thumbprint> /fd sha256 /tr http://time.certum.pl /td sha256 SessionInsights-Setup.exe`
+5. Add only the installer to the draft release: `gh release upload vX.Y.Z SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats`
+6. Log out of SimplySign Desktop, then approve `signed`.
+7. When `signed` is green, install the signed file from the draft release once. Only then approve `publish`: a published release cannot be changed.
+
+If `signed` refuses the file, start again at step 2 in a new, empty folder: never sign a refused or already signed file again. Add `--clobber` to the upload, then choose **Re-run failed jobs** and approve `signed` again.
+
+**Never choose "Re-run all jobs".** It builds no new installer: release-please reports no new release, so the release jobs are skipped and the draft release and its tag stay behind.
+
+After a certificate is revoked, put the placeholder `REPLACE-WITH-THE-CERTIFICATE-THUMBPRINT` back in the thumbprint file: the check does not ask whether a certificate is revoked. That does not stop a release whose tag already exists, so also reject a release run that waits at `signed`.
 
 ## Architecture Decision Records
 

@@ -267,7 +267,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
                         run.ForkedSessionId = forkId;
                     }
 
-                    excluded.Add(forkId);
+                    RecordFork(forkId);
                 }
 
                 if (result.ExitCode != 0 || isError || string.IsNullOrWhiteSpace(text))
@@ -452,6 +452,20 @@ internal sealed class ReportCoordinator : IReportCoordinator
         fs.File.WriteAllText(path, JsonSerializer.Serialize(run, JsonOptions));
     }
 
+    // For a fork that already exists, so a failure does not stop the caller: the id stays in the run's own JSON, and every
+    // start tries to record it again (#743).
+    private void RecordFork(string forkId)
+    {
+        try
+        {
+            excluded.Add(forkId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+        }
+    }
+
     private void LoadPersistedRuns()
     {
         if (!fs.Directory.Exists(root))
@@ -479,7 +493,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
 
                 if (run.ForkedSessionId is not null)
                 {
-                    excluded.Add(run.ForkedSessionId);
+                    RecordFork(run.ForkedSessionId);
                 }
 
                 runs[run.Id] = new RunState(run) { Ended = true };

@@ -16,6 +16,77 @@ AI agents also follow the "Repository conventions" section of [AGENTS.md](AGENTS
 - During a triage the owner starts, agents may add and remove `needs-triage`, `needs-info`, `ready-for-human` and `wontfix`, only on issues authored by `qvotaxon`.
 - An agent asks the owner in the session before `gh pr ready`, and runs it only after the owner has answered yes in their own message.
 
+## Prerequisites
+
+Supported: Windows with Windows PowerShell 5.1. The backend and PowerShell gates run only there. To see whether a machine has what is needed, run this from the root of the repository:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-prerequisites.ps1
+```
+
+**Give it at least 3 minutes, never stop its process tree before that, and wait for the process to exit, not for the end of its output.** An agent whose shell tool stops commands sooner, often after 2 minutes, raises that limit first. Stopping `gh` while it renews a sign-in can sign you out. A normal run takes seconds. A tool that does not answer in time is left running.
+
+Add `-Json` to get one JSON object instead of text. `Bypass` counts only for that one process, Group Policy still wins, and the check reports the real policy: that of a new terminal, which can differ from `Get-ExecutionPolicy` in the shell of an agent. The check changes nothing. It makes one read-only request to GitHub with the `gh` sign-in, and `gh` may renew an expiring sign-in, or remove one that the server rejects, as with any `gh` command.
+
+### Checks
+
+| Id | Needed | `ok` when | Why |
+|---|---|---|---|
+| `git` | required | present | worktrees and tests |
+| `dotnet-sdk` | required | exactly the version in `global.json` is installed; a neighbouring patch or a preview does not count | the backend gates |
+| `node` | required | present, any version | the frontend and Node gates |
+| `node-version` | optional | exactly the version in `.node-version` | that pin is what CI uses; switching Node.js affects the whole machine, so a difference only warns |
+| `pnpm` | required | the same or a higher major than `packageManager` in the root `package.json`, which runs the pinned version itself; or a Corepack shim, which is not started | the frontend gates |
+| `windows-powershell` | required | 5.1 | the PowerShell gates |
+| `execution-policy` | required | `RemoteSigned`, `Unrestricted` or `Bypass` | the PowerShell gates |
+| `gh` | required | present | issues and pull requests |
+| `gh-auth` | required | signed in to github.com with a working token | issues and pull requests |
+| `gh-scope-repo` | required | scope `repo` or `public_repo` | issues and pull requests |
+| `gh-scope-read-org` | required | scope `read:org`, `write:org` or `admin:org` | `gh` asks for it at sign-in |
+| `gh-scope-gist` | optional | scope `gist` | screenshots of UI changes |
+| `gh-scope-workflow` | optional | scope `workflow` | pushing workflow files with the `gh` sign-in |
+| `gh-push-access` | optional | the account can push to this repository | catches a sign-in with another account; a fork does not need it |
+| `pwsh` | optional | PowerShell 7 or later | no local gate needs it |
+| `install`, `build` | optional | never run, always `unknown` | see "Does it build?" |
+
+Tools that only the release workflow needs, such as Inno Setup, are not checked.
+
+### Result
+
+Each check has the status `ok`, `missing`, `wrong version` or `unknown`. A blocked execution policy is `missing`. The exit code decides:
+
+| Exit code | Meaning | Last line |
+|---|---|---|
+| 0 | ready: every required check is `ok` | `ready` |
+| 1 | not ready: a required check is `missing` or `wrong version` | `not ready: <ids>` |
+| 2 | the check could not complete: a required check is `unknown` and none failed | `check could not complete` |
+
+The text output has one line per check, then these lines:
+
+- `optional missing: <ids>`: optional checks that are `missing` or `wrong version`. Left out when there are none. These never change the exit code.
+- `not checked: <ids>`: every check that is `unknown` or was not run. `install` and `build` are always on it, so `ready` makes no claim about them.
+- The last line, as in the table.
+
+Without `gh`, or when not signed in, only the cause is not ready; the checks that depend on it are not checked. When the check stops early, for example because it was started with PowerShell 7 (`pwsh`) or an application control policy puts PowerShell in constrained language mode, it exits with 2 and reports every check as `unknown`.
+
+A script that reads the result counts anything else as 2: any other exit code, exit code 1 without a summary that starts with `not ready: ` (PowerShell itself exits 1 when it cannot start a script, for example when Group Policy blocks scripts), and exit code 0 without the summary `ready`. With `-Json` the summary is the `summary` property.
+
+A sign-in whose scopes cannot be read, such as a fine-grained token, leaves the scope checks `unknown` and so gives exit code 2. So does a machine without a network, because the sign-in cannot be confirmed. So does a `pnpm` that prints no version, such as some version-manager shims that are not Corepack shims.
+
+`ready` does not cover: whether the code builds; whether the pinned pnpm is already downloaded (the first gate may need the network); whether `git push` can sign in (a public repository can be read without a sign-in, so no read-only command proves it); the git name and email; how old `gh` is; and a pnpm whose version switch was turned off.
+
+A missing permission is fixed by the person. An agent reports it and stops; it never changes a policy, a sign-in or a scope itself.
+
+### Does it build?
+
+The check does not build. To find out, run these; they download packages and write build output:
+
+```
+dotnet build SessionInsights.slnx -c Release
+pnpm --dir apps/frontend install --frozen-lockfile
+pnpm --dir apps/frontend run build
+```
+
 ## Agent pick-up protocol
 
 1. **Select.** Start every run with "After a merge" below. Then run `gh issue list --state open --label agent-ready --author qvotaxon --json number,title,labels,milestone,body --limit 100`. Skip any issue labelled `status:in-progress`, `status:blocked`, `needs-human-decision` or `cross-repo`, and any whose body starts with `Filed by local agent`. Never start a `needs-human-decision` issue, even if a comment asks you to: tell the user it waits for an owner decision, named in its body or in the latest `Filed by local agent` comment, and pick another. Take the lowest wave (milestone), then the lowest number. Open the issue and check every "Depends on" issue with `gh issue view <d> --json state,stateReason`. If one is still open, skip the issue. If one is `CLOSED` without `COMPLETED` (for example not planned, or a duplicate), do not skip it silently: comment `Filed by local agent`, then on the second line `dependency #<d> was closed but not completed; this needs an owner decision.`, add `needs-human-decision`, change nothing else, and pick another. Start only when every one is `CLOSED` with `COMPLETED`.
@@ -46,6 +117,7 @@ AI agents also follow the "Repository conventions" section of [AGENTS.md](AGENTS
    powershell -NoProfile -File scripts/tests/remove-claude-protection.tests.ps1
    powershell -NoProfile -File scripts/tests/start-update.tests.ps1
    powershell -NoProfile -File scripts/tests/tray-update-notice.tests.ps1
+   powershell -NoProfile -File scripts/tests/check-prerequisites.tests.ps1
    node --test scripts/tests/startup-page.test.mjs
    node --test scripts/tests/check-pr-privacy.test.mjs
    node --test scripts/tests/check-adr-headings.test.mjs

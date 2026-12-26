@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Application.UsageHistory;
 using Shouldly;
@@ -25,6 +26,41 @@ public sealed class GetUsageHistoryTests
     private readonly IConsentGate _gate = Substitute.For<IConsentGate>();
     private readonly IHeldSessionCount _held = Substitute.For<IHeldSessionCount>();
     private readonly IUsageHistoryFiles _files = Substitute.For<IUsageHistoryFiles>();
+
+    private readonly IExcludedSessions _excluded = Substitute.For<IExcludedSessions>();
+
+    [Theory]
+    [InlineData(ConsentState.Given, true)]
+    [InlineData(ConsentState.NewTextPending, true)]
+    [InlineData(ConsentState.NewTextDeclined, true)]
+    [InlineData(ConsentState.NotAsked, false)]
+    [InlineData(ConsentState.Declined, false)]
+    [InlineData(ConsentState.Withdrawn, false)]
+    [InlineData(ConsentState.RecordMissing, false)]
+    [InlineData(ConsentState.RecordUnreadable, false)]
+    public async Task UsageHistoryGet_ExcludedSessionsUnreadable_SaidOnlyWhileGiven(ConsentState state, bool expected)
+    {
+        _consent.StateOf(ConsentKinds.UsageHistory).Returns(state);
+        _excluded.List().Throws(new IOException());
+
+        var dto = await HandleAsync();
+
+        dto.ExcludedSessionsUnreadable.ShouldBe(expected);
+        dto.StoreUnreadable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task UsageHistoryGet_ExcludedSessionsReadable_FlagFalse() =>
+        (await HandleAsync()).ExcludedSessionsUnreadable.ShouldBeFalse();
+
+    [Fact]
+    public async Task UsageHistoryGet_ExcludedSessionsUnreadableWithClearPending_FlagFalse()
+    {
+        _store.ReadClearMarkerAsync(Arg.Any<CancellationToken>()).Returns(Marker);
+        _excluded.List().Throws(new IOException());
+
+        (await HandleAsync()).ExcludedSessionsUnreadable.ShouldBeFalse();
+    }
 
     public GetUsageHistoryTests()
     {
@@ -240,6 +276,6 @@ public sealed class GetUsageHistoryTests
         health);
 
     private ValueTask<UsageHistoryDto> HandleAsync() =>
-        new GetUsageHistoryQueryHandler(_store, _consent, _gate, _held, _files, ConsentCatalogue.Default)
+        new GetUsageHistoryQueryHandler(_store, _consent, _gate, _held, _files, _excluded, ConsentCatalogue.Default)
             .Handle(new GetUsageHistoryQuery(), TestContext.Current.CancellationToken);
 }

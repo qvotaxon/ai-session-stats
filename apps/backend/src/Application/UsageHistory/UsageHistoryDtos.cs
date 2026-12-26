@@ -16,6 +16,7 @@ public sealed record UsageHistoryDto(
     ConsentTextVersionsDto AgentNamesText,
     bool ClearPending,
     bool StoreUnreadable,
+    bool ExcludedSessionsUnreadable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HeldSessions,
     string ProjectKey,
     UsageHistorySummaryDto? Summary,

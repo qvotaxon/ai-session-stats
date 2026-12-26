@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -239,6 +241,38 @@ public sealed class UsageHistoryExclusionTests
         files.AllFiles.ToDictionary(f => f, f => files.File.ReadAllText(f)).ShouldBe(before, ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task Writer_ExcludedListCannotBeRead_WaitsUntilItCanBeReadAgain()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        var fs = s.Fx.Rows.Mock!;
+        var list = fs.Path.Combine(Options().Value.ResolveDataRoot(), "excluded-sessions.json");
+        fs.AddFile(list, new MockFileData("{"));
+        r.ExcludedStore = new ExcludedSessionsStore(s.Fx.Fs, Options(), NullLogger<ExcludedSessionsStore>.Instance);
+        r.Restart();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+        var control = NewId();
+        r.WriteOther(control, Usr(T(0)), Asst(T(1), "c0"));
+
+        await Should.ThrowAsync<IOException>(r.PassAsync);
+        s.Stored().ShouldBeEmpty();
+
+        fs.File.WriteAllText(list, JsonSerializer.Serialize(new[] { s.Id }));
+        await r.PassAsync();
+        r.RowsOf(s.Id).ShouldBeEmpty();
+        var stored = r.RowsOf(control).Count;
+        stored.ShouldBeGreaterThan(0);
+
+        // Damaged again after a restart: what is stored stays.
+        fs.File.WriteAllText(list, "{");
+        r.ExcludedStore = new ExcludedSessionsStore(s.Fx.Fs, Options(), NullLogger<ExcludedSessionsStore>.Instance);
+        r.Restart();
+        await Should.ThrowAsync<IOException>(r.PassAsync);
+        r.RowsOf(control).Count.ShouldBe(stored);
+    }
+
     private static string[] Names(WriterScenario s) => [.. s.Fx.Rows.StoredNames("2026-12").Select(n => n.Name).Order()];
 
     /// <summary>A reader that can fail to read a session, as a sharing violation does; everything else goes to the real reader.</summary>
@@ -274,6 +308,9 @@ public sealed class UsageHistoryExclusionTests
 
         public bool RunActive { get; set; }
 
+        /// <summary>A real store instead of the substitute over <see cref="ExcludedIds"/>; set it and call <see cref="Restart"/>.</summary>
+        public IExcludedSessions? ExcludedStore { get; set; }
+
         public SessionIndex Index { get; private set; } = null!;
 
         public HeldSessionTracker Tracker { get; private set; } = null!;
@@ -287,7 +324,7 @@ public sealed class UsageHistoryExclusionTests
             excluded.List().Returns(_ => [.. ExcludedIds]);
             var activity = Substitute.For<IReportActivity>();
             activity.HasActiveRun.Returns(_ => RunActive);
-            Index = new SessionIndex([Flaky], excluded, activity, Substitute.For<ISkillAnalysisActivity>(), Options(), S.Clock, NullLogger<SessionIndex>.Instance);
+            Index = new SessionIndex([Flaky], ExcludedStore ?? excluded, activity, Substitute.For<ISkillAnalysisActivity>(), Options(), S.Clock, NullLogger<SessionIndex>.Instance);
             Tracker = new HeldSessionTracker();
             Pass = new UsageHistoryPass(
                 S.Startup, S.Fx.Gate, S.Store, S.Fx.Store, Index, Index, [Flaky], S.Fx.Fs, Tracker, S.Clock, new ListLogger<UsageHistoryPass>());

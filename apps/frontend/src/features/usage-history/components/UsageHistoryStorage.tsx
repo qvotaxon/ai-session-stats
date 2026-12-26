@@ -1,6 +1,6 @@
 import { formatInteger } from "@/lib/format";
 import type { UsageHistory } from "../api";
-import { asideText, heldSessionsText, UNREADABLE_STORE_TEXT } from "../cardRules";
+import { asideText, heldSessionsText, unreadableText } from "../cardRules";
 import { StoredFacts } from "./StoredHistoryFacts";
 
 interface UsageHistoryStorageProps {
@@ -13,8 +13,7 @@ export function UsageHistoryStorage({ usage, withdrawn }: UsageHistoryStoragePro
   const rows = usage?.summary?.rows;
   const lines = [
     heldSessionsText(usage?.heldSessions),
-    // Not with an unfinished Clear, where "Nothing was deleted" can be untrue.
-    usage?.storeUnreadable && !usage.clearPending ? UNREADABLE_STORE_TEXT : "",
+    unreadableText(usage),
     (usage?.asideConsentFiles?.length ?? 0) > 0 ? asideText(withdrawn) : "",
   ].filter(Boolean);
 

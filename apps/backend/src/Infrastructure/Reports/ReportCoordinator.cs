@@ -267,7 +267,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
                         run.ForkedSessionId = forkId;
                     }
 
-                    excluded.Add(forkId);
+                    RecordFork(forkId);
                 }
 
                 if (result.ExitCode != 0 || isError || string.IsNullOrWhiteSpace(text))
@@ -347,6 +347,12 @@ internal sealed class ReportCoordinator : IReportCoordinator
         try
         {
             excluded.Add(copilotSessionId);
+        }
+        catch (ExcludedSessionsUnreadableException ex)
+        {
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+            throw new ReportFailure(
+                "Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -452,6 +458,20 @@ internal sealed class ReportCoordinator : IReportCoordinator
         fs.File.WriteAllText(path, JsonSerializer.Serialize(run, JsonOptions));
     }
 
+    // For a fork that already exists, so a failure does not stop the caller. The store records a refused id once the list can be
+    // read again, and the id stays in the run's own JSON, from which every start records it (#743).
+    private void RecordFork(string forkId)
+    {
+        try
+        {
+            excluded.Add(forkId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+        }
+    }
+
     private void LoadPersistedRuns()
     {
         if (!fs.Directory.Exists(root))
@@ -479,7 +499,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
 
                 if (run.ForkedSessionId is not null)
                 {
-                    excluded.Add(run.ForkedSessionId);
+                    RecordFork(run.ForkedSessionId);
                 }
 
                 runs[run.Id] = new RunState(run) { Ended = true };

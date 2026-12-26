@@ -196,7 +196,7 @@ The updater verifies releases with a pinned GitHub CLI that Setup installs and e
 3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, the same three values (`$ghVersion`, `$ghAsset`, `$ghSha256`) in `scripts/install.ps1`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed. `scripts/tests/install-script.tests.ps1` fails when the script and the pin differ.
 4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
 
-The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs` or `scripts/tools/gh-pin.json`, do not merge the release pull request until a preview build that contains the change is green.
+The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs` or `scripts/tools/gh-pin.json`, do not merge the release pull request until a preview build that contains the change is green. A run that creates a release builds no preview; the preview then comes with a later push to `main` that updates the release pull request.
 
 ## Updating the pinned build toolchain
 

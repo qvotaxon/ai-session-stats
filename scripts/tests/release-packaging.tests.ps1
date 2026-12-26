@@ -120,6 +120,45 @@ Assert-That ((& $jobBlock 'attest-installer') -match '(?m)^    needs: signed\r?\
 $installerJob = & $jobBlock 'installer'
 Assert-That (([regex]::Matches($installerJob, 'upload-artifact@')).Count -eq 1 -and $installerJob -match "(?m)^          name: \`$\{\{ inputs\.preview == true && 'package-installer' \|\| 'unsigned-installer' \}\}[ \t]*\r?$") 'A stable installer job uploads its unsigned file under a name that publish downloads.'
 
+# The patterns above find the check; they do not show that it still decides anything. So everything signed does from the
+# check on is compared as a whole: a try or if around the check, an exit before it, another thumbprint, a file copied over
+# the checked one or a step in between changes this text. A change to these steps changes this copy too.
+$expectedTail = @'
+      # Windows PowerShell, which the check is tested in. It throws on the first thing that is wrong.
+      - name: Check the signed installer
+        shell: powershell
+        run: |
+          $built = Join-Path $env:RUNNER_TEMP 'built\SessionInsights-Setup.exe'
+          $signed = Join-Path $env:RUNNER_TEMP 'signed\SessionInsights-Setup.exe'
+          $thumbprint = (Get-Content -LiteralPath tools\signing\certificate-thumbprint.txt -Raw).Trim()
+          .\tools\signing\check-signed-file.ps1 -BuiltPath $built -SignedPath $signed -ExpectedThumbprint $thumbprint
+      - name: Write the checksum of the signed installer
+        shell: powershell
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'signed\SessionInsights-Setup.exe'
+          $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($setup))).Replace('-', '').ToLower()
+          "$hash  SessionInsights-Setup.exe" | Set-Content -NoNewline -Path "$setup.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-installer
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/signed/SessionInsights-Setup.exe
+            ${{ runner.temp }}/signed/SessionInsights-Setup.exe.sha256
+'@
+# The checkout on a Windows runner may give either file CRLF line endings.
+$signedText = ($signedJob -replace "`r`n", "`n").TrimEnd()
+$expectedTail = ($expectedTail -replace "`r`n", "`n").TrimEnd()
+Assert-That ($signedText.EndsWith("`n$expectedTail", [System.StringComparison]::Ordinal)) 'The check of the signed installer and the steps after it are not the expected text.'
+Assert-That (([regex]::Matches($workflow, 'certificate-thumbprint')).Count -eq 1) 'The thumbprint file is named more than once: a step could overwrite it before the check.'
+# Only the checked installer is attested and published.
+$attestDownloads = [regex]::Matches((& $jobBlock 'attest-installer'), 'actions/download-artifact@[0-9a-f]{40}[^\r\n]*\r?\n        with:\r?\n          name: ([^\r\n]+)')
+Assert-That (([regex]::Matches((& $jobBlock 'attest-installer'), 'download-artifact@')).Count -eq 1 -and $attestDownloads.Count -eq 1 -and $attestDownloads[0].Groups[1].Value -ceq 'package-installer') 'attest-installer does not download package-installer and nothing else.'
+Assert-That (([regex]::Matches($workflow, 'name: unsigned-installer\b')).Count -eq 1) 'The unsigned installer is downloaded more than once: only signed may take it.'
+Assert-That (([regex]::Matches($workflow, 'gh release download')).Count -eq 1) 'The workflow downloads from a release more than once: only signed may take the file from the draft.'
+$publishJob = [regex]::Match($workflow, '(?ms)^  publish:\r?\n.*\z').Value
+Assert-That (([regex]::Matches($publishJob, 'download-artifact@')).Count -eq 1 -and $publishJob -match 'download-artifact@[0-9a-f]{40}[^\r\n]*\r?\n        with:\r?\n          pattern: package-\*\r?\n          merge-multiple: true\r?\n      - name: ') 'publish does not have exactly one download step, of the package-* artifacts.'
+
 # --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null

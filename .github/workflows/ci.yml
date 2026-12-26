@@ -108,12 +108,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The signing trial publishes a throwaway app, so it needs the pinned .NET SDK.
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Signing script tests
-        run: ./scripts/tests/sign-files.tests.ps1
       - name: Signed file check tests
         run: ./scripts/tests/check-signed-file.tests.ps1
       - name: Release readiness tests

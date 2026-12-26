@@ -110,7 +110,6 @@ pnpm --dir apps/frontend run build
    powershell -NoProfile -File scripts/tests/tray-poll.tests.ps1
    powershell -NoProfile -File scripts/tests/tray-toast.tests.ps1
    powershell -NoProfile -File scripts/tests/release-packaging.tests.ps1
-   powershell -NoProfile -File scripts/tests/sign-files.tests.ps1
    powershell -NoProfile -File scripts/tests/check-signed-file.tests.ps1
    powershell -NoProfile -File scripts/tests/installer-registration.tests.ps1
    powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1

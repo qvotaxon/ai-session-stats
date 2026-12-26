@@ -1,0 +1,254 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { stage } from "./release-sbom.mjs";
+
+const REQUIRED = [
+    "react",
+    "react-dom",
+    "tailwindcss",
+    "tw-animate-css",
+    "@fontsource-variable/inter",
+    "@fontsource-variable/jetbrains-mono",
+];
+
+const APP_CSS = `@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+`;
+
+const storeDir = (name, version) => `node_modules/.pnpm/${name.replace("/", "+")}@${version}/node_modules/${name}`;
+
+/** A made-up app: the required packages, one build plugin and whatever a test adds. */
+function project({
+    css = APP_CSS,
+    files = {},
+    packages = {},
+    dependencies = ["react", "react-dom", "@tailwindcss/vite", "radix-ui"],
+    modules = [],
+    assets = [],
+    lockExtra = [],
+} = {}) {
+    const root = mkdtempSync(path.join(tmpdir(), "sbom-")).replaceAll("\\", "/");
+    const write = (file, text) => {
+        const full = path.resolve(root, file);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, text);
+    };
+    const all = { ...Object.fromEntries(REQUIRED.map((name) => [name, {}])), ...packages };
+    for (const [name, { version = "1.0.0", ...manifest }] of Object.entries(all)) {
+        const text = JSON.stringify({ name, version, ...manifest });
+        write(`${storeDir(name, version)}/package.json`, text);
+        // Stands in for the link pnpm makes for a direct dependency.
+        write(`node_modules/${name}/package.json`, text);
+    }
+    write(
+        "package.json",
+        JSON.stringify({ dependencies: Object.fromEntries(dependencies.map((name) => [name, "^1"])) }),
+    );
+    write("src/index.css", css);
+    for (const [file, text] of Object.entries(files)) write(file, text);
+
+    const keys = [...Object.entries(all).map(([name, { version = "1.0.0" }]) => `${name}@${version}`), ...lockExtra];
+    const quote = (key) => (key.startsWith("@") ? `'${key}'` : key);
+    write(
+        "lock.yaml",
+        [
+            "lockfileVersion: '9.0'",
+            "",
+            "importers:",
+            "",
+            "  apps/frontend:",
+            "    dependencies: {}",
+            "",
+            "packages:",
+            "",
+            ...keys.flatMap((key) => [`  ${quote(key)}:`, `    resolution: {integrity: sha512-${key}}`, ""]),
+            "  vitest@5.0.0:",
+            "    resolution: {integrity: sha512-vitest}",
+            "",
+            "snapshots:",
+            "",
+            ...keys.flatMap((key) => [`  ${quote(key)}: {}`, ""]),
+            "  vitest@5.0.0(react@1.0.0):",
+            "    dependencies:",
+            "      react: 1.0.0",
+            "",
+        ].join("\r\n"),
+    );
+
+    const bundled = ["react", "react-dom"].map((name) => `${root}/${storeDir(name, "1.0.0")}/index.js`);
+    write(
+        "record.json",
+        JSON.stringify({ root, moduleIds: [`${root}/src/index.css`, ...bundled, ...modules], assets }),
+    );
+    const run = () => {
+        stage(`${root}/record.json`, `${root}/lock.yaml`, `${root}/out/pnpm-lock.yaml`, `${root}/out/list.json`);
+        return {
+            list: JSON.parse(readFileSync(`${root}/out/list.json`, "utf8")),
+            lock: readFileSync(`${root}/out/pnpm-lock.yaml`, "utf8"),
+        };
+    };
+    return { root, run };
+}
+
+const BASE = REQUIRED.map((name) => `${name}@1.0.0`).sort();
+
+describe("release-sbom stage", () => {
+    it("lists CSS-only packages, keeps a bundled dev dependency and drops a build plugin", () => {
+        const { list, lock } = project({ packages: { "@tailwindcss/vite": {} } }).run();
+
+        expect(list).toEqual(BASE);
+        expect(lock).not.toContain("@tailwindcss/vite");
+        expect(lock).not.toContain("vitest");
+        expect(lock).not.toContain("importers:");
+        expect(lock).toContain("lockfileVersion: '9.0'");
+        expect(lock).toContain("  tw-animate-css@1.0.0:");
+    });
+
+    it("maps a scoped, transitive, nested path with a query to its package folder", () => {
+        const fixture = project({ packages: { "@scope/leaf": { version: "2.1.0" } } });
+        const folder = storeDir("@scope/leaf", "2.1.0");
+        const id = `${fixture.root}/${folder}/dist/esm/index.js?commonjs-proxy`;
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(id.replaceAll("/", "\\"));
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        expect(fixture.run().list).toContain("@scope/leaf@2.1.0");
+    });
+
+    it("adds a package that only an asset comes from", () => {
+        const { list } = project({
+            packages: { glyphs: {} },
+            assets: [{ fileName: "assets/a.woff2", originalFileNames: ["node_modules/glyphs/a.woff2"] }],
+        }).run();
+
+        expect(list).toContain("glyphs@1.0.0");
+    });
+
+    it("keeps each bundled version of a name and every peer-suffixed snapshot, text unchanged", () => {
+        const fixture = project({
+            packages: { "@scope/leaf": { version: "2.0.0" } },
+            lockExtra: ["@scope/leaf@1.0.0"],
+        });
+        const lockFile = `${fixture.root}/lock.yaml`;
+        writeFileSync(
+            lockFile,
+            `${readFileSync(lockFile, "utf8")}\r\n  '@scope/leaf@2.0.0(react@1.0.0)':\r\n    dependencies:\r\n      react: 1.0.0\r\n`,
+        );
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(`${fixture.root}/${storeDir("@scope/leaf", "2.0.0")}/index.js`);
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        const { lock } = fixture.run();
+
+        expect(lock).toContain("  '@scope/leaf@2.0.0':\n    resolution: {integrity: sha512-@scope/leaf@2.0.0}\n");
+        expect(lock).toContain("  '@scope/leaf@2.0.0(react@1.0.0)':\n    dependencies:\n      react: 1.0.0\n");
+        expect(lock).not.toContain("leaf@1.0.0");
+    });
+
+    it("fails when a bundled package has no lockfile entry", () => {
+        const fixture = project({ assets: [{ fileName: "a.png", originalFileNames: ["node_modules/ghost/a.png"] }] });
+        mkdirSync(`${fixture.root}/node_modules/ghost`, { recursive: true });
+        writeFileSync(`${fixture.root}/node_modules/ghost/package.json`, '{"name":"ghost","version":"9.9.9"}');
+
+        expect(fixture.run).toThrow("ghost@9.9.9");
+    });
+
+    it("follows nested relative and @/ CSS imports", () => {
+        const { list } = project({
+            css: `${APP_CSS}@import "./styles/a.css" layer(base);\n`,
+            files: {
+                "src/styles/a.css": '/* @import "commented-out"; */\n@import "@/styles/b.css";\n',
+                "src/styles/b.css": "@import 'deep-css';\n",
+            },
+            packages: { "deep-css": {} },
+        }).run();
+
+        expect(list).toContain("deep-css@1.0.0");
+        expect(list).not.toContain("commented-out@1.0.0");
+    });
+
+    it("parses a CSS module and a package's CSS that JavaScript imports", () => {
+        const fixture = project({
+            files: { "src/card.module.css": '@plugin "from-module";\n' },
+            packages: { "from-module": {}, widget: { peerDependencies: { "from-widget": "^1" } }, "from-widget": {} },
+        });
+        const folder = storeDir("widget", "1.0.0");
+        mkdirSync(`${fixture.root}/${folder}`, { recursive: true });
+        writeFileSync(`${fixture.root}/${folder}/widget.css`, '@import "from-widget";\n');
+        const peer = `${fixture.root}/node_modules/.pnpm/widget@1.0.0/node_modules/from-widget`;
+        mkdirSync(peer, { recursive: true });
+        writeFileSync(`${peer}/package.json`, '{"name":"from-widget","version":"1.0.0"}');
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(`${fixture.root}/src/card.module.css`, `${fixture.root}/${folder}/widget.css`);
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        expect(fixture.run().list).toEqual(expect.arrayContaining(["from-module@1.0.0", "from-widget@1.0.0"]));
+    });
+
+    it.each([
+        ["an url() import", '@import url("./a.css");'],
+        ["a remote import", '@import "https://example.com/a.css";'],
+        ["a media query", '@import "tailwindcss" screen;'],
+        ["a local plugin", '@plugin "./plugin.js";'],
+        ["a local config", '@config "../tailwind.config.js";'],
+        ["a missing file", '@import "./nowhere.css";'],
+    ])("fails on %s", (_name, rule) => {
+        expect(project({ css: `${APP_CSS}${rule}\n` }).run).toThrow(/CSS/);
+    });
+
+    it("fails on a CSS package with dependencies of its own", () => {
+        const fixture = project({
+            css: `${APP_CSS}@import "heavy";\n`,
+            packages: { heavy: { dependencies: { other: "^1" } } },
+        });
+
+        expect(fixture.run).toThrow("heavy");
+    });
+
+    it("allows index.html, the raw changelog and the three bundler helpers", () => {
+        const fixture = project({
+            modules: ["\0rolldown/runtime.js", "\0vite/modulepreload-polyfill.js", "\0vite/preload-helper.js"],
+            assets: [{ fileName: "index.html", originalFileNames: ["index.html"] }],
+        });
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(
+            `${fixture.root}/index.html`,
+            `${path.resolve(fixture.root, "../../CHANGELOG.md").replaceAll("\\", "/")}?raw`,
+        );
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        expect(fixture.run().list).toEqual(BASE);
+    });
+
+    it.each([
+        ["an unknown virtual module", "\0vite/something-new.js"],
+        ["a file outside the app", "/elsewhere/CHANGELOG.md?raw"],
+    ])("fails on %s", (_name, id) => {
+        expect(project({ modules: [id] }).run).toThrow("unexpected module");
+    });
+
+    it("maps a virtual module that names a node_modules path", () => {
+        const fixture = project({ packages: { cjs: {} } });
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(`\0${fixture.root}/${storeDir("cjs", "1.0.0")}/index.js?commonjs-module`);
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        expect(fixture.run().list).toContain("cjs@1.0.0");
+    });
+
+    it.each(["assets/worker-1a.js", "assets/w.mjs", "assets/lib.wasm"])("fails on the emitted asset %s", (fileName) => {
+        expect(project({ assets: [{ fileName, originalFileNames: [] }] }).run).toThrow(fileName);
+    });
+
+    it("fails when a required package is not in the record", () => {
+        expect(project({ css: '@import "tailwindcss";\n' }).run).toThrow("tw-animate-css");
+    });
+
+    it("fails when a dependency is not in the record", () => {
+        expect(project({ dependencies: ["react", "lost"] }).run).toThrow("lost");
+    });
+});

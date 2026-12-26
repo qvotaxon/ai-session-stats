@@ -56,13 +56,15 @@ Set-Content -LiteralPath $bundlePath -Value '{}' -NoNewline
 
 # A stand-in for the gh executable, run as a child process so its exit code does not stop the test.
 # It prints $env:GH_MOCK_OUTPUT to stdout and $env:GH_MOCK_STDERR to stderr, then exits with $env:GH_MOCK_EXIT;
-# $env:GH_MOCK_SLEEP makes it stall for that many seconds. The stderr channel lets a case prove a native stderr
+# $env:GH_MOCK_SLEEP makes it stall for that many seconds, and $env:GH_MOCK_START_DELAY makes it that many seconds slow
+# to start that stall. The stderr channel lets a case prove a native stderr
 # line does not abort verification before the exit code is read.
 if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     $ghMock = Join-Path $testRoot 'gh-mock.cmd'
     # The ping uses this run's own loopback address, so the cleanup finds only the pings this run started.
     Set-Content -LiteralPath $ghMock -Value (@'
 @echo off
+if defined GH_MOCK_START_DELAY waitfor /t %GH_MOCK_START_DELAY% SessionInsightsMock%RANDOM%%RANDOM% >nul 2>&1
 if defined GH_MOCK_SLEEP ping -n %GH_MOCK_SLEEP% 127.0.0.1 >nul
 if defined GH_MOCK_OUTPUT echo %GH_MOCK_OUTPUT%
 if defined GH_MOCK_STDERR echo %GH_MOCK_STDERR% 1>&2
@@ -72,6 +74,7 @@ exit /b %GH_MOCK_EXIT%
     $ghMock = Join-Path $testRoot 'gh-mock.sh'
     Set-Content -LiteralPath $ghMock -Value @'
 #!/bin/sh
+[ -n "$GH_MOCK_START_DELAY" ] && sleep "$GH_MOCK_START_DELAY"
 [ -n "$GH_MOCK_SLEEP" ] && sleep "$GH_MOCK_SLEEP"
 [ -n "$GH_MOCK_OUTPUT" ] && echo "$GH_MOCK_OUTPUT"
 [ -n "$GH_MOCK_STDERR" ] && echo "$GH_MOCK_STDERR" 1>&2
@@ -275,31 +278,48 @@ try {
     Assert (($script:logged -join "`n") -like '*Build provenance verified*') 'A stderr line aborted a successful verification.'
     Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
 
-    # 10. A gh that stalls is killed after the timeout and the update is not applied; it never hangs.
-    $env:GH_MOCK_EXIT = '0'
-    $env:GH_MOCK_SLEEP = '4'
-    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    # The timeout kills the stand-in's cmd.exe, not its ping child: stop it, also when the case fails.
-    try { Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond' }
-    finally { $stoppedPings = Stop-MockPing }
-    $stopwatch.Stop()
-    Assert ($stoppedPings -ge 1) 'The stand-in of the stalled gh started no ping, so the check proves nothing.'
-    Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh was not stopped by the timeout.'
-    Assert-NoMockPing 'A stalled gh'
-    Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
+    # 10. A gh that stalls is killed after the timeout and the update is not applied; it never hangs. Neither outcome may
+    #     depend on how fast the runner is (#777). The stand-in stalls for two minutes, so its ping cannot end on its own
+    #     before it is counted. A stand-in that is slow to start can be killed before it starts ping; that run proves
+    #     nothing about the stall, so it is repeated with a longer timeout. Returns the number of runs it took.
+    function Assert-StalledGhNotApplied([string] $case) {
+        $env:GH_MOCK_EXIT = '0'
+        $env:GH_MOCK_SLEEP = '120'
+        $runs = 0
+        foreach ($timeoutMilliseconds in 500, 5000, 30000) {
+            $runs++
+            $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+            # The timeout kills the stand-in's cmd.exe, not its ping child: stop it, also when the case fails. The
+            # stopwatch stops first, so it times the verification and not this cleanup.
+            try {
+                Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit $timeoutMilliseconds } 'did not respond'
+                $stopwatch.Stop()
+            } finally { $stoppedPings = Stop-MockPing }
+            Assert ($stopwatch.Elapsed.TotalMilliseconds -lt ($timeoutMilliseconds + 3000)) "$case was not stopped by the timeout."
+            Assert-NoMockPing $case
+            if ($stoppedPings -ge 1) { break }
+        }
+        Assert ($stoppedPings -ge 1) "The stand-in of $case started no ping, so the check proves nothing."
+        Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
+        return $runs
+    }
+
+    # 10a. Without a pinned root, with the real process runner.
+    $null = Assert-StalledGhNotApplied 'a stalled gh'
 
     # 10b. The same stall on the pinned-root path with the real process runner.
     Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
-    $env:GH_MOCK_SLEEP = '4'
-    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    try { Assert-NotApplied { Test-ReleaseProvenance $archivePath $bundlePath $commit 500 } 'did not respond' }
-    finally { $stoppedPings = Stop-MockPing }
-    $stopwatch.Stop()
-    Assert ($stoppedPings -ge 1) 'The stand-in of the stalled gh with a pinned root started no ping, so the check proves nothing.'
-    Assert ($stopwatch.Elapsed.TotalSeconds -lt 3.5) 'A stalled gh with a pinned root was not stopped by the timeout.'
-    Assert-NoMockPing 'A stalled gh with a pinned root'
-    Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
+    $null = Assert-StalledGhNotApplied 'a stalled gh with a pinned root'
     Remove-Item -LiteralPath $pinnedRoot
+
+    # 10b-slow. Both again with a stand-in that is slow to start: the first run is killed before it starts ping, so it
+    #     takes more than one run. The delay uses waitfor, which the ping count does not see.
+    $env:GH_MOCK_START_DELAY = '2'
+    Assert ((Assert-StalledGhNotApplied 'a slow-starting stalled gh') -gt 1) 'The slow start of the stand-in did not happen.'
+    Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
+    Assert ((Assert-StalledGhNotApplied 'a slow-starting stalled gh with a pinned root') -gt 1) 'The slow start of the stand-in did not happen with a pinned root.'
+    Remove-Item -LiteralPath $pinnedRoot
+    Remove-Item Env:\GH_MOCK_START_DELAY
 
     # 10c. An installed gh.exe that cannot be started (a corrupt file) is not applied, and the message tells the user how
     #      to fix it: run Setup again.
@@ -459,6 +479,7 @@ try {
     Remove-Item Env:\GH_MOCK_OUTPUT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_MOCK_START_DELAY -ErrorAction SilentlyContinue
 }
 
 # The updater and the server (AppUpdatesTests) keep the "newer than installed" rule in two copies. The shared vectors file

@@ -267,7 +267,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
                         run.ForkedSessionId = forkId;
                     }
 
-                    excluded.Add(forkId);
+                    RecordFork(forkId);
                 }
 
                 if (result.ExitCode != 0 || isError || string.IsNullOrWhiteSpace(text))
@@ -323,7 +323,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
     // Locked down like Evolve: the report needs only the resumed context. --tools, --settings and the MCP config
     // are not restored on resume, so they are passed on every call (ADR-0002 amendment, #52).
     private static string[] BuildClaudeArguments(ReportRun run) =>
-        ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""];
+        ["-p", ReportConstants.Prompt, "--resume", run.SessionId, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", ClaudeRunSettings.Json, "--setting-sources", "user"];
 
     // Nothing derived from the session goes on the command line (the Windows .cmd shim has cmd.exe parse it again):
     // constants plus the generated id. The instruction and the digest go on standard input (ADR-0002 amendment, #57).
@@ -340,6 +340,25 @@ internal sealed class ReportCoordinator : IReportCoordinator
         if (digestBuilder.Build(session).Text is not { } standardInput)
         {
             throw new ReportFailure("The session could not be prepared for a report.");
+        }
+
+        // Last, right before the start: the recorded id keeps this run's session out of every list and the stored
+        // history, also when the cleanup cannot remove it (#728).
+        try
+        {
+            excluded.Add(copilotSessionId);
+        }
+        catch (ExcludedSessionsUnreadableException ex)
+        {
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+            throw new ReportFailure(
+                "Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+            throw new ReportFailure("Could not start the report. Try again.");
         }
 
         return new ProcessSpec(
@@ -439,6 +458,20 @@ internal sealed class ReportCoordinator : IReportCoordinator
         fs.File.WriteAllText(path, JsonSerializer.Serialize(run, JsonOptions));
     }
 
+    // For a fork that already exists, so a failure does not stop the caller. The store records a refused id once the list can be
+    // read again, and the id stays in the run's own JSON, from which every start records it (#743).
+    private void RecordFork(string forkId)
+    {
+        try
+        {
+            excluded.Add(forkId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+        }
+    }
+
     private void LoadPersistedRuns()
     {
         if (!fs.Directory.Exists(root))
@@ -466,7 +499,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
 
                 if (run.ForkedSessionId is not null)
                 {
-                    excluded.Add(run.ForkedSessionId);
+                    RecordFork(run.ForkedSessionId);
                 }
 
                 runs[run.Id] = new RunState(run) { Ended = true };

@@ -104,6 +104,8 @@ $script:calls = 0
 $script:releases = @($incomplete, (New-Release 'v1.0.5' @($zip, $checksum, $bundle)))
 Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release'
 Assert ($script:calls -eq 2) 'Updater did not revalidate the tag on retry.'
+$script:calls = 0
+Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release. A newer version came out after the last check. Nothing was changed. Wait 15 minutes, choose Check for updates in the tray menu, then update again.'
 
 # The updater's rule for what it accepts: a prerelease, a draft or a preview tag is no longer "the latest stable release".
 foreach ($kind in @('prerelease', 'draft', 'preview-tag', 'numbered-preview-tag')) {
@@ -524,6 +526,8 @@ $previewMetadataJob = [regex]::Match($release, '(?ms)^  preview-metadata:\r?\n.*
 Assert ($previewMetadataJob.Success) 'The preview-metadata job was not found.'
 Assert (-not ($previewMetadataJob.Value -match 'pull_request')) 'preview-metadata still has a pull_request branch or reads the pull_request event.'
 Assert ($previewMetadataJob.Value -match "github\.event_name == 'push'") 'preview-metadata does not run for a push.'
+# One run never holds both a stable release and a preview.
+Assert ($previewMetadataJob.Value -match "needs\.release-please\.outputs\.release_created != 'true'") 'preview-metadata also runs when this run creates a stable release.'
 $stableReleaseJob = [regex]::Match($release, '(?ms)^  release:\r?\n.*?(?=^  [\w-]+:\r?\n|\z)')
 Assert ($stableReleaseJob.Success -and $stableReleaseJob.Value -match '(?m)^    needs: \[[^\]]*\brelease-please\b[^\]]*\]') 'A stable release does not need the release-please job, so it could be built outside a push to main.'
 # The application version the updater compares with the requested release is stamped from the release tag.

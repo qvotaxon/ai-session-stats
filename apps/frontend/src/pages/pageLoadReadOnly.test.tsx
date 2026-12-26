@@ -42,6 +42,7 @@ describe("loading a page that a notification opens", () => {
 
   it.each([
     ["/sessions", "Sessions", true],
+    ["/trends", "Trends", true],
     ["/settings", "Settings", true],
     // The changelog is bundled with the build and reads nothing from the API.
     ["/changelog", "Changelog", false],

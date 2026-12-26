@@ -846,6 +846,8 @@ $script:updateCheckScript = {
 $script:updateCheck = $null
 $script:updateCheckHandle = $null
 $script:updateCheckManual = $false
+# The tag of a clicked "Update to" that waits for the live check.
+$script:pendingUpdateTag = $null
 $script:beginUpdateCheck = {
     param($manual)
     if ($script:updateCheck) { return }
@@ -865,15 +867,9 @@ $checkForUpdates.add_Click({
     $script:checkRequested = $true
     & $script:beginUpdateCheck $true
 })
-$updateAvailable.add_Click({
-    $tag = $script:latestTag
-    if (-not $tag -or $tag -notmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$') { return }
+$script:startUpdate = {
+    param($tag)
     $updater = Join-Path $PSScriptRoot 'update-release.ps1'
-    if (-not (Test-Path $updater)) {
-        $notify.ShowBalloonTip(5000, 'Session Insights', 'This installation cannot update itself. Install a release build first.', [System.Windows.Forms.ToolTipIcon]::Error)
-        return
-    }
-
     $updateTaskName = 'SessionInsightsUpdate-' + [guid]::NewGuid().ToString('N')
     try {
         $tempUpdater = Join-Path ([System.IO.Path]::GetTempPath()) ('SessionInsightsUpdate-' + [guid]::NewGuid().ToString('N') + '.ps1')
@@ -892,6 +888,19 @@ $updateAvailable.add_Click({
         $notify.Visible = $true
         $notify.ShowBalloonTip(5000, 'Session Insights', "Could not start the update: $($_.Exception.Message)", [System.Windows.Forms.ToolTipIcon]::Error)
     }
+}
+# The start waits for a live check by the server: the result handler starts the updater, or names the newer release.
+$updateAvailable.add_Click({
+    $tag = $script:latestTag
+    if (-not $tag -or $tag -notmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$') { return }
+    if (-not (Test-Path (Join-Path $PSScriptRoot 'update-release.ps1'))) {
+        $notify.ShowBalloonTip(5000, 'Session Insights', 'This installation cannot update itself. Install a release build first.', [System.Windows.Forms.ToolTipIcon]::Error)
+        return
+    }
+
+    $script:pendingUpdateTag = $tag
+    $script:updateAvailable.Enabled = $false
+    & $script:beginUpdateCheck $true
 })
 
 $startProbe = {
@@ -935,6 +944,9 @@ $pollTimer.add_Tick({
 
     if ($script:updateCheck -and $script:updateCheckHandle.IsCompleted) {
         $manual = $script:updateCheckManual
+        # Only a live check answers a clicked "Update to"; after an automatic read the live check still follows.
+        $pendingTag = if ($manual) { $script:pendingUpdateTag } else { $null }
+        $startTag = $null
         try {
             $result = $script:updateCheck.EndInvoke($script:updateCheckHandle) | Select-Object -First 1
             # An update answer counts only when the process on the port is the installed server (criterion 25): a squatter
@@ -953,7 +965,17 @@ $pollTimer.add_Tick({
             $script:updateAvailable.Visible = [bool]$result.Available
             $script:checkForUpdates.ToolTipText = [string]$result.CheckError
             $cached = if ($manual -and -not $result.Fresh) { ' (checked less than 15 minutes ago)' } else { '' }
-            if ($result.CheckError) {
+            if ($pendingTag) {
+                if ($result.Available -and $result.LatestTag -cne $pendingTag) {
+                    $notify.ShowBalloonTip(5000, 'Session Insights', "Update not started. $($result.LatestTag) is available now instead of $pendingTag. Choose Update to $($result.LatestTag) in the tray menu.", [System.Windows.Forms.ToolTipIcon]::Info)
+                    Save-NoticeTag $result.LatestTag
+                } elseif (-not $result.Available -and -not $result.CheckError) {
+                    $notify.ShowBalloonTip(3000, 'Session Insights', 'You are up to date.', [System.Windows.Forms.ToolTipIcon]::Info)
+                } else {
+                    # The same release, or the check failed: the updater asks GitHub itself and decides.
+                    $startTag = $pendingTag
+                }
+            } elseif ($result.CheckError) {
                 if ($manual) {
                     $notify.ShowBalloonTip(5000, 'Session Insights', "Could not check for updates: $($result.CheckError)", [System.Windows.Forms.ToolTipIcon]::Error)
                 }
@@ -974,7 +996,9 @@ $pollTimer.add_Tick({
                 'Installed version: unavailable'
             }
             $script:updateAvailable.Visible = $false
-            if ($manual) {
+            if ($pendingTag) {
+                $startTag = $pendingTag
+            } elseif ($manual) {
                 $notify.ShowBalloonTip(5000, 'Session Insights', "Could not check for updates: $($_.Exception.GetBaseException().Message)", [System.Windows.Forms.ToolTipIcon]::Error)
             }
         } finally {
@@ -983,8 +1007,13 @@ $pollTimer.add_Tick({
             $script:checkForUpdates.Enabled = $true
             if ($manual) {
                 $script:checkRequested = $false
-            } elseif ($script:checkRequested) {
-                # The user clicked "Check for updates" while an automatic read ran: do the live check now.
+                if ($pendingTag) {
+                    $script:pendingUpdateTag = $null
+                    $script:updateAvailable.Enabled = $true
+                }
+                if ($startTag) { & $script:startUpdate $startTag }
+            } elseif ($script:checkRequested -or $script:pendingUpdateTag) {
+                # "Check for updates" or "Update to" was clicked while an automatic read ran: do the live check now.
                 & $script:beginUpdateCheck $true
             }
         }

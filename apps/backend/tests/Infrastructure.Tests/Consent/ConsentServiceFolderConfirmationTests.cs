@@ -499,4 +499,34 @@ public sealed class ConsentServiceFolderConfirmationTests
             }
         }
     }
+
+    [Fact]
+    public async Task ConsentService_FromTheContainer_AWithdrawalDeletesTheKeyFile()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Real user-only files on Windows.");
+        var root = Path.Combine(Path.GetTempPath(), "si-container-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton(Options.Create(new SessionInsightsOptions { DataRoot = root }));
+            services.AddInfrastructure();
+            services.AddSingleton<IOwnSessionsFolders>(new FakeOwnFolders { Reading = Raised(ClaudeOtherOwner()) });
+            await using var provider = services.BuildServiceProvider();
+            var service = provider.GetRequiredService<ConsentService>();
+            (await service.GiveAsync(History, Shown(kinds: ClaudeKind()), Ct)).ShouldBe(ConsentChangeResult.Done);
+
+            (await service.WithdrawAsync(History, ConsentSurface.Settings, Ct)).ShouldBe(ConsentChangeResult.Done);
+
+            File.Exists(Path.Combine(root, "folder-confirmation.key")).ShouldBeFalse();
+            File.ReadAllText(Path.Combine(root, "consents.json")).ShouldNotContain("hash");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
 }

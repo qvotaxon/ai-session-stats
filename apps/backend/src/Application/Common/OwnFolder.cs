@@ -26,7 +26,7 @@ public enum OwnFolderResult
     /// <summary>The owner could not be read.</summary>
     OwnerUnknown,
 
-    /// <summary>Nothing exists there yet, and the first existing ancestor is own.</summary>
+    /// <summary>Nothing exists there yet, and the first existing ancestor is own or is the token's profile folder itself, whoever owns that (issue #751).</summary>
     Missing,
 }
 
@@ -110,10 +110,17 @@ public static class OwnFolderRules
             case OwnFolderEntry.Opened:
                 return ClassifyOpened(folder, profileFinalPath, userSid, tokenHoldsAdministrators);
             case OwnFolderEntry.NoEntry:
-                // Missing only below an existing, non-link ancestor that is itself own; never below a link or an unopenable entry.
+                // Missing only below an existing, non-link ancestor that is own or the profile folder itself; never below a link or an unopenable entry.
                 if (folder.FirstExistingAncestor is not { Entry: OwnFolderEntry.Opened } ancestor)
                 {
                     return OwnFolderResult.NotLocal;
+                }
+
+                // Directly below the profile nothing exists that could be someone else's, whoever owns the profile folder (issue #751).
+                if (ancestor is { LocalFixed: true, FinalPath: { } at, OwnerSid: not null }
+                    && IsUnder(at, profileFinalPath) && IsUnder(profileFinalPath, at))
+                {
+                    return OwnFolderResult.Missing;
                 }
 
                 var inherited = ClassifyOpened(ancestor, profileFinalPath, userSid, tokenHoldsAdministrators);

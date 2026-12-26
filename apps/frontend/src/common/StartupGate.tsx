@@ -88,7 +88,7 @@ export const StartupGate = ({ children }: PropsWithChildren) => {
           <p className="text-muted-foreground">
             {query.data?.status === "failed"
               ? "Initialization failed. Retrying automatically. Check the application logs if this continues."
-              : "Preparing your local sessions. The dashboard will open automatically."}
+              : "Preparing your sessions. The dashboard will open automatically."}
           </p>
         </div>
       )}

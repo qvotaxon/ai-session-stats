@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using Shouldly;
 using Xunit;
 
@@ -18,6 +19,7 @@ public sealed class PublishedExecutableTests : IDisposable
 
     private static readonly TimeSpan PublishLimit = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan RunLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PauseBetweenDeletes = TimeSpan.FromMilliseconds(500);
 
     private readonly string output = Path.Combine(Path.GetTempPath(), "si-app-publish-" + Guid.NewGuid().ToString("N"));
 
@@ -25,7 +27,7 @@ public sealed class PublishedExecutableTests : IDisposable
     {
         if (Directory.Exists(output))
         {
-            Directory.Delete(output, recursive: true);
+            FolderCleanup.Delete(output, pause: () => Thread.Sleep(PauseBetweenDeletes));
         }
     }
 

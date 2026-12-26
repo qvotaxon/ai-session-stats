@@ -8,6 +8,7 @@ import { NotificationsCard } from "@/features/settings/components/NotificationsC
 import { ProtectionCard } from "@/features/settings/components/ProtectionCard";
 import { SettingsCard, SettingsRow } from "@/features/settings/components/SettingsCard";
 import { TerminalCard } from "@/features/settings/components/TerminalCard";
+import { UsageHistoryCard } from "@/features/usage-history/components/UsageHistoryCard";
 
 const SettingsPage = () => (
   <div className="space-y-3">
@@ -17,6 +18,7 @@ const SettingsPage = () => (
       <NotificationsCard />
       <KeyboardCard />
       <ProtectionCard />
+      <UsageHistoryCard />
       <SettingsCard title="About and diagnostics">
         <AppVersionRow />
         <SettingsRow title="Release history" description="What changed in each version, included with this build.">

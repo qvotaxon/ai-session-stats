@@ -1,6 +1,7 @@
 import { linkOptions, type LinkProps } from "@tanstack/react-router";
-import { House, ListTree, Plug, Settings, Sparkles, type LucideIcon } from "lucide-react";
+import { ChartLine, House, ListTree, Plug, Settings, Sparkles, type LucideIcon } from "lucide-react";
 import { DEFAULT_SESSIONS_SEARCH } from "@/features/sessions/searchParams";
+import { DEFAULT_TRENDS_SEARCH } from "@/features/trends/searchParams";
 
 export interface NavItem {
   id: string;
@@ -25,6 +26,13 @@ const sessions: NavItem = {
   icon: ListTree,
   goKey: "s",
 };
+const trends: NavItem = {
+  id: "trends",
+  label: "Trends",
+  target: linkOptions({ to: "/trends", search: DEFAULT_TRENDS_SEARCH }),
+  icon: ChartLine,
+  goKey: "t",
+};
 const evolve: NavItem = {
   id: "evolve",
   label: "Evolve",
@@ -42,7 +50,7 @@ const settings: NavItem = {
 
 /** Groups follow docs/design-system/patterns.md. Repositories has no page yet, so it has no group (no dead links). */
 export const NAV_GROUPS: NavGroup[] = [
-  { label: "You", items: [home, sessions, evolve] },
+  { label: "You", items: [home, sessions, trends, evolve] },
   { label: "Harness", items: [harness] },
 ];
 

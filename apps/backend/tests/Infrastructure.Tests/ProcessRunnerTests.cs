@@ -56,6 +56,26 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task Sets_the_fixed_windows_search_variable_for_the_child()
+    {
+        const string Name = "NoDefaultCurrentDirectoryInExePath";
+        var inherited = Environment.GetEnvironmentVariable(Name);
+        Environment.SetEnvironmentVariable(Name, "0");
+        try
+        {
+            var result = await new ProcessRunner().RunAsync(
+                new ProcessSpec(FileName, Arguments, Path.GetTempPath()),
+                TestContext.Current.CancellationToken);
+
+            result.StdOut.ShouldContain($"{Name}=1", Case.Insensitive);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(Name, inherited);
+        }
+    }
+
+    [Fact]
     public async Task Leaves_the_environment_alone_when_nothing_is_to_be_removed()
     {
         var name = $"SI_KEEP_{Guid.NewGuid():N}";

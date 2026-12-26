@@ -151,7 +151,7 @@ public static class TrendRules
 
         if (rows.Count == 0)
         {
-            return new TrendWeekDto(week, complete, null, null, null, null, null, null, [], null, null, null, null, null, null, null);
+            return new TrendWeekDto(week, complete, null, null, null, null, null, null, [], null, null, null, null, null, null, null, null, null);
         }
 
         var slices = rows.Where(r => !r.IsSessionTotal).ToList();
@@ -169,11 +169,13 @@ public static class TrendRules
             Models(rows),
             Sum(slices, r => r.ToolCalls),
             Sum(slices, r => r.ToolFailures),
+            Sum(slices, r => r.Hooks),
+            Sum(slices, r => r.HookFailures),
             skills,
             skills is null ? null : Sessions(slices.Where(r => r.SkillInvocations > 0)),
             subagents,
             subagents is null ? null : Sessions(slices.Where(r => r.SubagentInvocations > 0)),
-            Sessions(rows.Where(r => r.HarnessEvidence != HarnessEvidenceLevel.None)));
+            Sessions(rows.Where(r => r.HarnessUsed)));
     }
 
     /// <summary>The sum of the values that are there; null when there is none.</summary>

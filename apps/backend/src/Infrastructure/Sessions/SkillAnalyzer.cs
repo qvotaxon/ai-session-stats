@@ -26,6 +26,7 @@ internal sealed class SkillAnalyzer(
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
     IEvolveSessionCleanup cleanup,
+    IExcludedSessions excluded,
     ILogger<SkillAnalyzer> logger) : ISkillAnalyzer
 {
     private const int MaxRequests = 60;
@@ -98,27 +99,20 @@ internal sealed class SkillAnalyzer(
 
         var prompt = BuildPrompt();
         var digest = examples.Select(example => new { id = example.Id, prompt = example.Text }).ToArray();
-        string standardInput;
-        if (cli == SessionSource.Claude)
+        // Stdin is pure ASCII for both CLIs: every other character, and every "@", is a JSON escape (same JSON
+        // meaning). The Copilot CLI folds look-alike characters and then turns "@<path>" in piped input into a file
+        // attachment.
+        var standardInput = $"{prompt}\n\n{DigestEscaper(JsonSerializer.Serialize(digest, RelaxedJson))}";
+        var (nonAscii, atSigns) = CountForbidden(standardInput);
+        if (nonAscii > 0 || atSigns > 0)
         {
-            standardInput = JsonSerializer.Serialize(digest);
-        }
-        else
-        {
-            // The Copilot CLI folds look-alike characters and then turns "@<path>" in piped input into a file
-            // attachment, so its stdin is pure ASCII: every other character is a JSON escape (same JSON meaning).
-            standardInput = $"{prompt}\n\n{DigestEscaper(JsonSerializer.Serialize(digest, RelaxedJson))}";
-            var (nonAscii, atSigns) = CountForbidden(standardInput);
-            if (nonAscii > 0 || atSigns > 0)
-            {
-                // Counts only: the input is the user's prompts.
-                logger.LogWarning(
-                    "Skill analysis input refused: {NonAsciiCount} non-ASCII characters and {AtSignCount} at signs remain after escaping",
-                    nonAscii,
-                    atSigns);
-                LogAnalysis("input-refused");
-                throw new UnprocessableException("The analysis input could not be made safe to send, so no analysis was started.");
-            }
+            // Counts only: the input is the user's prompts.
+            logger.LogWarning(
+                "Skill analysis input refused: {NonAsciiCount} non-ASCII characters and {AtSignCount} at signs remain after escaping",
+                nonAscii,
+                atSigns);
+            LogAnalysis("input-refused");
+            throw new UnprocessableException("The analysis input could not be made safe to send, so no analysis was started.");
         }
 
         string[] arguments;
@@ -126,7 +120,8 @@ internal sealed class SkillAnalyzer(
         var existedBeforeRun = false;
         if (cli == SessionSource.Claude)
         {
-            arguments = ["-p", prompt, "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""];
+            // Only single-line constants go on the command line; the instructions are on standard input with the data.
+            arguments = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", ClaudeRunSettings.AnalysisJson];
         }
         else
         {
@@ -157,6 +152,30 @@ internal sealed class SkillAnalyzer(
             {
                 LogAnalysis("folder-refused");
                 throw;
+            }
+
+            // Right before the start: the recorded id keeps this run's session out of every list and the stored
+            // history, also when the cleanup cannot remove it (#728).
+            if (copilotSessionId is not null)
+            {
+                try
+                {
+                    excluded.Add(copilotSessionId);
+                }
+                catch (ExcludedSessionsUnreadableException ex)
+                {
+                    logger.LogWarning("Could not record the analysis session id ({ExceptionType})", ex.GetType().Name);
+                    LogAnalysis("cli-error");
+                    throw new UnprocessableException(
+                        "Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+                    logger.LogWarning("Could not record the analysis session id ({ExceptionType})", ex.GetType().Name);
+                    LogAnalysis("cli-error");
+                    throw new UnprocessableException("Could not start the analysis. Try again.");
+                }
             }
 
             using (var timeout = new CancellationTokenSource(AnalysisTimeout))

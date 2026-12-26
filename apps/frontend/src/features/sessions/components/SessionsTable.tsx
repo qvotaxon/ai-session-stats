@@ -128,6 +128,7 @@ const TitleLink = ({ session }: { session: SessionSummary }) => {
       {(ref) => (
         <Link
           ref={ref}
+          from="/sessions"
           to="/sessions/$sessionId"
           params={{ sessionId: session.id }}
           search={(prev) => prev}

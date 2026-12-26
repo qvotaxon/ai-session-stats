@@ -33,6 +33,14 @@ describe("StartupGate", () => {
     expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
   });
 
+  it("says what it is preparing while starting", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "starting" }) }));
+    renderWithQuery(<StartupGate>Dashboard</StartupGate>);
+    expect(
+      await screen.findByText("Preparing your sessions. The dashboard will open automatically."),
+    ).toBeInTheDocument();
+  });
+
   it("reports readiness request failures", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
     renderWithQuery(<StartupGate>Dashboard</StartupGate>);

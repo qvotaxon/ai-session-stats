@@ -19,8 +19,8 @@ internal enum FolderConfirmationKeyState
 
 /// <summary>
 /// The key of <see cref="FolderConfirmationHash"/> (issue #657), in its own file <c>folder-confirmation.key</c> in the data root, user-only
-/// like <c>consents.json</c>. It is not part of the grant salt, which withdraw and Clear remove: withdraw and Clear keep the key, and only
-/// the uninstall removes it (#597). It is never exported, logged or printed; <see cref="ToString"/> is the type name.
+/// like <c>consents.json</c>. It is not part of the grant salt: a Clear removes the salt and keeps this key, while a withdrawal of
+/// <c>usage-history</c> (#728) and the uninstall (#597) remove it. It is never exported, logged or printed; <see cref="ToString"/> is the type name.
 /// The file is not a consent file, an aside file or usage data, so it does not count as stored data.
 /// </summary>
 internal sealed class FolderConfirmationKey(IFileSystem fs, IOptions<SessionInsightsOptions> options, IConsentFileAccess access)
@@ -90,6 +90,19 @@ internal sealed class FolderConfirmationKey(IFileSystem fs, IOptions<SessionInsi
 
         fs.File.Move(temp, Path, overwrite: true);
         return key;
+    }
+
+    /// <summary>Removes the key and a <c>.tmp</c> that an earlier <see cref="Ensure"/> left. A delete that fails throws.</summary>
+    public void Delete()
+    {
+        foreach (var file in new[] { Path + ".tmp", Path })
+        {
+            // Asked first: a delete in a folder that does not exist throws.
+            if (fs.File.Exists(file))
+            {
+                fs.File.Delete(file);
+            }
+        }
     }
 
     public override string ToString() => nameof(FolderConfirmationKey);

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -130,7 +133,7 @@ public sealed class UsageHistoryExclusionTests
 
         (await r.Index.GetAllAsync(Ct)).Select(x => x.Id).ShouldBe([control], "the unreadable session is not listed");
         r.RowsOf(s.Id).Select(row => row.ContributionId).Order().ShouldBe(before);
-        r.RowsOf(control).Sum(row => row.AssistantTurns ?? 0).ShouldBe(2, "control: the pass ran and wrote the other session");
+        r.RowsOf(control).Sum(row => row.InputTokens ?? 0).ShouldBe(10, "control: the pass ran and wrote the other session, both messages");
     }
 
     [Fact]
@@ -158,7 +161,7 @@ public sealed class UsageHistoryExclusionTests
 
         (await r.Index.GetAllAsync(Ct)).Select(x => x.Id).ShouldBe([control], "the session is held back, not in the snapshot");
         r.RowsOf(s.Id).Select(row => row.ContributionId).Order().ShouldBe(before);
-        r.RowsOf(control).Sum(row => row.AssistantTurns ?? 0).ShouldBe(2, "control: the pass ran and wrote the other session");
+        r.RowsOf(control).Sum(row => row.InputTokens ?? 0).ShouldBe(10, "control: the pass ran and wrote the other session, both messages");
     }
 
     [Fact]
@@ -181,6 +184,93 @@ public sealed class UsageHistoryExclusionTests
 
         h.Claude.ParseCalls.Select(c => c.Group.SessionId).ShouldBe(["s2"], "control: the other session is parsed and written");
         h.StoredRows().Select(row => row.SessionId).Distinct().ShouldBe(["s2"]);
+    }
+
+    [Fact]
+    public async Task Writer_StoredSessionFoundToRunInTheAppsOwnFolder_Removed()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+        await r.PassAsync();
+        s.Stored().ShouldNotBeEmpty();
+
+        var cwd = JsonSerializer.Serialize(SkillAnalysisActivity.WorkingDirectory);
+        s.Main(Settled - TimeSpan.FromMinutes(1), $$$"""{"type":"user","timestamp":"{{{T(0)}}}","cwd":{{{cwd}}},"origin":{"kind":"human"},"message":{"content":"x"}}""", Asst(T(1), "m0"));
+        await r.PassAsync();
+
+        s.Stored().ShouldBeEmpty();
+        (await r.Index.GetAllAsync(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Writer_ListedSessionWhoseTranscriptIsGone_RemovedAndNoOtherSession()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+        var control = NewId();
+        r.WriteOther(control, Usr(T(0)), Asst(T(1), "c0"));
+        await r.PassAsync();
+        var before = r.RowsOf(control).Count;
+        r.RowsOf(s.Id).ShouldNotBeEmpty();
+
+        s.Prune(s.MainPath);
+        r.ExcludedIds.Add(s.Id);
+        await r.PassAsync();
+
+        r.RowsOf(s.Id).ShouldBeEmpty();
+        r.RowsOf(control).Count.ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task Writer_ListedIdsAndNothingStored_WritesNoFile()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        await r.PassAsync();
+        var files = s.Fx.Rows.Mock!;
+        var before = files.AllFiles.ToDictionary(f => f, f => files.File.ReadAllText(f));
+        r.ExcludedIds.Add(NewId());
+
+        await r.PassAsync();
+
+        files.AllFiles.ToDictionary(f => f, f => files.File.ReadAllText(f)).ShouldBe(before, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Writer_ExcludedListCannotBeRead_WaitsUntilItCanBeReadAgain()
+    {
+        var r = new Rig();
+        var s = r.S;
+        await s.GiveHistoryAsync();
+        var fs = s.Fx.Rows.Mock!;
+        var list = fs.Path.Combine(Options().Value.ResolveDataRoot(), "excluded-sessions.json");
+        fs.AddFile(list, new MockFileData("{"));
+        r.ExcludedStore = new ExcludedSessionsStore(s.Fx.Fs, Options(), NullLogger<ExcludedSessionsStore>.Instance);
+        r.Restart();
+        s.Main(Settled, Usr(T(0)), Asst(T(1), "m0"));
+        var control = NewId();
+        r.WriteOther(control, Usr(T(0)), Asst(T(1), "c0"));
+
+        await Should.ThrowAsync<IOException>(r.PassAsync);
+        s.Stored().ShouldBeEmpty();
+
+        fs.File.WriteAllText(list, JsonSerializer.Serialize(new[] { s.Id }));
+        await r.PassAsync();
+        r.RowsOf(s.Id).ShouldBeEmpty();
+        var stored = r.RowsOf(control).Count;
+        stored.ShouldBeGreaterThan(0);
+
+        // Damaged again after a restart: what is stored stays.
+        fs.File.WriteAllText(list, "{");
+        r.ExcludedStore = new ExcludedSessionsStore(s.Fx.Fs, Options(), NullLogger<ExcludedSessionsStore>.Instance);
+        r.Restart();
+        await Should.ThrowAsync<IOException>(r.PassAsync);
+        r.RowsOf(control).Count.ShouldBe(stored);
     }
 
     private static string[] Names(WriterScenario s) => [.. s.Fx.Rows.StoredNames("2026-12").Select(n => n.Name).Order()];
@@ -218,6 +308,9 @@ public sealed class UsageHistoryExclusionTests
 
         public bool RunActive { get; set; }
 
+        /// <summary>A real store instead of the substitute over <see cref="ExcludedIds"/>; set it and call <see cref="Restart"/>.</summary>
+        public IExcludedSessions? ExcludedStore { get; set; }
+
         public SessionIndex Index { get; private set; } = null!;
 
         public HeldSessionTracker Tracker { get; private set; } = null!;
@@ -228,9 +321,10 @@ public sealed class UsageHistoryExclusionTests
         {
             var excluded = Substitute.For<IExcludedSessions>();
             excluded.Contains(Arg.Any<string>()).Returns(call => ExcludedIds.Contains(call.Arg<string>()));
+            excluded.List().Returns(_ => [.. ExcludedIds]);
             var activity = Substitute.For<IReportActivity>();
             activity.HasActiveRun.Returns(_ => RunActive);
-            Index = new SessionIndex([Flaky], excluded, activity, Substitute.For<ISkillAnalysisActivity>(), Options(), S.Clock, NullLogger<SessionIndex>.Instance);
+            Index = new SessionIndex([Flaky], ExcludedStore ?? excluded, activity, Substitute.For<ISkillAnalysisActivity>(), Options(), S.Clock, NullLogger<SessionIndex>.Instance);
             Tracker = new HeldSessionTracker();
             Pass = new UsageHistoryPass(
                 S.Startup, S.Fx.Gate, S.Store, S.Fx.Store, Index, Index, [Flaky], S.Fx.Fs, Tracker, S.Clock, new ListLogger<UsageHistoryPass>());

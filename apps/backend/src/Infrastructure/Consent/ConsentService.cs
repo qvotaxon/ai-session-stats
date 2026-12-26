@@ -99,14 +99,20 @@ internal sealed class ConsentService(
                 if (consentKind == ConsentKinds.UsageHistory)
                 {
                     var changes = record.Answers(ConsentKinds.UsageHistory).Where(a => a.Action != ConsentAction.Decline).ToList();
-                    if (changes.Count > 0 && changes[^1].Action == ConsentAction.Withdraw && reader.HasStartupWork())
+                    if (changes.Count > 0 && changes[^1].Action == ConsentAction.Withdraw)
                     {
-                        steps.DeleteHistory();
-                        store.DeleteAsideFiles();
+                        if (reader.HasStartupWork())
+                        {
+                            steps.DeleteHistory();
+                            store.DeleteAsideFiles();
+                        }
+
+                        // Also without start-up work: a key that could not be deleted may be all that is left, and Ensure would reuse it.
+                        DeleteFolderCodes(record);
                     }
 
                     // The key comes before the salt, and no MarkWritten follows it: the key file keeps the lock and the data root through
-                    // the entry comparison of RunExclusiveAsync, and holds no personal data. Withdraw and Clear keep it.
+                    // the entry comparison of RunExclusiveAsync, and holds no personal data. Clear keeps it.
                     if (raised is not null)
                     {
                         var key = confirmationKey?.Ensure();
@@ -143,6 +149,13 @@ internal sealed class ConsentService(
             },
             cancellationToken);
 
+    /// <summary>The folder codes of the record (in memory, for the caller to write) and the key that makes them (issue #728). A failed delete throws.</summary>
+    private void DeleteFolderCodes(ConsentRecord record)
+    {
+        record.EmptyConfirmedFolders();
+        confirmationKey?.Delete();
+    }
+
     /// <summary>
     /// Finishes a recorded withdrawal of agent-names whose deletes did not finish (the latest answer that is not a decline is the
     /// withdraw). A journal that cannot be read is deleted only when it was last written at or before that withdrawal answer: it then
@@ -175,7 +188,8 @@ internal sealed class ConsentService(
             steps =>
             {
                 // Step 1 is one durable write; nothing is deleted before it. Step 2 deletes; for usage-history it removes the folder,
-                // the marker, the lock and every consent file renamed aside. consents.json itself is kept until uninstall.
+                // the marker, the lock and every consent file renamed aside, and last the folder-confirmation key; the folder codes leave
+                // consents.json in the write of step 1. consents.json itself is kept until uninstall.
                 var history = consentKind == ConsentKinds.UsageHistory;
                 var outcome = Withdraw(LoadForWrite(), consentKind, history, surface, steps);
                 if (outcome == ConsentChangeResult.Done)
@@ -184,6 +198,7 @@ internal sealed class ConsentService(
                     {
                         steps.DeleteHistory();
                         store.DeleteAsideFiles();
+                        confirmationKey?.Delete();
                     }
                     else
                     {
@@ -231,6 +246,14 @@ internal sealed class ConsentService(
                 {
                     steps.DeleteHistory();
                     store.DeleteAsideFiles();
+
+                    // A write that could not restrict the file changes nothing; the codes are useless without the key, which goes anyway.
+                    if (record.EmptyConfirmedFolders())
+                    {
+                        _ = Write(record, steps);
+                    }
+
+                    confirmationKey?.Delete();
                 }
                 else
                 {
@@ -390,6 +413,7 @@ internal sealed class ConsentService(
             }
 
             record.RemoveClearedAt();
+            record.EmptyConfirmedFolders();
         }
 
         return Write(record, steps);

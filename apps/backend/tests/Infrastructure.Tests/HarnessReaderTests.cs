@@ -48,13 +48,19 @@ public sealed class HarnessReaderTests
     private static string ToolEnd(int minute, string id, bool failed = false) =>
         $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","message":{"content":[{"type":"tool_result","tool_use_id":"{{{id}}}","is_error":{{{failed.ToString().ToLowerInvariant()}}}}]}}""";
 
-    private static string FailedHook(int minute, long? duration)
+    private static string BlockingHook(int minute, long? duration) => HookAttachment("hook_blocking_error", minute, duration);
+
+    private static string HookAttachment(string type, int minute, long? duration, string? exitCode = null)
     {
         var attachment = new Dictionary<string, object?>
         {
-            ["type"] = "hook_blocking_error",
+            ["type"] = type,
             ["hookEvent"] = "PreToolUse",
         };
+        if (exitCode is not null)
+        {
+            attachment["exitCode"] = exitCode;
+        }
         if (duration is { } milliseconds)
         {
             attachment["durationMs"] = milliseconds;
@@ -171,14 +177,51 @@ public sealed class HarnessReaderTests
     {
         var session = Claude(
             Activation(0, "0.26.0"),
-            FailedHook(1, null),
-            FailedHook(2, -1));
+            BlockingHook(1, null),
+            BlockingHook(2, -1));
 
         session.Harness.Activity.ShouldAllBe(activity => activity.Version == null);
         session.HookTotal.ShouldBe(3);
-        session.HookFailed.ShouldBe(2);
+        session.HookFailed.ShouldBe(0);
         session.HookTypes.Single(hook => hook.Type == "PreToolUse").Count.ShouldBe(2);
-        session.HookTypes.Single(hook => hook.Type == "PreToolUse").Failed.ShouldBe(2);
+        session.HookTypes.Single(hook => hook.Type == "PreToolUse").Failed.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("hook_blocking_error")]
+    [InlineData("hook_stopped_continuation")]
+    public void Claude_hook_block_counts_as_a_run_and_a_guard_and_not_as_failed(string type)
+    {
+        var session = Claude(Activation(0, "0.26.0"), HookAttachment(type, 1, 12));
+
+        session.HookFailed.ShouldBe(0);
+        var hookType = session.HookTypes.Single(hook => hook.Type == "PreToolUse");
+        (hookType.Count, hookType.Failed).ShouldBe((1, 0));
+        var version = session.Harness.Activity.Single(activity => activity.Version == "0.26.0");
+        (version.Hooks, version.HookFailures).ShouldBe((1, 0));
+        var guard = session.Guards.ShouldHaveSingleItem();
+        (guard.Kind, guard.Count).ShouldBe((GuardKind.BlockedHook, 1));
+    }
+
+    [Theory]
+    [InlineData("hook_success", "1")]
+    [InlineData("hook_cancelled", null)]
+    [InlineData("hook_non_blocking_error", null)]
+    [InlineData("hook_error_during_execution", null)]
+    public void Claude_hook_that_really_failed_still_counts_as_failed(string type, string? exitCode)
+    {
+        var session = Claude(
+            Activation(0, "0.26.0"),
+            HookAttachment(type, 1, 12, exitCode),
+            HookAttachment(type, 2, null, exitCode),
+            HookAttachment(type, 3, -1, exitCode));
+
+        session.HookTotal.ShouldBe(4);
+        session.HookFailed.ShouldBe(3);
+        var hookType = session.HookTypes.Single(hook => hook.Type == "PreToolUse");
+        (hookType.Count, hookType.Failed).ShouldBe((3, 3));
+        session.Harness.Activity.Single(activity => activity.Version == "0.26.0").HookFailures.ShouldBe(1);
+        session.Harness.Activity.Single(activity => activity.Version is null).HookFailures.ShouldBe(2);
     }
 
     [Fact]

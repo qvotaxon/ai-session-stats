@@ -17,6 +17,6 @@ describe("TrendsView header", () => {
 
     const title = await screen.findByRole("heading", { level: 1, name: "Trends" });
 
-    expect(title.parentElement).toHaveTextContent(/^TrendsWeekly figures from your usage history\.$/);
+    expect(title.parentElement).toHaveTextContent(/^TrendsWeekly figures from your stored usage history\.$/);
   });
 });

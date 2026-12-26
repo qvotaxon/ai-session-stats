@@ -235,4 +235,38 @@ public sealed class OwnFolderRulesTests
 
         OwnFolderRules.HoldsAdministrators(claims).ShouldBeFalse();
     }
+
+    private static OwnFolderObservation MissingBelow(OwnFolderObservation ancestor) =>
+        new(OwnFolderEntry.NoEntry, FirstExistingAncestor: ancestor);
+
+    [Theory]
+    [InlineData(System)]
+    [InlineData(OwnFolderRules.AdministratorsSid)]
+    [InlineData(Someone)]
+    public void OwnFolder_MissingDirectlyInOwnProfile_MissingWhoeverOwnsTheProfile(string profileOwner) =>
+        Classify(MissingBelow(Opened(Profile, profileOwner))).ShouldBe(OwnFolderResult.Missing);
+
+    [Theory]
+    [InlineData(System)]
+    [InlineData(Someone)]
+    public void OwnFolder_MissingBelowFolderOfSomeoneElseInProfile_OtherOwner(string owner) =>
+        Classify(MissingBelow(Opened(Profile + @"\tools", owner))).ShouldBe(OwnFolderResult.OtherOwner);
+
+    [Fact]
+    public void OwnFolder_MissingInOtherUsersProfile_OtherOwner() =>
+        Classify(MissingBelow(Opened(Volume + @"\Users\other", Someone))).ShouldBe(OwnFolderResult.OtherOwner);
+
+    [Fact]
+    public void OwnFolder_MissingInProfileWithUnreadableOwner_OwnerUnknown() =>
+        Classify(MissingBelow(Opened(Profile, null))).ShouldBe(OwnFolderResult.OwnerUnknown);
+
+    [Fact]
+    public void OwnFolder_MissingInProfileNotOnLocalFixedDrive_NotLocal() =>
+        Classify(MissingBelow(Opened(Profile, System, localFixed: false))).ShouldBe(OwnFolderResult.NotLocal);
+
+    [Theory]
+    [InlineData(System)]
+    [InlineData(Someone)]
+    public void OwnFolder_ExistingFolderOfSomeoneElseInProfile_OtherOwner(string owner) =>
+        Classify(Opened(Profile + @"\.claude", owner)).ShouldBe(OwnFolderResult.OtherOwner);
 }

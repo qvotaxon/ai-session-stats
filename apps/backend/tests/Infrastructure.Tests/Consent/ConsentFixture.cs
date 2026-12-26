@@ -46,7 +46,9 @@ internal sealed class ConsentFixture
         Reader = new ConsentStateReader(Store, Fs, Catalogue);
         Gate = new ConsentGate(Reader);
         Snapshots = new SnapshotStore(Fs, options, Gate, Rows.Access, new ContributionIdBuilder(), SnapshotsLogger);
-        Service = new ConsentService(Store, Reader, Snapshots, Catalogue, Clock);
+        // With the key, as the container wires it: without it a withdrawal would delete no key and no test would notice.
+        Service = new ConsentService(
+            Store, Reader, Snapshots, Catalogue, Clock, confirmationKey: new FolderConfirmationKey(Fs, options, FileAccess));
     }
 
     public StoreFixture Rows { get; }

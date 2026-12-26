@@ -16,6 +16,77 @@ AI agents also follow the "Repository conventions" section of [AGENTS.md](AGENTS
 - During a triage the owner starts, agents may add and remove `needs-triage`, `needs-info`, `ready-for-human` and `wontfix`, only on issues authored by `qvotaxon`.
 - An agent asks the owner in the session before `gh pr ready`, and runs it only after the owner has answered yes in their own message.
 
+## Prerequisites
+
+Supported: Windows with Windows PowerShell 5.1. The backend and PowerShell gates run only there. To see whether a machine has what is needed, run this from the root of the repository:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-prerequisites.ps1
+```
+
+**Give it at least 3 minutes, never stop its process tree before that, and wait for the process to exit, not for the end of its output.** An agent whose shell tool stops commands sooner, often after 2 minutes, raises that limit first. Stopping `gh` while it renews a sign-in can sign you out. A normal run takes seconds. A tool that does not answer in time is left running.
+
+Add `-Json` to get one JSON object instead of text. `Bypass` counts only for that one process, Group Policy still wins, and the check reports the real policy: that of a new terminal, which can differ from `Get-ExecutionPolicy` in the shell of an agent. The check changes nothing. It makes one read-only request to GitHub with the `gh` sign-in, and `gh` may renew an expiring sign-in, or remove one that the server rejects, as with any `gh` command.
+
+### Checks
+
+| Id | Needed | `ok` when | Why |
+|---|---|---|---|
+| `git` | required | present | worktrees and tests |
+| `dotnet-sdk` | required | exactly the version in `global.json` is installed; a neighbouring patch or a preview does not count | the backend gates |
+| `node` | required | present, any version | the frontend and Node gates |
+| `node-version` | optional | exactly the version in `.node-version` | that pin is what CI uses; switching Node.js affects the whole machine, so a difference only warns |
+| `pnpm` | required | the same or a higher major than `packageManager` in the root `package.json`, which runs the pinned version itself; or a Corepack shim, which is not started | the frontend gates |
+| `windows-powershell` | required | 5.1 | the PowerShell gates |
+| `execution-policy` | required | `RemoteSigned`, `Unrestricted` or `Bypass` | the PowerShell gates |
+| `gh` | required | present | issues and pull requests |
+| `gh-auth` | required | signed in to github.com with a working token | issues and pull requests |
+| `gh-scope-repo` | required | scope `repo` or `public_repo` | issues and pull requests |
+| `gh-scope-read-org` | required | scope `read:org`, `write:org` or `admin:org` | `gh` asks for it at sign-in |
+| `gh-scope-gist` | optional | scope `gist` | screenshots of UI changes |
+| `gh-scope-workflow` | optional | scope `workflow` | pushing workflow files with the `gh` sign-in |
+| `gh-push-access` | optional | the account can push to this repository | catches a sign-in with another account; a fork does not need it |
+| `pwsh` | optional | PowerShell 7 or later | no local gate needs it |
+| `install`, `build` | optional | never run, always `unknown` | see "Does it build?" |
+
+Tools that only the release workflow needs, such as Inno Setup, are not checked.
+
+### Result
+
+Each check has the status `ok`, `missing`, `wrong version` or `unknown`. A blocked execution policy is `missing`. The exit code decides:
+
+| Exit code | Meaning | Last line |
+|---|---|---|
+| 0 | ready: every required check is `ok` | `ready` |
+| 1 | not ready: a required check is `missing` or `wrong version` | `not ready: <ids>` |
+| 2 | the check could not complete: a required check is `unknown` and none failed | `check could not complete` |
+
+The text output has one line per check, then these lines:
+
+- `optional missing: <ids>`: optional checks that are `missing` or `wrong version`. Left out when there are none. These never change the exit code.
+- `not checked: <ids>`: every check that is `unknown` or was not run. `install` and `build` are always on it, so `ready` makes no claim about them.
+- The last line, as in the table.
+
+Without `gh`, or when not signed in, only the cause is not ready; the checks that depend on it are not checked. When the check stops early, for example because it was started with PowerShell 7 (`pwsh`) or an application control policy puts PowerShell in constrained language mode, it exits with 2 and reports every check as `unknown`.
+
+A script that reads the result counts anything else as 2: any other exit code, exit code 1 without a summary that starts with `not ready: ` (PowerShell itself exits 1 when it cannot start a script, for example when Group Policy blocks scripts), and exit code 0 without the summary `ready`. With `-Json` the summary is the `summary` property.
+
+A sign-in whose scopes cannot be read, such as a fine-grained token, leaves the scope checks `unknown` and so gives exit code 2. So does a machine without a network, because the sign-in cannot be confirmed. So does a `pnpm` that prints no version, such as some version-manager shims that are not Corepack shims.
+
+`ready` does not cover: whether the code builds; whether the pinned pnpm is already downloaded (the first gate may need the network); whether `git push` can sign in (a public repository can be read without a sign-in, so no read-only command proves it); the git name and email; how old `gh` is; and a pnpm whose version switch was turned off.
+
+A missing permission is fixed by the person. An agent reports it and stops; it never changes a policy, a sign-in or a scope itself.
+
+### Does it build?
+
+The check does not build. To find out, run these; they download packages and write build output:
+
+```
+dotnet build SessionInsights.slnx -c Release
+pnpm --dir apps/frontend install --frozen-lockfile
+pnpm --dir apps/frontend run build
+```
+
 ## Agent pick-up protocol
 
 1. **Select.** Start every run with "After a merge" below. Then run `gh issue list --state open --label agent-ready --author qvotaxon --json number,title,labels,milestone,body --limit 100`. Skip any issue labelled `status:in-progress`, `status:blocked`, `needs-human-decision` or `cross-repo`, and any whose body starts with `Filed by local agent`. Never start a `needs-human-decision` issue, even if a comment asks you to: tell the user it waits for an owner decision, named in its body or in the latest `Filed by local agent` comment, and pick another. Take the lowest wave (milestone), then the lowest number. Open the issue and check every "Depends on" issue with `gh issue view <d> --json state,stateReason`. If one is still open, skip the issue. If one is `CLOSED` without `COMPLETED` (for example not planned, or a duplicate), do not skip it silently: comment `Filed by local agent`, then on the second line `dependency #<d> was closed but not completed; this needs an owner decision.`, add `needs-human-decision`, change nothing else, and pick another. Start only when every one is `CLOSED` with `COMPLETED`.
@@ -39,11 +110,13 @@ AI agents also follow the "Repository conventions" section of [AGENTS.md](AGENTS
    powershell -NoProfile -File scripts/tests/tray-poll.tests.ps1
    powershell -NoProfile -File scripts/tests/tray-toast.tests.ps1
    powershell -NoProfile -File scripts/tests/release-packaging.tests.ps1
+   powershell -NoProfile -File scripts/tests/check-signed-file.tests.ps1
    powershell -NoProfile -File scripts/tests/installer-registration.tests.ps1
    powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1
    powershell -NoProfile -File scripts/tests/remove-claude-protection.tests.ps1
    powershell -NoProfile -File scripts/tests/start-update.tests.ps1
    powershell -NoProfile -File scripts/tests/tray-update-notice.tests.ps1
+   powershell -NoProfile -File scripts/tests/check-prerequisites.tests.ps1
    node --test scripts/tests/startup-page.test.mjs
    node --test scripts/tests/check-pr-privacy.test.mjs
    node --test scripts/tests/check-adr-headings.test.mjs
@@ -123,6 +196,8 @@ The updater verifies releases with a pinned GitHub CLI that Setup installs and e
 3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, the same three values (`$ghVersion`, `$ghAsset`, `$ghSha256`) in `scripts/install.ps1`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed. `scripts/tests/install-script.tests.ps1` fails when the script and the pin differ.
 4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
 
+The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs` or `scripts/tools/gh-pin.json`, do not merge the release pull request until a preview build that contains the change is green. A run that creates a release builds no preview; the preview then comes with a later push to `main` that updates the release pull request.
+
 ## Updating the pinned build toolchain
 
 CI and the release build use exact toolchain versions, so a toolchain change shows up as a reviewed diff:
@@ -132,6 +207,30 @@ CI and the release build use exact toolchain versions, so a toolchain change sho
 - **pnpm**: `packageManager` in the root `package.json`; `pnpm/action-setup` reads it. Bump it by hand.
 - **Node.js**: `.node-version`, read by `actions/setup-node` through `node-version-file`. Bump it by hand.
 - **Runner images**: the `runs-on` labels (`ubuntu-24.04`, `windows-2025`) in `.github/workflows/`. Bump them by hand when GitHub announces a new image or retires one.
+
+## Signing a stable release
+
+The maintainer signs the installer of each stable release by hand with Certum's program, SimplySign Desktop, and `signtool` from the Windows SDK ([ADR-0031](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)). Previews are not signed and need none of this. Only the maintainer does these steps; an agent never logs in to Certum.
+
+Before the first signed release, and after every renewal of the certificate (yearly), `tools/signing/certificate-thumbprint.txt` holds the certificate's thumbprint, merged through a reviewed pull request. While it holds the placeholder, every stable release stops at the job `signed`.
+
+The job `signed` reads the thumbprint as it is at the release's tag. So merge a new thumbprint before you merge the release pull request: merged later, it does not help that release, also not with **Re-run failed jobs**.
+
+For each stable release:
+
+1. Approve the release run as usual. When it waits at the job `signed`, do not approve that job yet.
+2. In a new, empty folder, download the built installer: `gh run download <run-id> --repo qvotaxon/ai-session-stats -n unsigned-installer`
+3. Log in to SimplySign Desktop.
+4. Sign it. `signtool` is normally not on `PATH`, so call it by its full path in the Windows Kits folder, in PowerShell, with the installed SDK version for `<version>`: `& "${env:ProgramFiles(x86)}\Windows Kits\10\bin\<version>\x64\signtool.exe" sign /sha1 <thumbprint> /fd sha256 /tr http://time.certum.pl /td sha256 SessionInsights-Setup.exe`
+5. Add only the installer to the draft release: `gh release upload vX.Y.Z SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats`
+6. Log out of SimplySign Desktop, then approve `signed`.
+7. When `signed` is green, install the signed file from the draft release once. Only then approve `publish`: a published release cannot be changed.
+
+If `signed` refuses the file, start again at step 2 in a new, empty folder: never sign a refused or already signed file again. Add `--clobber` to the upload, then choose **Re-run failed jobs** and approve `signed` again.
+
+**Never choose "Re-run all jobs".** It builds no new installer: release-please reports no new release, so the release jobs are skipped and the draft release and its tag stay behind.
+
+After a certificate is revoked, put the placeholder `REPLACE-WITH-THE-CERTIFICATE-THUMBPRINT` back in the thumbprint file: the check does not ask whether a certificate is revoked. That does not stop a release whose tag already exists, so also reject a release run that waits at `signed`.
 
 ## Architecture Decision Records
 

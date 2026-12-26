@@ -83,6 +83,7 @@ describe("app shell", () => {
       ).toEqual([
         expect.stringContaining("Home"),
         expect.stringContaining("Sessions"),
+        expect.stringContaining("Trends"),
         expect.stringContaining("Evolve"),
       ]);
       expect(within(you).getByRole("link", { name: /Home/ })).toHaveAttribute("href", "/");

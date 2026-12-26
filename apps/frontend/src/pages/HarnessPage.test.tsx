@@ -98,4 +98,13 @@ describe("Harness page", () => {
     expect(screen.getByText(/A failure rate is marked from/)).toBeInTheDocument();
     expect(screen.getByText(/not measured plugin-component effectiveness/)).toBeInTheDocument();
   });
+
+  it("says below the table that a blocking Claude hook does not count as failed", async () => {
+    await page();
+    expect(
+      screen.getByText(
+        /A Claude hook that is recorded as blocking an action or stopping the turn does not count as a failed hook run\./,
+      ),
+    ).toBeInTheDocument();
+  });
 });

@@ -211,6 +211,30 @@ try {
     New-ReleaseArchive $false
     $downloadedOnly = @($zipName, "$zipName.sha256", "$zipName.sigstore.json") | Sort-Object
 
+    # A timed-out verifier has exited when Invoke-GitHubCli returns: its image can be deleted at once, which the missing
+    # verifier case below does (#773). Process.Kill() is asynchronous, so one try could pass by luck.
+    if ($isWindowsHost) {
+        & {
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Convert-Path -LiteralPath $UpdaterPath), [ref]$tokens, [ref]$errors)
+            $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-GitHubCli' }, $true)
+            . ([scriptblock]::Create($definition.Extent.Text))
+            $env:GH_FAKE_MODE = 'hang'
+            $copy = Join-Path $testRoot 'gh-timeout.exe'
+            for ($attempt = 1; $attempt -le 10; $attempt++) {
+                Copy-Item -LiteralPath $fakeGh -Destination $copy -Force
+                $result = Invoke-GitHubCli ([pscustomobject]@{ Source = $copy }) @('attestation') 200
+                try {
+                    [System.IO.File]::Delete($copy)
+                } catch {
+                    throw "The timed-out verifier was still running when Invoke-GitHubCli returned (attempt $attempt): $($_.Exception.Message)"
+                }
+                Assert $result.TimedOut 'A hanging verifier was not reported as timed out.'
+            }
+        }
+    }
+
     # A failed verification: nothing is extracted, swapped or installed, and the tray task comes back.
     $result = Invoke-UpdateCase 'A failed verification' 'fail' $true
     Assert ($result.Log -like '*failed build provenance verification*') "A failed verification was not the reason the update stopped:`n$($result.Log)"

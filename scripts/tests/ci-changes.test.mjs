@@ -72,6 +72,7 @@ const decideRows = [
   ['the installer script is read by PowerShell tests and by readme-facts', ['scripts/installer/SessionInsights.iss'], ['scripts', 'automation']],
   ['the pinned gh tools are read by PowerShell tests', ['scripts/tools/gh-pin.json'], ['scripts']],
   ['a file under scripts/ that no job reads', ['scripts/notes.txt'], []],
+  ['the signing script is run by a PowerShell test', ['tools/signing/sign-files.ps1'], ['scripts']],
   ['readme-facts reads a checker source file', ['apps/backend/src/Infrastructure/Claude/ClaudeStatusLineChecker.cs'], ['backend', 'automation']],
   ['readme-facts reads the skill analyzer', ['apps/backend/src/Infrastructure/Sessions/SkillAnalyzer.cs'], ['backend', 'automation']],
   ['readme-facts reads the digest builder', ['apps/backend/src/Infrastructure/Reports/CopilotReportDigestBuilder.cs'], ['backend', 'automation']],

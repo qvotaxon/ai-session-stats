@@ -60,6 +60,8 @@ const RULES = {
     'scripts/**/*.ps1',
     'scripts/installer/',
     'scripts/tools/',
+    // The signing script and whatever it reads; a test of this job runs it.
+    'tools/signing/',
     // Read by the PowerShell tests this job runs (ci.yml itself runs every job).
     '.github/workflows/release.yml',
     '.github/workflows/package-release.yml',

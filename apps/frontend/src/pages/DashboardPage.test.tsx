@@ -5,6 +5,8 @@ import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { appUpdateApi, type AppUpdate } from "@/features/app-update/api";
 import { overviewApi, type Overview } from "@/features/overview/api";
+import { usageHistoryApi } from "@/features/usage-history/api";
+import { makeConsentView } from "@/features/usage-history/testData";
 
 vi.spyOn(appUpdateApi, "get");
 vi.spyOn(overviewApi, "get");
@@ -138,6 +140,12 @@ describe("Home and harness", () => {
     renderApp("/");
     await screen.findAllByRole("heading", { name: "Home" });
     expect(screen.queryByRole("status", { name: "Application update" })).not.toBeInTheDocument();
+  });
+
+  it("describes Home without a claim about where analysis runs", async () => {
+    renderApp("/");
+
+    expect(await screen.findByText("What needs your attention now, and your recent work.")).toBeInTheDocument();
   });
 
   it("uses the root for Home, labels the basis of every figure, and links to sessions", async () => {
@@ -661,5 +669,140 @@ describe("Home and harness", () => {
     expect(await screen.findByText(/Connect Claude Code's status line/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("link", { name: "Fix the scheduler" })).toBeInTheDocument();
+  });
+});
+
+const PAUSED_TITLE = "A made-up paused title";
+const PAUSED_CONTEXT = "A made-up context sentence.";
+
+const pausedView = (confirmable: boolean) => {
+  const view = makeConsentView();
+  view.usageHistory.state = "given";
+  view.ownSessions = {
+    flagRaised: true,
+    confirmable,
+    paused: true,
+    raised: [{ source: "claude", kind: confirmable ? "other-owner" : "not-local", reason: "A made-up reason." }],
+    block: confirmable
+      ? {
+          heading: "A made-up question?",
+          warning: "A made-up warning.",
+          confirmation: "A made-up confirmation.",
+          consequence: "A made-up consequence.",
+          record: "A made-up record.",
+        }
+      : null,
+    banner: { title: PAUSED_TITLE, context: PAUSED_CONTEXT },
+    notices: [
+      { id: "paused", text: "A made-up paused notice." },
+      ...(confirmable ? [{ id: "resume", text: "A made-up resume notice." }] : []),
+    ],
+  };
+  return view;
+};
+
+const clearedView = (state: "given" | "withdrawn") => {
+  const view = makeConsentView();
+  view.usageHistory.state = state;
+  return view;
+};
+
+describe("Home, paused storing of usage history", () => {
+  const spies: { mockRestore: () => void }[] = [];
+
+  /** The consent view is what `answer.current` holds at the moment it is read. */
+  const serve = (initial: ReturnType<typeof makeConsentView>) => {
+    const answer = { current: initial };
+    const consent = vi.spyOn(usageHistoryApi, "consent").mockImplementation(() => Promise.resolve(answer.current));
+    spies.push(consent);
+    return { answer, consent };
+  };
+
+  beforeEach(() => {
+    vi.mocked(appUpdateApi.get)
+      .mockReset()
+      .mockResolvedValue(appUpdate({ available: true, latestVersion: "1.2.4", latestTag: "v1.2.4" }));
+    vi.mocked(overviewApi.get).mockReset().mockResolvedValue(overview());
+    vi.mocked(overviewApi.updates).mockReset().mockResolvedValue([]);
+    vi.mocked(overviewApi.claudeStatusLine).mockReset().mockResolvedValue({ status: "ok", message: null });
+    vi.mocked(overviewApi.claudeAllowance).mockReset().mockResolvedValue({
+      status: "unavailable",
+      updatedAt: null,
+      fiveHour: null,
+      sevenDay: null,
+      message: "A made-up allowance message.",
+    });
+  });
+
+  afterEach(() => spies.splice(0).forEach((spy) => spy.mockRestore()));
+
+  it.each([
+    ["CanBeConfirmed", true],
+    ["CannotBeConfirmed", false],
+  ])("HomeBanner_Paused_%s_ShowsWarningAndLinksToTheCard", async (_name, confirmable) => {
+    serve(pausedView(confirmable));
+    renderApp("/");
+
+    const banner = await screen.findByRole("status", { name: "Usage history" });
+
+    expect(banner).toHaveAttribute("data-variant", "warning");
+    expect(within(banner).getByText(PAUSED_TITLE)).toBeInTheDocument();
+    expect(within(banner).getByRole("link", { name: "Open Settings" })).toHaveAttribute(
+      "href",
+      "/settings#usage-history",
+    );
+  });
+
+  it("HomeBanner_Paused_StandsAboveTheInfoBanners", async () => {
+    serve(pausedView(true));
+    renderApp("/");
+
+    const warning = await screen.findByRole("status", { name: "Usage history" });
+    const info = await screen.findByRole("status", { name: "Application update" });
+
+    expect(warning.compareDocumentPosition(info)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("HomeBanner_Paused_SendsOneConsentRequest", async () => {
+    const { consent } = serve(pausedView(true));
+    renderApp("/");
+
+    await screen.findByRole("status", { name: "Usage history" });
+    await screen.findByRole("status", { name: "Application update" });
+
+    expect(consent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["Confirmation", "given" as const],
+    ["Withdrawal", "withdrawn" as const],
+  ])("HomeBanner_After%s_IsGone", async (name, state) => {
+    const user = userEvent.setup();
+    const { answer } = serve(pausedView(true));
+    const put = vi.spyOn(usageHistoryApi, "answerConsent").mockImplementation(() => {
+      answer.current = clearedView(state);
+      return Promise.resolve({ deleted: null });
+    });
+    spies.push(put);
+    renderApp("/");
+    const banner = await screen.findByRole("status", { name: "Usage history" });
+
+    await user.click(within(banner).getByRole("link", { name: "Open Settings" }));
+    const card = within(await screen.findByRole("region", { name: "Usage history" }));
+    if (name === "Confirmation") {
+      await user.click(await card.findByRole("button", { name: "Resume" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.click(dialog.getByRole("checkbox"));
+      await user.click(dialog.getByRole("button", { name: "Keep" }));
+    } else {
+      await user.click(await card.findByRole("switch", { name: "Keep usage history" }));
+      await user.click(card.getByRole("button", { name: "Yes, delete" }));
+    }
+    await waitFor(() => expect(card.queryByRole("note")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("link", { name: "Home" }));
+    await screen.findByRole("status", { name: "Application update" });
+
+    expect(put).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("status", { name: "Usage history" })).not.toBeInTheDocument();
   });
 });

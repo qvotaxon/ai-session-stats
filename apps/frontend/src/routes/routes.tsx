@@ -9,6 +9,7 @@ import {
 import { AppLayout } from "@/components/layout/AppLayout";
 import { NotFound } from "@/components/layout/NotFound";
 import { sessionsSearchSchema } from "@/features/sessions/searchParams";
+import { trendsSearchSchema } from "@/features/trends/searchParams";
 import { z } from "zod";
 
 const rootRoute = createRootRoute({
@@ -27,6 +28,13 @@ const sessionsRoute = createRoute({
   path: "/sessions",
   validateSearch: sessionsSearchSchema,
   component: lazyRouteComponent(() => import("../pages/SessionsPage")),
+});
+
+const trendsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/trends",
+  validateSearch: trendsSearchSchema,
+  component: lazyRouteComponent(() => import("../pages/TrendsPage")),
 });
 
 const harnessRoute = createRoute({
@@ -70,6 +78,7 @@ const changelogRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   sessionsRoute.addChildren([sessionDetailRoute]),
+  trendsRoute,
   harnessRoute,
   evolveRoute,
   settingsRoute,

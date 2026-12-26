@@ -42,6 +42,9 @@ public sealed class OwnDataRemovalTests
         { "settings.json", """{"Terminal":"pwsh"}""", "" },
         { "notifications.json", """{"enabled":true}""", "marker" },
         { "excluded-sessions.json", "[\"" + SessionId + "\"]", "" },
+        { "excluded-sessions.json.tmp", "", "" },
+        { "excluded-sessions.json.tmp", "[\"" + SessionId + "\"]", "" },
+        { "excluded-sessions.json.tmp", "half", "excluded" },
         { "claude-allowance.json", """{"updatedAt":"2026-12-01T10:00:00Z","fiveHour":null,"sevenDay":{"usedPercentage":1}}""", "" },
         { "notifications-state.json", """{"windowsState":"Enabled"}""", "" },
         { @"snapshots\salt.json", Salt, "" },
@@ -74,6 +77,7 @@ public sealed class OwnDataRemovalTests
             "salt" => SaltProof,
             "consents" => [("consents.json", Consents)],
             "report" => [(Reports + @"\v1.json", Report)],
+            "excluded" => [("excluded-sessions.json", "[\"" + SessionId + "\"]")],
             _ => NoProof,
         };
         foreach (var (file, text) in proofs)
@@ -229,6 +233,7 @@ public sealed class OwnDataRemovalTests
         { "snapshots.lock", "x", "" },
         { "excluded-sessions.json", "{}", "" },
         { "excluded-sessions.json", "[1]", "" },
+        { "excluded-sessions.json.tmp", "x", "" },
         { "claude-allowance.json", "{}", "" },
         { "notifications-state.json", """{"windowsState":1}""", "" },
         { "notifications-state.json", "not json", "" },

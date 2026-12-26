@@ -34,7 +34,7 @@ public sealed class SnapshotStoreRemoveSessionsTests
         fx.Gate.Given.Add(ConsentKinds.AgentNames);
         var s1 = fx.Slice("a", Day(12, 20), session: "s1");
         var s2 = fx.Slice("b", Day(12, 20), session: "s2");
-        var total = fx.Total(SessionTotalKinds.PremiumRequests, Day(12, 20), 5);
+        var total = fx.Total(SessionTotalKinds.Model("m1"), Day(12, 20), 5);
         (await fx.UpsertAsync([s1, s2, total], [Skill(s1, 1), Skill(s2, 2)])).ShouldBe(SnapshotStoreResult.Written);
         return (s1, s2, total);
     }

@@ -232,4 +232,60 @@ public sealed class AppUpdateStarterTests
 
         gate.IsStarting.ShouldBeFalse();
     }
+
+    private static AppUpdateStatus Offer(string version, string error = AppUpdateErrors.None) =>
+        new("1.2.3", version, "v" + version, true, error, DateTimeOffset.UnixEpoch);
+
+    // The live check replaces what Current answers, as the real one does.
+    private void TheLiveCheckAnswers(AppUpdateStatus status) =>
+        updates.CheckNowAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            updates.Current.Returns(status);
+            return new AppUpdateCheckResult(status, Fresh: true);
+        });
+
+    [Fact]
+    public async Task StartAsync_WhenTheLiveCheckFindsANewerRelease_RefusesAndBlocksNothing()
+    {
+        TheLiveCheckAnswers(Offer("1.2.5"));
+
+        (await Refused(Create())).Message.ShouldBe("The available update changed. Check again.");
+
+        gate.IsStarting.ShouldBeFalse();
+        using var run = gate.EnterStart();
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenTheLiveCheckFindsTheSameRelease_Starts()
+    {
+        TheLiveCheckAnswers(Offer("1.2.4"));
+
+        await Create().StartAsync(Tag, TestContext.Current.CancellationToken);
+
+        await updates.Received(1).CheckNowAsync(Arg.Any<CancellationToken>());
+        await runner.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenTheLiveCheckFails_StartsAndLeavesTheDecisionToTheUpdater()
+    {
+        TheLiveCheckAnswers(Offer("1.2.4", AppUpdateErrors.Unreachable));
+
+        await Create().StartAsync(Tag, TestContext.Current.CancellationToken);
+
+        await updates.Received(1).CheckNowAsync(Arg.Any<CancellationToken>());
+        await runner.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenTheLiveCheckThrows_Starts()
+    {
+        updates.CheckNowAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<AppUpdateCheckResult>(new IOException("broken stream")));
+
+        await Create().StartAsync(Tag, TestContext.Current.CancellationToken);
+
+        await updates.Received(1).CheckNowAsync(Arg.Any<CancellationToken>());
+        await runner.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
 }

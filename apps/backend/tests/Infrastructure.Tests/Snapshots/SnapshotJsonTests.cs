@@ -40,24 +40,20 @@ public sealed class SnapshotJsonTests
         json.TryGetProperty("sessionTotalKind", out _).ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(SessionTotalKinds.PremiumRequests)]
-    [InlineData(SessionTotalKinds.NanoAiu)]
-    [InlineData("model:m1")]
-    public void Serialize_SessionTotalRow_HasSessionTotalKindAndNoIsSessionTotalKey(string kind)
+    [Fact]
+    public void Serialize_SessionTotalRow_HasSessionTotalKindAndNoIsSessionTotalKey()
     {
+        const string kind = "model:m1";
         var json = Parse(SnapshotJson.Serialize(Row(kind)));
 
         json.GetProperty("sessionTotalKind").GetString().ShouldBe(kind);
         json.TryGetProperty("isSessionTotal", out _).ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(SessionTotalKinds.PremiumRequests)]
-    [InlineData(SessionTotalKinds.NanoAiu)]
-    [InlineData("model:m1")]
-    public void RoundTrip_SessionTotalRow_IsSessionTotalTrueAndKindEqualsIdKind(string kind)
+    [Fact]
+    public void RoundTrip_SessionTotalRow_IsSessionTotalTrueAndKindEqualsIdKind()
     {
+        const string kind = "model:m1";
         SnapshotJson.TryParse(SnapshotJson.Serialize(Row(kind)), out ContributionRecord? back).ShouldBeTrue();
 
         back!.IsSessionTotal.ShouldBeTrue();
@@ -99,12 +95,34 @@ public sealed class SnapshotJsonTests
     [Fact]
     public void Serialize_Row_HasSchemaVersionAndLowercaseEnums()
     {
-        var json = Parse(SnapshotJson.Serialize(Row(null, "m1") with { HarnessEvidence = HarnessEvidenceLevel.Activation }));
+        var json = Parse(SnapshotJson.Serialize(Row(null, "m1") with { HarnessUsed = true }));
 
         json.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
-        json.GetProperty("readKind").GetString().ShouldBe("complete");
-        json.GetProperty("harnessEvidence").GetString().ShouldBe("activation");
+        json.TryGetProperty("readKind", out _).ShouldBeFalse();
+        json.TryGetProperty("harnessEvidence", out _).ShouldBeFalse();
+        json.GetProperty("harnessUsed").GetBoolean().ShouldBeTrue();
         json.GetProperty("day").GetString().ShouldBe("2026-12-20");
+    }
+
+    [Theory]
+    [InlineData("userTurns")]
+    [InlineData("assistantTurns")]
+    [InlineData("subagentAssistantTurns")]
+    [InlineData("permissionDenials")]
+    [InlineData("harnessVersion")]
+    [InlineData("cliVersion")]
+    [InlineData("costUsd")]
+    [InlineData("costPremiumRequests")]
+    [InlineData("costNanoAiu")]
+    [InlineData("costLabel")]
+    [InlineData("requests")]
+    public void ReadThenSerialize_OldLineWithDroppedField_DoesNotWriteItBack(string name)
+    {
+        var line = """{"contributionId":"abc","source":"claude","sessionId":"s1","day":"2026-12-20","projectHash":"p","saltId":"salt","userTurns":1,"assistantTurns":1,"subagentAssistantTurns":1,"permissionDenials":1,"harnessVersion":"1.0.0","cliVersion":"1.0.0","costUsd":1,"costPremiumRequests":1,"costNanoAiu":1,"costLabel":"reported","requests":1,"schemaVersion":1}""";
+
+        SnapshotJson.TryParse(line, out ContributionRecord? row).ShouldBeTrue();
+
+        Parse(SnapshotJson.Serialize(row!)).TryGetProperty(name, out _).ShouldBeFalse();
     }
 
     [Theory]

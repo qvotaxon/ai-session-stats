@@ -225,7 +225,7 @@ function Get-ReleaseAssets {
     for ($attempt = 1; $attempt -le 5; $attempt++) {
         $release = Invoke-RestMethod -Uri $releaseApi -Headers $headers -TimeoutSec 15
         if ($release.tag_name -ne $ExpectedTag -or $release.prerelease -or $release.draft) {
-            throw 'The requested version is no longer the latest stable release.'
+            throw 'The requested version is no longer the latest stable release. A newer version came out after the last check. Nothing was changed. Wait 15 minutes, choose Check for updates in the tray menu, then update again.'
         }
 
         $zipAsset = $release.assets | Where-Object { $_.name -eq $zipName -and $_.state -eq 'uploaded' } | Select-Object -First 1
@@ -287,6 +287,8 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
         $stderrTask = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($timeoutMilliseconds)) {
             try { $process.Kill() } catch { }
+            # Kill() is asynchronous: wait, bounded, so the verifier no longer holds its files when the updater goes on (#773).
+            $null = $process.WaitForExit(5000)
             return [pscustomobject]@{ TimedOut = $true; ExitCode = $null; Output = '' }
         }
         # WaitForExit(int) can return before the redirected streams reach end-of-file. Bound the final

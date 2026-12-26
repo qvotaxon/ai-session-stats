@@ -57,6 +57,27 @@ public sealed class ForkExclusionTests
     }
 
     [Fact]
+    public void Excluded_id_that_cannot_be_written_is_not_recorded_and_is_written_on_the_next_try()
+    {
+        var first = NewId();
+        var second = NewId();
+        var store = Store();
+        store.Add(first);
+        var file = fs.AllFiles.Single(f => f.EndsWith("excluded-sessions.json", StringComparison.Ordinal));
+        fs.File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        Should.Throw<UnauthorizedAccessException>(() => store.Add(second));
+
+        store.Contains(second).ShouldBeFalse();
+        store.List().ShouldBe([first]);
+
+        fs.File.SetAttributes(file, FileAttributes.Normal);
+        store.Add(second);
+
+        Store().List().ShouldBe([first, second], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task Persisted_exclusion_hides_a_session_from_list_and_lookup()
     {
         var visible = NewId();
@@ -260,8 +281,9 @@ public sealed class ReportCoordinatorTests
         excluded.Received().Add(forkId);
         var call = runner.Calls.Single();
         call.WorkingDirectory.ShouldBe(Cwd);
-        call.Arguments.ShouldBe(["-p", ReportConstants.Prompt, "--resume", session.Id, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true}"""]);
+        call.Arguments.ShouldBe(["-p", ReportConstants.Prompt, "--resume", session.Id, "--fork-session", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--settings", """{"disableAllHooks":true,"cleanupPeriodDays":36500}""", "--setting-sources", "user"]);
         call.Arguments.ShouldNotContain(a => a.Contains("dangerously") || a.Contains("allow-all"));
+        call.Arguments.ShouldNotContain(a => a.Contains('\n') || a.Contains('\r'));
         (await coordinator.ReadContentAsync(run, TestContext.Current.CancellationToken)).ShouldBe("# Hello");
         tracker.HasActiveRun.ShouldBeFalse();
     }
@@ -312,6 +334,73 @@ public sealed class ReportCoordinatorTests
         var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, cleanup, digest, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Copilot_run_records_its_session_id_before_the_process_starts()
+    {
+        var session = Given(SessionSource.Copilot);
+        var recorded = new List<string>();
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(call => recorded.Add(call.Arg<string>()));
+        var onTheListAtStart = false;
+        runner.Behaviour = (spec, _) =>
+        {
+            onTheListAtStart = recorded.Contains(spec.Arguments[spec.Arguments.ToList().IndexOf("--session-id") + 1]);
+            return Task.FromResult(new ProcessResult(0, "# Report", string.Empty));
+        };
+
+        await RunAsync(Options(), session);
+
+        onTheListAtStart.ShouldBeTrue();
+        recorded.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Copilot_run_does_not_start_when_its_session_id_cannot_be_recorded(Type failureType)
+    {
+        var session = Given(SessionSource.Copilot);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw (Exception)Activator.CreateInstance(failureType, "secret-path")!);
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = Coordinator(logger: logger);
+
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("Could not start the report. Try again.");
+        runner.Calls.ShouldBeEmpty();
+        tracker.HasActiveRun.ShouldBeFalse();
+        logger.AllText().ShouldNotContain(text => text.Contains("secret-path"));
+        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("ExceptionType") && Equals(entry.Properties["ExceptionType"], failureType.Name));
+    }
+
+    [Fact]
+    public async Task Copilot_run_names_the_list_of_own_sessions_when_it_cannot_be_read()
+    {
+        var session = Given(SessionSource.Copilot);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw new ExcludedSessionsUnreadableException());
+        var coordinator = Coordinator();
+
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
+        runner.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_an_existing_session_id_records_nothing()
+    {
+        var session = Given(SessionSource.Copilot);
+        cleanup.Exists(Arg.Any<string>()).Returns(true);
+
+        await RunAsync(Options(), session);
+
+        runner.Calls.ShouldBeEmpty();
+        excluded.DidNotReceive().Add(Arg.Any<string>());
     }
 
     private static readonly string[] ExpectedLockdownArguments =
@@ -865,6 +954,48 @@ public sealed class ReportCoordinatorTests
         var second = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 
         second.Version.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Claude_run_succeeds_when_its_fork_id_cannot_be_recorded(Type failureType)
+    {
+        var session = Given(SessionSource.Claude);
+        var forkId = NewId();
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(0, $$"""{"result":"# Hello","session_id":"{{forkId}}","is_error":false}""", string.Empty));
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw (Exception)Activator.CreateInstance(failureType, "secret-path")!);
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = Coordinator(logger: logger);
+
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        run.ForkedSessionId.ShouldBe(forkId);
+        logger.AllText().ShouldNotContain(text => text.Contains("secret-path"));
+        logger.Entries.ShouldContain(entry => entry.Properties.ContainsKey("ExceptionType") && Equals(entry.Properties["ExceptionType"], failureType.Name));
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Stored_runs_stay_listed_when_their_fork_id_cannot_be_recorded(Type failureType)
+    {
+        var session = Given(SessionSource.Claude);
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(0, $$"""{"result":"# Hello","session_id":"{{NewId()}}","is_error":false}""", string.Empty));
+        var before = Coordinator();
+        var first = await before.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await before.ExecuteAsync(first.Id, TestContext.Current.CancellationToken);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw (Exception)Activator.CreateInstance(failureType, "secret-path")!);
+        var logger = new ListLogger<ReportCoordinator>();
+
+        var after = Coordinator(logger: logger);
+        var next = await after.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        after.Find(session.Id, first.Id).ShouldNotBeNull();
+        next.Version.ShouldBe(2);
+        logger.AllText().ShouldNotContain(text => text.Contains("secret-path"));
     }
 
     [Fact]

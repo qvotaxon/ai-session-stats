@@ -6,7 +6,7 @@ The sidebar is grouped by who the insight is for:
 
 | Group | Pages | Question it answers |
 |---|---|---|
-| You | Home, Sessions, Working style, Recommendations, Reports | How do I work with AI agents, and how can I work better? |
+| You | Home, Sessions, Trends, Working style, Recommendations, Reports | How do I work with AI agents, and how can I work better? |
 | Repositories | Overview, and a detail page per repository | Where does a repository get in the way of the agent? |
 | Harness | To be designed | How does the shared agent configuration perform? |
 | System (bottom) | This machine, Settings | What does the app and the agents' work leave on this machine, and how is the app set up? |
@@ -19,7 +19,7 @@ Rules:
 
 ### How the shell is built (#364)
 
-- **Only existing pages get a sidebar item and a go-to key.** A group with no page yet (Repositories) is left out until its issue lands, so there are no dead links. Today the go-to keys are G then H (Home), S (Sessions) and `,` (Settings). Evolve and Harness have no go-to key until the table below assigns one.
+- **Only existing pages get a sidebar item and a go-to key.** A group with no page yet (Repositories) is left out until its issue lands, so there are no dead links. Today the go-to keys are G then H (Home), S (Sessions), T (Trends) and `,` (Settings). Evolve and Harness have no go-to key until the table below assigns one.
 - **Evolve sits under You** until #262 decides its place. The existing Harness page sits under Harness.
 - **Child pages.** Changelog and Application log are children of Settings: reached from the Settings page and the command palette, shown with a "Settings / Changelog" breadcrumb, with Settings highlighted. They are not sidebar items.
 - **Local choices** are stored in `localStorage`: `si-theme`, `si-density`, `si-sidebar` (collapsed or expanded) and `si-single-key-shortcuts` (on or off). Below 900 px wide the sidebar shows icons only, whatever is stored.
@@ -31,7 +31,7 @@ Rules:
 
 ### How Settings and its child pages are built (#366)
 
-- **Settings** is cards of settings rows (see "Settings card and row" in [components.md](components.md)): Terminal, Notifications, Keyboard, and About and diagnostics, which links to the two child pages. The Keyboard card holds the "Single-key shortcuts" switch, on the same stored preference as the switch in the shortcut help, so both stay in step and both confirm with a toast.
+- **Settings** is cards of settings rows (see "Settings card and row" in [components.md](components.md)): Terminal, Notifications, Keyboard, Claude Code protection, Usage history (#555, see [Consent prompt](#consent-prompt) and "Settings card and row" in [components.md](components.md)), and About and diagnostics, which links to the two child pages. The Keyboard card holds the "Single-key shortcuts" switch, on the same stored preference as the switch in the shortcut help, so both stay in step and both confirm with a toast.
 - **Notifications card** (#413, ADR-0022) holds the "Windows notifications" switch (off by default; it saves at once and confirms with a toast), a status line for what Windows says about notifications from the app, and three notes: where the test notification is (the tray menu, not this page), what the lock screen and the Action Center can show, and that the app never asks the browser to open an app. The status line is a `role="status"` row with an icon and text, never colour alone: `--success` for allowed, `--warning` only while the switch is on and the user has something to fix, else `--muted-foreground`. With the switch on and a `disabled-*` state it leads with "Notifications are on in Session Insights but Windows blocks them." A failed save shows a destructive alert in the card (the user has to act on it, so it is not a toast), puts the switch back and says nothing was changed. The card asks the API again every 30 seconds while open, because the tray writes the state on its own poll. This needs no new token or component.
 - **Page header.** Every page starts with `components/layout/PageHeader.tsx`: the title (18 px, 600), one sentence, and the page actions on the right. Page titles are sentence case ("Application log").
 - **Changelog** is the bundled release history in one card. A release heading is card-title sized (13 px) so the page title stays the largest text.
@@ -51,7 +51,7 @@ Home shows only what needs the user now (agents waiting, sessions to rate, devia
 ### How Home is built (#367)
 
 - **Layout.** `PageHeader` ("Home"), a banner area, a row of four KPI tiles, then a grid with the recently active sessions card (two thirds) and the Claude allowance card (one third), and a footnote with the snapshot time.
-- **Banner area.** One banner today: an `info` alert "An MSDC harness update is available" with a link to the MSDC harness page, shown only while an update is available. The licence and disk banners (#370, #371) go in the same place.
+- **Banner area.** Four banners, each shown only while its state holds, warnings first: (1) a `warning` alert while storing usage history is paused (#555), with the server's title and context and the one action "Open Settings" to the usage history card; it cannot be dismissed; (2) a `warning` alert while stored data has no consent record (#711), with a title, the first two sentences of the server's message (what is stored and what happened) and the one action "Open Settings" to the usage history card; it cannot be dismissed; (3) an `info` alert while a newer Session Insights is available (see "Version row and update banner"); (4) an `info` alert "An MSDC harness update is available" with a link to the MSDC harness page. The licence and disk banners (#370, #371) go in the same place.
 - **Figures.** Sessions active (last 7 days), sessions indexed, tokens recorded, tool failures (of N tool calls), each with its unit and basis. Only sessions active has a comparison (the 7 days before, a lower bound), and only tool failures has a threshold; both are defined in `docs/metrics.md`. Version evidence, the hook totals and the plugin inventory are on the MSDC harness page and are not repeated on Home.
 - **Allowance.** One meter per limit (`meter.tsx`) with "N% remaining" as text, clamped to 0–100%, the reset time, a warning or destructive meter and badge at the thresholds of `docs/metrics.md`, and a "Stale" badge when Claude Code has not reported lately.
 - **Loading.** Skeletons in the shape of the content, so the page does not shift when data arrives; an overview error shows in place of the tiles and the sessions card while the allowance card keeps working.
@@ -102,6 +102,8 @@ System status escalates in steps and disappears when it clears:
 
 Thresholds are user settings with documented defaults, shown on the page they govern.
 
+**Paused storing of usage history** has the banner on Home and no status chip in the top bar (#555). Leaving the chip out is a deviation from step 2 above that the owner agreed to (#555): the chip does not exist yet, and #371 builds it.
+
 ## Start-up screen
 
 The screen the user sees before the app shell exists, while the server starts or when it cannot (`StartupGate.tsx`, #511). It is a centred `main` with no app shell, no navigation and no page header, so the "below the page header" rule of the [Alert banner](components.md#alert-banner--alerttsx) does not apply to it: the alert is the only element on the screen, centred, at most `max-w-xl` wide. It has these states:
@@ -129,6 +131,22 @@ The screen the user sees before the app shell exists, while the server starts or
   - **One click, no second confirmation,** although a retry clears a little more than was confirmed: also the usage since the last try. The warning "This also clears usage since your last try." stands next to the button. Reason: the user already confirmed this Clear, and until it is finished no figure is shown.
   - **No file name.** The app does not know after a reload which file blocked the Clear. The notice says that a file could not be changed or deleted, and after a failed retry it gives the steps to delete the files by hand.
   - **Form of the alert,** a deviation from [Alert banner](components.md#alert-banner--alerttsx): "Try again" stands under the text, with its warning, and after a failed retry the heading "Delete the files yourself" with numbered steps opens inside the alert. Reason: a warning next to the button and five steps do not fit one row.
+
+## Consent prompt
+
+A question for permission that the app asks by itself: usage history, and after it the names of subagents, skills and plugins (ADR-0021). The one dialog for this is `ConsentPrompt`; Settings holds the same choices afterwards.
+
+- **Once, and first.** It opens when the server says a question is due, one question at a time in the same dialog. It comes before "what is new", and waits for any other dialog and for an update restart.
+- **The words are the server's.** Title, text and folder warnings are shown unchanged. Figures about stored data stand beside the text, never in it.
+- **Two equal answers.** "Keep" and "Do not keep" are both `outline` and the same size. Neither is primary or chosen in advance, and focus starts on the heading. A box that records a confirmation is never ticked in advance.
+- **Closing declines.** **Close** and Esc send one decline; a click beside the dialog does nothing (see Dialog in [components.md](components.md#dialog--alert-dialogtsx-and-radix-dialog)). The dialog says above its buttons that closing counts as "Do not keep", for as long as that is true. After a failed save they send nothing, and the question returns at the next load.
+- **No nagging.** A closed question does not return in the same load, and nothing in the app is closed to a user who did not agree. After an answer in Settings the prompt asks nothing more in that load.
+- **Not after a lost record.** While data is stored that the consent record says nothing about, the question does not open by itself: the notice below asks instead, so that closing a dialog never records an answer over a record the user may want back.
+- **Notice for a lost record.** A `warning` Alert with `role="note"`, a title and the server's sentences, on the usage history card below the other notices, and on Home with **Open Settings** (the form of the paused banner, `role="status"`). The card one has three `outline` actions of the same size: remove (with an inline confirmation that names the counts and what is not reached), give permission (the text as under "From Settings"; disabled with its reason when a permission cannot be given) and restore the file, which opens the steps inside the alert (`aria-expanded`). It has no close button and stays until the data is removed, permission is given or the file is back. Three actions and the steps do not fit beside the text, so they stand under it, a deviation from [Alert banner](components.md#alert-banner--alerttsx) like the "Try again" one below.
+- **From Settings.** A text opened from the usage history card is the same view with **Keep** and **Cancel**, both `outline` and the same size. Cancel, **Close**, Esc and a click beside it send nothing, because the user already has an answer.
+- **Notices on the usage history card.** At the top of the card, above the switches, a `warning` Alert with `role="note"` and a `TriangleAlert` holds the notices: one `Alert` for the state (paused, a folder that cannot be checked) and one for where the data and the session folders are (a configured, synchronised or network data folder, a configured session or configuration folder, another Windows account). The second one's words are the app's and describe the setup, never the person. While a pause can be ended, the first one carries the action **Resume**, which opens the whole text as under "From Settings". The first one shows the server's notices about switching on, pausing and resuming unchanged; under the server's cannot-check message it adds one line per session folder raised as `not-local` or `not-fully-qualified`, with the CLI's name and the server's reason. A folder raised for another reason gets no line here. The server's notices about stored data without a record and about a new project key stand beside the delete actions and the project key instead. While a folder cannot be checked, the reason stands only in this warning, above the rows: a switch that it disables says "See the warning above."
+- **Export on the usage history card.** "Export" is enabled in every state, and its description says that a saved file is a copy the app cannot protect. The save picker comes first, so closing it sends no request; a browser without one downloads the file. A failure stands under the row with "Try again", and says that the chosen file may be empty.
+- **An action that is refused.** "Start a new project key" is a button only while a key can be started. Otherwise its reason stands in its place, in muted text, not a disabled button.
 
 ## Gated features
 
@@ -181,7 +199,7 @@ Shortcuts follow WCAG 2.2 SC 2.1.4: a single-key shortcut is either active only 
 | J / K or ↓ / ↑ | Next / previous item | Only while the list has focus |
 | 1–9 | Switch tabs | Only while the tab list or its panel has focus |
 | ? | Shortcut help | Global single key |
-| G then H, S, W, A, R, P, M, `,` | Go to Home, Sessions, Working style, Recommendations, Reports, Repositories, This machine, Settings | Global single key |
+| G then H, S, T, W, A, R, P, M, `,` | Go to Home, Sessions, Trends, Working style, Recommendations, Reports, Repositories, This machine, Settings | Global single key |
 | N | Add a finding to the active session | Global single key |
 | T | Toggle theme | Global single key |
 | [ | Collapse the sidebar | Global single key |

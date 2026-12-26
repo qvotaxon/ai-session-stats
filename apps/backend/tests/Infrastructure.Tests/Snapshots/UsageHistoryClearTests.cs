@@ -53,7 +53,7 @@ public sealed class UsageHistoryClearTests
             await s.PassOnlyAsync();
 
             s.StoredTurns().ShouldBe(2);
-            s.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(1);
+            s.Stored().ShouldContain(r => r.Model == null, "the user turn after the Clear has its row");
         }
         else
         {
@@ -61,10 +61,10 @@ public sealed class UsageHistoryClearTests
             await c.Fx.GiveHistoryAsync();
             await ClearAsync(c.Fx, Watermark);
 
-            c.Write(Start(T(0)), User(T(10)), User(T(30)), User(T(40)));
+            c.Write(Start(T(0)), Tool(T(10)), Tool(T(30)), Tool(T(40)));
             await c.Pass.RunAsync(CancellationToken.None);
 
-            c.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(2);
+            c.Stored().Sum(r => r.ToolCalls ?? 0).ShouldBe(2);
         }
     }
 
@@ -234,7 +234,7 @@ public sealed class UsageHistoryClearTests
 
         s.StoredTurns().ShouldBe(1);
         s.Stored().Sum(r => r.OutputTokens ?? 0).ShouldBe(7, "the tokens of the message before the Clear are not counted again");
-        s.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(1);
+        s.Stored().ShouldContain(r => r.Model == null, "the user turn after the Clear has its row");
     }
 
     [Fact]
@@ -267,17 +267,17 @@ public sealed class UsageHistoryClearTests
         var c = new CopilotRig();
         await c.Fx.GiveHistoryAsync();
         c.Clock.Set(Watermark.AddMinutes(-5));
-        c.Write(Start(T(0)), User(T(10)));
+        c.Write(Start(T(0)), Tool(T(10)));
         await c.Pass.RunAsync(Ct);
-        c.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(1);
+        c.Stored().Sum(r => r.ToolCalls ?? 0).ShouldBe(1);
 
         (await c.Fx.NewClear(new UsageHistoryClearFlowTests.FixedClock(Watermark)).ClearAsync(Ct)).ShouldBe(ClearResult.Done);
         c.Stored().ShouldBeEmpty();
         c.Clock.Set(Watermark.AddHours(1));
-        c.Write(Start(T(0)), User(T(10)), User(T(40)), Shutdown(T(50)));
+        c.Write(Start(T(0)), Tool(T(10)), Tool(T(40)), Shutdown(T(50)));
         await c.Pass.RunAsync(Ct);
 
-        c.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(1, "the event after the Clear is the control: written");
+        c.Stored().Sum(r => r.ToolCalls ?? 0).ShouldBe(1, "the event after the Clear is the control: written");
         c.Stored().ShouldNotContain(r => r.IsSessionTotal, "the total of a session that started before the Clear includes what was cleared");
     }
 
@@ -410,6 +410,10 @@ public sealed class UsageHistoryClearTests
     private static string Start(string at) => Json("session.start", at, """{"copilotVersion":"1.0.117"}""");
 
     private static string User(string at) => Json("user.message", at, """{"content":"hello"}""");
+
+    /// <summary>One finished tool call: an event with a stored counter.</summary>
+    private static string Tool(string at) =>
+        Json("tool.execution_complete", at, """{"toolCallId":"c","success":true}""");
 
     private static string Shutdown(string at) =>
         Json("session.shutdown", at, """{"totalPremiumRequests":1,"totalNanoAiu":2,"modelMetrics":{"m1":{"requests":{"count":1},"usage":{"inputTokens":1}}}}""");

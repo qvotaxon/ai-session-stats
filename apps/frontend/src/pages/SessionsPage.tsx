@@ -53,8 +53,13 @@ const SessionsPage = () => {
   const update = useCallback(
     (patch: Partial<SessionsSearch>) => {
       void (sessionId === undefined
-        ? navigate({ to: "/sessions", search: (prev) => ({ ...prev, ...patch }) })
-        : navigate({ to: "/sessions/$sessionId", params: { sessionId }, search: (prev) => ({ ...prev, ...patch }) }));
+        ? navigate({ from: "/sessions", to: "/sessions", search: (prev) => ({ ...prev, ...patch }) })
+        : navigate({
+            from: "/sessions",
+            to: "/sessions/$sessionId",
+            params: { sessionId },
+            search: (prev) => ({ ...prev, ...patch }),
+          }));
     },
     [navigate, sessionId],
   );
@@ -91,7 +96,12 @@ const SessionsPage = () => {
   // Opening with the mouse leaves focus outside the list, where Esc and J/K do nothing: put it on the row's link.
   const openSession = useCallback(
     async (id: string) => {
-      await navigate({ to: "/sessions/$sessionId", params: { sessionId: id }, search: (prev) => prev });
+      await navigate({
+        from: "/sessions",
+        to: "/sessions/$sessionId",
+        params: { sessionId: id },
+        search: (prev) => prev,
+      });
       focusRow(id);
     },
     [navigate, focusRow],
@@ -100,7 +110,7 @@ const SessionsPage = () => {
   const closePanel = useCallback(async () => {
     const closing = sessionId;
     setWidened(false);
-    await navigate({ to: "/sessions", search: (prev) => prev });
+    await navigate({ from: "/sessions", to: "/sessions", search: (prev) => prev });
     // Focus goes back to the row that was open, so the keyboard user keeps their place (WCAG 2.4.3).
     focusRow(closing);
   }, [navigate, sessionId, focusRow]);

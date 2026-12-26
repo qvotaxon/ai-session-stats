@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
 import { ApiError } from "@/infrastructure/api";
 import { usageHistoryApi, usageHistoryKey } from "../api";
+import { makeUsageHistory } from "../testData";
 import { useClearRetry } from "../useClearRetry";
 import { ClearOutcome, ClearPendingNotice } from "./ClearPendingNotice";
 
@@ -33,7 +34,7 @@ const tryAgain = () => userEvent.click(screen.getByRole("button", { name: "Try a
 const steps = () => screen.queryByRole("heading", { name: "Delete the files yourself" });
 
 beforeEach(() => {
-  vi.spyOn(usageHistoryApi, "get").mockResolvedValue({ clearPending: true, dataFolder: FOLDER });
+  vi.spyOn(usageHistoryApi, "get").mockResolvedValue(makeUsageHistory({ clearPending: true, dataFolder: FOLDER }));
 });
 
 afterEach(() => {
@@ -73,8 +74,19 @@ describe("ClearPendingNotice", () => {
     expect(screen.getByText("The Clear still did not finish.")).toBeInTheDocument();
     const list = screen.getByRole("list");
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
-    expect(list).toHaveTextContent("except cleared.json and salt.json, and keep the folder itself");
+    expect(list).toHaveTextContent(
+      "Delete only the app's own files: index.json, write-pending.json, replace-pending.json and files named by year and month, such as 2026-01.jsonl.",
+    );
+    expect(list).toHaveTextContent("In the names folder inside it, delete only the files named by year and month.");
+    expect(list).toHaveTextContent(
+      "Also delete any of these that ends in .tmp, and salt.json.tmp and cleared.json.tmp.",
+    );
+    expect(list).toHaveTextContent("Keep cleared.json and salt.json, and keep the folder itself.");
+    expect(list).toHaveTextContent(
+      "Leave every other file and folder alone, also a file you made or put there yourself under one of these names.",
+    );
     expect(list).toHaveTextContent("Leave the files outside this folder alone, and empty the Recycle Bin.");
+    expect(document.body).not.toHaveTextContent(/delete everything/i);
     expect(screen.getByText(/Copies made by a sync or backup program are not removed\./)).toBeInTheDocument();
   });
 

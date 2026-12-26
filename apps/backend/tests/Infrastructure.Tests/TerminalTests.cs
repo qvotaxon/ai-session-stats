@@ -1,3 +1,4 @@
+using System;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -51,6 +52,60 @@ public sealed class TerminalCommandBuilderTests
         TerminalCommandBuilder.JoinCmdArguments(cli.Arguments)
             .ShouldBe($"/k \"\"C:\\Program Files\\Claude\\claude.exe\" --resume {Id}\"");
     }
+
+    public static TheoryData<string> Terminals =>
+    [
+        TerminalOptions.WtPwsh, TerminalOptions.WtPowerShell, TerminalOptions.WtCmd,
+        TerminalOptions.Pwsh, TerminalOptions.PowerShell, TerminalOptions.Cmd,
+    ];
+
+    [Theory]
+    [MemberData(nameof(Terminals))]
+    public void Script_launcher_line_uses_programs_from_the_path(string terminal)
+    {
+        foreach (var extension in new[] { ".cmd", ".CMD", ".bat", string.Empty })
+        {
+            var cli = @"C:\npm tools\copilot" + extension;
+
+            var expected = terminal is TerminalOptions.Cmd or TerminalOptions.WtCmd
+                ? $"set NoDefaultCurrentDirectoryInExePath=1&\"{cli}\" --resume={Id}&set NoDefaultCurrentDirectoryInExePath="
+                : $"if ($env:NoDefaultCurrentDirectoryInExePath = '1') {{ try {{ & '{cli}' '--resume={Id}' }} finally {{ $env:NoDefaultCurrentDirectoryInExePath = $null }} }}";
+
+            Line(terminal, cli).ShouldBe(expected);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Terminals))]
+    public void Exe_launcher_line_holds_only_the_command(string terminal)
+    {
+        const string cli = @"C:\npm tools\claude.exe";
+
+        var expected = terminal is TerminalOptions.Cmd or TerminalOptions.WtCmd
+            ? $"\"{cli}\" --resume={Id}"
+            : $"& '{cli}' '--resume={Id}'";
+
+        Line(terminal, cli).ShouldBe(expected);
+    }
+
+    [Theory]
+    [MemberData(nameof(Terminals))]
+    public void Built_line_holds_no_line_break_and_no_semicolon_for_windows_terminal(string terminal)
+    {
+        foreach (var cli in new[] { @"C:\npm\copilot.cmd", @"C:\npm\claude.exe" })
+        {
+            var arguments = TerminalCommandBuilder.Build(terminal, "shell.exe", "wt.exe", Cwd, cli, [$"--resume={Id}"]).Arguments;
+
+            arguments.ShouldNotContain(argument => argument.Contains('\r') || argument.Contains('\n'));
+            if (terminal.StartsWith("wt-", StringComparison.Ordinal))
+            {
+                arguments.ShouldNotContain(argument => argument.Contains(';'));
+            }
+        }
+    }
+
+    private static string Line(string terminal, string cli) =>
+        TerminalCommandBuilder.Build(terminal, "shell.exe", "wt.exe", Cwd, cli, [$"--resume={Id}"]).Arguments[^1];
 
     [Theory]
     [InlineData("claude & calc")]

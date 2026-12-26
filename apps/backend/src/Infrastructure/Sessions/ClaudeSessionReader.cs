@@ -18,8 +18,12 @@ internal sealed class ClaudeSessionReader(
     IOptions<SessionInsightsOptions> options,
     ILogger<ClaudeSessionReader> logger,
     TimeProvider clock,
-    IContributionIdBuilder ids) : ISessionSourceReader
+    IContributionIdBuilder ids,
+    SessionLinkGuard? guard = null) : ISessionSourceReader
 {
+    private readonly SessionLinkGuard links = guard ?? SessionLinkGuard.OnDisk(fs);
+    private int lastSkipped;
+
     private static readonly string[] IgnoredLinePrefixes =
     [
         "\"type\":\"api-request", "\"type\":\"file-history", "\"type\":\"last-prompt\"", "\"type\":\"queue-operation\"",
@@ -38,21 +42,34 @@ internal sealed class ClaudeSessionReader(
 
         var byId = new Dictionary<string, SessionFileGroup>(StringComparer.OrdinalIgnoreCase);
         var folderCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var projectDir in fs.Directory.EnumerateDirectories(root))
+        var skipped = 0;
+        bool Allowed(string path)
+        {
+            if (links.Allows(path))
+            {
+                return true;
+            }
+
+            skipped++;
+            return false;
+        }
+
+        foreach (var projectDir in ReadRoot(root).Where(Allowed))
         {
             foreach (var file in fs.Directory.EnumerateFiles(projectDir, "*.jsonl"))
             {
                 var id = fs.Path.GetFileNameWithoutExtension(file);
-                if (!SessionIdFormat.IsValid(id))
+                if (!SessionIdFormat.IsValid(id) || !Allowed(file))
                 {
                     continue;
                 }
 
                 var files = new List<string> { file };
-                var subagents = fs.Path.Combine(projectDir, id, "subagents");
-                if (fs.Directory.Exists(subagents))
+                var sessionDir = fs.Path.Combine(projectDir, id);
+                var subagents = fs.Path.Combine(sessionDir, "subagents");
+                if (Allowed(sessionDir) && Allowed(subagents) && fs.Directory.Exists(subagents))
                 {
-                    files.AddRange(fs.Directory.EnumerateFiles(subagents, "agent-*.jsonl").OrderBy(f => f, StringComparer.Ordinal));
+                    files.AddRange(fs.Directory.EnumerateFiles(subagents, "agent-*.jsonl").Where(Allowed).OrderBy(f => f, StringComparer.Ordinal));
                 }
 
                 folderCount[id] = folderCount.GetValueOrDefault(id) + 1;
@@ -64,7 +81,33 @@ internal sealed class ClaudeSessionReader(
             }
         }
 
+        ReportSkipped(skipped);
         return [.. byId.Values.Select(g => g with { FolderCount = folderCount[g.SessionId] })];
+    }
+
+    private string[] ReadRoot(string root)
+    {
+        try
+        {
+            return fs.Directory.GetDirectories(root);
+        }
+        catch (DirectoryNotFoundException ex)
+        {
+            // No exception object: a file exception names the folder, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not read the Claude session folder ({ExceptionType})", ex.GetType().Name);
+            return [];
+        }
+    }
+
+    // Only a count, never a path, and only when it changes: discovery runs at every index refresh.
+    private void ReportSkipped(int skipped)
+    {
+        if (skipped != lastSkipped && skipped > 0)
+        {
+            logger.LogWarning("Skipped {SkippedCount} linked entries below the Claude session folder", skipped);
+        }
+
+        lastSkipped = skipped;
     }
 
     public Session? Parse(SessionFileGroup group, DateTimeOffset now) =>
@@ -162,7 +205,7 @@ internal sealed class ClaudeSessionReader(
                     // A row without a timestamp takes the time of the row before it in the same file.
                     var rowAt = at ?? fileLastAt;
                     fileLastAt = rowAt;
-                    var row = new ClaudeRow(fileIndex, at, rowAt, HarnessEvidence.Version(root.Str("version")));
+                    var row = new ClaudeRow(fileIndex, at, rowAt);
                     var inReportTurn = reportTurns.Contains(isMainFile, rowAt);
 
                     // Any row other than a SessionStart attachment ends the run of rows that make up one session start.
@@ -696,8 +739,9 @@ internal sealed class ClaudeSessionReader(
 
                 break;
             case "hook_blocking_error" or "hook_stopped_continuation":
-                acc.Hook(hookEvent, true, duration, at, isMainFile);
-                collector?.Hook(row, true, isMainFile, SessionAccumulator.HookStartedAt(at, duration), hookEvent);
+                // A block is a hook that did what it is for, so the live and the stored figures count a run and no failure.
+                acc.Hook(hookEvent, false, duration, at, isMainFile);
+                collector?.Hook(row, false, isMainFile, SessionAccumulator.HookStartedAt(at, duration), hookEvent);
                 acc.Guard(GuardKind.BlockedHook, name, at);
                 break;
             case "hook_non_blocking_error" or "hook_error_during_execution" or "hook_cancelled":

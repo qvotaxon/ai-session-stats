@@ -7,16 +7,20 @@ How to install, use, check and troubleshoot Session Insights. The [README](../RE
 - [Updates](#stable-updates)
 - [Verify a release](#verify-a-release)
 - [Dashboard and MSDC harness health](#dashboard-and-msdc-harness-health)
+- [Reports](#reports)
 - [Evolve](#evolve-find-skill-opportunities)
+- [Usage history](#usage-history)
+- [Using Session Insights at work](#using-session-insights-at-work)
+- [Windows notifications](#windows-notifications)
 - [Troubleshooting](#troubleshooting)
 
 ## Install
 
-Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option show a local startup page while the server starts, and open the dashboard in a new tab once the server answers. On the first start after an install or update this can take up to about three minutes, so there is no need to click again. The tray icon does the same when the server is down. A page opened from a notification while the server starts ends on "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu": do exactly that once the server runs. If the server does not answer in time, the startup page says so; start Session Insights from the Start Menu, or choose **Restart** in the tray icon menu. If another program is using the dashboard port, Session Insights opens nothing and the tray tells you. If the server stays unavailable, check that Session Insights is running. The installer is not code-signed yet, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder, read [Uninstall with another data folder](#uninstall-with-another-data-folder). **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
+Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option show a local startup page while the server starts, and open the dashboard in a new tab once the server answers. On the first start after an install or update this can take up to about three minutes, so there is no need to click again. The tray icon does the same when the server is down. A page opened from a notification while the server starts ends on "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu": do exactly that once the server runs. If the server does not answer in time, the startup page says so; start Session Insights from the Start Menu, or choose **Restart** in the tray icon menu. If another program is using the dashboard port, Session Insights opens nothing. The tray tells you when you open the dashboard from its icon; the Start Menu and a notification may show no message. If the server stays unavailable, check that Session Insights is running. Windows SmartScreen may warn: installers before version 1.13.0 are not code-signed, and from that version a signed installer can still be warned about, because a new certificate has to build reputation first. Choose **More info**, then **Run anyway**. To check the signature first, see [Check the installer's signature](#check-the-installers-signature). Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder, read [Uninstall with another data folder](#uninstall-with-another-data-folder). **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
 
 For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
 
-Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](../README.md#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+Updates are applied from the tray or the dashboard, not by the installer, so you only need Setup once, with one exception: an install that was only updated to the version that adds [Windows notifications](#windows-notifications) needs Setup run again to register them. Setup also installs a pinned GitHub CLI and the Sigstore trusted root to `%LOCALAPPDATA%\SessionInsights\tools`, outside the app folder; the tray uses them to verify updates (see [Verify a release](#verify-a-release)). The GitHub CLI is MIT licensed; its licence is in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 
 ### Uninstall with another data folder
 
@@ -44,7 +48,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
 `-Version 1.6.0` installs a specific stable release; without it the latest stable release is used. A one-line form exists, `irm https://raw.githubusercontent.com/qvotaxon/ai-session-stats/main/scripts/install.ps1 | iex`, but it runs remote code you have not read, so prefer the form above. Run that way, the script's functions and variables stay in your PowerShell session afterwards (it does not change your error or progress preferences), and on older Windows PowerShell it adds TLS 1.2 to the session's security protocols.
 
-What the script verifies: the installer was built by this repository's packaging workflow on a GitHub-hosted runner, from the commit of the release you asked for, and matches its attestation. What it does not: that the code is harmless, or that the repository, its workflows or its maintainers' accounts are uncompromised; the installer is not code-signed. It does not mark the downloaded file as coming from the internet, as a browser download would. It needs `github.com`, `api.github.com`, `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, and GitHub's unauthenticated API limit of 60 requests per hour is enough for it. It refuses a release that publishes no installer bundle, so it works for releases from the first one that carries the bundle (release 1.5.0 and earlier have none); for those, and as an alternative to the script, download `SessionInsights-Setup.exe` directly or verify it by hand as described under [Verify a release](#verify-a-release).
+What the script verifies: the installer matches an attestation made by this repository's packaging workflow on a GitHub-hosted runner, for the commit of the release you asked for. Before version 1.13.0 that workflow built the attested file itself; from that version the maintainer adds a signature outside GitHub, and the workflow checks the signed file against the installer it built before attesting it. What it does not: that the code is harmless, or that the repository, its workflows or its maintainers' accounts are uncompromised; the script does not check the installer's code signature. It does not mark the downloaded file as coming from the internet, as a browser download would. It needs `github.com`, `api.github.com`, `tuf-repo-cdn.sigstore.dev` and `tuf-repo.github.com`, and GitHub's unauthenticated API limit of 60 requests per hour is enough for it. It refuses a release that publishes no installer bundle, so it works for releases from the first one that carries the bundle (release 1.5.0 and earlier have none); for those, and as an alternative to the script, download `SessionInsights-Setup.exe` directly or verify it by hand as described under [Verify a release](#verify-a-release).
 
 The web server starts before report history is restored and sessions are indexed. Opening
 http://127.0.0.1:5180 (or http://localhost:5180) directly, from a bookmark or in a tab you open by hand, shows
@@ -58,7 +62,7 @@ from it.
 
 ## Stable updates
 
-After installing a release and registering the tray icon, the server checks GitHub for a stable update at startup and every four hours, and never more than once every 15 minutes. The tray and the browser only read its result and never ask GitHub themselves. Use **Check for updates** in the tray or under **Settings** (**Version**) to check on demand, then **Update to vX.Y.Z** to apply it. The dashboard asks you to confirm and refuses while a report or Evolve run is still going; update when it has finished. It starts the updater through a temporary scheduled task that removes itself, and reloads the page when the new version is running. If the server is not back after five minutes, the dashboard says whether it is unreachable or still on the old version, with **Try again**. The tray remembers the last release it told you about in one registry value (`LastNotifiedUpdateTag`, only a version tag) so it notifies once; uninstalling removes it. The updater downloads only assets attached to this repository's HTTPS releases, verifies the archive SHA-256 and its build provenance before extraction, and performs the file swap in a detached process. Provenance is mandatory: the updater verifies the archive with the installed `gh attestation verify` against the attestation bundle published alongside the release, and refuses the update, leaving the current install untouched, if the verifier is missing, unresponsive or cannot start, if the release has no bundle, or if the verification fails (see [Verify a release](#verify-a-release)). The previous application folder is kept as a backup; user data under `%LOCALAPPDATA%\SessionInsights` remains outside the app folder. If the new server does not pass its health check within 180 seconds, the updater restores the previous app and scheduled tasks. Update status and failures are shown in a tray balloon or dialog and recorded in `update.log`.
+After installing a release and registering the tray icon, the server checks GitHub for a stable update at startup and every four hours, and never more than once every 15 minutes. The tray and the browser only read its result and never ask GitHub themselves. Use **Check for updates** in the tray or under **Settings** (**Version**) to check on demand, then **Update to vX.Y.Z** to apply it. The dashboard asks you to confirm and refuses while a report or Evolve run is still going; update when it has finished. Before an update starts, from the dashboard or the tray, the server checks for a newer release, with the same 15-minute minimum. If there is one, the update does not start: the dashboard says that the available update changed, and the tray names the newer release so you can choose it. If the check fails, the update starts and the updater decides. The dashboard starts the updater through a temporary scheduled task that removes itself, and reloads the page when the new version is running. If the server is not back after five minutes, the dashboard says whether it is unreachable or still on the old version, with **Try again**. The tray remembers the last release it told you about in one registry value (`LastNotifiedUpdateTag`, only a version tag) so it notifies once; uninstalling removes it. The updater downloads only assets attached to this repository's HTTPS releases, verifies the archive SHA-256 and its build provenance before extraction, and performs the file swap in a detached process. Provenance is mandatory: the updater verifies the archive with the installed `gh attestation verify` against the attestation bundle published alongside the release, and refuses the update, leaving the current install untouched, if the verifier is missing, unresponsive or cannot start, if the release has no bundle, or if the verification fails (see [Verify a release](#verify-a-release)). The previous application folder is kept as a backup; user data under `%LOCALAPPDATA%\SessionInsights` remains outside the app folder. If the new server does not pass its health check within 180 seconds, the updater restores the previous app and scheduled tasks. Update status and failures are shown in a tray balloon or dialog and recorded in `update.log`.
 
 ### Preview releases
 
@@ -66,7 +70,7 @@ Preview builds are internal test builds. New previews are not published: each on
 
 ## Verify a release
 
-Stable release assets carry a signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) (Sigstore) that records the repository, commit, workflow and runner that produced each artifact, plus an attested SPDX SBOM for the archive. Verify a downloaded asset with the [GitHub CLI](https://cli.github.com/):
+Stable release assets carry a signed [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) (Sigstore) that records the repository, commit, workflow and runner of each artifact, plus an attested SPDX SBOM for the archive. The update archive is produced entirely on that runner. From version 1.13.0 the installer also gets a signature that is added outside GitHub, so its attestation shows that the workflow checked and attested the signed file, not that the runner produced every byte of it. Verify a downloaded asset with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
 gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --deny-self-hosted-runners
@@ -95,11 +99,23 @@ The verifier is installed with the app: Setup places a pinned `gh` and the Sigst
 
 Installs that predate the tools have no verifier. Their first update after this change is started by the older updater already on the machine, which cannot verify it and accepts it on its SHA-256 checksum as before; it runs the new install script, which installs the tools, and the update after that is the first one that is verified. If an install still has no verifier (for example the tools could not be copied), the update is refused with "The provenance verifier is not installed with this copy of Session Insights" and the fix is to run the latest `SessionInsights-Setup.exe` once. If a release has not finished publishing its provenance bundle, the tray reports "The latest release is not ready for update yet. Try again later." and does not offer the update; if the update is started anyway, the updater stops with "The release is missing its application archive, SHA-256 checksum or build provenance bundle. Try again later." In both cases wait for the release to finish publishing and try again. If the installed verifier cannot be started (for example a damaged file), the update is refused with a message that says to run the latest `SessionInsights-Setup.exe` once to reinstall it. The tools include the `gh` licence (MIT, see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)).
 
+### Check the installer's signature
+
+From version 1.13.0 the installer of a stable release has an Authenticode signature with a timestamp. Releases before that, and preview builds, are not signed. Check it in PowerShell:
+
+```powershell
+Get-AuthenticodeSignature .\SessionInsights-Setup.exe | Format-List Status, @{ n = 'Thumbprint'; e = { $_.SignerCertificate.Thumbprint } }
+```
+
+`Status` should be `Valid`. Compare the thumbprint with `tools/signing/certificate-thumbprint.txt` at the tag of the release you downloaded, such as `https://github.com/qvotaxon/ai-session-stats/blob/v1.13.0/tools/signing/certificate-thumbprint.txt`; it changes when the certificate is renewed, each year. An unsigned installer shows `NotSigned`. Only the installer is signed: the programs it installs and the uninstaller are not.
+
 ## Dashboard and MSDC harness health
 
 **Home** shows four headline figures (sessions active in the last 7 days, sessions indexed, tokens
 recorded and tool failures), the three most recently active sessions, the Claude allowance, a
-warning when the status line is changed, and a banner when a harness update is available. Each
+warning when the status line is changed, a warning while [storing usage history is
+paused](#when-storing-is-paused), and banners when an update of Session Insights or of the harness is
+available. Each
 figure and its threshold is defined in [metrics.md](metrics.md). **Harness** (`/harness`) shows
 local installed-plugin inventories, observed harness versions, supporting sessions, and attributed
 tool/hook failure rates.
@@ -220,6 +236,38 @@ Sources (Claude Code documentation, read 2026-12-12):
 [status line](https://code.claude.com/docs/en/statusline.md) and
 [permissions](https://code.claude.com/docs/en/permissions.md).
 
+## Reports
+
+A report is a Markdown summary of one session, written by the CLI that the session came from. Nothing runs until
+you choose **Generate session report** on the session's page, or **Re-run analysis** for a new version. You can
+cancel a run, and download a finished report. Reports are kept in the `reports` folder of the data folder until
+you delete them or uninstall, and they can quote your session.
+
+What a run reads and sends depends on the CLI:
+
+- **Claude Code:** the CLI resumes the whole conversation as a throwaway copy, so the full content of the session
+  is processed by it.
+- **GitHub Copilot CLI:** the CLI gets a digest: up to 60 of your prompts (first 1,000 characters each), the
+  session's title, project folder name, recap and statistics, including the names of the skills and subagents it
+  used.
+
+The CLI sends this to the AI provider it is set up to use, under that account's terms. Session Insights does not
+check which account that is, so for work, use the one your employer approved.
+
+Where it runs:
+
+- A Claude report runs in the session's own project folder, and fails if that folder no longer exists. It loads
+  only your own Claude Code settings and `CLAUDE.md`, not the project's settings or `CLAUDE.md`, so an API address
+  or sign-in set only in the project is not used. Managed settings still apply. Hooks that your organisation sets in
+  Claude Code's managed settings can still run in a Claude run. What the session already recorded, including
+  instructions loaded then, is still part of the resumed conversation.
+- A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
+  session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
+  digest. Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or
+  if the copy can't be deleted.
+
+The README lists [how these runs are locked down](../README.md#what-happens-when-you-do-ask-ai).
+
 ## Evolve: find skill opportunities
 
 Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions recorded in the
@@ -234,13 +282,246 @@ local analysis and are not returned as such by the Session Insights API, but the
 as evidence can contain the first message of an untitled session. The CLI may retain its own
 session history. Evolve does not create or install skill files.
 
+## Usage history
+
+Usage history is a stored record of figures about your own Claude Code and Copilot CLI sessions, so that
+they stay after the CLIs remove old transcripts. It is off until you give permission, and the app works
+without it. It never holds prompts, answers, file contents or paths. Keeping the names of
+subagents, skills and plugins is a second, separate permission; names that are already in your
+transcripts are stored too. The text you are shown before you answer says exactly what is stored, and
+**More information** under it has the details.
+
+A session folder you set yourself (a Session Insights option for a Claude Code or Copilot CLI folder, `CLAUDE_CONFIG_DIR` or `COPILOT_HOME`) that is not your own stops the app from starting, and the start screen names the setting. One set in a Session Insights option must also be inside your Windows user folder; one named by `CLAUDE_CONFIG_DIR` or `COPILOT_HOME` need not be. This does not apply to the data folder. A session folder that does not exist yet is accepted when the folder it would be made in passes the same check, or is your profile folder. A link inside a session folder that leads to a network location, or to a folder that is not your own, is not followed, so what it points to does not appear in the app.
+
+### The question
+
+Session Insights asks about usage history in a dialog that opens by itself, once any other dialog is
+closed and before the note about what is new.
+
+- Choose **Keep** or **Do not keep**. Neither is chosen in advance. **Close** and Esc count as **Do not
+  keep**. A click beside the dialog does nothing.
+- After **Keep** it asks about the names, in the same way.
+- It asks again only when the text has changed in a way that needs a new answer. When something is
+  stored, the dialog shows the folder, the months and the size beside the text. It does not open by itself
+  when the record of your answer is lost while something is stored; see
+  [When the record of your permission is lost](#when-the-record-of-your-permission-is-lost).
+- If your answer cannot be saved, the dialog says why and offers **Try again**. If you close it then,
+  nothing is recorded and it asks at the next load.
+- It does not open while a session folder cannot be checked; **Settings** says why.
+
+If Session Insights cannot tell that every session folder it reads is yours, the dialog shows a box that
+is not ticked: **The session folders Session Insights reads hold only my own sessions.** **Keep** records
+nothing without it.
+
+### The Settings card
+
+**Settings** has a **Usage history** card. It shows the state of both permissions and has:
+
+- **Keep usage history** and **Keep names of subagents, skills and plugins.** Switching one on shows the
+  text first, with **Keep** and **Cancel**. Switching one off asks for confirmation, withdraws that
+  permission and deletes what it covered. Switching usage history off also switches names off, and deletes
+  the codes of the session folders you confirmed and the key that makes them.
+- **Withdraw and delete**, when usage history is off and something may still be stored or waiting for an
+  answer. **Delete names**, when names are still stored while their permission is off.
+- **Stored usage history:** the folder, months, rows and size. It can also say that some sessions are no
+  longer updated, so that nothing is counted twice, or that a file of the history cannot be read.
+- **Clear** deletes the stored history and names and keeps your permission. Usage from before a Clear is not
+  added again, unless you switch usage history off and on. A Clear keeps the project key, so rows stored after it can be linked by project to copies
+  made before it. If a Clear does not finish, the card offers **Try again** and, if that fails, the steps
+  to delete the files yourself.
+- **Export** saves one JSON file with the stored figures, the stored names if there are any, and your
+  answers. The project key is not in it. Session Insights cannot protect a saved file.
+- **Project key.** If the key is missing, **Start a new project key** makes a new one. Rows stored after
+  it are not linked by project to the rows stored before.
+
+After you switch usage history off and on again, everything that the transcripts still hold is stored
+again, also what you cleared earlier.
+
+### The Trends page
+
+**Trends** in the sidebar (G then T) shows weekly figures from the stored usage history: tokens by type,
+models, sessions, tool calls and failures, hook runs and failures, skills and subagents and the harness in
+effect. A hook is a command that Claude Code or Copilot CLI runs by itself at a set moment, because your setup
+or a plugin asks for it. The hook figures count recorded runs. They do not show how often a hook blocked an
+action or stopped the turn, and Claude Code may not record every run.
+Choose a source, a project and a range of 4 weeks, 12 weeks or all stored weeks. Usage by name is not a
+weekly figure: it shows one total per name over the selected range. Each card has an info
+button, and **Figures per week** under a chart holds the same figures as a table. Names show only with the
+second permission. While usage history is off, the page says so and links to **Settings**. After a Clear
+that did not finish it shows no figures and offers **Try again**.
+
+### When storing is paused
+
+Storing pauses when Session Insights cannot tell that a session folder it reads is yours and you have not
+confirmed it, for example after a folder or its setting changed. **Home**
+shows **Storing usage history is paused** with **Open Settings**. Nothing new is stored and the pause
+deletes nothing. On the card:
+
+- If the folders can be checked, choose **Resume**, read the text again and confirm the folders.
+- If a folder cannot be checked, the card says what a folder needs for that. Change the folder or the
+  setting and start Session Insights again.
+- **Clear** and switching off work during a pause.
+
+### When the record of your permission is lost
+
+Your answers are kept in `consents.json` in the data folder. Session Insights can lose that record: the
+file is deleted, damaged, locked by another program, or written by a newer version. It puts a file it
+cannot read aside as `consents.unreadable-<time>.json`.
+
+While usage history or names are still stored and there is no record of your permission for them,
+**Home** shows a warning with **Open Settings**, and the **Usage history** card shows the same with the
+choices. Both say what happened: the file is missing, cannot be read or holds no permission for what is
+stored.
+Nothing new is stored and nothing is deleted until you choose, and the warning stays. A **Clear** that you
+had already confirmed and that was interrupted is still finished at the next start.
+
+- **Remove stored data** (or **Remove stored names**) deletes it after a confirmation. For usage history
+  this also deletes the names, the project key, the codes of confirmed session folders and their key, a
+  consent file that cannot be read and those that were put aside. It does not delete copies you saved or
+  backups.
+- **Give permission** shows the text first, with **Keep** and **Cancel**. After a permission for
+  usage history, stored names have their own warning until you choose about them too.
+- **Restore the file** shows the steps: close Session Insights, rename the newest file that was put aside
+  to `consents.json` (or put back your own backup under that name), and start Session Insights again. If
+  the file still cannot be read, the warning comes back and nothing is deleted. A restored file is your
+  earlier answer: if it records that you withdrew your permission, the data is deleted at the start. If a
+  `consents.json` that can be read exists already, it holds your later answers, and replacing it loses
+  them.
+- If `consents.json` is still there but cannot be read, it may be a good file: another program can hold
+  it open, your account may not be allowed to read it, or a newer version of Session Insights may have
+  written it. Solve that first. If you replace the file instead, move it to another folder first.
+
+### Where the files are and who can read them
+
+The history is in the `snapshots` folder of the data folder, and the record of your answers is the file
+`consents.json` next to it. The files are plain readable text.
+
+If a file of yours in the `snapshots` folder has one of the app's own file names, and its content shows
+that the app did not write it, Session Insights renames it in the same folder when it needs that name,
+for example to `index.not-from-session-insights.json`. It leaves the content as it is and shows no
+message. A damaged or empty file with such a name counts as the app's own and can be overwritten or
+deleted.
+
+- **Sync and backup programs.** A program that copies the data folder also copies these files. **Clear**,
+  switching off and uninstalling do not remove those copies; remove them in that program.
+- **Managed computers.** On a computer that your employer or someone else manages, administrators and
+  backup tools can usually read the files. **Clear** and withdrawing do not reach backups.
+
+### When a file cannot be read: excluded-sessions.json
+
+`excluded-sessions.json` in the data folder lists the sessions that Session Insights made itself for reports and
+analyses, so that they are never listed or counted. If the file is damaged or cannot be read, Session Insights
+leaves it as it is and deletes nothing. Until it can be read, usage history is not updated, and a Copilot report
+or a Copilot skill analysis does not start.
+
+Repair the file (it is a list of session ids in JSON) or remove it. Close a program that holds it open. You do
+not need to restart Session Insights. **Removing it can let a few of the app's own older sessions into the
+usage history**, because the app can no longer tell that it made them.
+
+### Deleting the files yourself
+
+Use this when a Clear does not finish.
+
+1. Close programs that may have the files open, such as an editor. Pause your sync or backup program.
+   Close a second Session Insights.
+2. Open the `snapshots` folder in the data folder of Session Insights.
+3. **Delete only the app's own files:** `index.json`, `write-pending.json`, `replace-pending.json` and
+   files named by year and month, such as `2026-01.jsonl`. In the `names` folder inside it, delete only
+   the files named by year and month. Also delete any of these that ends in `.tmp`, and `salt.json.tmp`
+   and `cleared.json.tmp`.
+4. **Keep `cleared.json` and `salt.json`**, and keep the folder itself. `cleared.json` makes sure that
+   what you cleared does not come back. `salt.json` keeps the history of a project together. If one of
+   the two is not there, go on. Leave every other file and folder alone, also a file you made or put
+   there yourself under one of these names. Leave the files outside this folder alone, and empty the
+   Recycle Bin.
+5. Choose **Try again** in **Settings**. That finishes the Clear, and also clears usage since your last
+   try. Restarting Session Insights finishes it too, and keeps that usage.
+
+## Using Session Insights at work
+
+Session Insights is for your own voluntary use, on your own sessions. It has no view for a manager or a
+team, and it sends the files of your usage history to nobody. A report or analysis that you start gives
+session data to your own AI tool; see [Reports](#reports), [Evolve](#evolve-find-skill-opportunities) and the
+table of what is sent in the [README](../README.md). Session Insights is not meant for collecting this data from
+employees centrally.
+
+If an employer deploys it, or reads the files it stores or a copy you saved, the employer does its own
+processing of personal data. That is the employer's responsibility and likely needs its own data
+protection impact assessment (DPIA). On a managed computer, administrators and backup tools can usually
+read the files.
+
+## Consent text history
+
+Each change of a consent text is listed here with its class (material: you are asked again; editorial: you
+are not) and the reason.
+
+| Text | Version | Class | Reason | Date |
+|---|---|---|---|---|
+| Usage history, with the box about your session folders | 1 | Initial | Initial text | First shown in 1.12.0 |
+| Names of subagents, skills and plugins | 1 | Initial | Initial text | First shown in 1.12.0 |
+
+## Windows notifications
+
+Session Insights can show a Windows notification (a toast) when a session needs you. The notifications are off until you turn them on. The tray icon shows them, so they need the installed app with its tray icon running. Today the only notification you can raise yourself is the test notification below: the features that raise real ones, the disk watcher (#349) and the waiting-session alert (#408), are separate work.
+
+### What a notification shows
+
+A notification shows exactly three things: the project label, the session source (Claude or Copilot) and a fixed line of text. It never shows a session title, a prompt, a transcript, a file path or a token. A session title can come from the first prompt of a session, which is why it is left out. Nothing leaves your machine for this: the tray asks your own local server, and no push service or other host is involved. Like the rest of the app, it reads only your own sessions (see [Your prompts are your business](../README.md#your-prompts-are-your-business) and [ADR-0017](adr/0017-gdpr-compliance-and-own-sessions-only-are-ground-rules.md); the design is in [ADR-0022](adr/0022-show-toasts-from-the-tray-and-open-them-through-a-per-user-protocol-handler.md)).
+
+Clicking a notification opens the matching page of the dashboard (`sessions`, `settings`, `changelog` or one session). The notification itself carries no token: the click goes to a small launcher that Setup installs, which reads the token at that moment and opens the page. The tray checks for new notifications about every 15 seconds while the server runs, so one can arrive up to about 15 seconds late. While the tray is running, it removes a notification when its incident ends, and when you turn notifications off it clears all of Session Insights' notifications, older ones included. After a tray restart, an incident that is still open is shown again and replaces its old notification, and the tray then tracks it and removes it when the incident ends. Only what happened while the tray was not running is missed: a notification whose incident ended then, and all notifications when you turned notifications off then, stay until Windows restarts or you clear them in the Action Center.
+
+### Turning them on
+
+Open **Settings** and use the **Windows notifications** switch in the **Notifications** card. It is off by default. Below the switch the card shows what Windows says about notifications from Session Insights, and it refreshes by itself every 30 seconds while it is open. Your choice is kept in `notifications.json` in the data folder; the file holds that one switch and nothing else.
+
+To check that it works, right-click the tray icon and choose **Show a test notification**. It is a testing aid: the item appears only in preview builds (a version ending in `-preview`) and in installs from a source checkout, never in a stable release. It shows a fixed text, a click opens the settings page, and it works with the switch off too. If Session Insights is not registered for notifications (see below), the tray says so in a balloon instead of showing it.
+
+### Setup registers the notifications; updates do not
+
+Notifications need what only `SessionInsights-Setup.exe` sets up, for your Windows account only (no admin rights):
+
+- the `session-insights:` link type, pointing at the launcher `SessionInsights.Open.exe` in the app folder, and the name **Session Insights** that browsers show for it;
+- an application id on the Start Menu shortcut, so Windows attributes the notifications to Session Insights.
+
+An update from inside the app (the tray's **Update to vX.Y.Z**) does not register these, so an install that was only updated shows no notifications. Run `SessionInsights-Setup.exe` again once; your data and settings are kept. An install from a source checkout does not register them either, so it shows none. If another program already owns the `session-insights:` link type for your account, Setup tells you and registers Session Insights as the handler for your account.
+
+Session Insights never asks your browser to open an app, and no page it serves links to a `session-insights:` address. If a web page asks your browser to open Session Insights, cancel it, and never tick **Always allow**.
+
+### What Windows keeps and shows
+
+Windows decides where and for how long a notification stays. Notifications can stay in the Action Center, and they can show the project label on a shared screen and, on some Windows builds, on the lock screen. Session Insights does not control this, and some Windows builds have a setting for it. Each notification is also set to expire when Windows restarts. While the tray is running, Session Insights removes its own notifications when the incident ends and when you turn notifications off, and uninstall clears them too. What stays behind is a notification whose incident ended while the tray was not running, and every notification if you turned notifications off while the tray was not running; they stay until Windows restarts or you clear them in the Action Center. Session Insights cannot know how long Windows keeps one you did not dismiss. Because a notification holds only a project label, the source and fixed text, what stays behind is limited to that.
+
+### Privacy
+
+- Own sessions only: the tray polls your own server, and notifications come only from your own sessions.
+- Data minimisation: the three things above and nothing else. The incident id is not shown; it only keeps a repeat from stacking up.
+- Stored by the app: the switch in `notifications.json`, and a status file `notifications-state.json` that the tray writes. The status file holds only the Windows state of the notifications (for example allowed, turned off, or not registered) and is how the settings page knows it. Neither file holds a session, a label or a token. The tray's list of notifications it already showed lives in memory only.
+- Deletion: uninstalling removes both files, also from a data folder you configured (see [What is stored, and for how long](../README.md#what-is-stored-and-for-how-long)). Uninstall also clears the notifications from the Action Center, removes the link type, the launcher's name and Windows' own per-app notification entry for Session Insights.
+
+### If notifications do not appear
+
+The **Notifications** card in Settings shows the Windows state that the tray reported. It shows a warning when the switch is on and Windows blocks the notifications.
+
+| The card says | What it means and what to do |
+|---|---|
+| Windows allows notifications from Session Insights | Nothing to change in Windows. Check that the switch is on and the tray icon is running. |
+| Windows has notifications turned off for Session Insights | In Windows Settings, open System, then Notifications, and turn on Session Insights. |
+| Windows has notifications turned off for your account | In Windows Settings, open System, then Notifications, and turn notifications on. |
+| Your organisation's Windows policy turns notifications off | Session Insights cannot change this. Ask your administrator. |
+| The app's own registration turns notifications off | Run Setup again to repair the registration. If this stays, report it on the project's issue tracker. |
+| Session Insights is not registered for notifications on this PC | Run Setup again. An update from inside the app does not register it. |
+| Windows status not read yet | The tray icon reports the state. If the tray icon is not there, start Session Insights from the Start menu. The card updates by itself. |
+
+Do Not Disturb holds back the pop-up, and the notification then waits in the Action Center. If a click on a notification does nothing, run Setup again: the link type is registered per Windows account by Setup only, and an update from inside the app does not restore it.
+
 ## Troubleshooting
 
 - **Nothing opens after an install or update.** The first start can take up to three minutes. Open Session Insights once from the Start Menu or the tray icon and wait; every extra click opens one more tab.
 - **"Open Session Insights from the Start Menu or the tray icon".** The dashboard was opened from a bookmark or a hand-typed address. Do what it says: the launchers hand the dashboard its access token.
 - **"Session Insights was copied but could not be registered to start at logon".** Run `SessionInsights-Setup.exe` again.
-- **An update is refused.** The tray or the dashboard says why. If it says the verifier is missing or cannot start, run the latest `SessionInsights-Setup.exe` once. If the release is not ready yet, try again later. See [verify a release](#verify-a-release).
+- **An update is refused.** The tray or the dashboard says why. If it says the verifier is missing or cannot start, run the latest `SessionInsights-Setup.exe` once. If the release is not ready yet, try again later. If it says the requested version is no longer the latest, a newer release came out after the last check: wait 15 minutes, choose **Check for updates** in the tray menu, then update again. See [verify a release](#verify-a-release).
 - **The Claude allowance stays empty, or Home warns about the status line.** Check the `statusLine` command from the [README](../README.md#set-up-the-claude-allowance).
+- **A script in the current folder is not found in a session opened with Continue in CLI.** When Copilot CLI or Claude Code is installed through npm, commands that run in Command Prompt inside that session are looked up on your `PATH` only. Write `.\` in front of the name, for example `.\build.cmd`.
 
 ### Changelog
 

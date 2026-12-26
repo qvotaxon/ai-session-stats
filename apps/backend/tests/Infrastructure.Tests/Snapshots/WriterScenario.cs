@@ -146,7 +146,8 @@ internal sealed class WriterScenario
 
     public List<ContributionRecord> Stored() => [.. Fx.Rows.Stored("2026-12").OrderBy(r => r.ContributionId, StringComparer.Ordinal)];
 
-    public long StoredTurns() => Stored().Sum(r => (r.AssistantTurns ?? 0) + (r.SubagentAssistantTurns ?? 0));
+    /// <summary>The stored messages: every assistant row of these scenarios carries the default 5 input tokens of <c>Asst</c>.</summary>
+    public long StoredTurns() => Stored().Sum(r => r.InputTokens ?? 0) / 5;
 
     public long StoredToolCalls() => Stored().Sum(r => r.ToolCalls ?? 0);
 

@@ -249,14 +249,14 @@ internal sealed class StoreFixture
         };
     }
 
-    public ContributionRecord Total(string kind, DateOnly day, long requests, ReadKind read = ReadKind.Complete) => new()
+    public ContributionRecord Total(string kind, DateOnly day, long tokens, ReadKind read = ReadKind.Complete) => new()
     {
         ContributionId = Ids.ForSessionTotal("copilot", "s1", kind),
         Source = "copilot",
         SessionId = "s1",
         Day = day,
         SessionTotalKind = kind,
-        Requests = requests,
+        InputTokens = tokens,
         ProjectHash = Hasher.Hash("C:/Projects/App"),
         SaltId = Hasher.SaltId,
         ReadKind = read,

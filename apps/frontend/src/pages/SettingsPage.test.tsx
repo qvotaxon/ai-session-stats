@@ -50,6 +50,18 @@ describe("Settings", () => {
     vi.mocked(settingsApi.setTerminal).mockResolvedValue({ ...SETTINGS, terminal: "wt-pwsh" });
   });
 
+  it("scrolls to the usage history card for #usage-history once it has loaded", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    window.location.hash = "#usage-history";
+    renderApp("/settings");
+
+    await screen.findByRole("region", { name: "Usage history" });
+
+    await waitFor(() => expect(scroll.mock.contexts).toContain(document.getElementById("usage-history")));
+    window.location.hash = "";
+    scroll.mockRestore();
+  });
+
   it("groups the settings in cards of rows, each with a title and a description", async () => {
     renderApp("/settings");
 

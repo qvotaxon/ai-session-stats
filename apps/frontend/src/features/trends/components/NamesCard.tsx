@@ -102,7 +102,7 @@ const Names = ({ params, shown }: { params: TrendsParams; shown: readonly Source
     case "off":
       return (
         <p className="text-xs text-muted-foreground">
-          Names are not shown, because keeping names is off. <SettingsLink />
+          Names are not shown, because keeping names is off. <SettingsLink hash="usage-history" />
         </p>
       );
     case "names":

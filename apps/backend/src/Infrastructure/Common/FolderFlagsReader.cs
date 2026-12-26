@@ -48,7 +48,8 @@ internal interface IOwnSessionsFolders
 /// <summary>The fixed labels of a source and of a raised kind, as stored in a confirmation: the kind label is the reason of the start-up error page.</summary>
 internal static class OwnFolderLabels
 {
-    public static string Source(OwnFolderSource source) => source == OwnFolderSource.Claude ? "claude" : "copilot";
+    public static string Source(OwnFolderSource source) =>
+        OwnSessionsLabels.Of(source == OwnFolderSource.Claude ? OwnSessionsSource.Claude : OwnSessionsSource.Copilot);
 
     public static string Kind(OwnFolderResult kind) => OwnFolderFailure.ReasonOf(kind);
 }

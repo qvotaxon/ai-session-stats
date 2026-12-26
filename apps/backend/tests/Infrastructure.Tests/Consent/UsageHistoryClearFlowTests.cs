@@ -453,7 +453,7 @@ public sealed class UsageHistoryClearFlowTests
         await s.PassOnlyAsync();
 
         s.StoredTurns().ShouldBe(1, "the unit after the Clear is written, the one before it never comes back");
-        s.Stored().Sum(r => r.UserTurns ?? 0).ShouldBe(1);
+        s.Stored().ShouldContain(r => r.Model == null, "the user turn after the Clear has its row");
     }
 
     [Fact]

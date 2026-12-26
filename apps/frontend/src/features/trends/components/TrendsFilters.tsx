@@ -104,7 +104,7 @@ export const TrendsFilters = ({
       {lists.sessionsWithoutProjectName.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {`Sessions without a known project name: ${counts(lists.sessionsWithoutProjectName)}. They count under All projects.`}
-          {lists.projects.length > 0 && " Names come from your transcripts and are not stored."}
+          {lists.projects.length > 0 && " Project names come from your transcripts and are not stored."}
         </p>
       )}
       <p role="status" className="sr-only">

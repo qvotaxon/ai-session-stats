@@ -218,4 +218,100 @@ $functionText = ($trayAst.FindAll({
 }, $true) | ForEach-Object { $_.Extent.Text }) -join "`n"
 Assert ($functionText -notmatch 'ReadAllText|Get-Content|Set-Content|Invoke-RestMethod|Invoke-WebRequest|HKLM') 'The notice store reaches beyond the per-user registry value.'
 
+# 11. "Update to" asks the server for a live check first (#789). Every command the start itself uses is stubbed here, before
+# the click handler runs: nothing is copied, registered or started.
+$script:started = [System.Collections.Generic.List[string]]::new()
+function Copy-Item { }
+function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory) return [pscustomobject]@{ Argument = $Argument } }
+function New-ScheduledTaskPrincipal { return [pscustomobject]@{} }
+function New-ScheduledTaskSettingsSet { return [pscustomobject]@{} }
+function Register-ScheduledTask { param($TaskName, $Action) $script:registeredArgument = $Action.Argument }
+function Start-ScheduledTask { $script:started.Add($script:registeredArgument) }
+
+$startAssignment = $trayAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$script:startUpdate'
+}, $true)
+if (-not $startAssignment) { throw 'Tray update start not found.' }
+# Taken from the parsed file, not from its text, so $PSScriptRoot inside it resolves as it does in the tray.
+$script:startUpdate = $startAssignment.Right.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.ScriptBlockExpressionAst]
+}, $true).ScriptBlock.GetScriptBlock()
+$clickCall = $trayAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+        $node.Expression.Extent.Text -eq '$updateAvailable' -and $node.Member.Value -eq 'add_Click'
+}, $true)
+if (-not $clickCall) { throw 'Tray update click handler not found.' }
+$click = $clickCall.Arguments[0].ScriptBlock.GetScriptBlock()
+
+$notify | Add-Member NoteProperty Visible $true
+$script:updateAvailable = [pscustomobject]@{ Text = 'Update to v1.2.4'; Visible = $true; Enabled = $true }
+
+function New-Offer([string] $version, [hashtable] $overrides = @{}) {
+    $values = @{ LatestVersion = $version; LatestTag = "v$version" }
+    foreach ($key in $overrides.Keys) { $values[$key] = $overrides[$key] }
+    return New-Result $values
+}
+
+function Invoke-UpdateClick {
+    $script:started.Clear()
+    $script:balloons.Clear()
+    $script:beginCalls.Clear()
+    $script:latestTag = 'v1.2.4'
+    & $click
+    Assert ($script:started.Count -eq 0) 'The update started before the live check.'
+    Assert ($script:beginCalls.Count -eq 1 -and $script:beginCalls[0] -eq $true) 'The click did not ask for a live check.'
+    Assert (-not $script:updateAvailable.Enabled) 'The update item could be clicked again during the check.'
+}
+
+# A newer release is found: no updater, the menu names it and the notification says what to do.
+Reset-State
+Invoke-UpdateClick
+Invoke-Handler (New-Offer '1.2.5') $true
+Assert ($script:started.Count -eq 0) 'The update of an outdated offer started.'
+Assert ($script:balloons.Count -eq 1 -and $script:balloons[0] -ceq 'Update not started. v1.2.5 is available now instead of v1.2.4. Choose Update to v1.2.5 in the tray menu.') "The refusal did not say what to do: $($script:balloons -join '|')"
+Assert ($script:updateAvailable.Text -eq 'Update to v1.2.5' -and $script:updateAvailable.Visible -and $script:updateAvailable.Enabled) 'The menu did not offer the newer release.'
+Assert ($script:registry['LastNotifiedUpdateTag'] -ceq 'v1.2.5') 'The newer tag was not remembered.'
+
+# The same release: the update starts, once, with the offered tag.
+Reset-State
+Invoke-UpdateClick
+Invoke-Handler (New-Offer '1.2.4' @{ Fresh = $false }) $true
+Assert ($script:started.Count -eq 1 -and $script:started[0] -like '*-ExpectedTag "v1.2.4"*') 'The update did not start after the check.'
+Assert ($script:balloons.Count -eq 0) "A notice was shown for a start: $($script:balloons -join '|')"
+Invoke-Handler (New-Offer '1.2.4') $true
+Assert ($script:started.Count -eq 1) 'A later check started the update again.'
+
+# A failed check, in each of its three shapes: the update starts and the updater decides.
+Reset-State
+Invoke-UpdateClick
+Invoke-Handler (New-Offer '1.2.4' @{ CheckError = 'GitHub could not be reached. Try again later.' }) $true
+Assert ($script:started.Count -eq 1 -and $script:balloons.Count -eq 0) 'An update did not start when GitHub could not be reached.'
+Reset-State
+Invoke-UpdateClick
+Invoke-Handler (New-Result @{ Available = $false; LatestTag = $null; LatestVersion = $null; CheckError = 'The installed application returned an invalid update status.' }) $true
+Assert ($script:started.Count -eq 1) 'An update did not start when the server answer was not usable.'
+Reset-State
+Invoke-UpdateClick
+Invoke-Handler ([System.InvalidOperationException]::new('The local server is unavailable.')) $true
+Assert ($script:started.Count -eq 1 -and $script:started[0] -like '*-ExpectedTag "v1.2.4"*' -and $script:balloons.Count -eq 0) 'An update did not start when the server did not answer.'
+
+# Nothing is offered any more: no updater.
+Reset-State
+Invoke-UpdateClick
+Invoke-Handler (New-Result @{ Available = $false; LatestTag = $null; LatestVersion = $null }) $true
+Assert ($script:started.Count -eq 0 -and $script:balloons.Count -eq 1 -and $script:balloons[0] -ceq 'You are up to date.') 'An update started with nothing to update to.'
+
+# A click while an automatic read runs: the live check follows that read, and only its answer starts the update.
+Reset-State
+Invoke-UpdateClick
+$script:beginCalls.Clear()
+Invoke-Handler (New-Offer '1.2.4') $false
+Assert ($script:started.Count -eq 0) 'An automatic read started the update.'
+Assert ($script:beginCalls.Count -eq 1 -and $script:beginCalls[0] -eq $true) 'No live check followed the automatic read.'
+Invoke-Handler (New-Offer '1.2.4') $true
+Assert ($script:started.Count -eq 1) 'The update did not start after the live check.'
+
 'Tray update notice tests passed.'

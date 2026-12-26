@@ -88,7 +88,13 @@ jobs:
       - name: Startup page tests
         run: node --test scripts/tests/startup-page.test.mjs
       - name: Build
+        env:
+          SI_BUNDLE_INVENTORY: ${{ runner.temp }}/frontend-bundle.json
         run: pnpm --dir apps/frontend run build
+      # The release build turns this record into the input of its bill of materials (package-release.yml). Running that
+      # here makes a change that breaks its rules fail in its own pull request, not in a release.
+      - name: Check the bundle record for the release SBOM
+        run: node apps/frontend/scripts/release-sbom.mjs stage "$RUNNER_TEMP/frontend-bundle.json" pnpm-lock.yaml "$RUNNER_TEMP/sbom/pnpm-lock.yaml" "$RUNNER_TEMP/sbom/bundled-packages.json"
 
   scripts:
     needs: changes
@@ -102,6 +108,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Signed file check tests
+        run: ./scripts/tests/check-signed-file.tests.ps1
       - name: Release readiness tests
         run: ./scripts/tests/release-readiness.tests.ps1
       - name: Provenance verification tests
@@ -140,6 +148,8 @@ jobs:
         run: ./scripts/tests/installer-registration.tests.ps1
       - name: Test summary tests
         run: ./scripts/tests/write-test-summary.tests.ps1
+      - name: Prerequisites check tests
+        run: ./scripts/tests/check-prerequisites.tests.ps1
 
   # The Node tests of the issue-management workflows and of release-please. Those scripts run on ubuntu-24.04 in
   # production, so the tests run there too (issue 502).

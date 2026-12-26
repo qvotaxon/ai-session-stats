@@ -6,6 +6,7 @@ import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { evolveApi } from "@/features/evolve/evolveApi";
 import { PaginationBar } from "@/features/sessions/components/PaginationBar";
@@ -214,14 +215,13 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 Times are local and filter individual requests, not session start dates.
               </p>
               <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={consent}
                   onChange={(event) => {
                     setConsent(event.target.checked);
                     analysis.reset();
                   }}
-                  className="mt-1 accent-primary"
+                  className="mt-1"
                   aria-describedby="evolve-provider-remark"
                 />
                 <span>

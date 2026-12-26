@@ -397,9 +397,14 @@ try {
     Assert-Result $r 'T18' 2 'check could not complete'
     foreach ($id in 'git', 'node', 'gh-auth') { Assert-That ((Get-Status $r $id) -ceq 'unknown') "T18: $id is not unknown." }
     Assert-That ($r.Seconds -lt 120) "T18: the check took $([int] $r.Seconds) seconds."
-    $running = @(Get-MockPing | ForEach-Object { $_.CommandLine })
+    # The parent of each ping is the stand-in's cmd.exe, the process the check started. A ping survives when only its
+    # parent is killed, so both have to be alive.
+    $running = @(Get-MockPing)
     foreach ($count in 201, 202) {
-        Assert-That (@($running | Where-Object { $_ -like "* -n $count *" }).Count -eq 1) "T18: the stand-in with ping -n $count was stopped."
+        $pings = @($running | Where-Object { $_.CommandLine -like "* -n $count *" })
+        Assert-That ($pings.Count -eq 1) "T18: the ping -n $count of the stand-in does not run."
+        $parent = if ($pings.Count -eq 1) { Get-Process -Id $pings[0].ParentProcessId -ErrorAction SilentlyContinue }
+        Assert-That ($parent -and -not $parent.HasExited -and $parent.ProcessName -eq 'cmd') "T18: the stand-in with ping -n $count was stopped."
     }
 }
 finally {

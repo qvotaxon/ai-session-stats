@@ -15,7 +15,7 @@ In the context of continuing a Claude Code session in the Claude desktop app fro
   - With redirected output the command exits with code 1 and says that `--desktop` cannot run non-interactively.
   - In a hidden console without redirection it exits with code 0 in about 1.6 seconds, and the app's own log shows that it imported and focused the session.
   - An unknown session id, and a session running in the background, both exit with code 1.
-- Not checked: a missing desktop app, a sign-in without a subscription, ARM64 Windows, and a session open in an interactive terminal. Claude Code's documentation says that a session open in another terminal is not moved, and that other sign-ins get a choice instead.
+- Not checked: a missing desktop app, a sign-in without a subscription, ARM64 Windows, and a session open in an interactive terminal. Claude Code's documentation says that a session open in another terminal is not moved, that with a Console account or API key sign-in the user gets a choice instead, and that on a third-party provider or a Claude apps gateway the command is not available.
 - Non-goals: opening Copilot sessions in another app, and VS Code.
 
 Options considered:
@@ -39,3 +39,5 @@ Options considered:
 - Positive: unlike the terminal launch, a failure is seen and reported.
 - Negative: most refusals share one message with several possible causes.
 - Negative: the feature depends on the CLI keeping this flag and its exit codes. Trigger to revisit: a Claude Code release that documents a link to an existing session, or that allows redirected output for `--desktop`.
+- Negative: if the command does not finish within 20 seconds, stopping its process tree can also close a desktop app that this command has just started. An app that was already running is not affected.
+- Negative: a desktop app started by this command can inherit `NoDefaultCurrentDirectoryInExePath=1` (ADR-0003, amendment of 2026-12-26) until it is restarted.

@@ -38,7 +38,7 @@ public sealed class ExcludedSessionsStoreDamagedTests
         var onAdd = Should.Throw<ExcludedSessionsUnreadableException>(() => store.Add("b"));
         var onList = Should.Throw<ExcludedSessionsUnreadableException>(() => store.List());
 
-        store.Contains("b").ShouldBeFalse();
+        store.Contains("b").ShouldBeTrue(); // refused and waiting, so not listed
         fs.File.ReadAllText(ListFile).ShouldBe(content);
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Warning);
@@ -58,6 +58,58 @@ public sealed class ExcludedSessionsStoreDamagedTests
 
         store.List().ShouldBe(["a", "fork"], ignoreOrder: true);
         Store().List().ShouldBe(["a", "fork"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Id_that_was_refused_counts_as_excluded_while_the_list_is_unreadable()
+    {
+        fs.AddFile(ListFile, new MockFileData("{"));
+        var store = Store();
+        Should.Throw<ExcludedSessionsUnreadableException>(() => store.Add("fork"));
+
+        store.Contains("FORK").ShouldBeTrue();
+        store.Contains("other").ShouldBeFalse();
+        fs.File.ReadAllText(ListFile).ShouldBe("{");
+    }
+
+    [Fact]
+    public void First_Contains_after_a_repair_reads_the_list_and_records_the_waiting_ids()
+    {
+        fs.AddFile(ListFile, new MockFileData("{"));
+        var store = Store();
+        Should.Throw<ExcludedSessionsUnreadableException>(() => store.Add("fork"));
+
+        fs.File.WriteAllText(ListFile, """["a"]""");
+
+        store.Contains("a").ShouldBeTrue();
+        store.Contains("fork").ShouldBeTrue();
+        Store().List().ShouldBe(["a", "fork"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void First_Contains_after_a_locked_file_is_released_reads_the_list()
+    {
+        fs.AddFile(ListFile, new MockFileData("""["a"]"""));
+        fs.GetFile(ListFile).AllowedFileShare = FileShare.None;
+        var store = Store();
+        store.Contains("a").ShouldBeFalse();
+
+        fs.GetFile(ListFile).AllowedFileShare = FileShare.ReadWrite | FileShare.Delete;
+
+        store.Contains("a").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void First_Contains_after_a_damaged_file_is_removed_records_the_waiting_ids()
+    {
+        fs.AddFile(ListFile, new MockFileData("{"));
+        var store = Store();
+        Should.Throw<ExcludedSessionsUnreadableException>(() => store.Add("fork"));
+
+        fs.File.Delete(ListFile);
+
+        store.Contains("fork").ShouldBeTrue();
+        Store().List().ShouldBe(["fork"]);
     }
 
     [Fact]

@@ -35,7 +35,13 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
     {
         lock (gate)
         {
-            return ids.Contains(sessionId);
+            // The live list only asks this, so a list that could not be read is tried again here.
+            if (!loaded && loggedFailure is not null && TryLoad())
+            {
+                RecordWaiting();
+            }
+
+            return ids.Contains(sessionId) || waiting.Contains(sessionId);
         }
     }
 

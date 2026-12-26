@@ -64,7 +64,7 @@ if ($IsWindows -or $env:OS -eq 'Windows_NT') {
     # The ping uses this run's own loopback address, so the cleanup finds only the pings this run started.
     Set-Content -LiteralPath $ghMock -Value (@'
 @echo off
-if defined GH_MOCK_START_DELAY waitfor /t %GH_MOCK_START_DELAY% SessionInsightsMock%RANDOM%%RANDOM% >nul 2>&1
+if defined GH_MOCK_START_DELAY waitfor /t %GH_MOCK_START_DELAY% %GH_MOCK_START_SIGNAL% >nul 2>&1
 if defined GH_MOCK_SLEEP ping -n %GH_MOCK_SLEEP% 127.0.0.1 >nul
 if defined GH_MOCK_OUTPUT echo %GH_MOCK_OUTPUT%
 if defined GH_MOCK_STDERR echo %GH_MOCK_STDERR% 1>&2
@@ -289,6 +289,9 @@ try {
         $runs = 0
         foreach ($timeoutMilliseconds in 500, 5000, 30000) {
             $runs++
+            # A new signal name for each run: waitfor ends at once when another one already waits for the same name, and
+            # cmd's %RANDOM% repeats within a second.
+            $env:GH_MOCK_START_SIGNAL = 'SessionInsightsMock' + [guid]::NewGuid().ToString('N')
             $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
             # The timeout kills the stand-in's cmd.exe, not its ping child: stop it, also when the case fails. The
             # stopwatch stops first, so it times the verification and not this cleanup.
@@ -484,6 +487,7 @@ try {
     Remove-Item Env:\GH_MOCK_STDERR -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_SLEEP -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_MOCK_START_DELAY -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_MOCK_START_SIGNAL -ErrorAction SilentlyContinue
 }
 
 # The updater and the server (AppUpdatesTests) keep the "newer than installed" rule in two copies. The shared vectors file

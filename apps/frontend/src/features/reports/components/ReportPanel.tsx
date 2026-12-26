@@ -110,8 +110,9 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
           <QueryErrorAlert title="Could not start the report" error={generate.error} onRetry={startReport} />
         )}
         <p id="report-provider-remark" className="text-sm text-muted-foreground">
-          Generating a report resumes this entire session in the{" "}
-          {source === "claude" ? "Claude Code" : "GitHub Copilot"} CLI, so the full session content is processed by it.
+          {source === "claude"
+            ? "Generating a report resumes this entire session in the Claude Code CLI, so the full session content is processed by it."
+            : "Generating a report gives the GitHub Copilot CLI a digest of this session: its title, project folder name, times, models, token counts, names and counts of tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts (the first 1,000 characters of each)."}{" "}
           Where it goes depends on how that CLI is configured. By default it sends it to{" "}
           {source === "claude" ? "Anthropic's service" : "GitHub's Copilot service"}, but you or your organization can
           configure it to use another AI provider. Session Insights does not check that configuration.

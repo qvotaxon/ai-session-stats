@@ -225,7 +225,7 @@ function Get-ReleaseAssets {
     for ($attempt = 1; $attempt -le 5; $attempt++) {
         $release = Invoke-RestMethod -Uri $releaseApi -Headers $headers -TimeoutSec 15
         if ($release.tag_name -ne $ExpectedTag -or $release.prerelease -or $release.draft) {
-            throw 'The requested version is no longer the latest stable release.'
+            throw 'The requested version is no longer the latest stable release. A newer version came out after the last check. Nothing was changed. Wait 15 minutes, choose Check for updates in the tray menu, then update again.'
         }
 
         $zipAsset = $release.assets | Where-Object { $_.name -eq $zipName -and $_.state -eq 'uploaded' } | Select-Object -First 1

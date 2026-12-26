@@ -36,6 +36,8 @@ internal sealed class AppUpdateStarter(
             throw new ConflictException("This installation cannot update itself. Install a release build first.");
         }
 
+        await CheckForNewerReleaseAsync(cancellationToken);
+
         var status = updates.Current;
         if (!status.Available || !string.Equals(status.LatestTag, tag, StringComparison.Ordinal))
         {
@@ -60,6 +62,20 @@ internal sealed class AppUpdateStarter(
         if (!started)
         {
             throw new UnprocessableException("Could not start the update (Task Scheduler refused it). Nothing was changed.");
+        }
+    }
+
+    // The live check keeps the 15-minute minimum of ADR-0024, so it can answer from the last check. A failed check does not
+    // block the start: the updater asks GitHub itself and decides.
+    private async Task CheckForNewerReleaseAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await updates.CheckNowAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("The check before the update failed: {ErrorType}", ex.GetType().Name);
         }
     }
 

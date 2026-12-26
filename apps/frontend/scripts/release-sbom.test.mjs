@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,7 +8,8 @@ import { check, stage } from "./release-sbom.mjs";
 // Every folder a test creates, so that only those are removed afterwards.
 const created = [];
 const tempFolder = (prefix) => {
-    const folder = mkdtempSync(path.join(tmpdir(), prefix));
+    // The long form of the path, as Vite reports modules; the temp folder can be a short name on Windows.
+    const folder = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
     created.push(folder);
     return folder;
 };
@@ -283,6 +284,133 @@ describe("release-sbom stage", () => {
 
     it("fails when a dependency is not in the record", () => {
         expect(project({ dependencies: ["react", "lost"] }).run).toThrow("lost");
+    });
+});
+
+describe("release-sbom stage on stylesheets that could ship a package unseen", () => {
+    /** A real production build of a made-up app, so that the test holds what Vite itself records. */
+    function built(files) {
+        const installed = Object.fromEntries(
+            REQUIRED.flatMap((name) => {
+                const sheet = name.startsWith("@fontsource") ? "wght.css" : "index.css";
+                const manifest = { name, version: "1.0.0", main: "index.js", style: sheet };
+                return [
+                    [`node_modules/${name}/package.json`, JSON.stringify(manifest)],
+                    [`node_modules/${name}/index.js`, `globalThis["${name}"] = true;\n`],
+                    [`node_modules/${name}/${sheet}`, `.from-${name.replace(/\W/g, "-")} { color: red; }\n`],
+                ];
+            }),
+        );
+        const fixture = project({
+            packages: { extra: {} },
+            files: {
+                ...installed,
+                "index.html": '<!doctype html><script type="module" src="/src/main.js"></script>\n',
+                "src/main.js": [
+                    'import "react";',
+                    'import "react-dom";',
+                    'import "./index.css";',
+                    ...Object.keys(files)
+                        .filter((file) => file.startsWith("src/"))
+                        .map((file, index) => `import * as added${index} from "./${file.slice(4)}";`),
+                    ...Object.keys(files)
+                        .filter((file) => file.startsWith("src/"))
+                        .map((_file, index) => `console.log(added${index});`),
+                ].join("\n"),
+                ...files,
+            },
+        });
+        execFileSync(
+            process.execPath,
+            [
+                "node_modules/vite/bin/vite.js",
+                "build",
+                fixture.root,
+                "--config",
+                "vite.config.ts",
+                "--logLevel",
+                "error",
+            ],
+            { env: { ...process.env, NODE_ENV: "production", SI_BUNDLE_INVENTORY: `${fixture.root}/record.json` } },
+        );
+        return fixture;
+    }
+
+    it("passes a made-up app without any of them", () => {
+        expect(built({}).run().list).toEqual(BASE);
+    }, 60_000);
+
+    it("fails on a small asset of a package that url() inlines", () => {
+        const fixture = built({
+            "src/icons.css": '.icon { background: url("extra/small.svg"); }\n',
+            "node_modules/extra/small.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+        });
+
+        expect(fixture.run).toThrow("extra/small.svg");
+    }, 60_000);
+
+    it("fails on a package that a .pcss file imports", () => {
+        const fixture = built({
+            "src/extra.pcss": '@import "extra/extra.css";\n',
+            "node_modules/extra/extra.css": ".extra { color: red; }\n",
+        });
+
+        expect(fixture.run).toThrow("extra.pcss");
+    }, 60_000);
+
+    it("fails on a CSS module that composes from a package", () => {
+        const fixture = built({
+            "src/card.module.css": '.card { composes: extra from "extra/extra.css"; }\n',
+            "node_modules/extra/extra.css": ".extra { color: red; }\n",
+        });
+
+        expect(fixture.run).toThrow("extra/extra.css");
+    }, 60_000);
+
+    it.each(["pcss", "postcss", "sass", "scss", "less", "styl", "stylus", "sss"])("fails on a .%s module", (ext) => {
+        const fixture = project();
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(`${fixture.root}/src/a.${ext}`);
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        expect(fixture.run).toThrow(`src/a.${ext}`);
+    });
+
+    it.each([
+        ["an unquoted url() of a package", ".a { background: url(extra/a.svg); }"],
+        ["a ~ url() of a package", '.a { background: url("~extra/a.svg"); }'],
+        ["a url() into node_modules", '.a { background: url("../node_modules/extra/a.svg"); }'],
+        ["a url() from the root into node_modules", '.a { background: url("/node_modules/extra/a.svg"); }'],
+        ["a url() of a scoped package", '.a { background: url("@scope/extra/a.svg"); }'],
+        ["an image-set() of a package", '.a { background: image-set("extra/a.png" 1x); }'],
+        ["an @value from a package", '@value red from "extra/a.css";'],
+        ["an @value from a name", "@value red from colors;"],
+        ["a composes from a name", ".a { composes: b from colors; }"],
+        ["an :import of a package", ':import("extra/a.css") { a: b; }'],
+        ["a url() that leaves src through @/", '.a { background: url("@/../node_modules/extra/a.svg"); }'],
+        ["a url() that leaves src through /src", '.a { background: url("/src/../node_modules/extra/a.svg"); }'],
+        ["a url() with an escape the script cannot read", ".a { background: url(extra/my\\ icon.svg); }"],
+    ])("fails on %s", (_name, rule) => {
+        const fixture = project({
+            css: `${APP_CSS}${rule}\n`,
+            files: { "node_modules/extra/a.svg": "<svg/>", "node_modules/extra/a.png": "png" },
+        });
+
+        expect(fixture.run).toThrow(/CSS/);
+    });
+
+    it("allows references that stay with the app or ship nothing from a package", () => {
+        const fixture = project({
+            css: `${APP_CSS}.a { background: url("./icons/a.svg#x"), url(@/icons/a.svg), url("/vite.svg"); }
+.b { background: url(data:image/svg+xml;base64,AA==), url("#id"), url(https://example.com/a.png); }
+.c { composes: d from global; composes: e from "./e.module.css"; }
+.d { content: "url(extra/a.svg)"; }
+.e { background: url(data:image/svg+xml,%3Csvg xmlns='x'%3E); }
+`,
+            files: { "src/icons/a.svg": "<svg/>", "src/e.module.css": ".e { color: red; }\n" },
+        });
+
+        expect(fixture.run().list).toEqual(BASE);
     });
 });
 

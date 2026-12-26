@@ -9,8 +9,13 @@
 // SBOM scanner reads it instead of the workspace lockfile. Anything this script does not recognise fails: a person has
 // to look, because a skipped entry would be a package missing from the SBOM.
 //
-// Not seen by the record: a package that is only re-exported (it has no content of its own in the bundle) and the files
-// in apps/frontend/public/, which Vite copies as they are.
+// A stylesheet can ship a package without the bundler naming it. Those routes fail: a url() or image-set() that leaves the
+// app (or the package's own folder) is inlined when small; a preprocessor or PostCSS file (.pcss, .scss, ...) can import
+// a package; and `composes`, `@value` and `:import` in a CSS module copy from another file.
+//
+// Not seen by the record: a package that is only re-exported (it has no content of its own in the bundle); the files in
+// apps/frontend/public/, which Vite copies as they are; and a small file of a package inlined from outside a stylesheet
+// file: `new URL(..., import.meta.url)` in a script, a url() in a Tailwind class name, or a style in index.html.
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -47,6 +52,21 @@ const AT_RULE = new RegExp(
 );
 const QUOTED = /^\s*(?:"([^"]*)"|'([^']*)')(.*)$/s;
 const IMPORT_MODIFIERS = /^(?:\s|layer(?:\([\w.-]*\))?|source\([^()]*\)|theme\([^()]*\)|prefix\([\w-]*\)|important)*$/;
+
+// Style languages Vite handles besides plain CSS. Their imports follow other rules, which this script does not read.
+const OTHER_STYLE = /\.(?:pcss|postcss|sass|scss|less|styl|stylus|sss)$/i;
+// A url( written inside a string is taken as part of that string. Inlined data can hold quotes and spaces. Any other
+// url( that the first form cannot read is the last group, and fails.
+const URL_REFERENCE = new RegExp(
+    String.raw`url\(\s*(?:"((?:\\.|[^"\\\n])*)"|'((?:\\.|[^'\\\n])*)'|([^"'()\s]*(?:\([^)]*\)?)?))\s*\)|url\(\s*data:[^)]*\)|${STRING}|(url\([^;{}]*)`,
+    "gi",
+);
+const IMAGE_SET = /image-set\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/gi;
+// Each copies from another file in a CSS module.
+const MODULE_REFERENCE = /(?<![\w-])(composes|compose-with|@value)(?![\w-])[^;{}]*?\sfrom\s+([^;{}]+)/gi;
+const MODULE_IMPORT = /:import\s*\(/i;
+// Ships nothing from a file: inlined data, a fragment of the page or another host.
+const NO_FILE = /^(?:data:|https?:|\/\/|#|$)/i;
 
 const slashes = (value) => value.replaceAll("\\", "/");
 const withoutQuery = (id) => id.replace(/[?#].*$/s, "");
@@ -97,6 +117,11 @@ function bundledPackages(record) {
         } else if (virtual || !(file.startsWith(source) || full === indexHtml || full === changelog)) {
             problems.push(`unexpected module: ${JSON.stringify(id)}`);
             return;
+        }
+        if (OTHER_STYLE.test(file)) {
+            problems.push(
+                `style file that is not plain CSS, what it imports is not read: ${file.replace(`${root}/`, "")}`,
+            );
         }
         if (!virtual && file.endsWith(".css")) addStylesheet(file);
     }
@@ -152,6 +177,58 @@ function bundledPackages(record) {
             if (!known || !follow(kind, specifier, file)) {
                 problems.push(`CSS rule not recognised in ${shown}: ${rule.trim()}`);
             }
+        }
+        checkAssets(css, file, shown);
+        checkModuleReferences(css, file, shown);
+    }
+
+    /** The file a reference in a stylesheet names, if it is the app's own, or for a package's CSS that package's. */
+    function ownFile(specifier, fromFile) {
+        const clean = withoutQuery(specifier);
+        let target;
+        // Resolved, so that a `..` cannot leave the folder the path seems to start in.
+        const resolve = (base, rest) => slashes(path.resolve(base, rest));
+        if (clean.startsWith("@/")) target = resolve(source, `./${clean.slice(2)}`);
+        else if (clean.startsWith("/")) {
+            // Vite takes a path from the root; what is not there comes from public/ and is copied, not bundled.
+            target = resolve(root, `.${clean}`);
+            if (!existsSync(target)) return target;
+        } else target = resolve(path.dirname(fromFile), clean);
+        const owner = packageFolder(fromFile);
+        const own = owner ? packageFolder(target) === owner : target.startsWith(source);
+        return own && existsSync(target) ? target : undefined;
+    }
+
+    /** Vite inlines a small file a stylesheet refers to, and nothing then records the package it came from. */
+    function checkAssets(css, file, shown) {
+        const references = [];
+        for (const [, double, single, unquoted, unreadable] of css.matchAll(URL_REFERENCE)) {
+            if (unreadable) problems.push(`CSS rule not recognised in ${shown}: ${unreadable.trim()}`);
+            else references.push(double ?? single ?? unquoted);
+        }
+        for (const [, set] of css.matchAll(IMAGE_SET)) {
+            const bare = set.replace(/(?:url|type)\([^)]*\)/gi, "");
+            references.push(...[...bare.matchAll(/"([^"]*)"|'([^']*)'/g)].map((match) => match[1] ?? match[2]));
+        }
+        for (const reference of references) {
+            // undefined: the match was a string, not a reference.
+            if (reference === undefined || NO_FILE.test(reference)) continue;
+            if (!ownFile(reference, file)) {
+                problems.push(`CSS in ${shown} refers to a file that is not its own: ${reference}`);
+            }
+        }
+    }
+
+    function checkModuleReferences(css, file, shown) {
+        if (MODULE_IMPORT.test(css)) problems.push(`CSS rule not recognised in ${shown}: :import`);
+        for (const [rule, keyword, from] of css.matchAll(MODULE_REFERENCE)) {
+            const source = from.trim();
+            if (keyword !== "@value" && source === "global") continue;
+            const [, double, single] = /^(?:"([^"]*)"|'([^']*)')$/.exec(source) ?? [];
+            const specifier = double ?? single;
+            const target = specifier && ownFile(specifier, file);
+            if (target?.endsWith(".css")) addStylesheet(target);
+            else problems.push(`CSS rule in ${shown} copies from a file that is not its own: ${rule.trim()}`);
         }
     }
 

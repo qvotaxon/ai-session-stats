@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { stage } from "./release-sbom.mjs";
+import { check, stage } from "./release-sbom.mjs";
 
 const REQUIRED = [
     "react",
@@ -272,6 +272,84 @@ describe("release-sbom stage", () => {
 
     it("fails when a dependency is not in the record", () => {
         expect(project({ dependencies: ["react", "lost"] }).run).toThrow("lost");
+    });
+});
+
+describe("release-sbom check", () => {
+    const LIST = ["react@19.0.0", "@scope/leaf@2.0.0+build"];
+    const PURLS = [
+        "pkg:npm/react@19.0.0",
+        "pkg:npm/%40scope/leaf@2.0.0%2Bbuild",
+        "pkg:nuget/Some.Package@1.2.3",
+        "pkg:nuget/runtimepack.Some.Runtime@10.0.1",
+        "pkg:nuget/SessionInsights@1.0.0",
+        "pkg:nuget/SessionInsights.Web@1.0.0",
+        "pkg:nuget/SessionInsights.Open@1.0.0",
+        "pkg:golang/github.com/cli/cli/v2@v2.5.0",
+    ];
+    const DEPS = {
+        runtimeTarget: { name: "net" },
+        targets: {
+            net: {
+                "Some.Package/1.2.3": { runtime: { "a.dll": {} } },
+                "runtimepack.Some.Runtime/10.0.1": { native: { "a.so": {} } },
+                "No.Files/1.0.0": { dependencies: {} },
+                "A.Project/1.0.0": { runtime: { "b.dll": {} } },
+            },
+        },
+        libraries: {
+            "Some.Package/1.2.3": { type: "package" },
+            "runtimepack.Some.Runtime/10.0.1": { type: "runtimepack" },
+            "No.Files/1.0.0": { type: "package" },
+            "A.Project/1.0.0": { type: "project" },
+        },
+    };
+
+    function run(purls, pin = "2.5.0") {
+        const root = mkdtempSync(path.join(tmpdir(), "sbom-check-"));
+        const write = (name, value) => {
+            writeFileSync(path.join(root, name), JSON.stringify(value));
+            return path.join(root, name);
+        };
+        const sbom = {
+            packages: [
+                { name: "no-purl" },
+                ...purls.map((purl) => ({ externalRefs: [{ referenceType: "purl", referenceLocator: purl }] })),
+            ],
+        };
+        return () =>
+            check(
+                write("sbom.json", sbom),
+                write("list.json", LIST),
+                write("deps.json", DEPS),
+                write("pin.json", { version: pin }),
+            );
+    }
+    const without = (part) => PURLS.filter((purl) => !purl.includes(part));
+
+    it("passes on a complete SBOM, with or without a v on the pinned version", () => {
+        expect(run(PURLS)).not.toThrow();
+        expect(run(PURLS, "v2.5.0")).not.toThrow();
+    });
+
+    it.each([
+        ["an npm package that is not bundled", [...PURLS, "pkg:npm/vitest@5.0.0"], "vitest@5.0.0"],
+        ["a missing bundled package", without("npm/react"), "react@19.0.0"],
+        ["a missing NuGet package", without("Some.Package"), "Some.Package@1.2.3"],
+        ["a missing runtime pack", without("runtimepack"), "runtimepack.Some.Runtime@10.0.1"],
+        ["a missing app project", without("SessionInsights.Open"), "SessionInsights.Open"],
+        ["a missing tool", without("cli/cli"), "github.com/cli/cli/v2@2.5.0"],
+        [
+            "a tool at another version",
+            [...without("cli/cli"), "pkg:golang/github.com/cli/cli/v2@v2.4.0"],
+            "github.com/cli/cli/v2@2.5.0",
+        ],
+    ])("fails on %s", (_name, purls, message) => {
+        expect(run(purls)).toThrow(message);
+    });
+
+    it("matches the module path on the major version of the pin", () => {
+        expect(run([...without("cli/cli"), "pkg:golang/github.com/cli/cli/v3@v3.0.0"], "3.0.0")).not.toThrow();
     });
 });
 

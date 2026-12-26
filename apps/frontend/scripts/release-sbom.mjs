@@ -1,6 +1,9 @@
 // The npm part of the release SBOM: the packages whose content the production build ships.
 //
 //   node release-sbom.mjs stage <record> <pnpm-lock.yaml> <output lockfile> <output list>
+//   node release-sbom.mjs check <sbom.spdx.json> <output list> <SessionInsights.Web.deps.json> <gh-pin.json>
+//
+// `check` compares the finished SBOM with the list `stage` wrote; it does not show that the list is complete.
 //
 // <record> is what vite.config.ts writes to SI_BUNDLE_INVENTORY. The output lockfile holds only those packages, and the
 // SBOM scanner reads it instead of the workspace lockfile. Anything this script does not recognise fails: a person has
@@ -247,13 +250,66 @@ export function stage(recordFile, lockfile, outputLockfile, outputList) {
     return packages;
 }
 
+/** The NuGet packages and runtime packs that have files in the published server. */
+function publishedPackages(deps) {
+    const target = deps.targets[deps.runtimeTarget.name];
+    return Object.entries(deps.libraries)
+        .filter(([key, { type }]) => {
+            const hasFiles = ["runtime", "native", "resources"].some(
+                (group) => Object.keys(target[key]?.[group] ?? {}).length > 0,
+            );
+            return (type === "package" || type === "runtimepack") && hasFiles;
+        })
+        .map(([key]) => key.replace("/", "@"));
+}
+
+/** Fails unless the finished SBOM holds exactly the bundled npm packages, the .NET parts and the shipped gh. */
+export function check(sbomFile, listFile, depsFile, pinFile) {
+    const purls = readJson(sbomFile)
+        .packages.flatMap((entry) => entry.externalRefs ?? [])
+        .filter((ref) => ref.referenceType === "purl")
+        .map((ref) => decodeURIComponent(ref.referenceLocator.replace(/[?#].*$/, "")));
+    const ofType = (type) =>
+        new Set(purls.filter((purl) => purl.startsWith(`pkg:${type}/`)).map((purl) => purl.slice(type.length + 5)));
+    const npm = ofType("npm");
+    const nuget = ofType("nuget");
+    const bundled = new Set(readJson(listFile));
+    const problems = [];
+
+    for (const key of npm) if (!bundled.has(key)) problems.push(`npm package that is not in the bundle: ${key}`);
+    for (const key of bundled) if (!npm.has(key)) problems.push(`bundled npm package missing: ${key}`);
+
+    for (const key of publishedPackages(readJson(depsFile))) {
+        if (!nuget.has(key)) problems.push(`NuGet package or runtime pack missing: ${key}`);
+    }
+    for (const project of ["SessionInsights", "SessionInsights.Web", "SessionInsights.Open"]) {
+        if (![...nuget].some((key) => key.startsWith(`${project}@`))) problems.push(`app project missing: ${project}`);
+    }
+
+    const version = readJson(pinFile).version.replace(/^v/, "");
+    const gh = `github.com/cli/cli/v${version.split(".")[0]}`;
+    const golang = ofType("golang");
+    if (!golang.has(`${gh}@v${version}`) && !golang.has(`${gh}@${version}`)) {
+        problems.push(`shipped tool missing: ${gh}@${version}`);
+    }
+
+    if (problems.length > 0) throw new Error(`release-sbom:\n- ${problems.join("\n- ")}`);
+    return { npm: npm.size };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     const [command, ...args] = process.argv.slice(2);
     try {
-        if (command !== "stage" || args.length !== 4) {
-            throw new Error("usage: release-sbom.mjs stage <record> <pnpm-lock.yaml> <output lockfile> <output list>");
+        if (command === "stage" && args.length === 4) {
+            console.log(`release-sbom: ${stage(...args).length} packages in the bundle`);
+        } else if (command === "check" && args.length === 4) {
+            console.log(`release-sbom: the SBOM holds the ${check(...args).npm} bundled npm packages and no other`);
+        } else {
+            throw new Error(
+                "usage: release-sbom.mjs stage <record> <pnpm-lock.yaml> <output lockfile> <output list>\n" +
+                    "       release-sbom.mjs check <sbom.spdx.json> <output list> <deps.json> <gh-pin.json>",
+            );
         }
-        console.log(`release-sbom: ${stage(...args).length} packages in the bundle`);
     } catch (error) {
         console.error(error.message);
         process.exitCode = 1;

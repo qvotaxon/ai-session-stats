@@ -29,6 +29,8 @@ export const useContinueSession = (sessionId: string, target: ContinueTarget = "
 
   const mutation = useMutation({
     mutationFn: (force: boolean) => start(sessionId, force),
+    // The server runs on this machine: run or fail now. The default would pause while offline and open it later.
+    networkMode: "always",
     onSuccess: () => {
       setConfirmOpen(false);
       showToast("success", done.title, done.message);

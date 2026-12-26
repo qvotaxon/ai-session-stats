@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import { onlineManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
@@ -68,6 +69,26 @@ describe("OpenInDesktopButton", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(api.openInDesktop).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  // The server is on this machine: a click runs or fails now, never later when the browser is back online.
+  it("calls the API at once while the browser is offline and holds nothing for later", async () => {
+    const user = userEvent.setup();
+    api.openInDesktop.mockRejectedValue(new ApiError("no server", null, "Network", "no server", null));
+    onlineManager.setOnline(false);
+    try {
+      renderButton();
+
+      await user.click(button());
+
+      expect(api.openInDesktop).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole("alert")).toHaveTextContent("no server");
+
+      act(() => onlineManager.setOnline(true));
+      expect(api.openInDesktop).toHaveBeenCalledTimes(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("explains itself in a tooltip", async () => {

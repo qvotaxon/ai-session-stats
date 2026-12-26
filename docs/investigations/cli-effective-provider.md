@@ -2,7 +2,7 @@
 
 ## Result
 
-Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Claude Code has one documented partial signal (`claude auth status`), which needs a real run before it can be used at all.
+Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. It gives no model or sources, and it needs a real run before it can be used at all.
 
 This is desk research only (phase 1). **No CLI was run**, not even a version or help command, and no model was called. No transcript, settings file, credential file or environment variable was read. The issue lists no approved command, so every command below is `not run: awaiting owner approval`.
 
@@ -35,7 +35,7 @@ It follows that a check is only meaningful when it runs with the same executable
 | `copilot config --list --json` | Reads Copilot settings non-interactively from the settings file of one scope (user by default); secret values are redacted [documented: [command reference][cp-ref]] | No. It covers settings files, not `providers.json` or environment variables [documented: [command reference][cp-ref]]. A `model` value there is a setting, not necessarily the model used | not run: awaiting owner approval |
 | `copilot help providers` | A help topic [documented: [command reference][cp-ref]] | [unknown]. Nothing says it shows the active configuration | not run: awaiting owner approval |
 | `copilot help config`, `copilot help environment` | Help on settings and variables [documented: [command reference][cp-ref]] | Not documented to | not run: awaiting owner approval |
-| `copilot mcp list --json` | Lists configured MCP servers by source, including plugin servers [documented: [command reference][cp-ref]] | No. It is about MCP servers | not run: awaiting owner approval |
+| `copilot mcp list --json` | Lists configured MCP servers by source, including plugin servers [documented: [command reference][cp-ref]] | No. It is about MCP servers. It shows a connection status for sandboxed local servers [documented: [command reference][cp-ref]], so whether it starts or contacts servers is [unknown]. Do not use it | not run: awaiting owner approval |
 | `copilot plugin list --json` | The app already runs it for the harness inventory [code: `HarnessInventory.cs`] | No. It is about plugins | not run: awaiting owner approval |
 | `/model`, `/env`, `/settings` | Slash commands of an interactive session [documented: [command reference][cp-ref]] | Excluded: the issue forbids interactive commands | not run: awaiting owner approval |
 
@@ -54,8 +54,8 @@ It follows that a check is only meaningful when it runs with the same executable
 3. **Secrets in the output?** `copilot config` is documented to redact secret values [documented: [command reference][cp-ref]]. How complete that is, and whether the listing holds names, URLs with credentials or local paths, is [unknown]. Whether `copilot mcp list --json` shows header or environment values is [unknown].
 4. **If no command exists** (the case here): show the default (GitHub's Copilot service) with a statement that the configuration was not checked. Learning more would need `providers.json` or environment variables, which the issue puts out of scope.
 5. **Plugin servers, hooks, MCP servers, managed policy?** No command reports a provider, so none covers these.
-   - Plugin and MCP servers can be listed (`copilot mcp list`), hooks and plugins can be viewed interactively (`/env`) [documented: [command reference][cp-ref]]. A list of them does not say where they send data. Whether a plugin, hook or MCP server can change the model provider is [unknown].
-   - Managed settings come from the device (MDM or a system file) and from the server, and are applied per key [documented: [configuration directory][cp-dir]]. They can set a default `model` and managed telemetry export [documented: [configuration directory][cp-dir], [managed settings][cp-managed]]. No provider or BYOK key is in the supported MDM key list [documented: [configuration directory][cp-dir]]. `copilot config` reads the user, repository or local settings file, so it is not documented to reflect managed policy [documented: [command reference][cp-ref]].
+   - Plugin and MCP servers can be listed (`copilot mcp list`, side effects [unknown]), hooks and plugins can be viewed interactively (`/env`) [documented: [command reference][cp-ref]]. A list of them does not say where they send data. Whether a plugin, hook or MCP server can change the model provider is [unknown].
+   - Managed settings come from the device (MDM or a system file) and from the server, and are applied per key [documented: [configuration directory][cp-dir]]. They can set a default `model` and managed telemetry export [documented: [configuration directory][cp-dir], [managed settings][cp-managed]]. The supported MDM key list has no key that sets a provider, but policy can restrict one: with `forceLoginOrgs` set, BYOK and API-key authentication is refused [documented: [configuration directory][cp-dir]]. `copilot config` reads the user, repository or local settings file, so it is not documented to reflect managed policy [documented: [command reference][cp-ref]].
 
 ### Sample output
 
@@ -71,7 +71,8 @@ not run: awaiting owner approval
 
 | Command | What the documentation says | Reports the effective provider? | Run |
 | --- | --- | --- | --- |
-| `claude auth status` | Prints authentication status as JSON; exit code 0 when logged in, 1 when not. `authMethod` is `none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper` or `third_party`; `configDirectory` names the configuration folder (v2.1.268 or later) [documented: [CLI reference][cc-cli]] | Partly at most: an authentication method, no endpoint, no model, no sources | not run: awaiting owner approval |
+| `claude auth status` | Prints authentication status as JSON; exit code 0 when logged in, 1 when not. `authMethod` is `none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper` or `third_party`; `configDirectory` names the configuration folder (v2.1.268 or later); `loginExpiresAt` gives a stored login's latest expected end date, or `null` (v2.1.318 or later) [documented: [CLI reference][cc-cli]] | Partly at most: no endpoint, model or sources. No documented JSON field names the provider | not run: awaiting owner approval |
+| `claude auth status --text` | The same status for people to read [documented: [CLI reference][cc-cli]]. A vendor setup page says to confirm that its `API provider` line contains `on Google Cloud` [documented: [Claude models on Google Cloud][cc-gcloud]] | The provider, documented for that one only. What the line says for other providers, a gateway or the default is [unknown]. No model, no sources | not run: awaiting owner approval |
 | `claude doctor` | Read-only installation and settings diagnostics without starting a session [documented: [CLI reference][cc-cli]]. Lists dropped managed settings and a skipped server-managed settings fetch with its cause [documented: [managed settings][cc-managed], [server-managed settings][cc-server]] | Not documented to report provider or endpoint. The output is text for people | not run: awaiting owner approval |
 | `claude mcp list` | Lists MCP servers with a health status, that is, it connects to them [documented: [MCP][cc-mcp]] | No, and it contacts other hosts. Do not use it | not run: awaiting owner approval |
 | `/status` | Interactive view with version, model, account and connectivity; shows `Anthropic base URL` when a gateway is set, and the active setting sources [documented: [commands][cc-commands], [gateway][cc-gateway], [settings][cc-settings]] | Yes for much of it, but interactive. Excluded by the issue | not run: awaiting owner approval |
@@ -87,13 +88,14 @@ not run: awaiting owner approval
 
 ### The five questions
 
-1. **A command that reports provider, endpoint, model and sources?** None found. `claude auth status` reports only an authentication method. `third_party` indicates a third-party provider. Which configurations produce it is [unknown]; in particular whether a gateway set with `ANTHROPIC_BASE_URL` and a key or token does. So another value does **not** prove that requests go to Anthropic.
-2. **Non-interactive, no model call, no side effects?** `auth status` and `doctor` are terminal commands; `doctor` is documented as read-only and as starting no session [documented: [CLI reference][cc-cli]]. For `auth status`, network calls, file writes (for example a token refresh) and running an `apiKeyHelper` script are all [unknown]. A model call is not documented for either.
-3. **Secrets in the output?** The documented fields of `auth status` are not secrets. The full field list is [unknown]; it may hold account data such as an email address or organization, which is personal data the app does not need. If it is ever used, the app may keep only `authMethod` and must discard the rest without logging, storing or showing it.
+1. **A command that reports provider, endpoint, model and sources?** None found that reports all of them. `claude auth status --text` has an `API provider` line, documented only for Claude models on Google Cloud [documented: [Claude models on Google Cloud][cc-gcloud]]; its other values are [unknown]. The JSON form has `authMethod`, where `third_party` indicates a third-party provider. Which configurations produce it is [unknown]; in particular whether a gateway set with `ANTHROPIC_BASE_URL` and a key or token does. So another value does **not** prove that requests go to Anthropic.
+2. **Non-interactive, no model call, no side effects?** `auth status` and `doctor` are terminal commands; `doctor` is documented as read-only and as starting no session [documented: [CLI reference][cc-cli]]. `auth status` is not free of side effects. It creates `~/.claude.json` when that file is missing [documented: [the .claude directory][cc-dir]]. The changelog describes fixes for a token refresh that the command did not finish saving, so it can refresh a login, which means a network call and a write [documented: [changelog][cc-changelog]]. Whether it runs an `apiKeyHelper` script is [unknown]. A model call is not documented for `auth status` or `doctor`.
+3. **Secrets in the output?** The documented fields of `auth status` are not secrets. The full list of JSON fields and of `--text` lines is [unknown]; it may hold account data such as an email address or organization, which is personal data the app does not need. If it is ever used, the app may keep only the provider or `authMethod` value and must discard the rest without logging, storing or showing it.
 4. **If no command answers it:** show the default (Anthropic's service) with a statement that the configuration was not checked.
 5. **Plugin servers, hooks, MCP servers, managed policy?**
    - `auth status` is not documented to cover plugins, hooks or MCP servers. Whether any of these can change the model endpoint of a run is [unknown]. Evolve's run turns off tools and MCP servers and passes `disableAllHooks` [code]; that setting at a lower level does not disable hooks that managed settings configure [documented: [hooks][cc-hooks]].
    - Managed settings rank above every other level, apart from documented exceptions [documented: [managed settings][cc-managed]]. They are reported by `/status` (interactive) and in part by `claude doctor`, not by any documented field of `auth status`.
+   - The managed setting `allowedProviders` (v2.1.285 or later) lists the providers a machine may use, and a session on another provider is refused; it limits the choice and does not report which provider is used [documented: [settings reference][cc-settings-ref]].
    - Server-managed settings are skipped when a third-party provider or a non-default `ANTHROPIC_BASE_URL` is configured [documented: [server-managed settings][cc-server]].
 
 ### Sample output
@@ -102,7 +104,7 @@ not run: awaiting owner approval
 
 ### Recommendation
 
-**Use a fallback.** Do not call `claude auth status` in a first version: it cannot name a destination, its side effects are not documented, and its output may hold account data. It can be looked at again, for a warning only (`third_party`), after a phase 2 run.
+**Use a fallback.** Do not call `claude auth status` in a first version: its `API provider` line is documented for one provider only, it can write files and refresh a login, and its output may hold account data. It can be looked at again after a phase 2 run.
 
 ## Proposed UI text
 
@@ -115,7 +117,7 @@ Where the provider cannot be determined (today: always), in the Evolve consent a
 
 Since no check is made, "does not check" (the current wording) is more exact than "could not check". Keeping the current remark unchanged is a sound option.
 
-Only if a phase 2 run shows what `third_party` means, and the owner wants it: "Your Claude Code CLI reports that it uses a third-party provider. It does not report which one." There is no opposite message: no result may be shown as confirming the default.
+Only if a phase 2 run shows what the `API provider` line or `third_party` says, and the owner wants it: "Your Claude Code CLI reports that it uses a provider other than Anthropic's service." Whether that message can also name the provider depends on the values the run shows. There is no opposite message: no result may be shown as confirming the default.
 
 Not on the settings page in a first version, and not in reports (#57) without an owner decision.
 
@@ -125,7 +127,8 @@ Candidate commands, for the owner to decide on. Listing them here approves nothi
 
 | Command | Question it could settle |
 | --- | --- |
-| `claude auth status` | Its full field list; whether a gateway or cloud provider gives `third_party`; personal data in the output; file writes |
+| `claude auth status` | Its full field list; whether a gateway or cloud provider gives `third_party`; personal data in the output; which files it writes. It can refresh a login and write files |
+| `claude auth status --text` | What the `API provider` line says for each setup; personal data in the output; which files it writes. It can refresh a login and write files |
 | `claude doctor` | Whether the output names a provider or endpoint; file writes |
 | `copilot config --list --json` | Which provider or model settings appear; redaction; file writes; whether it updates the CLI or asks for a login |
 | `copilot help providers` | Whether it is static help or shows the active provider |
@@ -169,6 +172,10 @@ All read on 2026-12-27.
 - [Claude Code MCP][cc-mcp]
 - [Claude Code hooks][cc-hooks]
 - [Claude Code headless mode][cc-headless]
+- [Claude Code settings reference][cc-settings-ref]
+- [The .claude directory][cc-dir]
+- [Claude Code changelog][cc-changelog]
+- [Claude models on Google Cloud (Anthropic managed)][cc-gcloud]
 
 [cp-ref]: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference
 [cp-dir]: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference
@@ -186,3 +193,7 @@ All read on 2026-12-27.
 [cc-mcp]: https://code.claude.com/docs/en/mcp
 [cc-hooks]: https://code.claude.com/docs/en/hooks
 [cc-headless]: https://code.claude.com/docs/en/headless
+[cc-settings-ref]: https://code.claude.com/docs/en/settings-reference
+[cc-dir]: https://code.claude.com/docs/en/claude-directory
+[cc-changelog]: https://code.claude.com/docs/en/changelog
+[cc-gcloud]: https://code.claude.com/docs/en/claude-models-on-google-cloud-anthropic-managed

@@ -8,6 +8,7 @@ export const makeUsageHistory = (overrides: Partial<UsageHistory> = {}): UsageHi
   agentNamesText: { current: 1, given: null },
   clearPending: false,
   storeUnreadable: false,
+  excludedSessionsUnreadable: false,
   heldSessions: 0,
   projectKey: "present",
   summary: { months: 3, earliestDay: "2026-10-05", rows: 1200, bytes: 345_678, namesHeld: true, nameRows: 40 },

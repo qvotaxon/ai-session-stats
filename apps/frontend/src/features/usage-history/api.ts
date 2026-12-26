@@ -19,6 +19,7 @@ const usageHistorySchema = z.object({
   agentNamesText: textVersionsSchema,
   clearPending: z.boolean(),
   storeUnreadable: z.boolean(),
+  excludedSessionsUnreadable: z.boolean(),
   heldSessions: z.number().optional(),
   projectKey: z.enum(["present", "missing", "unreadable"]),
   summary: z

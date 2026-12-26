@@ -348,6 +348,12 @@ internal sealed class ReportCoordinator : IReportCoordinator
         {
             excluded.Add(copilotSessionId);
         }
+        catch (ExcludedSessionsUnreadableException ex)
+        {
+            logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
+            throw new ReportFailure(
+                "Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. The file is excluded-sessions.json.");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // No exception object: a file exception names the file path, which holds the user name (ADR-0008).

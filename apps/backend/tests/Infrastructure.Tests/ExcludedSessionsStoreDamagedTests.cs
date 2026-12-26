@@ -35,8 +35,8 @@ public sealed class ExcludedSessionsStoreDamagedTests
         fs.AddFile(ListFile, new MockFileData(content));
         var store = Store();
 
-        var onAdd = Should.Throw<IOException>(() => store.Add("b"));
-        var onList = Should.Throw<IOException>(() => store.List());
+        var onAdd = Should.Throw<ExcludedSessionsUnreadableException>(() => store.Add("b"));
+        var onList = Should.Throw<ExcludedSessionsUnreadableException>(() => store.List());
 
         store.Contains("b").ShouldBeFalse();
         fs.File.ReadAllText(ListFile).ShouldBe(content);
@@ -86,6 +86,20 @@ public sealed class ExcludedSessionsStoreDamagedTests
         store.Add("b");
 
         Store().List().ShouldBe(["b"]);
+    }
+
+    [Fact]
+    public void File_that_is_damaged_again_after_it_was_removed_is_logged_again()
+    {
+        fs.AddFile(ListFile, new MockFileData("{"));
+        var store = Store();
+        fs.File.Delete(ListFile);
+        store.List().ShouldBeEmpty();
+
+        fs.File.WriteAllText(ListFile, "{");
+        Should.Throw<ExcludedSessionsUnreadableException>(() => store.List());
+
+        logger.Entries.Count.ShouldBe(2);
     }
 
     [Theory]

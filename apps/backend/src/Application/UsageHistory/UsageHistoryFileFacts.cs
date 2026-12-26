@@ -38,6 +38,7 @@ public sealed record UsageHistoryFileFacts(
 /// <param name="ClearedAt">The Clear time of <c>cleared.json</c>; null when its read failed ("not known").</param>
 /// <param name="GateGiven">The consent gate answers that <c>usage-history</c> is given and writing is not paused.</param>
 /// <param name="Facts">The file facts.</param>
+/// <param name="ExcludedSessionsUnreadable">The list of the app's own sessions cannot be read, so usage history waits (#743).</param>
 public sealed record UsageHistoryInputs(
     ConsentState UsageHistory,
     ConsentState AgentNames,
@@ -48,4 +49,5 @@ public sealed record UsageHistoryInputs(
     bool ProjectHasherAvailable,
     ClearedAtRead? ClearedAt,
     bool GateGiven,
-    UsageHistoryFileFacts Facts);
+    UsageHistoryFileFacts Facts,
+    bool ExcludedSessionsUnreadable = false);

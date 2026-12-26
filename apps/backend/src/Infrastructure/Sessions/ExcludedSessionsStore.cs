@@ -82,8 +82,7 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
     {
         if (!loaded && !TryLoad())
         {
-            // A fixed text: the file exception would name the path, which holds the user name (ADR-0008).
-            throw new IOException("The list of the app's own sessions cannot be read.");
+            throw new ExcludedSessionsUnreadableException();
         }
     }
 
@@ -105,7 +104,8 @@ internal sealed class ExcludedSessionsStore : IExcludedSessions
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             // Not marked as loaded: a list that comes back is read before anything is written. File.Exists would also answer
-            // false for a folder that cannot be reached.
+            // false for a folder that cannot be reached. The unreadable state has ended, so the next one is logged again.
+            loggedFailure = null;
             return true;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)

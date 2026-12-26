@@ -377,6 +377,21 @@ public sealed class ReportCoordinatorTests
     }
 
     [Fact]
+    public async Task Copilot_run_names_the_list_of_own_sessions_when_it_cannot_be_read()
+    {
+        var session = Given(SessionSource.Copilot);
+        excluded.When(x => x.Add(Arg.Any<string>())).Do(_ => throw new ExcludedSessionsUnreadableException());
+        var coordinator = Coordinator();
+
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. The file is excluded-sessions.json.");
+        runner.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Copilot_run_with_an_existing_session_id_records_nothing()
     {
         var session = Given(SessionSource.Copilot);

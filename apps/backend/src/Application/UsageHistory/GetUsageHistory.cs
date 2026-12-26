@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
+using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
 
 namespace SessionInsights.Application.UsageHistory;
@@ -16,6 +17,7 @@ public sealed class GetUsageHistoryQueryHandler(
     IConsentGate gate,
     IHeldSessionCount held,
     IUsageHistoryFiles files,
+    IExcludedSessions excluded,
     ConsentCatalogue catalogue) : IQueryHandler<GetUsageHistoryQuery, UsageHistoryDto>
 {
     private static readonly ClearMarkerRead UnreadableMarker = new(ClearMarkerState.Unreadable, null);
@@ -45,8 +47,22 @@ public sealed class GetUsageHistoryQueryHandler(
                 hasher is not null,
                 clearedAt,
                 gateGiven,
-                files.Read()),
+                files.Read(),
+                IsExcludedListUnreadable()),
             catalogue);
+    }
+
+    private bool IsExcludedListUnreadable()
+    {
+        try
+        {
+            _ = excluded.List();
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     private async Task<ClearMarkerRead> ReadMarkerAsync(CancellationToken cancellationToken)

@@ -577,6 +577,7 @@ Where a code is said to mean the request "conflicts with the current state of a 
   "agentNamesText": { "current": 1, "given": null },
   "clearPending": false,
   "storeUnreadable": false,
+  "excludedSessionsUnreadable": false,
   "heldSessions": 0,
   "projectKey": "present",
   "summary": { "months": 3, "earliestDay": "2026-10-05", "rows": 1200, "bytes": 345678, "namesHeld": true, "nameRows": 40 },
@@ -598,6 +599,7 @@ Where a code is said to mean the request "conflicts with the current state of a 
 ```
 
 - `usageHistory` and `agentNames` are the consent states, with the values of [`GET /api/v1/trends`](#get-apiv1trends) (`given`, `new-text-pending`, `new-text-declined`, `not-asked`, `declined`, `withdrawn`, `record-missing`, `record-unreadable`). `usageHistoryText` and `agentNamesText` give the current text version and the version of the latest `give` (`null` when there is none). For `agent-names`, only answers after the latest withdrawal of the usage history count.
+- `excludedSessionsUnreadable` says that the list of the app's own sessions, `excluded-sessions.json`, cannot be read, so usage history waits and nothing is deleted (#743). It is `true` only while `usageHistory` is `given`, `new-text-pending` or `new-text-declined`, and `false` while `clearPending` is true. It is not part of `storeUnreadable`.
 - `heldSessions` is the writer's count of held sessions, left out until the first pass and while `clearPending` is true. `0` is a value.
 - `projectKey` is `present`, `missing` (no key file) or `unreadable` (the file exists and cannot be used; whether it exists goes by file name only, so a `salt.json` of somebody else's is also reported so).
 - `summary` describes the stored history: `months` (distinct months of the stored days), `earliestDay` (`null` without rows), `rows`, `nameRows`, `bytes` (the files in the history folder that have one of the app's own file names, the key file and the Clear time included; other files do not count, and no file is opened, so a file of somebody else's under one of those names still counts) and `namesHeld`. The four figures `months`, `earliestDay`, `rows` and `nameRows` are `null` ("not known", never `0`) only when reading the stored rows threw (for example a month file that another program holds); `storeUnreadable` is then `false`, and `bytes` and `namesHeld` are still given. When the index or the journal cannot be read (`storeUnreadable` is `true`) the summary is filled with what could be read, and the Clear, the export and the aside list stay available.

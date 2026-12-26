@@ -281,7 +281,8 @@ try {
     # 10. A gh that stalls is killed after the timeout and the update is not applied; it never hangs. Neither outcome may
     #     depend on how fast the runner is (#777). The stand-in stalls for two minutes, so its ping cannot end on its own
     #     before it is counted. A stand-in that is slow to start can be killed before it starts ping; that run proves
-    #     nothing about the stall, so it is repeated with a longer timeout. Returns the number of runs it took.
+    #     nothing about the stall, so it is repeated with a longer timeout. Every run, also a repeated one, has to last its
+    #     whole timeout, or a verifier that gives up too early would be hidden by the repeat. Returns the number of runs.
     function Assert-StalledGhNotApplied([string] $case) {
         $env:GH_MOCK_EXIT = '0'
         $env:GH_MOCK_SLEEP = '120'
@@ -296,6 +297,7 @@ try {
                 $stopwatch.Stop()
             } finally { $stoppedPings = Stop-MockPing }
             Assert ($stopwatch.Elapsed.TotalMilliseconds -lt ($timeoutMilliseconds + 3000)) "$case was not stopped by the timeout."
+            Assert ($stopwatch.Elapsed.TotalMilliseconds -ge ($timeoutMilliseconds - 50)) "$case was given up before the timeout."
             Assert-NoMockPing $case
             if ($stoppedPings -ge 1) { break }
         }
@@ -313,8 +315,10 @@ try {
     Remove-Item -LiteralPath $pinnedRoot
 
     # 10b-slow. Both again with a stand-in that is slow to start: the first run is killed before it starts ping, so it
-    #     takes more than one run. The delay uses waitfor, which the ping count does not see.
-    $env:GH_MOCK_START_DELAY = '2'
+    #     takes more than one run. The delay is longer than the first run may take (3.5 s), so a pause on the runner that
+    #     would let ping start in that run already fails the time limit. The delay uses waitfor, which the ping count does
+    #     not see.
+    $env:GH_MOCK_START_DELAY = '4'
     Assert ((Assert-StalledGhNotApplied 'a slow-starting stalled gh') -gt 1) 'The slow start of the stand-in did not happen.'
     Set-Content -LiteralPath $pinnedRoot -Value '{}' -NoNewline
     Assert ((Assert-StalledGhNotApplied 'a slow-starting stalled gh with a pinned root') -gt 1) 'The slow start of the stand-in did not happen with a pinned root.'

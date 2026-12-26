@@ -98,7 +98,7 @@ public sealed class SkillAnalyzerTests
         var failure = await Should.ThrowAsync<UnprocessableException>(() =>
             Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
 
-        failure.Message.ShouldBe("Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. The file is excluded-sessions.json.");
+        failure.Message.ShouldBe("Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
         await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
         activity.HasActiveAnalysis.ShouldBeFalse();
     }

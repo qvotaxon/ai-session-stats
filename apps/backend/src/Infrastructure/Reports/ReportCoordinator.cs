@@ -352,7 +352,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
         {
             logger.LogWarning("Could not record the report session id ({ExceptionType})", ex.GetType().Name);
             throw new ReportFailure(
-                "Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. The file is excluded-sessions.json.");
+                "Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -97,7 +97,9 @@ export const UNREADABLE_STORE_TEXT =
 export const unreadableText = (usage: UsageHistory | undefined): string => {
   if (!usage || usage.clearPending) return "";
   if (usage.storeUnreadable) return UNREADABLE_STORE_TEXT;
-  return usage.excludedSessionsUnreadable ? `${UNREADABLE_STORE_TEXT} The file is excluded-sessions.json.` : "";
+  return usage.excludedSessionsUnreadable
+    ? `${UNREADABLE_STORE_TEXT} Repair or remove the file excluded-sessions.json.`
+    : "";
 };
 
 /** A consent record that was put aside (ADR-0021). In `withdrawn` there is nothing left to withdraw: Clear finishes it. */

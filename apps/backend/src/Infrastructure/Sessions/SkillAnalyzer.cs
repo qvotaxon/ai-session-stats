@@ -167,7 +167,7 @@ internal sealed class SkillAnalyzer(
                     logger.LogWarning("Could not record the analysis session id ({ExceptionType})", ex.GetType().Name);
                     LogAnalysis("cli-error");
                     throw new UnprocessableException(
-                        "Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. The file is excluded-sessions.json.");
+                        "Could not start the analysis because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

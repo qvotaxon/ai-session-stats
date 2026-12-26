@@ -387,7 +387,7 @@ public sealed class ReportCoordinatorTests
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
 
         run.Status.ShouldBe(ReportStatus.Failed);
-        run.Error.ShouldBe("Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. The file is excluded-sessions.json.");
+        run.Error.ShouldBe("Could not start the report because a file that Session Insights needs cannot be read. Nothing was deleted. Repair or remove the file excluded-sessions.json, then try again.");
         runner.Calls.ShouldBeEmpty();
     }
 

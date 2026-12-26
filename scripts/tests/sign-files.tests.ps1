@@ -89,6 +89,23 @@ try {
 
   Reset-Stub
   Assert ($null -eq (Get-SignError ($base + @{ Phase = 'Verify'; Files = @($one, $two) }))) 'Verify failed although signtool succeeded.'
+
+  # A signtool that cannot start must not take over the exit code of an earlier program. In a process of its own and
+  # outside try, because inside try PowerShell does stop on the start error and the fault stays hidden.
+  $driver = New-TestFile (Join-Path $work 'stub\after-success.ps1') (@(
+      'param($Script, $Phase, $File, $Tool, $Digests)'
+      'cmd.exe /c exit 0'
+      '& $Script -Phase $Phase -Files $File -SignToolPath $Tool -DigestDirectory $Digests -RetryDelaySeconds 0'
+      '"the phase passed"') -join "`r`n")
+  $powershell = (Get-Process -Id $PID).Path
+  $missing = Join-Path $work 'stub\missing-signtool.exe'
+  foreach ($phase in 'Verify', 'Timestamp', 'Attach') {
+    $ErrorActionPreference = 'Continue'
+    $output = (& $powershell -NoProfile -ExecutionPolicy Bypass -File $driver $signFiles $phase $one $missing $digests 2>&1 | Out-String)
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    Assert ($code -ne 0 -and $output -notmatch 'the phase passed') "$phase succeeded although signtool could not start (exit code $code): $output"
+  }
   Write-Host 'sign-files.ps1 behaves against the stand-in.'
 
   # ---- the trial with the real signtool ----

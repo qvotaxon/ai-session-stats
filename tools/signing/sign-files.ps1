@@ -34,6 +34,8 @@ function Find-SignTool {
 function Invoke-SignTool([string[]] $Arguments) {
   # Windows PowerShell turns redirected native error output into a terminating error before the exit code is read.
   $ErrorActionPreference = 'Continue'
+  # A signtool that cannot start sets no exit code; without this the one of an earlier program would count.
+  $global:LASTEXITCODE = -1
   & $tool @Arguments | Out-Host
   return $LASTEXITCODE
 }

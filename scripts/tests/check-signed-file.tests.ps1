@@ -303,11 +303,6 @@ try {
     Set-Int $longer 0 $longer.Length
     Assert-Refused 'data inside the table' $follows $built (Add-Table $built $longer)
   }
-  $padding = $table.Length - 8 - $pkcs7.Length
-  if ($padding -gt 0) {
-    Assert-Refused 'padding behind the signature that is not zero' $follows $built (Add-Table $built (Copy-Changed $table ($table.Length - 1) 1))
-  }
-
   # ---- refused: the signature itself ----
 
   # The signature with one thing changed, in a table of its own behind the built file.
@@ -356,6 +351,13 @@ try {
   $edited = New-Edited $second
   Assert ((Get-SignedCms $edited).SignerInfos[0].UnsignedAttributes.Count -eq 2) 'The fixture with a second signature does not have two attributes.'
   Assert-Refused 'a second signature next to the timestamp' $otherAttribute $built $edited
+
+  # The table pads a signature whose length is no multiple of 8. The fixture's own length may be one, so an edited
+  # signature serves: the added attribute takes 18 bytes, so one of the two is not.
+  $unpadded = [byte[]] $(if ($pkcs7.Length % 8 -ne 0) { $pkcs7 } else { $second })
+  Assert ($unpadded.Length % 8 -ne 0) 'There is no signature with padding behind it, so there is no padding case.'
+  $padded = New-Table $unpadded
+  Assert-Refused 'padding behind the signature that is not zero' $follows $built (Add-Table $built (Copy-Changed $padded ($padded.Length - 1) 1))
 
   # The timestamp attribute under the identifier of a nested signature (1.3.6.1.4.1.311.2.4.1, same length).
   $renamed = Edit-Signer $pkcs7 {

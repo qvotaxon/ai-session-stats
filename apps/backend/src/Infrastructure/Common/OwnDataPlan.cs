@@ -126,6 +126,13 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
         {
             Candidate(path, content.IsExcludedSessions);
         }
+        else if (Is(name, "excluded-sessions.json.tmp"))
+        {
+            var beside = Beside(path, "excluded-sessions.json");
+            Candidate(path, p => content.IsEmpty(p)
+                || content.IsExcludedSessions(p)
+                || IsOurs(beside, content.IsExcludedSessions));
+        }
         else if (Is(name, "claude-allowance.json"))
         {
             Candidate(path, content.IsClaudeAllowance);

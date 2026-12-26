@@ -155,7 +155,7 @@ Outside that folder:
 - When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
 - Evolve, and reports on Copilot sessions, use empty working folders in your temp folder. A report on a Claude session runs in that session's own project folder.
 - If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
-- Two other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, and **Update** on the Harness page, which updates the MSDC harness plugin of that CLI.
+- Three other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, **Update** on the Harness page, which updates the MSDC harness plugin of that CLI, and **Open in Desktop**, which has Claude Code import the session into the Claude desktop app.
 
 Uninstalling:
 

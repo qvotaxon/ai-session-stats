@@ -137,13 +137,13 @@ function Invoke-Check($Case, [switch] $Json, [string] $HostPath = $windowsPowerS
     $null = $process.Handle # without it, ExitCode stays empty
     $ended = $process.WaitForExit(150000)
     Assert-That $ended "case $($script:caseNumber): the check did not end."
-    $text = [string] (Get-Content -LiteralPath $stdout -Raw)
+    $text = "$(Get-Content -LiteralPath $stdout -Raw)"
     $lines = @($text -split "`r?`n" | Where-Object { $_ -ne '' })
     $log = Join-Path $Case.Folder 'log.txt'
     return [pscustomobject]@{
         Exit    = $(if ($ended) { $process.ExitCode } else { -1 })
         Text    = $text
-        Error   = [string] (Get-Content -LiteralPath $stderr -Raw)
+        Error   = "$(Get-Content -LiteralPath $stderr -Raw)"
         Lines   = $lines
         Last    = $(if ($lines.Count) { $lines[-1] } else { '' })
         Log     = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log })
@@ -330,6 +330,9 @@ try {
         Assert-NotChecked $r "T12 $name" $id
         Assert-That ($r.Text -notmatch '[A-Za-z]:\\|Exception' -and $r.Error -eq '') "T12 ${name}: a path or exception text."
     }
+
+    $r = Invoke-Check (New-Case -Pins @{ 'package.json' = '{ nope' } -Tools @{ pnpm = $shim })
+    Assert-That ($r.Exit -eq 2 -and (Get-Status $r 'pnpm') -ceq 'unknown') "T12 Corepack shim with a malformed pin: exit $($r.Exit), $(Get-Status $r 'pnpm')."
 
     # T13: JSON output.
     function Assert-Json($Result, [string] $Name, [int] $Exit, [string] $Summary) {

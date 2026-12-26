@@ -29,13 +29,14 @@ describe("ReportPanel", () => {
     expect(screen.getByRole("button", { name: "Generate session report" })).toBeEnabled();
   });
 
-  it("says the entire session goes to the CLI's configured provider, for Copilot", async () => {
+  it("says a digest goes to the CLI's configured provider, for Copilot", async () => {
     renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
     const button = await screen.findByRole("button", { name: "Generate session report" });
 
     expect(button).toHaveAccessibleDescription(
-      /resumes this entire session in the GitHub Copilot CLI, so the full session content is processed by it/,
+      /Generating a report gives the GitHub Copilot CLI a digest of this session: its title, project folder name, times, models, token counts, names and counts of tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts \(the first 1,000 characters of each\)\./,
     );
+    expect(button).not.toHaveAccessibleDescription(/resumes|entire session|full session content/);
     expect(button).toHaveAccessibleDescription(/By default it sends it to GitHub's Copilot service/);
     expect(button).toHaveAccessibleDescription(/Session Insights does not check that configuration/);
     expect(screen.getByText(/configure it to use another AI provider/)).toBeInTheDocument();

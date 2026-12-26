@@ -6,6 +6,8 @@
 [![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#check-what-you-install)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/qvotaxon/ai-session-stats)](LICENSE)
 
+SLSA Build Level 3 is about the update archive. From version 1.13.0 the installer gets its signature outside GitHub, so [the claim for it is smaller](#check-what-you-install).
+
 You asked for a one-line fix. Forty minutes, three subagents and a heroic number of tokens later, you got one. What happened in there?
 
 Session Insights is a Windows dashboard that answers that for your **Claude Code** and **GitHub Copilot CLI** sessions. It reads the session files those tools already keep and turns them into something you'd want to look at.
@@ -189,7 +191,7 @@ The GDPR is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-
 You need Windows and some Claude Code or Copilot CLI sessions. You don't need admin rights or .NET.
 
 1. Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it.
-2. Windows may warn you, because the installer isn't code-signed yet. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
+2. Windows may warn you. Installers before version 1.13.0 are not signed, and from that version a signed installer can still be warned about, because a new certificate has to build reputation first. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
 3. Open **Session Insights** from the Start Menu. A startup page shows while the server starts, and the dashboard opens in a new tab once the server answers. The first start can take up to three minutes, so there is no need to click again.
 
 After that, **Settings** in the dashboard (Home links to it) and the tray icon's menu offer an update when there is one, and it is checked before it is installed. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](docs/user-guide.md#windows-notifications) needs Setup run again to register them.
@@ -213,7 +215,11 @@ The script saves only your limit percentages and reset times. It doesn't read yo
 
 ## Check what you install
 
-Every stable release since 1.5.0 is built by GitHub Actions on GitHub's own servers, and comes with a signed record of exactly what was built, from which commit (a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). The current release process meets SLSA Build Level 3. You can check a release in three ways.
+Every stable release since 1.5.0 is built by GitHub Actions on GitHub's own servers from this repository's code, and comes with a signed record of its files and the commit (a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). The update archive is built and attested entirely on GitHub's servers; that process meets SLSA Build Level 3.
+
+From version 1.13.0 the installer is different. GitHub Actions builds it, and the maintainer then adds a digital signature outside GitHub. Before publishing, the release workflow checks that the file is the installer it built plus a valid, timestamped signature of the expected certificate ([what that check does and does not cover](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)), and attests the signed file. That attestation shows that the workflow checked the file, not that GitHub produced every byte of it. The programs inside the installer and the uninstaller are not signed.
+
+You can check a release in three ways.
 
 ### The tray does it for you
 
@@ -221,7 +227,7 @@ From version 1.8.2 on, every update is checked before it's installed: it must co
 
 ### Verified install
 
-For the first install, this script checks where the installer came from and which commit it was built from, and only then runs it. It doesn't need a GitHub account or anything installed:
+For the first install, this script checks that the release workflow attested the installer for the commit of the release, and only then runs it. It doesn't check the installer's signature. It doesn't need a GitHub account or anything installed:
 
 ```powershell
 Invoke-WebRequest -Uri https://raw.githubusercontent.com/qvotaxon/ai-session-stats/main/scripts/install.ps1 -OutFile install.ps1
@@ -243,7 +249,15 @@ gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-sta
 
 This works without logging in. The archive also comes with a signed list of its components (an SPDX SBOM). To tie an asset to one specific release, and for older releases, see [verify a release](docs/user-guide.md#verify-a-release).
 
-What this proves: the file was built from this repository's code by its release workflow, and the record names the commit. What it doesn't prove: that the code is free of bugs.
+What this proves: the update archive, and an installer from before version 1.13.0, was built from this repository's code by its release workflow, and the record names the commit. A later installer was built the same way, then signed outside GitHub, and the workflow checked the signed file before attesting it. What it doesn't prove: that the code is free of bugs.
+
+To check the signature of an installer from version 1.13.0 or later, run in PowerShell:
+
+```powershell
+Get-AuthenticodeSignature .\SessionInsights-Setup.exe | Format-List Status, @{ n = 'Thumbprint'; e = { $_.SignerCertificate.Thumbprint } }
+```
+
+`Status` should be `Valid`, and the thumbprint the one in `tools/signing/certificate-thumbprint.txt` [at that release's tag](docs/user-guide.md#check-the-installers-signature). An older installer is not signed and shows `NotSigned`.
 
 ## Security
 
@@ -297,7 +311,7 @@ From *what happened* towards *what could go better*, without ever grading you:
 - **Repositories:** which of your projects trip up your agent, and why
 - **Recommendations:** what to change, with the evidence next to it
 - **Periodic reviews:** your week, month or year in the app
-- **A signed installer**, so Windows stops warning you about it
+- **Signed programs:** the programs the installer puts on your computer, not only the installer itself
 
 These are plans, so they may change. See what already shipped in the [changelog](CHANGELOG.md).
 

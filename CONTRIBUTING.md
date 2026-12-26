@@ -208,6 +208,28 @@ CI and the release build use exact toolchain versions, so a toolchain change sho
 - **Node.js**: `.node-version`, read by `actions/setup-node` through `node-version-file`. Bump it by hand.
 - **Runner images**: the `runs-on` labels (`ubuntu-24.04`, `windows-2025`) in `.github/workflows/`. Bump them by hand when GitHub announces a new image or retires one.
 
+## Signing a stable release
+
+The maintainer signs the installer of each stable release by hand with Certum's program, SimplySign Desktop, and `signtool` from the Windows SDK ([ADR-0031](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)). Previews are not signed and need none of this. Only the maintainer does these steps; an agent never logs in to Certum.
+
+Before the first signed release, and after every renewal of the certificate (yearly), `tools/signing/certificate-thumbprint.txt` holds the certificate's thumbprint, merged through a reviewed pull request. While it holds the placeholder, every stable release stops at the job `signed`.
+
+For each stable release:
+
+1. Approve the release run as usual. When it waits at the job `signed`, do not approve that job yet.
+2. In a new, empty folder, download the built installer: `gh run download <run-id> --repo qvotaxon/ai-session-stats -n unsigned-installer`
+3. Log in to SimplySign Desktop.
+4. Sign it: `signtool sign /sha1 <thumbprint> /fd sha256 /tr http://time.certum.pl /td sha256 SessionInsights-Setup.exe`
+5. Add only the installer to the draft release: `gh release upload vX.Y.Z SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats`
+6. Log out of SimplySign Desktop, then approve `signed`.
+7. When `signed` is green, install the signed file from the draft release once. Only then approve `publish`: a published release cannot be changed.
+
+If `signed` refuses the file, start again at step 2 in a new, empty folder: never sign a refused or already signed file again. Add `--clobber` to the upload, then choose **Re-run failed jobs** and approve `signed` again.
+
+**Never choose "Re-run all jobs".** It builds no new installer: release-please reports no new release, so the release jobs are skipped and the draft release and its tag stay behind.
+
+After a certificate is revoked, put the placeholder back in the thumbprint file: the check does not ask whether a certificate is revoked.
+
 ## Architecture Decision Records
 
 ADRs in `docs/adr/` follow the Alexandrian template: the rules are in `.github/instructions/adr.instructions.md` and the template is `docs/adr/template.md`.

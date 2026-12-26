@@ -28,7 +28,7 @@ public interface IExcludedSessions
     /// <summary>Records the id for good. Throws when it cannot be written, and the id then does not count as recorded.</summary>
     void Add(string sessionId);
 
-    /// <summary>Every recorded id, without a source.</summary>
+    /// <summary>Every recorded id, without a source. Throws an IOException when the stored list cannot be read; it is not empty then.</summary>
     IReadOnlyList<string> List();
 }
 

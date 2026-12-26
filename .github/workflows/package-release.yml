@@ -133,7 +133,15 @@ jobs:
           cp scripts/uninstall-task.ps1 release/app/uninstall-task.ps1
           cp scripts/remove-claude-protection.ps1 release/app/remove-claude-protection.ps1
           cp scripts/start-session-insights.ps1 release/app/start-session-insights.ps1
-          cp -R scripts release/scripts
+          # Only the scripts that Setup, the updaters and these scripts themselves use (#787). A script that one of
+          # them starts to use is added here and in scripts/tests/release-packaging.tests.ps1.
+          mkdir -p release/scripts
+          cp scripts/install-task.ps1 release/scripts/install-task.ps1
+          cp scripts/install-tray.ps1 release/scripts/install-tray.ps1
+          cp scripts/tray.ps1 release/scripts/tray.ps1
+          cp scripts/uninstall-task.ps1 release/scripts/uninstall-task.ps1
+          cp scripts/update-release.ps1 release/scripts/update-release.ps1
+          cp scripts/remove-claude-protection.ps1 release/scripts/remove-claude-protection.ps1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-exe

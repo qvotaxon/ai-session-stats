@@ -52,8 +52,9 @@ function Test-ArchiveCarries([string] $Path) {
             $workflow -match "(?m)^[ \t]*cp scripts/$([regex]::Escape($name)) release/app/$([regex]::Escape($name))[ \t]*\r?$")
     }
     if ($Path -match '^scripts/([A-Za-z0-9.-]+\.ps1)$') {
+        $name = $Matches[1]
         return ((Test-Path -LiteralPath (Join-Path $root $Path) -PathType Leaf) -and
-            $workflow -match '(?m)^[ \t]*cp -R scripts release/scripts[ \t]*\r?$')
+            $workflow -match "(?m)^[ \t]*cp scripts/$([regex]::Escape($name)) release/scripts/$([regex]::Escape($name))[ \t]*\r?$")
     }
     throw "The pin names '$Path' and release-pin.tests.ps1 has no check for it. Add one."
 }

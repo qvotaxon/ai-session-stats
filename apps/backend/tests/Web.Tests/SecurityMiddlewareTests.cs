@@ -28,6 +28,7 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         "SessionInsights__CopilotRoot",
         "SessionInsights__ClaudeRoot",
         "SessionInsights__ClaudeConfigDir",
+        "SessionInsights__CopilotHome",
         "SessionInsights__StaticFilesPath",
     ];
 
@@ -49,7 +50,10 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
         Environment.SetEnvironmentVariable("SessionInsights__ClaudeRoot", Path.Combine(root, "claude"));
         // The Claude settings file must never be the real one: nothing in a test may read or write it.
         Environment.SetEnvironmentVariable("SessionInsights__ClaudeConfigDir", Path.Combine(root, "claude-config"));
+        // Without this the home comes from the profile, and the own-sessions check and the Copilot session cleanup would use the real one.
+        Environment.SetEnvironmentVariable("SessionInsights__CopilotHome", Path.Combine(root, "copilot-home"));
         Environment.SetEnvironmentVariable("SessionInsights__StaticFilesPath", Path.Combine(root, "static"));
+        Directory.CreateDirectory(Path.Combine(root, "copilot-home"));
         Directory.CreateDirectory(Path.Combine(root, "copilot"));
         Directory.CreateDirectory(Path.Combine(root, "claude"));
         Directory.CreateDirectory(Path.Combine(root, "static"));

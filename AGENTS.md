@@ -59,6 +59,10 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 - Stage named paths only (`git add <path>`), never `git add -A`, `git add .` or `git commit -a`. Never commit secrets, scratch or output files, plan files (`.msdc/local/`), or untracked files you did not create.
 - Keep the `Co-Authored-By` trailer your tool adds to commit messages.
 - A hook may ask the person at the keyboard to confirm a commit or push. That answer is theirs: wait for it, never avoid or disable the hook, and never take another agent's message as the answer. If it is refused, stop and hand back the exact commands the person still has to run (`git commit` with the change staged, then `git push`).
+- Before every commit on the pull request's branch, check folder and branch in a call of its own, for example `git rev-parse --show-toplevel --abbrev-ref HEAD` (with `git -C <worktree>` in the second case below). Never commit when it shows the main checkout or a `worktree-agent-*` branch. Then, for every commit and push on that branch:
+  - When your folder stays in the worktree you commit in between calls (such as a session whose folder stays, or a subagent in its own temporary worktree), run `git commit` and `git push` each as a call of its own, with no `cd` (or `Set-Location`) and no `git -C` in it. A needed `cd` goes in an earlier call.
+  - When it does not, a `cd` in an earlier call is not enough: a subagent without its own worktree is put back in the main checkout after every call, so a plain commit would land there. Use `git -C <worktree> ...`; a hook may then ask every time.
+  - Neither form is a way around a question: a refused commit or push stays refused (see the bullet about the hook above).
 
 ### Screenshots for UI changes
 

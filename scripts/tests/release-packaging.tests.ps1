@@ -159,6 +159,47 @@ Assert-That (([regex]::Matches($workflow, 'gh release download')).Count -eq 1) '
 $publishJob = [regex]::Match($workflow, '(?ms)^  publish:\r?\n.*\z').Value
 Assert-That (([regex]::Matches($publishJob, 'download-artifact@')).Count -eq 1 -and $publishJob -match 'download-artifact@[0-9a-f]{40}[^\r\n]*\r?\n        with:\r?\n          pattern: package-\*\r?\n          merge-multiple: true\r?\n      - name: ') 'publish does not have exactly one download step, of the package-* artifacts.'
 
+# --- The archive's scripts folder holds only the scripts that are used (#787) -----------------------------------------
+# Setup, the released updaters and these scripts themselves need these files. Comparisons are case-sensitive: the build
+# runs on Linux. Not seen here: a needed file that is not a .ps1, a path built in another way, and a step that changes
+# the folder without naming it.
+$archiveScripts = 'install-task.ps1', 'install-tray.ps1', 'tray.ps1', 'uninstall-task.ps1', 'update-release.ps1', 'remove-claude-protection.ps1'
+$matchedNames = { param([string] $text, [string] $pattern) @([regex]::Matches($text, $pattern) | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique) }
+$notShipped = { param($names) @($names | Where-Object { $archiveScripts -cnotcontains $_ }) }
+
+$fillLines = @('mkdir -p release/scripts') + @($archiveScripts | ForEach-Object { "cp scripts/$_ release/scripts/$_" })
+$namedLines = @($workflow -split '\r?\n' | Where-Object { $_.Contains('release/scripts') } | ForEach-Object { $_.Trim() })
+Assert-That (($namedLines -join "`n") -ceq ($fillLines -join "`n")) "The workflow lines that name release/scripts must be exactly these, in this order: $($fillLines -join '; '). Found: $($namedLines -join '; ')."
+
+# Every word but the last one of a copy command is a source.
+$folderCopies = @($workflow -split '\r?\n' | Where-Object { $_ -cmatch '(^|[;&|]|run:)[ \t]*(cp|mv|rsync)[ \t]' } | Where-Object {
+        $words = @($_.Trim() -split '[ \t]+')
+        @($words | Select-Object -First ($words.Count - 1) | Where-Object { $_ -cmatch '^["'']?(\./)?scripts(/\.?|/\*)?["'']?$' }).Count -gt 0
+    })
+Assert-That ($folderCopies.Count -eq 0) "The release workflow copies the whole scripts folder: $(($folderCopies | ForEach-Object { $_.Trim() }) -join '; ')."
+
+$setupText = Get-Content -LiteralPath (Join-Path $root 'scripts/installer/SessionInsights.iss') -Raw
+$setupSources = & $matchedNames $setupText '\{#SourceDir\}\\scripts\\([^"\r\n]+)'
+Assert-That ($setupSources.Count -ge 4) "Found $($setupSources.Count) scripts that Setup takes from the archive, expected at least 4 (the pattern used here is out of date)."
+Assert-That ((& $notShipped $setupSources).Count -eq 0) "Setup takes from the archive's scripts folder what the archive does not carry: $((& $notShipped $setupSources) -join ', ')."
+
+$siblings = & $matchedNames (($archiveScripts | ForEach-Object { Get-Content -LiteralPath (Join-Path $root "scripts/$_") -Raw }) -join "`n") '(?i)\$PSScriptRoot(?:[ \t]+["'']|[\\/])([^"''\r\n]+?\.ps1)\b'
+Assert-That ($siblings.Count -ge 3) "Found $($siblings.Count) scripts looked for in a script's own folder, expected at least 3 (the pattern used here is out of date)."
+Assert-That ((& $notShipped $siblings).Count -eq 0) "A packaged script looks for a script next to it that the archive does not carry: $((& $notShipped $siblings) -join ', ')."
+
+$build = & $jobBlock 'build'
+$zipAt = $build.IndexOf('zip -qr ../SessionInsights-win-x64.zip', [System.StringComparison]::Ordinal)
+foreach ($line in $fillLines) {
+    $found = [regex]::Match($build, "(?m)^[ \t]*$([regex]::Escape($line))[ \t]*\r?$")
+    Assert-That ($found.Success -and $zipAt -ge 0 -and $found.Index -lt $zipAt) "The build job does not run '$line' before it makes the archive."
+}
+Assert-That (([regex]::Matches($workflow, '\bcd release\b')).Count -eq 1 -and $build -cmatch '(?m)^[ \t]*cd release[ \t]*\r?\n[ \t]*zip -qr \.\./SessionInsights-win-x64\.zip app scripts tools[ \t]*\r?\n[ \t]*cd \.\.[ \t]*\r?$') 'Only the zip line may stand between cd release and cd .., and cd release may occur once.'
+
+# The pin covers released updaters only; this covers the one that ships next.
+$fromArchive = & $matchedNames (Get-Content -LiteralPath $updaterPath -Raw) '(?i)Join-Path[ \t]+\$packageRoot[ \t]+["'']scripts[\\/]([^"''\r\n]+)["'']'
+Assert-That ($fromArchive.Count -ge 3) "Found $($fromArchive.Count) scripts that the updater takes from the archive, expected at least 3 (the pattern used here is out of date)."
+Assert-That ((& $notShipped $fromArchive).Count -eq 0) "The updater takes from the archive's scripts folder what the archive does not carry: $((& $notShipped $fromArchive) -join ', ')."
+
 # --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null

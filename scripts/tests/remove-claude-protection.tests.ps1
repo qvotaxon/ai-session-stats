@@ -4,8 +4,9 @@
 .DESCRIPTION
   Plain script with a local Assert, like the other PowerShell tests here. remove-claude-protection.ps1 runs against a
   stub that stands in for SessionInsights.Web.exe (the real removal is tested in the xUnit suite), in a scratch folder.
-  uninstall-task.ps1 is never run: it would unregister the real scheduled tasks, so its wiring and the installer's
-  are checked structurally. Nothing here touches a real Claude Code settings file.
+  uninstall-task.ps1 is never run whole: it would unregister the real scheduled tasks. Cut-off copies and lifted
+  functions of it run against stand-ins (cases 6 and 9), and the rest of its wiring and the installer's is checked
+  structurally. Nothing here touches a real Claude Code settings file or the real registry.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -86,14 +87,48 @@ try {
 
     $trial = Join-Path $scratch 'trial'
     New-Item -ItemType Directory -Force -Path (Join-Path $trial 'app') | Out-Null
-    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
     $trialLog = Join-Path $trial 'uninstall.log'
     $called = Join-Path $trial 'called.txt'
     $notice = Join-Path $trial 'notice.txt'
     $standIn = "Set-Content -LiteralPath '$called' -Value 'yes'; 'ClaudeProtectionRemoval=ok'"
     $failingStandIn = "Set-Content -LiteralPath '$called' -Value 'yes'; 'ClaudeProtectionRemoval=failed'"
+
+    # Every head runs with stand-ins for Test-Path, Get-Item and Remove-Item that answer for HKCU: paths from files in the
+    # scratch folder, because the head removes the tray's registry key (6e). The child process also drops its HKCU: and HKLM:
+    # drives, so that a registry cmdlet without a stand-in finds no real hive.
+    $keyFlag = Join-Path $trial 'key-exists.txt'
+    $parentFlag = Join-Path $trial 'parent-exists.txt'
+    $parentOther = Join-Path $trial 'parent-other.txt'
+    $keyFails = Join-Path $trial 'key-fails.txt'
+    $keyCalls = Join-Path $trial 'key-calls.txt'
+    $stubs = @"
+Remove-PSDrive -Name HKCU, HKLM -Force -WhatIf:`$false -Confirm:`$false
+function Test-Path { param(`$LiteralPath, `$Path, `$PathType)
+    `$p = "`$LiteralPath`$Path"
+    if (`$p -like 'HKCU:*\Tray') { return (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFlag') }
+    if (`$p -like 'HKCU:*') { return (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$parentFlag') }
+    Microsoft.PowerShell.Management\Test-Path @PSBoundParameters }
+function Get-Item { param(`$LiteralPath, `$Path, `$ErrorAction)
+    if ("`$LiteralPath`$Path" -notlike 'HKCU:*') { return Microsoft.PowerShell.Management\Get-Item @PSBoundParameters }
+    `$subKeys = 0; `$values = 0
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFlag') { `$subKeys++ }
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$parentOther') {
+        if ((Microsoft.PowerShell.Management\Get-Content -LiteralPath '$parentOther') -eq 'value') { `$values++ } else { `$subKeys++ } }
+    [pscustomobject]@{ SubKeyCount = `$subKeys; ValueCount = `$values } }
+function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch] `$Force, `$ErrorAction)
+    Add-Content -LiteralPath '$keyCalls' -Value ("`$LiteralPath`$Path recurse=`$(`$Recurse.IsPresent)")
+    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFails') { throw "Requested registry access is not allowed: `$LiteralPath`$Path" }
+    if ("`$LiteralPath`$Path" -like 'HKCU:*\Tray') { Microsoft.PowerShell.Management\Remove-Item -LiteralPath '$keyFlag' -Force }
+    else { Microsoft.PowerShell.Management\Remove-Item -LiteralPath '$parentFlag' -Force } }
+
+"@
+    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head.Replace("`$ErrorActionPreference = 'Stop'", "`$ErrorActionPreference = 'Stop'`r`n" + $stubs) + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
+
     # The head always gets -NoticeFile, so no test ever opens a dialog.
     function Invoke-Head([string[]] $extra = @()) {
+        # A head without the stand-ins would remove the real tray key, so it is never started.
+        $headText = Get-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Raw
+        Assert ($headText.Contains($stubs)) 'The uninstall head has no registry stand-ins, so it is not run: it would reach the real registry.'
         Remove-Item -LiteralPath $called, $trialLog, $notice, (Join-Path $trial 'continued.txt') -Force -ErrorAction SilentlyContinue
         & powershell.exe -NoProfile -File (Join-Path $trial 'uninstall-head.ps1') -InstallPath (Join-Path $trial 'app') -NoticeFile $notice @extra | Out-Null
         return $LASTEXITCODE
@@ -153,36 +188,9 @@ try {
 
     # 6e. The uninstall also removes the tray's per-user registry key (the last notified update tag, ADR-0024), and then its
     #     parent key HKCU:\Software\SessionInsights only when that is empty. It is the uninstall branch only: an update passes
-    #     -KeepClaudeProtection and leaves both. The registry is never touched here: the head runs with stand-ins for
-    #     Test-Path, Get-Item and Remove-Item that answer for HKCU: paths from files in the scratch folder.
+    #     -KeepClaudeProtection and leaves both. The registry is never touched here: the stand-ins above answer for it.
     $keyPath = 'HKCU:\Software\SessionInsights\Tray'
     $parentPath = 'HKCU:\Software\SessionInsights'
-    $keyFlag = Join-Path $trial 'key-exists.txt'
-    $parentFlag = Join-Path $trial 'parent-exists.txt'
-    $parentOther = Join-Path $trial 'parent-other.txt'
-    $keyFails = Join-Path $trial 'key-fails.txt'
-    $keyCalls = Join-Path $trial 'key-calls.txt'
-    $stubs = @"
-function Test-Path { param(`$LiteralPath, `$Path, `$PathType)
-    `$p = "`$LiteralPath`$Path"
-    if (`$p -like 'HKCU:*\Tray') { return (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFlag') }
-    if (`$p -like 'HKCU:*') { return (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$parentFlag') }
-    Microsoft.PowerShell.Management\Test-Path @PSBoundParameters }
-function Get-Item { param(`$LiteralPath, `$Path, `$ErrorAction)
-    if ("`$LiteralPath`$Path" -notlike 'HKCU:*') { return Microsoft.PowerShell.Management\Get-Item @PSBoundParameters }
-    `$subKeys = 0; `$values = 0
-    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFlag') { `$subKeys++ }
-    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$parentOther') {
-        if ((Microsoft.PowerShell.Management\Get-Content -LiteralPath '$parentOther') -eq 'value') { `$values++ } else { `$subKeys++ } }
-    [pscustomobject]@{ SubKeyCount = `$subKeys; ValueCount = `$values } }
-function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch] `$Force, `$ErrorAction)
-    Add-Content -LiteralPath '$keyCalls' -Value ("`$LiteralPath`$Path recurse=`$(`$Recurse.IsPresent)")
-    if (Microsoft.PowerShell.Management\Test-Path -LiteralPath '$keyFails') { throw "Requested registry access is not allowed: `$LiteralPath`$Path" }
-    if ("`$LiteralPath`$Path" -like 'HKCU:*\Tray') { Microsoft.PowerShell.Management\Remove-Item -LiteralPath '$keyFlag' -Force }
-    else { Microsoft.PowerShell.Management\Remove-Item -LiteralPath '$parentFlag' -Force } }
-
-"@
-    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head.Replace("`$ErrorActionPreference = 'Stop'", "`$ErrorActionPreference = 'Stop'`r`n" + $stubs) + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
     Set-Content -LiteralPath (Join-Path $trial 'remove-claude-protection.ps1') -Value $standIn
     # $other: '' for nothing else under the parent, 'subkey' or 'value' for other content that must keep it.
     function Reset-Key([bool] $exists, [bool] $fails = $false, [string] $other = '', [bool] $parentExists = $true) {
@@ -231,7 +239,6 @@ function Remove-Item { param(`$LiteralPath, `$Path, [switch] `$Recurse, [switch]
     Reset-Key $true
     Assert ((Invoke-Head @('-WhatIf')) -eq 0) 'The uninstall head failed with -WhatIf.'
     Assert ((Test-Path -LiteralPath $keyFlag) -and (Test-Path -LiteralPath $parentFlag) -and -not (Test-Path -LiteralPath $keyCalls)) '-WhatIf removed a registry key.'
-    Set-Content -LiteralPath (Join-Path $trial 'uninstall-head.ps1') -Value ($head + "`r`nSet-Content -LiteralPath (Join-Path `$PSScriptRoot 'continued.txt') -Value 'yes'`r`n")
 
     # 7. Every caller of uninstall-task.ps1 that is not the uninstall passes -KeepClaudeProtection, and the uninstall command has no switch.
     $installer = Get-Content -LiteralPath (Join-Path $scriptsRoot 'installer/SessionInsights.iss') -Raw

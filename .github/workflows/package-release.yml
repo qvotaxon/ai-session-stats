@@ -94,7 +94,8 @@ jobs:
         working-directory: apps/frontend
         run: |
           pnpm install --frozen-lockfile
-          pnpm build
+          # The build also records what it bundles, for the bill of materials.
+          SI_BUNDLE_INVENTORY="$RUNNER_TEMP/frontend-bundle.json" pnpm build
       - name: Publish self-contained Windows application
         run: |
           version="${RELEASE_TAG#v}"
@@ -192,8 +193,8 @@ jobs:
           cp -R release/app sbom-source/app
           cp -R release/tools sbom-source/tools
           mkdir -p sbom-source/frontend
-          cp pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml
-          cp apps/frontend/package.json sbom-source/frontend/package.json
+          # Only the npm packages whose content is in the built frontend, not everything the workspace locks.
+          node apps/frontend/scripts/release-sbom.mjs stage "$RUNNER_TEMP/frontend-bundle.json" pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml "$RUNNER_TEMP/bundled-packages.json"
       - name: Package release and checksum
         run: |
           cd release
@@ -208,6 +209,9 @@ jobs:
           output-file: SessionInsights-win-x64.spdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Check the SBOM against what ships
+        run: |
+          node apps/frontend/scripts/release-sbom.mjs check SessionInsights-win-x64.spdx.json "$RUNNER_TEMP/bundled-packages.json" release/app/SessionInsights.Web.deps.json scripts/tools/gh-pin.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-archive

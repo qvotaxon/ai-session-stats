@@ -129,7 +129,15 @@ if ($attributes.Count -ne 1 -or $attributes[0].Oid.Value -ne '1.3.6.1.4.1.311.3.
 }
 
 # 9. Windows accepts it, and it is the expected certificate.
-$signature = Get-AuthenticodeSignature -LiteralPath $signedFile
+# Windows PowerShell started from PowerShell 7 or Git Bash inherits their module folders first, and then the module with
+# Get-AuthenticodeSignature does not load (#452). So its own module folder, for this one call.
+$savedModulePath = $env:PSModulePath
+try {
+  if ($PSVersionTable.PSEdition -eq 'Desktop') { $env:PSModulePath = Join-Path $PSHOME 'Modules' }
+  $signature = Get-AuthenticodeSignature -LiteralPath $signedFile
+} finally {
+  $env:PSModulePath = $savedModulePath
+}
 if ("$($signature.Status)" -ne 'Valid') { throw "Windows does not accept the signature: $($signature.Status)." }
 # A catalog can make a file valid without regard to the signature inside it.
 if ("$($signature.SignatureType)" -ne 'Authenticode') { throw "Windows does not accept the signature in the file, but one of type $($signature.SignatureType)." }

@@ -391,6 +391,32 @@ try {
   Assert-Refused 'a signature of other content' 'Windows does not accept the signature: HashMismatch.' `
     (Copy-Changed $built 0x50 ($built[0x50] -bxor 1)) (Copy-Changed $signed 0x50 ($signed[0x50] -bxor 1))
 
+  # ---- accepted: under a module path inherited from PowerShell 7 or Git Bash (#452) ----
+
+  # There the module with Get-AuthenticodeSignature does not load. A stand-in module in front of the path fails in the
+  # same place on every machine. A child process, because this one has the real module loaded already.
+  $foreign = Join-Path $work 'foreign-modules'
+  $null = New-Item -ItemType Directory -Path (Join-Path $foreign 'Microsoft.PowerShell.Security')
+  [IO.File]::WriteAllText((Join-Path $foreign 'Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psm1'),
+    "function Get-AuthenticodeSignature { throw 'stand-in module' }")
+  $builtPath = Join-Path $work 'inherited-built.exe'
+  $signedPath = Join-Path $work 'inherited-signed.exe'
+  [IO.File]::WriteAllBytes($builtPath, $built)
+  [IO.File]::WriteAllBytes($signedPath, $signed)
+  $savedModulePath = $env:PSModulePath
+  try {
+    $env:PSModulePath = "$foreign;$savedModulePath"
+    $env:CHECK_SIGNED_FILE_TEST = $signedPath
+    $control = & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command 'try { $null = Get-AuthenticodeSignature -LiteralPath $env:CHECK_SIGNED_FILE_TEST; ''loaded'' } catch { $_.Exception.Message }'
+    Assert ("$control" -eq 'stand-in module') "The stand-in module is not the one that loads: $control"
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $check -BuiltPath $builtPath -SignedPath $signedPath -ExpectedThumbprint $thumbprint
+    Assert ($LASTEXITCODE -eq 0) "A good file is refused under an inherited module path: $output"
+    $script:case++
+  } finally {
+    $env:PSModulePath = $savedModulePath
+    Remove-Item Env:\CHECK_SIGNED_FILE_TEST -ErrorAction SilentlyContinue
+  }
+
   Write-Host "check-signed-file.ps1 passed $($script:case) checks."
 } finally {
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

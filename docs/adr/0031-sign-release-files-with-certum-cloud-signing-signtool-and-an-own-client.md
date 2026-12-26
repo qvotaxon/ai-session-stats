@@ -45,7 +45,7 @@ That login also uses a client id and secret that belong to the vendor's applicat
 
 ## Solution (Decision)
 
-- A stable release signs, with an RFC 3161 timestamp, the three executables, the app's own five libraries (`SessionInsights.Web.dll`, `SessionInsights.Application.dll`, `SessionInsights.Domain.dll`, `SessionInsights.Infrastructure.dll`, `SessionInsights.ServiceDefaults.dll`) and the installer. The issue names the executables and the installer; the owner added the five libraries.
+- A stable release signs, with an RFC 3161 timestamp, the three executables, the app's own five libraries (`SessionInsights.Web.dll`, `SessionInsights.Application.dll`, `SessionInsights.Domain.dll`, `SessionInsights.Infrastructure.dll`, `SessionInsights.ServiceDefaults.dll`) and the installer. The issue names the executables and the installer; the owner added the five libraries (relayed; the issue does not say so yet).
 - Signing happens before anything records a hash of a file.
 - `tools/signing/sign-files.ps1` runs `signtool`. It never sees a credential: the client, a separate step, turns each digest into a signature.
 - The client will use no third-party packages, send the credentials and the access token only to Certum's own host, and refuse a redirect or link to any other host.
@@ -64,12 +64,12 @@ Two deliberate deviations from the usual engineering rules:
 
 A trial in CI with a throwaway self-signed certificate, whose key only ever existed in memory, showed with the `signtool` of Windows SDK 10.0.26100.0:
 
-- `signtool sign /dg` needs the certificate file, and takes the public certificate alone, as PEM.
+- `signtool sign /dg` takes the public certificate alone, as PEM, and fails when the certificate is neither passed as a file nor in a certificate store.
 - The `.dig` file holds the SHA-256 digest in base64, and `signtool sign /di` accepts the RSA PKCS #1 v1.5 signature of that digest in base64 in `.dig.signed`. It refuses `/fd` next to `/di`.
 - This works for an executable, a library and a self-contained single-file executable, and the signed executables still start.
-- `signtool sign /di` does not check the signature it is given: it puts in a signature made with another key without an error, and Windows then reads the file as not signed. The check of each signature before publishing is therefore required, and the client also checks each signature against the certificate before it writes it.
+- `signtool sign /di` does not check the signature it is given: it puts in a signature made with another key without an error, and Windows then reads the file as not signed. The check of each signature before publishing is therefore required, and the client will also check each signature against the certificate before it writes it.
 
-The trial does not prove a trusted chain, a real timestamp or anything on Certum's side.
+The trial does not prove a trusted chain, a real timestamp or anything on Certum's side. It also did not isolate the rejection of a missing timestamp: its untrusted file already fails on the certificate chain.
 
 ## Consequences (Results)
 

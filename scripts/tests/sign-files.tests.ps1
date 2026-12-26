@@ -221,6 +221,11 @@ try {
   $status = "$((Get-AuthenticodeSignature -LiteralPath $changed).Status)"
   Assert ($status -eq 'HashMismatch') "A changed signed file reads $status, not HashMismatch."
 
+  # Verify has to be able to pass too: signtool.exe itself is signed and timestamped by Microsoft. Without
+  # -SignToolPath, so that the script's own search for signtool runs as well.
+  $message = Get-SignError @{ Phase = 'Verify'; Files = $signtool }
+  Assert ($null -eq $message) "Verify rejected a trusted, timestamped file: $message"
+
   # Trust and timestamp are not there, so these two real steps have to fail.
   $message = Get-SignError ($real + @{ Phase = 'Verify'; Files = $files[0] })
   Assert ($message -match 'Verify failed') "An untrusted, untimestamped file passed Verify: $message"

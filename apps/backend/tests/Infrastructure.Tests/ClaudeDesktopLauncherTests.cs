@@ -32,13 +32,13 @@ public sealed class ClaudeDesktopLauncherTests
     private void HasVersion(string output, int exitCode = 0) =>
         runner.RunAsync(Arg.Is<ProcessSpec>(s => s.Arguments[0] == "--version"), Arg.Any<CancellationToken>()).Returns(new ProcessResult(exitCode, output, ""));
 
-    private Task Open(Architecture architecture = Architecture.X64, TimeSpan? timeout = null) =>
+    private Task Open(Architecture architecture = Architecture.X64, TimeSpan? timeout = null, CancellationToken? cancellationToken = null) =>
         new ClaudeDesktopLauncher(
             locator, runner, Options.Create(new SessionInsightsOptions { ClaudeCliPath = "claude" }), NullLogger<ClaudeDesktopLauncher>.Instance)
         {
             Architecture = architecture,
             OpenTimeout = timeout ?? TimeSpan.FromSeconds(20),
-        }.OpenAsync(Id, Folder, TestContext.Current.CancellationToken);
+        }.OpenAsync(Id, Folder, cancellationToken ?? TestContext.Current.CancellationToken);
 
     private async Task<string> Refusal(Architecture architecture = Architecture.X64, TimeSpan? timeout = null) =>
         (await Should.ThrowAsync<UnprocessableException>(() => Open(architecture, timeout))).Message;
@@ -92,6 +92,27 @@ public sealed class ClaudeDesktopLauncherTests
         });
 
         (await Refusal(timeout: TimeSpan.FromMilliseconds(50))).ShouldBe(ClaudeDesktopLauncher.TimedOut);
+    }
+
+    [Fact]
+    public async Task Leaving_the_page_does_not_stop_the_command()
+    {
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource<ProcessResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            started.SetResult(call.Arg<CancellationToken>());
+            return finished.Task;
+        });
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var open = Open(cancellationToken: request.Token);
+        var commandToken = await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        await request.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => open);
+        commandToken.IsCancellationRequested.ShouldBeFalse();
+        finished.SetResult(new ProcessResult(0, "", ""));
     }
 
     [Fact]

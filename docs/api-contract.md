@@ -430,7 +430,10 @@ marketplace. Checking does not install or update the plugin.
   minutes of the last completed attempt, whoever asks; then `fresh` is `false` and the existing result comes back.
   Callers that arrive while a check runs share it.
 - `POST /api/v1/app/update` with `{ "tag": "vX.Y.Z" }` starts the verified update and returns 202. The tag is the only
-  input and must be the available tag; the install path and the port come from the server. 400 when the tag is not a
+  input and must be the available tag; the install path and the port come from the server. The server first runs the
+  same live check as `POST /api/v1/app/update/check`, with the same 15-minute minimum, so a newer release it finds makes
+  the tag no longer the available one and the start is refused. A check that fails does not block the start: the updater
+  asks GitHub itself and decides. 400 when the tag is not a
   stable release tag. 409, each with a fixed `detail`: a source install ("This installation cannot update itself.
   Install a release build first."), nothing available or another tag ("The available update changed. Check again."),
   a start already running ("An update is already starting."), or an active report or Evolve run ("A report or Evolve

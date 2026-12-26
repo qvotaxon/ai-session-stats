@@ -104,6 +104,8 @@ $script:calls = 0
 $script:releases = @($incomplete, (New-Release 'v1.0.5' @($zip, $checksum, $bundle)))
 Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release'
 Assert ($script:calls -eq 2) 'Updater did not revalidate the tag on retry.'
+$script:calls = 0
+Assert-Throws { Get-ReleaseAssets } 'no longer the latest stable release. A newer version came out after the last check. Nothing was changed. Wait 15 minutes, choose Check for updates in the tray menu, then update again.'
 
 # The updater's rule for what it accepts: a prerelease, a draft or a preview tag is no longer "the latest stable release".
 foreach ($kind in @('prerelease', 'draft', 'preview-tag', 'numbered-preview-tag')) {

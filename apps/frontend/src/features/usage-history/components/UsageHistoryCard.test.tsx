@@ -858,9 +858,7 @@ describe("UsageHistoryCard, storage", () => {
     serve(view({ state: "given" }), { excludedSessionsUnreadable: true });
     renderWithQuery(<UsageHistoryCard />);
 
-    expectMutedLine(
-      await (await card()).findByText(`${UNREADABLE} The file is excluded-sessions.json.`),
-    );
+    expectMutedLine(await (await card()).findByText(`${UNREADABLE} The file is excluded-sessions.json.`));
   });
 
   it("UnreadableStoreAndExcludedSessions_NamesNoFile", async () => {

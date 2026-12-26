@@ -287,6 +287,8 @@ function Invoke-GitHubCli($gh, [string[]] $arguments, [int] $timeoutMilliseconds
         $stderrTask = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($timeoutMilliseconds)) {
             try { $process.Kill() } catch { }
+            # Kill() is asynchronous: wait, bounded, so the verifier no longer holds its files when the updater goes on (#773).
+            $null = $process.WaitForExit(5000)
             return [pscustomobject]@{ TimedOut = $true; ExitCode = $null; Output = '' }
         }
         # WaitForExit(int) can return before the redirected streams reach end-of-file. Bound the final

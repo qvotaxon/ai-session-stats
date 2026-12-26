@@ -80,6 +80,15 @@ foreach ($lockFolder in 'apps/app/src', 'apps/desktop/src') {
     }
 }
 
+# The npm part of the bill of materials is what the production build bundles (apps/frontend/scripts/release-sbom.mjs),
+# never the whole workspace lockfile, and the finished file is checked before it leaves the build job.
+Assert-That ($workflow -notmatch '(?m)^[ \t]*cp (pnpm-lock\.yaml|apps/frontend/package\.json) sbom-source') 'The workspace lockfile or the frontend manifest is copied into the SBOM input as it is: every locked package would be listed.'
+Assert-That ($workflow -match '(?m)^[ \t]*SI_BUNDLE_INVENTORY="\$RUNNER_TEMP/frontend-bundle\.json" pnpm build[ \t]*\r?$') 'The release build does not record what the frontend bundles.'
+Assert-That ($workflow -match '(?m)^[ \t]*node apps/frontend/scripts/release-sbom\.mjs stage "\$RUNNER_TEMP/frontend-bundle\.json" pnpm-lock\.yaml sbom-source/frontend/pnpm-lock\.yaml "\$RUNNER_TEMP/bundled-packages\.json"[ \t]*\r?$') 'The SBOM input is not the lockfile filtered to the bundle.'
+$sbomCheck = [regex]::Match($workflow, '(?m)^[ \t]*node apps/frontend/scripts/release-sbom\.mjs check SessionInsights-win-x64\.spdx\.json "\$RUNNER_TEMP/bundled-packages\.json" release/app/SessionInsights\.Web\.deps\.json scripts/tools/gh-pin\.json[ \t]*\r?$')
+Assert-That ($sbomCheck.Success) 'The release workflow does not check the finished SBOM.'
+Assert-That ($sbomCheck.Index -gt $workflow.IndexOf('anchore/sbom-action@') -and $sbomCheck.Index -lt $workflow.IndexOf('name: package-archive')) 'The SBOM check is not between SBOM generation and its upload.'
+
 # --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null

@@ -67,11 +67,11 @@ The text output has one line per check, then these lines:
 - `not checked: <ids>`: every check that is `unknown` or was not run. `install` and `build` are always on it, so `ready` makes no claim about them.
 - The last line, as in the table.
 
-Without `gh`, or when not signed in, only the cause is not ready; the checks that depend on it are not checked. When the check stops early, for example because it was started with PowerShell 7 (`pwsh`), it exits with 2 and reports every check as `unknown`.
+Without `gh`, or when not signed in, only the cause is not ready; the checks that depend on it are not checked. When the check stops early, for example because it was started with PowerShell 7 (`pwsh`) or an application control policy puts PowerShell in constrained language mode, it exits with 2 and reports every check as `unknown`.
 
 A script that reads the result counts anything else as 2: any other exit code, exit code 1 without a summary that starts with `not ready: ` (PowerShell itself exits 1 when it cannot start a script, for example when Group Policy blocks scripts), and exit code 0 without the summary `ready`. With `-Json` the summary is the `summary` property.
 
-A sign-in whose scopes cannot be read, such as a fine-grained token, leaves the scope checks `unknown` and so gives exit code 2. So does a machine without a network, because the sign-in cannot be confirmed.
+A sign-in whose scopes cannot be read, such as a fine-grained token, leaves the scope checks `unknown` and so gives exit code 2. So does a machine without a network, because the sign-in cannot be confirmed. So does a `pnpm` that prints no version, such as some version-manager shims that are not Corepack shims.
 
 `ready` does not cover: whether the code builds; whether the pinned pnpm is already downloaded (the first gate may need the network); whether `git push` can sign in (a public repository can be read without a sign-in, so no read-only command proves it); the git name and email; how old `gh` is; and a pnpm whose version switch was turned off.
 

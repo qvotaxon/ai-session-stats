@@ -30,6 +30,31 @@ $requiredIds = 'git', 'dotnet-sdk', 'node', 'pnpm', 'windows-powershell', 'execu
     'gh-scope-repo', 'gh-scope-read-org'
 $versionPattern = '\d+\.\d+\.\d+(?:-[0-9A-Za-z.\-]+)?'
 
+$hint = 'Run this with Windows PowerShell 5.1: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-prerequisites.ps1'
+
+# Constrained language mode, set by an application control policy, blocks the .NET calls below. It ends here with the
+# fixed summary, before any of them could put an error with the path of this script on the screen.
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+    $summary = 'check could not complete'
+    if ($Json) {
+        $items = foreach ($id in $allIds) {
+            $required = if ($requiredIds -ccontains $id) { 'true' } else { 'false' }
+            '{{"id":"{0}","required":{1},"status":"unknown","found":null,"expected":null}}' -f $id, $required
+        }
+        '{{"summary":"{0}","checks":[{1}]}}' -f $summary, ($items -join ',')
+    }
+    else {
+        if ($PSVersionTable.PSEdition -ne 'Desktop') { $hint }
+        foreach ($id in $allIds) {
+            $kind = if ($requiredIds -ccontains $id) { 'required' } else { 'optional' }
+            '{0,-15}{1,-10}{2}' -f 'unknown', $kind, $id
+        }
+        "not checked: $($allIds -join ', ')"
+        $summary
+    }
+    exit 2
+}
+
 $checks = [ordered] @{}
 foreach ($id in $allIds) {
     $checks[$id] = [ordered] @{ id = $id; required = ($requiredIds -ccontains $id); status = 'unknown'; found = $null; expected = $null }
@@ -40,11 +65,11 @@ function Set-Check([string] $Id, [string] $Status, $Found = $null) {
     $checks[$Id].found = $Found
 }
 
-# The first .exe or .cmd of that name on PATH. npm also installs a pnpm without an extension, which Windows cannot start.
+# The first .exe, .cmd or .bat of that name on PATH. npm also installs a pnpm without an extension, which Windows cannot start.
 function Find-Tool([string] $Name) {
     foreach ($command in @(Get-Command -Name $Name -CommandType Application -All -ErrorAction SilentlyContinue)) {
         $extension = [IO.Path]::GetExtension($command.Source).ToLowerInvariant()
-        if ($extension -eq '.exe' -or $extension -eq '.cmd') { return $command.Source }
+        if ($extension -eq '.exe' -or $extension -eq '.cmd' -or $extension -eq '.bat') { return $command.Source }
     }
     return $null
 }
@@ -53,7 +78,7 @@ function Find-Tool([string] $Name) {
 # output. On a timeout nothing is stopped or closed: stopping gh can sign the user out, and closing its streams can block.
 function Invoke-Tool([string] $Path, [string] $Arguments, [int] $Seconds, [switch] $WithoutInheritedPolicy) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
-    if ([IO.Path]::GetExtension($Path) -eq '.cmd') {
+    if ([IO.Path]::GetExtension($Path) -ne '.exe') {
         $info.FileName = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
         $info.Arguments = "/d /s /c `"`"$Path`" $Arguments`""
     }
@@ -175,7 +200,7 @@ function Test-Pnpm([string] $RepositoryRoot) {
     if (-not $path) { Set-Check 'pnpm' 'missing'; return }
     # A Corepack shim is not started: outside the repository it gives its own default version and may download it.
     # Inside the repository it runs the pinned version.
-    if ([IO.Path]::GetExtension($path) -eq '.cmd' -and [IO.File]::ReadAllText($path) -match 'corepack[\\/]dist[\\/]pnpm\.js') {
+    if ([IO.Path]::GetExtension($path) -ne '.exe' -and [IO.File]::ReadAllText($path) -match 'corepack[\\/]dist[\\/]pnpm\.js') {
         if ($pin) { Set-Check 'pnpm' 'ok' }
         return
     }
@@ -326,7 +351,6 @@ $savedModulePath = [Environment]::GetEnvironmentVariable('PSModulePath')
 try {
     try {
         if ($PSVersionTable.PSEdition -ne 'Desktop') {
-            $hint = 'Run this with Windows PowerShell 5.1: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-prerequisites.ps1'
             $output = Format-EarlyStop $hint
         }
         else {

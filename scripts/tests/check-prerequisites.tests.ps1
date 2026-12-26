@@ -116,10 +116,16 @@ function New-Case([hashtable] $Tools = @{}, [hashtable] $Pins = @{}) {
 }
 
 # Starts the check and waits for the process only: -Wait, or a captured call, would also wait for a stand-in that hangs.
-function Invoke-Check($Case, [switch] $Json, [string] $HostPath = $windowsPowerShell, [hashtable] $Environment = @{}) {
+function Invoke-Check($Case, [switch] $Json, [string] $HostPath = $windowsPowerShell, [hashtable] $Environment = @{}, [switch] $Constrained) {
     $script = Join-Path $Case.Repo 'scripts\check-prerequisites.ps1'
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"")
     if ($Json) { $arguments += '-Json' }
+    if ($Constrained) {
+        # As under an application control policy, set from inside the session; a real policy is not tested.
+        $switches = if ($Json) { ' -Json' } else { '' }
+        $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+            "`"`$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & '$script'$switches; exit `$LASTEXITCODE`"")
+    }
     $stdout = Join-Path $Case.Folder 'stdout.txt'
     $stderr = Join-Path $Case.Folder 'stderr.txt'
     $saved = @{ PATH = $env:PATH }
@@ -248,6 +254,14 @@ try {
     Set-Content -LiteralPath (Join-Path $case.Stub 'pnpm') -Value '#!/bin/sh' -Encoding ascii
     Assert-Result (Invoke-Check $case) 'T5 suffix and a pnpm file without extension' 0 'ready'
 
+    foreach ($response in @{ Out = '10.34.9' }, $shim) {
+        $case = New-Case -Tools @{ pnpm = $response }
+        Rename-Item -LiteralPath (Join-Path $case.Stub 'pnpm.cmd') -NewName 'pnpm.bat'
+        $r = Invoke-Check $case
+        Assert-Result $r 'T5 pnpm.bat' 0 'ready'
+        Assert-That ((Get-Status $r 'pnpm') -ceq 'ok') "T5 pnpm.bat: pnpm is $(Get-Status $r 'pnpm')."
+    }
+
     # T6: the policy of a new terminal, whatever the shell that starts the check has.
     foreach ($row in @(@('Restricted', 'missing', 1), @('AllSigned', 'missing', 1), @('RemoteSigned', 'ok', 0))) {
         $policy, $status, $exit = $row
@@ -364,17 +378,39 @@ try {
         Assert-That (@($json.checks | Where-Object { $_.status -ne 'unknown' -or $null -ne $_.found }).Count -eq 0) 'T13: the wrong host must report every check as unknown.'
     }
 
+    # T20: constrained language mode ends early, without a PowerShell error and without the path of the script.
+    foreach ($asJson in $false, $true) {
+        $r = Invoke-Check (New-Case) -Constrained -Json:$asJson
+        if ($asJson) { $null = Assert-Json $r 'T20 json' 2 'check could not complete' }
+        else {
+            Assert-Result $r 'T20' 2 'check could not complete'
+            Assert-NotChecked $r 'T20' $allIds
+            foreach ($id in $allIds) { Assert-That ((Get-Status $r $id) -ceq 'unknown') "T20: $id is not unknown." }
+        }
+        Assert-That ($r.Error -eq '' -and ($r.Text + $r.Error) -notmatch '[A-Za-z]:\\') "T20 json=${asJson}: an error or a path."
+        Assert-That ($r.Log.Count -eq 0) "T20 json=${asJson}: a tool ran."
+    }
+
+    if ($pwsh) {
+        $r = Invoke-Check (New-Case) -Constrained -HostPath $pwsh
+        Assert-Result $r 'T20 pwsh' 2 'check could not complete'
+        Assert-That ($r.Lines[0] -match 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-prerequisites\.ps1') 'T20: constrained pwsh does not name the right command first.'
+    }
+
     # T15: nothing a tool prints reaches the output, in either form.
     $token = 'ghp' + '_' + ('a1' * 18)
     $leak = "$token made-up-login C:\Users\made-up-login\secret"
     $noisy = @{}
     foreach ($name in 'git', 'dotnet', 'node', 'pnpm', 'powershell', 'pwsh') {
-        $noisy[$name] = @{ Out = (Get-DefaultTools)[$name].Out + " `r`n$leak"; Err = $leak }
+        $noisy[$name] = @{ Out = (Get-DefaultTools)[$name].Out + "`r`n$leak"; Err = $leak }
     }
     $noisy['gh'] = @{ Out = "gh version 2.103.3`r`n$leak"; Err = $leak; Api = @{
             Out = (New-ApiResponse -Scopes 'repo, read:org, delete_repo' -ExtraHeader "X-Made-Up: $leak"); Err = $leak } }
     foreach ($asJson in $false, $true) {
         $r = Invoke-Check (New-Case -Tools $noisy) -Json:$asJson
+        Assert-That ($r.Exit -eq 0) "T15 json=${asJson}: exit code $($r.Exit), expected 0."
+        if ($asJson) { Assert-That ($r.Text -match '"summary":\s+"ready"') 'T15: the noisy JSON run is not ready.' }
+        else { Assert-That ($r.Last -ceq 'ready') "T15: the noisy run ends '$($r.Last)', not 'ready'." }
         Assert-That ($r.Text -ne '' -and ($r.Text + $r.Error) -notmatch 'ghp_|made-up|delete_repo|[A-Za-z]:\\') "T15 json=${asJson}: a tool's output leaked."
     }
 

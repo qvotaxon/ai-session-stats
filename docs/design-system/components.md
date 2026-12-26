@@ -36,6 +36,8 @@ Sizes keep their names in `button.tsx`; #264 changes the heights:
 | `default`, `icon` | 36 px | Control height: 28 px compact, 32 px comfortable | Forms, dialogs, page actions           |
 | `lg`, `icon-lg`   | 40 px | 36 px                                            | Rare: the one action of an empty state |
 
+The action row in the header of the session detail panel (Continue in CLI, Open in Desktop, Find skill opportunities) uses `sm` and `icon-sm` in both densities (#745). At its narrow width the panel leaves 535 px for the row next to its scrollbar; the three actions need 540 px (compact) or 544 px (comfortable) at the default size, and 520 px at `sm`, so only `sm` keeps them on one row.
+
 Label in sentence case with a verb ("Remove worktree", not "Worktree removal").
 
 States, in this order of a press:

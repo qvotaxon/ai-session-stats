@@ -24,6 +24,7 @@ The decisions that define the trust boundaries are recorded as ADRs in [docs/adr
 - [ADR-0011](docs/adr/0011-evolve-deletes-its-own-copilot-session.md): Evolve deletes the session it creates.
 - [ADR-0016](docs/adr/0016-launchers-hand-the-api-token-to-the-dashboard.md): the user's own launchers hand the API token to the dashboard; the served page does not carry it.
 - [ADR-0023](docs/adr/0023-offer-claude-code-deny-rules-as-a-dashboard-opt-in-that-writes-only-fixed-edit-rules.md): the opt-in that adds fixed `Edit` deny rules to the user's own Claude Code settings, and the drift check of the status line script.
+- [ADR-0030](docs/adr/0030-open-a-claude-session-in-the-desktop-app-through-the-claude-cli.md): Open in Desktop runs a fixed, server-built Claude Code command in a hidden console.
 
 In scope:
 

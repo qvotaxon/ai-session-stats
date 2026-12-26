@@ -101,41 +101,83 @@ public sealed class ContinueSessionCommandHandler(
     IOptions<SessionInsightsOptions> options,
     TimeProvider time) : ICommandHandler<ContinueSessionCommand, Unit>
 {
-    public const string SessionActiveCode = "session_active";
-    private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
+    public const string SessionActiveCode = ContinueChecks.SessionActiveCode;
 
     public async ValueTask<Unit> Handle(ContinueSessionCommand command, CancellationToken cancellationToken)
     {
-        var session = await index.FindAsync(command.SessionId, cancellationToken)
-            ?? throw new NotFoundException($"Session {command.SessionId} was not found.");
+        var session = await ContinueChecks.FindAsync(index, command.SessionId, cancellationToken);
+        var folder = ContinueChecks.EnsureCanContinue(session, command.Force, reports, launcher, time);
 
+        var terminal = launcher.Available().Contains(settings.Terminal) ? settings.Terminal : TerminalOptions.Default;
+        if (session.Source == SessionSource.Copilot)
+        {
+            launcher.Launch(terminal, folder, options.Value.CopilotCliPath, [$"--resume={session.Id}"]);
+        }
+        else
+        {
+            launcher.Launch(terminal, folder, options.Value.ClaudeCliPath, ["--resume", session.Id]);
+        }
+
+        return Unit.Value;
+    }
+}
+
+public sealed record OpenInDesktopCommand(string SessionId, bool Force) : ICommand<Unit>, IValidatable
+{
+    public string? Validate() => SessionIdFormat.IsValid(SessionId) ? null : "id must be a GUID.";
+}
+
+public sealed class OpenInDesktopCommandHandler(
+    ISessionIndex index,
+    IReportCoordinator reports,
+    ITerminalLauncher folders,
+    IClaudeDesktopLauncher desktop,
+    TimeProvider time) : ICommandHandler<OpenInDesktopCommand, Unit>
+{
+    public async ValueTask<Unit> Handle(OpenInDesktopCommand command, CancellationToken cancellationToken)
+    {
+        var session = await ContinueChecks.FindAsync(index, command.SessionId, cancellationToken);
+        if (session.Source != SessionSource.Claude)
+        {
+            throw new UnprocessableException("Only Claude Code sessions can be opened in the Claude desktop app.");
+        }
+
+        var folder = ContinueChecks.EnsureCanContinue(session, command.Force, reports, folders, time);
+        await desktop.OpenAsync(session.Id, folder, cancellationToken);
+        return Unit.Value;
+    }
+}
+
+/// <summary>The checks shared by every way to continue a session (ADR-0003, ADR-0030).</summary>
+internal static class ContinueChecks
+{
+    public const string SessionActiveCode = "session_active";
+    private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(5);
+
+    public static async ValueTask<Session> FindAsync(ISessionIndex index, string sessionId, CancellationToken cancellationToken) =>
+        await index.FindAsync(sessionId, cancellationToken)
+            ?? throw new NotFoundException($"Session {sessionId} was not found.");
+
+    /// <summary>Returns the working folder to continue in, or throws.</summary>
+    public static string EnsureCanContinue(Session session, bool force, IReportCoordinator reports, ITerminalLauncher folders, TimeProvider time)
+    {
         if (reports.List(session.Id).Any(r => r.IsActive))
         {
             throw new ConflictException("A report is running for this session. Wait for it to finish or cancel it first.");
         }
 
-        if (!command.Force && time.GetUtcNow() - session.LastActivityAt < ActiveWindow)
+        if (!force && time.GetUtcNow() - session.LastActivityAt < ActiveWindow)
         {
             throw new ConflictException(
                 "This session had activity in the last few minutes and may still be open in another terminal.",
                 SessionActiveCode);
         }
 
-        if (string.IsNullOrWhiteSpace(session.Cwd) || !launcher.FolderExists(session.Cwd))
+        if (string.IsNullOrWhiteSpace(session.Cwd) || !folders.FolderExists(session.Cwd))
         {
             throw new UnprocessableException("The session's working folder no longer exists.");
         }
 
-        var terminal = launcher.Available().Contains(settings.Terminal) ? settings.Terminal : TerminalOptions.Default;
-        if (session.Source == SessionSource.Copilot)
-        {
-            launcher.Launch(terminal, session.Cwd, options.Value.CopilotCliPath, [$"--resume={session.Id}"]);
-        }
-        else
-        {
-            launcher.Launch(terminal, session.Cwd, options.Value.ClaudeCliPath, ["--resume", session.Id]);
-        }
-
-        return Unit.Value;
+        return session.Cwd;
     }
 }

@@ -113,6 +113,7 @@ public static class DependencyInjection
         services.AddSingleton<IApiTokenProvider, ApiTokenProvider>();
         services.AddSingleton<ITerminalSettings, TerminalSettingsStore>();
         services.AddSingleton<ITerminalLauncher, TerminalLauncher>();
+        services.AddSingleton<IClaudeDesktopLauncher, ClaudeDesktopLauncher>();
         services.AddSingleton<INotificationIncidentSource, NullNotificationIncidentSource>();
         services.AddSingleton<NotificationSettingsStore>();
         services.AddSingleton<INotificationSettings>(sp => sp.GetRequiredService<NotificationSettingsStore>());

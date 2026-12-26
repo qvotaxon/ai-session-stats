@@ -44,6 +44,25 @@ describe("SessionDetailPage", () => {
     expect(await screen.findByRole("img", { name: /^Token breakdown\./ })).toBeInTheDocument();
   });
 
+  it("puts the two ways to continue a Claude session first, then the skill opportunities", async () => {
+    get.mockResolvedValue(makeDetail({ source: "claude" }));
+    renderApp("/sessions/s-1");
+
+    const cli = await screen.findByRole("button", { name: "Continue in CLI" });
+    const desktop = screen.getByRole("button", { name: "Open in Desktop" });
+    const skills = screen.getByRole("link", { name: "Find skill opportunities" });
+    expect(cli.compareDocumentPosition(desktop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(desktop.compareDocumentPosition(skills)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("does not offer the Claude desktop app for a Copilot session", async () => {
+    get.mockResolvedValue(makeDetail({ source: "copilot" }));
+    renderApp("/sessions/s-1");
+
+    expect(await screen.findByRole("button", { name: "Continue in CLI" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open in Desktop" })).not.toBeInTheDocument();
+  });
+
   it("shows the recap banner with its timestamp", async () => {
     get.mockResolvedValue(makeDetail({ recap: "We are fixing the scheduler.", recapAt: "2026-01-10T10:05:00Z" }));
     renderApp("/sessions/s-1");

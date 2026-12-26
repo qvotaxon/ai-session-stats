@@ -26,6 +26,7 @@ It has no account, no cloud and no telemetry. [Your prompts are your business](#
 | **Home** | What needs your attention now: recent sessions, usage totals, and a warning when a figure crosses its [threshold](docs/metrics.md). |
 | **Sessions** | Tokens, models, tool calls, hooks, blocked actions, subagents and a timeline for every session. See which tools ran longest, and which kept failing. |
 | **Continue in CLI** | Found the session you were looking for? Reopen it in your terminal with one click. |
+| **Open in Desktop** | Rather work in the Claude desktop app? Open a Claude Code session there instead. Needs a Claude subscription. |
 | **Reports** | Have your own CLI write up a session in Markdown, ready to download. |
 | **Evolve** | Typed the same request for the fifth time this week? Evolve spots the pattern and drafts a reusable skill. It never installs one for you. |
 | **Claude allowance** | How much of your 5-hour and 7-day limits is left, before you find out the hard way. Needs a [one-time setup](#set-up-the-claude-allowance). |

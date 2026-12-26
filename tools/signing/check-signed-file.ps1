@@ -3,8 +3,9 @@
 #
 # One pair per call. Workflow logs are public, so nothing here prints the certificate's subject.
 #
-# The checks run in the order of their numbers. Not covered: the CheckSum, the few bytes inside the signature block that
-# no signature protects (revocation lists, unsigned parts of the timestamp), and whether the certificate is revoked.
+# The checks run in the order of their numbers. Not covered: the CheckSum, the data inside the signature block that no
+# signature protects (revocation lists, unsigned parts of the timestamp; it can be many kilobytes, bounded by the 32 KB
+# limit on the block), and whether the certificate is revoked.
 param(
   [Parameter(Mandatory = $true)][string] $BuiltPath,
   [Parameter(Mandatory = $true)][string] $SignedPath,

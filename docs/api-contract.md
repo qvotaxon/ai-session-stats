@@ -54,9 +54,11 @@ invalid filters return 400; unknown scopes return 404; a missing CLI returns 422
 The analysis samples up to 60 requests, preferring the most recent, and returns generated
 skills supported by at least two sampled requests. Evidence includes up to five supporting
 sessions per skill; totals cover all supporting requests. Prompt text is read from existing
-local session logs and held in memory for analysis; it is never returned by the API or stored
-by Session Insights. Only after explicit user consent is it passed to the selected CLI, which
-may persist its own session history and may send prompts to the AI provider it is configured to use.
+local session logs and held in memory for analysis; it is not stored by Session Insights and not
+returned as such by the API, but the session titles the API returns as evidence can contain the
+first message of an untitled session. Only after explicit user consent is it passed to the selected
+CLI, which may persist its own session history and may send prompts to the AI provider it is
+configured to use.
 
 ### GET /health
 `200 {"status":"Healthy"}`

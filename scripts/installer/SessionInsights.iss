@@ -28,6 +28,11 @@ UninstallFilesDir={localappdata}\SessionInsights\uninstall
 UninstallDisplayName=Session Insights
 OutputDir=output
 OutputBaseFilename=SessionInsights-Setup
+; Off by default. The job that signs passes the folder with the signed uninstaller (scripts/installer/build-setup.ps1).
+#ifdef SignedUninstallerDir
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallerDir}
+#endif
 
 [Files]
 Source: "{#SourceDir}\app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

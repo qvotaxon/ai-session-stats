@@ -20,12 +20,45 @@ public sealed class ShippedPackagesTests
     [Fact]
     public void ShippedPackages_LockFilesOfTheShippedProjects_MatchTheList()
     {
-        var list = JsonSerializer.Deserialize<Dictionary<string, string>>(Read("shipped-packages.json"))!;
+        var list = ReadList(Read("shipped-packages.json"));
 
-        var problems = Compare([Read("shipped-web.packages.lock.json"), Read("shipped-open.packages.lock.json")], list.Keys);
+        List<string> problems =
+        [
+            .. Compare([Read("shipped-web.packages.lock.json"), Read("shipped-open.packages.lock.json")], list.Keys),
+            .. MissingReasons(list),
+        ];
 
         problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems));
     }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    [InlineData("\"  \"")]
+    public void MissingReasons_ListedPackageWithoutAReason_NamesItAndSaysWhatToDo(string reason)
+    {
+        var list = ReadList($$"""{ "Explained": "The server's logger.", "Unexplained": {{reason}} }""");
+
+        var problem = MissingReasons(list).ShouldHaveSingleItem();
+
+        problem.ShouldStartWith("Unexplained has no reason");
+        problem.ShouldContain("apps/backend/shipped-packages.json");
+    }
+
+    [Fact]
+    public void ReadList_PackageListedTwice_IsRefused() =>
+        Should.Throw<JsonException>(() => ReadList("""{ "Listed": "One.", "Listed": "Two." }"""));
+
+    private static readonly JsonSerializerOptions NoDuplicates = new() { AllowDuplicateProperties = false };
+
+    private static Dictionary<string, string?> ReadList(string json) =>
+        JsonSerializer.Deserialize<Dictionary<string, string?>>(json, NoDuplicates)!;
+
+    private static List<string> MissingReasons(Dictionary<string, string?> list) =>
+    [
+        .. list.Where(line => string.IsNullOrWhiteSpace(line.Value)).Select(line =>
+            $"{line.Key} has no reason in apps/backend/shipped-packages.json. Write one sentence on what the installed app needs it for."),
+    ];
 
     [Theory]
     [InlineData("Direct")]

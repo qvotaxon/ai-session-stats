@@ -3,12 +3,16 @@ name: PR privacy
 # The job id "pr-privacy" is meant to be a required status check on main; the owner sets it in the ruleset.
 # Do not rename the job, give it a name:, add an if: condition, or filter the pull_request trigger
 # by paths or branches. A required check that does not run stays pending and blocks the merge.
-# Bot pull requests are exempted inside the script, never with if:. The PR body reaches the script
-# only through env:, never through ${{ }} in a run: line.
+#
+# The job runs two checks of the pull request: the privacy line, and the changelog text ("Changelog text" in
+# AGENTS.md). Bot pull requests are exempted inside the privacy script, never with if:; the changelog check
+# exempts nobody. The title and body reach the scripts only through env:, never through ${{ }} in a run: line.
+# The changelog check step alone gets the token, to look up the pull request a hidden line names.
+# ready_for_review is a trigger because a draft that becomes ready is checked strictly.
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -30,6 +34,8 @@ jobs:
           node-version-file: .node-version
       - name: Test the privacy check
         run: node --test scripts/tests/check-pr-privacy.test.mjs
+      - name: Test the changelog check
+        run: node --test scripts/tests/check-pr-changelog.test.mjs
       - name: Check the privacy line in the PR body
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -38,3 +44,14 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
         run: node scripts/check-pr-privacy.mjs
+      - name: Check the changelog text in the PR body
+        if: ${{ !cancelled() }}
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-pr-changelog.mjs

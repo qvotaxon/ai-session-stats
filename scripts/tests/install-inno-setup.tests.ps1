@@ -12,15 +12,15 @@ $null = New-Item -ItemType Directory -Path $work
 
 function Assert($condition, $message) { if (-not $condition) { throw $message } }
 
-$script:requested = @()
-$script:started = 0
+# A table, because "$script:" in a function means the scope of whichever script calls it.
+$seen = @{ Requested = @(); Started = 0 }
 function Invoke-WebRequest {
   param($Uri, $OutFile, [switch] $UseBasicParsing)
-  $script:requested += "$Uri"
+  $seen.Requested += "$Uri"
   [IO.File]::WriteAllText($OutFile, 'not Inno Setup')
 }
 function Start-Process {
-  $script:started++
+  $seen.Started++
   throw 'The installer must not start.'
 }
 
@@ -30,8 +30,8 @@ try {
   $refusal = ''
   try { & $install } catch { $refusal = $_.Exception.Message }
   Assert ($refusal -eq 'Inno Setup checksum mismatch.') "A download with another SHA-256 was not refused for that: '$refusal'"
-  Assert ($script:started -eq 0) 'The installer was started although its checksum does not match.'
-  Assert ($script:requested.Count -eq 1 -and $script:requested[0] -ceq 'https://github.com/jrsoftware/issrc/releases/download/is-6_6_1/innosetup-6.6.1.exe') 'Another address was downloaded.'
+  Assert ($seen.Started -eq 0) 'The installer was started although its checksum does not match.'
+  Assert ($seen.Requested.Count -eq 1 -and $seen.Requested[0] -ceq 'https://github.com/jrsoftware/issrc/releases/download/is-6_6_1/innosetup-6.6.1.exe') 'Another address was downloaded.'
   Write-Host 'PASS: a download with another SHA-256 is refused before anything starts.'
 
   # The pin is the one of the 1.12.2 releases.

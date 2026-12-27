@@ -197,7 +197,7 @@ function Invoke-Helper([string] $RunId) {
     Write-Line "Message $number sent."
   } while ((Read-Answer 'Does the log ask for another code? (yes or no)') -ceq 'yes')
 
-  Write-Line 'Waiting for the job to end, then the messages are removed.'
+  Write-Line 'Waiting for the job to end, then the references are removed.'
   # On an early stop the references stay: a later start removes them when the run or attempt has ended.
   while ($true) {
     $job = Get-SignJob $RunId $run.Attempt

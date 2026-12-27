@@ -114,9 +114,7 @@ Assert (($made -join ',') -ceq 'refs/signing/77-2-1,refs/signing/77-2-2') "Other
 foreach ($post in $sent) {
   Assert (@($post.Body.parents).Count -eq 0) 'The commit has a parent.'
   foreach ($person in $post.Body.author, $post.Body.committer) {
-    Assert ($person.name -ceq 'signing channel' -and $person.email -ceq 'channel@signing.invalid') 'Another author or committer.'
-    Assert ($person.email -notmatch 'users\.noreply\.github\.com' -and $person.email.EndsWith('.invalid')) 'The address is not under .invalid.'
-  }
+    Assert ($person.name -ceq 'signing channel' -and $person.email -ceq 'channel@signing.invalid') 'Another author or committer.'  }
 }
 $trees = @($script:world.Posts | Where-Object { $_.Path -eq 'git/trees' })
 Assert (@($trees[0].Body.tree).Count -eq 1 -and $trees[0].Body.tree[0].path -ceq 'message.txt') 'The tree is not one small file.'
@@ -175,7 +173,7 @@ foreach ($post in @(Get-Sent)) {
 Assert (@(Get-Sent).Count -eq 1) 'Not exactly one message was sent.'
 Assert (($script:world.Output -join "`n") -match 'not sent') 'A late code was not reported.'
 
-# GitHub puts another identity in the commit: no reference.
+# Another identity is refused.
 New-World; $script:world.Who = @{ name = 'Somebody'; email = 'somebody@example.com' }
 Assert ((Invoke-Case) -ceq 'identity-differs') 'Another identity was accepted.'
 Assert (@($script:world.Posts | Where-Object { $_.Path -eq 'git/refs' }).Count -eq 0) 'A reference was made anyway.'

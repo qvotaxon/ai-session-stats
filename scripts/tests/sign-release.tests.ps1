@@ -220,7 +220,7 @@ try {
   New-Case; Add-Message 1 '111111' -Key 2
   Assert ((Invoke-Case) -ceq 'message-unreadable') 'A message for another key was not refused.'
   New-Case; Add-Message 1 '111111'; $script:refs["refs/signing/$runId-1-10"] = $script:refs["refs/signing/$runId-1-1"]; $script:refs.Remove("refs/signing/$runId-1-1")
-  Assert ((Invoke-Case) -ceq 'no-message') 'A reference whose name only begins the same was taken.'
+  Assert ((Invoke-Case) -ceq 'no-message') 'Another reference was taken.'
 
   # ---- late, refused, ended ----
   New-Case; Add-Message 1 '111111' -ValidFor 5; Add-Message 2 '222222'

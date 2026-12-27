@@ -21,7 +21,7 @@ export const renderWithQuery = (ui: ReactElement) =>
     </QueryClientProvider>,
   );
 
-export const renderApp = (initialPath: string) => {
+export const renderApp = (initialPath: string, queryClient: QueryClient = createTestQueryClient()) => {
   // The shell asks /version once for the what's-new dialog. A preview version never opens it; a test that needs a real
   // version mocks appUpdateApi.version itself before rendering.
   if (!vi.isMockFunction(appUpdateApi.version)) vi.spyOn(appUpdateApi, "version").mockResolvedValue("0.0.0-test");
@@ -38,7 +38,7 @@ export const renderApp = (initialPath: string) => {
   const router = createTestRouter(initialPath);
   const view = render(
     <ThemeProvider>
-      <QueryClientProvider client={createTestQueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <UpdateRestartProvider>
             <RouterProvider router={router} />

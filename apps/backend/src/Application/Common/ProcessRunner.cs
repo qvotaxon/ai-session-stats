@@ -10,13 +10,15 @@ namespace SessionInsights.Application.Common;
 /// <param name="Environment">Variables to set for the child.</param>
 /// <param name="StandardInput">Text written to the child's standard input, or null for none.</param>
 /// <param name="RemoveEnvironment">Names of inherited environment variables to remove from the child. Applied after <paramref name="Environment"/>, so a name in both ends up absent.</param>
+/// <param name="CaptureOutput">False for a CLI command that refuses redirected output: the child gets its own hidden console, so <see cref="ProcessResult"/> has only the exit code and <paramref name="StandardInput"/> must be null.</param>
 public sealed record ProcessSpec(
     string FileName,
     IReadOnlyList<string> Arguments,
     string WorkingDirectory,
     IReadOnlyDictionary<string, string>? Environment = null,
     string? StandardInput = null,
-    IReadOnlyCollection<string>? RemoveEnvironment = null);
+    IReadOnlyCollection<string>? RemoveEnvironment = null,
+    bool CaptureOutput = true);
 
 public sealed record ProcessResult(int ExitCode, string StdOut, string StdErr);
 

@@ -28,6 +28,7 @@ It has no account, no cloud and no telemetry. [Your prompts are your business](#
 | **Home** | What needs your attention now: recent sessions, usage totals, and a warning when a figure crosses its [threshold](docs/metrics.md). |
 | **Sessions** | Tokens, models, tool calls, hooks, blocked actions, subagents and a timeline for every session. See which tools ran longest, and which kept failing. |
 | **Continue in CLI** | Found the session you were looking for? Reopen it in your terminal with one click. |
+| **Open in Desktop** | Rather work in the Claude desktop app? Open a Claude Code session there instead. Needs a Claude subscription. |
 | **Reports** | Have your own CLI write up a session in Markdown, ready to download. |
 | **Evolve** | Typed the same request for the fifth time this week? Evolve spots the pattern and drafts a reusable skill. It never installs one for you. |
 | **Claude allowance** | How much of your 5-hour and 7-day limits is left, before you find out the hard way. Needs a [one-time setup](#set-up-the-claude-allowance). |
@@ -49,6 +50,11 @@ Press <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette: pages, sessions and 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
   <img src="docs/images/sessions-light.png" alt="The Sessions list, with a filter for all sources, Copilot or Claude">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-header-dark.png">
+  <img src="docs/images/session-header-light.png" alt="The header of a session with the buttons Continue in CLI, Open in Desktop and Find skill opportunities">
 </picture>
 
 <picture>
@@ -154,7 +160,7 @@ Outside that folder:
 - When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
 - Evolve, and reports on Copilot sessions, use empty working folders in your temp folder. A report on a Claude session runs in that session's own project folder.
 - If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
-- Two other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, and **Update** on the Harness page, which updates the MSDC harness plugin of that CLI.
+- Three other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, **Update** on the Harness page, which updates the MSDC harness plugin of that CLI, and **Open in Desktop**, which has Claude Code import the session into the Claude desktop app.
 
 Uninstalling:
 

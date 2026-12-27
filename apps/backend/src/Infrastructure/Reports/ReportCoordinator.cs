@@ -132,7 +132,17 @@ internal sealed class ReportCoordinator : IReportCoordinator
             });
             runs[state.Run.Id] = state;
             tracker.Begin();
-            Persist(state.Run);
+            try
+            {
+                Persist(state.Run);
+            }
+            catch
+            {
+                // Not saved, so not started: the CLI would send the session out for a report that may not be kept.
+                runs.Remove(state.Run.Id);
+                tracker.End();
+                throw;
+            }
         }
 
         logger.LogInformation("Report run {RunId} (v{Version}) queued for session {SessionId}", state.Run.Id, state.Run.Version, session.Id);
@@ -207,7 +217,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
         lock (gate)
         {
             run.Status = ReportStatus.Running;
-            Persist(run);
+            TryPersist(run);
         }
 
         using var timeout = new CancellationTokenSource(options.Value.ReportTimeout, clock);
@@ -441,7 +451,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
             run.DurationMs = elapsed is { } e ? (long)e.TotalMilliseconds : (long)(run.FinishedAt.Value - run.StartedAt).TotalMilliseconds;
             run.ExitCode = exitCode ?? run.ExitCode;
             run.Error = error;
-            Persist(run);
+            TryPersist(run);
         }
 
         // Exclusion (above) is recorded before the activity flag drops, so the index never lists the fork in between.
@@ -456,6 +466,21 @@ internal sealed class ReportCoordinator : IReportCoordinator
         var path = fs.Path.Combine(root, run.SessionId, $"v{run.Version}.json");
         fs.Directory.CreateDirectory(fs.Path.GetDirectoryName(path)!);
         fs.File.WriteAllText(path, JsonSerializer.Serialize(run, JsonOptions));
+    }
+
+    // For a run that already exists, so a failed write does not stop it. After a restart, a finished run whose last write failed
+    // shows as interrupted.
+    private void TryPersist(ReportRun run)
+    {
+        try
+        {
+            Persist(run);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
+            logger.LogWarning("Could not save the status of report run {RunId} ({ExceptionType}, 0x{HResult:X8})", run.Id, ex.GetType().Name, ex.HResult);
+        }
     }
 
     // For a fork that already exists, so a failure does not stop the caller. The store records a refused id once the list can be
@@ -494,7 +519,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
                     run.Status = ReportStatus.Failed;
                     run.Error = "interrupted";
                     run.FinishedAt = clock.GetUtcNow();
-                    Persist(run);
+                    TryPersist(run);
                 }
 
                 if (run.ForkedSessionId is not null)
@@ -504,10 +529,10 @@ internal sealed class ReportCoordinator : IReportCoordinator
 
                 runs[run.Id] = new RunState(run) { Ended = true };
             }
-            catch (Exception ex) when (ex is JsonException or IOException)
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
                 // No exception object: a file exception names the file path, which holds the user name (ADR-0008).
-                logger.LogWarning("Skipping unreadable report run file {FileName} ({ExceptionType})", fs.Path.GetFileName(file), ex.GetType().Name);
+                logger.LogWarning("Skipping unreadable report run file {FileName} ({ExceptionType}, 0x{HResult:X8})", fs.Path.GetFileName(file), ex.GetType().Name, ex.HResult);
             }
         }
     }

@@ -1081,4 +1081,192 @@ public sealed class ReportCoordinatorTests
         await Should.ThrowAsync<RequestValidationException>(() => Coordinator().StartAsync(id, TestContext.Current.CancellationToken));
         runner.Calls.ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task A_start_whose_status_cannot_be_saved_keeps_no_run_and_starts_no_cli(Type failureType)
+    {
+        var session = Given(SessionSource.Copilot);
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = write => write == 1 };
+        var coordinator = Coordinator(system: files.System);
+
+        await Should.ThrowAsync(() => coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken), failureType);
+
+        coordinator.List(session.Id).ShouldBeEmpty();
+        coordinator.Queue.TryRead(out _).ShouldBeFalse();
+        tracker.HasActiveRun.ShouldBeFalse();
+        runner.Calls.ShouldBeEmpty();
+
+        var next = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        await coordinator.ExecuteAsync(next.Id, TestContext.Current.CancellationToken);
+
+        next.Version.ShouldBe(1);
+        next.Status.ShouldBe(ReportStatus.Succeeded);
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException), 2)]
+    [InlineData(typeof(UnauthorizedAccessException), 2)]
+    [InlineData(typeof(IOException), 3)]
+    [InlineData(typeof(UnauthorizedAccessException), 3)]
+    public async Task A_run_keeps_its_result_when_a_later_status_write_fails(Type failureType, int refusedWrite)
+    {
+        var session = Given(SessionSource.Copilot);
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = write => write == refusedWrite };
+        var coordinator = Coordinator(system: files.System);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        (await coordinator.ReadContentAsync(run, TestContext.Current.CancellationToken)).ShouldBe("# Report");
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task A_failed_run_ends_as_failed_when_its_last_status_write_fails(Type failureType)
+    {
+        var session = Given(SessionSource.Copilot);
+        runner.Behaviour = (_, _) => Task.FromResult(new ProcessResult(1, string.Empty, string.Empty));
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = write => write == 3 };
+        var coordinator = Coordinator(system: files.System);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task A_cancelled_run_ends_as_cancelled_when_its_last_status_write_fails(Type failureType)
+    {
+        var session = Given(SessionSource.Copilot);
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = write => write == 2 };
+        var coordinator = Coordinator(system: files.System);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        coordinator.Cancel(session.Id, run.Id);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Cancelled);
+        tracker.HasActiveRun.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException), 2)]
+    [InlineData(typeof(UnauthorizedAccessException), 2)]
+    [InlineData(typeof(IOException), 3)]
+    [InlineData(typeof(UnauthorizedAccessException), 3)]
+    public async Task The_worker_runs_the_next_queued_run_after_a_failed_status_write(Type failureType, int refusedWrite)
+    {
+        var first = Given(SessionSource.Copilot);
+        var second = Given(SessionSource.Copilot);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.Behaviour = (_, _) =>
+        {
+            if (runner.Calls.Count == 2)
+            {
+                secondStarted.TrySetResult();
+            }
+
+            return Task.FromResult(new ProcessResult(0, "# Report", string.Empty));
+        };
+        // Writes 1 and 2 queue both runs, so the first run's "running" and "finished" writes are 3 and 4.
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = write => write == refusedWrite + 1 };
+        var coordinator = Coordinator(system: files.System);
+        await coordinator.StartAsync(first.Id, TestContext.Current.CancellationToken);
+        await coordinator.StartAsync(second.Id, TestContext.Current.CancellationToken);
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(ReportCoordinator)).Returns(coordinator);
+        var readiness = new ApplicationReadiness();
+        readiness.MarkReady();
+        using var worker = new ReportWorker(services, readiness, NullLogger<ReportWorker>.Instance);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+
+        runner.Calls.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task A_stored_run_that_cannot_be_updated_is_listed_as_interrupted(Type failureType)
+    {
+        var session = Given(SessionSource.Copilot);
+        var run = await Coordinator().StartAsync(session.Id, TestContext.Current.CancellationToken);
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = _ => true };
+
+        var after = Coordinator(system: files.System);
+
+        var reloaded = after.Find(session.Id, run.Id).ShouldNotBeNull();
+        reloaded.Status.ShouldBe(ReportStatus.Failed);
+        reloaded.Error.ShouldBe("interrupted");
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task A_stored_run_that_cannot_be_read_does_not_hide_the_other_runs(Type failureType)
+    {
+        var broken = Given(SessionSource.Copilot);
+        var readable = Given(SessionSource.Copilot);
+        var before = Coordinator();
+        await before.StartAsync(broken.Id, TestContext.Current.CancellationToken);
+        var run = await before.StartAsync(readable.Id, TestContext.Current.CancellationToken);
+        var files = new RefusingFiles(fs, failureType) { RefusesRead = path => path.Contains(broken.Id, StringComparison.OrdinalIgnoreCase) };
+
+        var after = Coordinator(system: files.System);
+
+        after.Find(readable.Id, run.Id).ShouldNotBeNull();
+        after.List(broken.Id).ShouldBeEmpty();
+    }
+}
+
+/// <summary>A file system over a <see cref="MockFileSystem"/> that refuses chosen status writes (counted from 1) and status reads.</summary>
+internal sealed class RefusingFiles
+{
+    private int statusWrites;
+
+    public RefusingFiles(MockFileSystem fs, Type failureType)
+    {
+        // The message names a path, as Windows does, so a test can show that it never reaches the log.
+        Failure = (Exception)Activator.CreateInstance(failureType, @"Access to 'C:\Users\sentinel-user-4f2a\data\v1.json' is denied.")!;
+        var file = Substitute.For<IFile>();
+        file.Exists(Arg.Any<string?>()).Returns(call => fs.File.Exists(call.Arg<string?>()));
+        file.GetAttributes(Arg.Any<string>()).Returns(call => fs.File.GetAttributes(call.Arg<string>()));
+        file.ReadAllText(Arg.Any<string>()).Returns(call => RefusesRead(call.Arg<string>()) ? throw Failure : fs.File.ReadAllText(call.Arg<string>()));
+        file.ReadAllTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => fs.File.ReadAllTextAsync(call.Arg<string>(), call.Arg<CancellationToken>()));
+        file.WriteAllTextAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => fs.File.WriteAllTextAsync(call.ArgAt<string>(0), call.ArgAt<string?>(1), call.Arg<CancellationToken>()));
+        file.When(f => f.WriteAllText(Arg.Any<string>(), Arg.Any<string?>())).Do(call =>
+        {
+            if (RefusesWrite(Interlocked.Increment(ref statusWrites)))
+            {
+                throw Failure;
+            }
+
+            fs.File.WriteAllText(call.ArgAt<string>(0), call.ArgAt<string?>(1));
+        });
+        System = Substitute.For<IFileSystem>();
+        System.Path.Returns(fs.Path);
+        System.Directory.Returns(fs.Directory);
+        System.File.Returns(file);
+    }
+
+    public IFileSystem System { get; }
+
+    public Exception Failure { get; }
+
+    public Func<int, bool> RefusesWrite { get; init; } = _ => false;
+
+    public Func<string, bool> RefusesRead { get; init; } = _ => false;
 }

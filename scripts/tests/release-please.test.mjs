@@ -14,10 +14,13 @@ import {
   releaseOutputs,
   setOutput,
 } from '../release-please.mjs';
+import { VALID_EXAMPLES } from './fixtures/changelog-text-examples.mjs';
 
 const require = createRequire(import.meta.url);
 const { getChangelogTypes } = require('release-please');
 const { parseConventionalCommits } = require('release-please/build/src/commit.js');
+const { DefaultVersioningStrategy } = require('release-please/build/src/versioning-strategies/default.js');
+const { Version } = require('release-please/build/src/version.js');
 
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const REPO = 'https://github.com/owner/repo';
@@ -137,4 +140,64 @@ test('CHANGELOG.md links every entry to its pull request with /pull/', () => {
   const entryLinks = read('CHANGELOG.md').match(/\(\[#\d+\]\([^)]*\)\) \(\[[0-9a-f]{7}\]/g) ?? [];
   assert.ok(entryLinks.length > 0);
   for (const link of entryLinks) assert.match(link, /\/pull\/\d+\)\)/, link);
+});
+
+// The changelog text in a pull request body (issue 794). check-pr-changelog.mjs accepts a form; these tests run
+// the same examples through the real parser and builder, so the two cannot drift apart.
+
+// The squash commit of a merged pull request: its title as the subject, and the body release-please reads.
+const squashed = (sha, title, number, body) => {
+  const result = commit(sha, `${title} (#${number})`, number);
+  result.pullRequest.body = body;
+  return result;
+};
+const changelogLines = (notes) => notes.split('\n').filter((line) => line.startsWith('* '));
+const lineStart = (text, number) => `* ${text} ([#${number}](${REPO}/pull/${number}))`;
+const override = (...entries) => `BEGIN_COMMIT_OVERRIDE\n${entries.join('\n\n')}\nEND_COMMIT_OVERRIDE\n`;
+
+for (const example of VALID_EXAMPLES) {
+  test(`changelog text: ${example.name} gives exactly its lines`, async () => {
+    const notes = await build([squashed('eeeeeee5555555', example.title, example.number, example.body)]);
+    // A breaking change is listed once more, above the sections.
+    const listed = [...example.entries.filter((entry) => entry.breaking), ...example.entries];
+    const expected = listed.map((entry) => lineStart(entry.text, example.number));
+    const lines = changelogLines(notes).map((line) => line.replace(/ \(\[eeeeeee\]\([^)]*\)\)$/, ''));
+    assert.deepEqual(lines.sort(), expected.sort());
+  });
+}
+
+test('changelog text: no block and an empty block give the title', async () => {
+  for (const body of ['Summary.', 'BEGIN_COMMIT_OVERRIDE\n\nEND_COMMIT_OVERRIDE\n', '']) {
+    const notes = await build([squashed('fffffff6666666', 'fix: keep the filter', 12, body)]);
+    const lines = changelogLines(notes);
+    assert.equal(lines.length, 1, body);
+    assert.ok(lines[0].startsWith(lineStart('keep the filter', 12)), lines[0]);
+  }
+});
+
+const FIRST = squashed('1111111aaaaaaa', 'feat: show points', 123, override('feat: Show delivered points (#123)'));
+const LATER = squashed('2222222bbbbbbb', 'feat: points per sprint', 124, override('chore: changelog text is in #123 (#124)'));
+
+test('changelog text: a feat plus a hidden line give one line and a minor bump, in both orders', async () => {
+  for (const commits of [
+    [FIRST, LATER],
+    [LATER, FIRST],
+  ]) {
+    const lines = changelogLines(await build(commits));
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0].startsWith(lineStart('Show delivered points', 123)), lines[0]);
+    const next = new DefaultVersioningStrategy({}).bump(Version.parse('1.8.4'), parseConventionalCommits(commits));
+    assert.equal(next.toString(), '1.9.0');
+  }
+});
+
+test('changelog text: only a hidden line gives no changelog line', async () => {
+  assert.deepEqual(changelogLines(await build([LATER])), []);
+});
+
+test('the config does not switch off the changelog texts', () => {
+  const config = JSON.parse(read('release-please-config.json'));
+  for (const settings of [config, ...Object.values(config.packages)]) {
+    assert.notEqual(settings['ignore-pull-request-overrides'], true);
+  }
 });

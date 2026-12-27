@@ -334,6 +334,21 @@ test('pr-privacy.yml: runs the check on the right events, with the body and the 
   assert.equal(workflow.split('github.token').length - 1, 1);
 });
 
+test('the template has the section, a capital in its "Good" line and no marker word', () => {
+  const template = readRepoFile('.github/pull_request_template.md');
+  assert.match(template, /^## Summary\n\n## Changelog text\n/m);
+  assert.match(template, /^Good: fix: [A-Z]/m);
+  for (const marker of [BEGIN, END, 'BEGIN_NESTED_COMMIT', 'END_NESTED_COMMIT']) {
+    assert.ok(!template.includes(marker), marker);
+  }
+});
+
+test('the form example in AGENTS.md passes the check', async () => {
+  const section = readRepoFile('AGENTS.md').split('\n### Changelog text\n')[1]?.split('\n### ')[0] ?? '';
+  const example = /^ {2}```\n([\s\S]*?)^ {2}```$/m.exec(section)?.[1] ?? '';
+  await assertValid(example.replace(/^ {2}/gm, ''));
+});
+
 // Command line
 
 function runCli(env) {

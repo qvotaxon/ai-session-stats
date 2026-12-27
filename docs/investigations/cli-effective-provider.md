@@ -2,7 +2,7 @@
 
 ## Result
 
-Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Evolve's present remark does this, and it stays. No command is approved for a real run. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. No model or sources are documented for it, and it needs a real run before it can be used at all.
+Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Evolve's present remark does this, and it stays. No command is approved for a real run. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. No model or sources are documented for it, and it was not tested, so it is not used.
 
 This is desk research only (phase 1). **No CLI was run**, not even a version or help command, and no model was called. No transcript, settings file, credential file or environment variable was read. The issue lists no approved command, so every command below is `not run: awaiting owner approval`.
 
@@ -104,7 +104,7 @@ not run: awaiting owner approval
 
 ### Recommendation
 
-**Use a fallback.** Do not call `claude auth status` in a first version: its `API provider` line is documented for one provider only, it can write files and refresh a login, and its output may hold account data. It can be looked at again after a phase 2 run.
+**Use a fallback.** Do not call `claude auth status` in a first version: its `API provider` line is documented for one provider only, it can write files and refresh a login, and its output may hold account data. It was not tested (see [Not tested](#not-tested)).
 
 ## Proposed UI text
 
@@ -117,25 +117,30 @@ Where the provider cannot be determined (today: always), Evolve's present remark
 
 It says "does not check", which is exact, since the app makes no check.
 
-One further message is possible, and it is not in use because no run is approved. If a later run shows what the `API provider` line or `third_party` says: "Your Claude Code CLI reports that it does not use the default connection to Anthropic." Whether that message could also name the provider depends on the values the run shows. There is no opposite message: no result may be shown as confirming the default.
+One further message would be possible only if the values of the `API provider` line or `third_party` were known: "Your Claude Code CLI reports that it does not use the default connection to Anthropic." It is not in use, because nothing was tested and no test is planned. There is no opposite message: no result may be shown as confirming the default.
 
 Nothing is added to the settings page, and no reported provider value to reports (#57). The report panel already has its own remark of this kind [code: `apps/frontend/src/features/reports/components/ReportPanel.tsx`].
 
-## What only a real run could settle
+## Not tested
 
-No command is approved. These candidates are kept for a later decision; listing them here approves nothing, and approval is given only in the issue body.
+No CLI was run, and the investigation is finished with this report alone. The real test is skipped, for three reasons:
 
-| Command | Question it could settle |
-| --- | --- |
-| `claude auth status` | Its full field list; whether a gateway or cloud provider gives `third_party`; personal data in the output; which files it writes. It can refresh a login and write files |
-| `claude auth status --text` | What the `API provider` line says for each setup; personal data in the output; which files it writes. It can refresh a login and write files |
-| `claude doctor` | Whether the output names a provider or endpoint; file writes |
-| `copilot config --list --json` | Which provider or model settings appear; redaction; file writes; whether it updates the CLI or asks for a login |
-| `copilot help providers` | Whether it is static help or shows the active provider |
+- it would show one account, with one configuration, on one version only;
+- output that no vendor page describes can change with any update;
+- it would not change the advice to use a fallback.
 
-One machine shows one configuration. It cannot show how the output looks with a gateway, BYOK or managed policy unless those are present, and the issue forbids changing the configuration. A network capture would be needed to prove that a command sends nothing; the home-folder listing of the issue only shows writes there.
+Where this document says `not run: awaiting owner approval`, that is the wording the issue prescribes. No command is approved and no test is planned.
 
-Also still open: the precedence between `providers.json` and the `COPILOT_PROVIDER_*` variables, and whether plugins, hooks or MCP servers can change either CLI's model endpoint.
+What stays unknown because of this:
+
+- what `claude auth status` prints in full, which values its `API provider` line and `third_party` stand for, and which personal data the output holds;
+- which files and network calls `claude auth status`, `claude doctor` and `copilot config` cause, apart from what is documented above;
+- whether `claude doctor` or `copilot help providers` shows the active provider;
+- how completely `copilot config` redacts, and whether it can ask for a login or update the CLI;
+- which of `providers.json` and the `COPILOT_PROVIDER_*` variables takes precedence;
+- whether plugins, hooks or MCP servers can change either CLI's model endpoint.
+
+For the record, the commands that could have answered part of this are `claude auth status`, `claude auth status --text`, `claude doctor`, `copilot config --list --json` and `copilot help providers`. None of them is approved or planned.
 
 ## Proposed follow-up implementation issue (not filed)
 

@@ -31,7 +31,20 @@ internal sealed class ApiTokenProvider : IApiTokenProvider
     {
         this.logger = logger;
         var path = Path.Combine(options.Value.ResolveDataRoot(), "token");
-        Token = LoadOrCreate(path);
+        try
+        {
+            Token = LoadOrCreate(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The framework logs a startup exception as it is, and a file exception names the full path (ADR-0021 item 7):
+            // no message of the original and no inner exception.
+            throw new InvalidOperationException(
+                $"The access token file 'token' in the data folder could not be read or created ({ex.GetType().Name}, 0x{ex.HResult:X8}). " +
+                "Close any program that holds the file, check that it is not read-only and that no folder has its name, " +
+                "and check that your account may write to the data folder.");
+        }
+
         tokenBytes = Encoding.UTF8.GetBytes(Token);
     }
 

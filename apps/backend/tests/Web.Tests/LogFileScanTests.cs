@@ -284,6 +284,93 @@ public sealed class LogFileScanTests
         Hits(logs, [LogSentinels.ToolFilePath]).ShouldBeEmpty("the content root is in the app's log file");
     }
 
+    /// <summary>
+    /// An access token file that the app cannot read or create stops the start (#807). The log names the file, the type of the error and
+    /// what to do, never its path. Only the user sentinel is looked for: the stack trace of a startup error holds source file paths.
+    /// </summary>
+    [Theory]
+    [InlineData("locked", nameof(IOException))]
+    [InlineData("locked-without-marker", nameof(IOException))]
+    [InlineData("read-only", nameof(UnauthorizedAccessException))]
+    [InlineData("folder", nameof(UnauthorizedAccessException))]
+    public async Task LogFile_TokenFileFault_AppDoesNotStartAndTheLogHoldsNoPath(string fault, string errorType)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file locks and attributes only.");
+        using var factory = new LogScanHostFactory();
+        Directory.CreateDirectory(factory.DataRoot);
+        var token = Path.Combine(factory.DataRoot, "token");
+        using var held = new HeldFile(token);
+        try
+        {
+            if (fault == "folder")
+            {
+                Directory.CreateDirectory(token);
+            }
+            else
+            {
+                File.WriteAllText(token, new string('a', 43));
+            }
+
+            if (fault == "locked")
+            {
+                File.WriteAllText(token + ".v2", string.Empty);
+            }
+
+            if (fault is "locked" or "locked-without-marker")
+            {
+                held.Hold();
+            }
+            else if (fault == "read-only")
+            {
+                File.SetAttributes(token, FileAttributes.ReadOnly);
+            }
+
+            factory.UseKestrel();
+            var failure = Record.Exception(() => factory.StartServer());
+
+            (failure is not null).ShouldBeTrue("the app must not start");
+            var logs = await WaitForLogAsync(factory, "Hosting failed to start");
+            Hits(logs, [LogSentinels.User]).ShouldBeEmpty("the path of the access token file is in the app's log file");
+            LinesWith(logs, $"The access token file 'token' in the data folder could not be read or created ({errorType}, 0x")
+                .ShouldNotBeEmpty("the log names the file and the type of the error");
+            LinesWith(logs, "check that it is not read-only").ShouldNotBeEmpty("the log says what to do");
+        }
+        finally
+        {
+            // A read-only file cannot be deleted with the temp folder.
+            if (fault == "read-only")
+            {
+                File.SetAttributes(token, FileAttributes.Normal);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A request that fails in the configuration-error host is handled by the same error middleware as in the full app (#807), so the
+    /// log holds the type of the error and not the path of the file that failed.
+    /// </summary>
+    [Fact]
+    public async Task LogFile_FailedRequestInTheErrorHost_IsLoggedWithoutThePath()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file locks only.");
+        using var factory = new LogScanHostFactory(refusedClaudeRoot: true);
+        using var index = new HeldFile(Path.Combine(factory.Root, "static", "index.html"));
+        index.Hold();
+        factory.UseKestrel();
+        factory.StartServer();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        var logs = await WaitForLogAsync(factory, nameof(IOException));
+        LinesWith(logs, "Only the error screen is served.").ShouldNotBeEmpty("the error host ran");
+        Hits(logs, [LogSentinels.User]).ShouldBeEmpty("the path of the failed file is in the app's log file");
+        LinesWith(logs, "Unhandled exception while processing request (IOException at ")
+            .ShouldNotBeEmpty("the error middleware logged the failed request");
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+    }
+
     /// <summary>The log files once they hold <paramref name="expected"/>; the lifetime writes its lines from callbacks of the host.</summary>
     private static async Task<IReadOnlyDictionary<string, string>> WaitForLogAsync(LogScanHostFactory factory, string expected)
     {

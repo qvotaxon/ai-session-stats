@@ -18,4 +18,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Web\SessionInsights.Web.csproj" />
   </ItemGroup>
+  <!-- The list of shipped packages and the lock files of the two projects it covers, for ShippedPackagesTests. -->
+  <ItemGroup>
+    <None Include="..\..\shipped-packages.json" Link="shipped-packages.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Web\packages.lock.json" Link="shipped-web.packages.lock.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\launcher\src\packages.lock.json" Link="shipped-open.packages.lock.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

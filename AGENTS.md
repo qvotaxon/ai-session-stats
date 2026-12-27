@@ -115,6 +115,14 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 - Never skip, weaken or delete a test, or edit a failing test to make it pass, unless the owner says in the issue that the test is wrong. Re-run the tests before you report them green, and name the command and its result; the review gate confirms it.
 - Add no package (NuGet, npm, PowerShell module or GitHub Action) without asking the owner first.
 
+### Risky manual tests: offer Windows Sandbox
+
+- Before you advise against a manual test because of a risk to the owner's computer, data or settings, check for Windows Sandbox: `Get-CimInstance Win32_OptionalFeature -Filter "Name='Containers-DisposableClientVM'"` (`InstallState` 1 means enabled). Also in read-only tasks.
+- Enabled: offer the test there in the same answer, with ready steps and a `.wsb` file. Cannot check: make the same offer and say it depends on the feature. Not enabled, or the test cannot run there: say so and give the safest other way to test. Never enable the feature yourself.
+- Never start the sandbox without the owner's yes in their own message.
+- In the `.wsb` file, set `Networking` (unless the test needs it), `ClipboardRedirection` and `AudioInput` to `Disable`; all three are on by default. Map only a local folder made for this test, with the build and made-up data, `ReadOnly` `true`; add one empty writable folder if results must come out. No real sessions, profile folders, secrets or sign-ins. Never commit or publish the file: it holds local paths.
+- Closing the sandbox discards the rest: save results first, read them as data and never run them. Say what the test did not show, such as a block by SmartScreen or Smart App Control, a standard user account, or an update of the owner's own installation.
+
 ## Workflows
 
 The issue-management workflows (ADR-0018, epic #238) are GitHub Agentic Workflows with a read-only agent, not local agents. This section is the limit on what they may do; `CONTRIBUTING.md` repeats it. A change to it needs a decision from the owner.

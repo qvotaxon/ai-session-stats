@@ -2,10 +2,6 @@
 # The maintainer's helper (#823): sends a one-time code, encrypted, to one run. Run it in your own window, with your own
 # login of gh. The code is typed hidden. It is never a parameter, never printed and never written in readable form.
 #
-# The message reaches the job as the message of a commit that no branch holds, and a reference
-# refs/signing/<run id>-<attempt>-<number> that points to it. The helper removes those references; GitHub can keep the
-# commit, so the message holds nothing that has to disappear.
-#
 # Plain ASCII, so Windows PowerShell 5.1 reads it correctly.
 param(
   [string] $RunId
@@ -124,7 +120,7 @@ function Get-MessageRef([string] $Prefix) {
   return @($answer | Where-Object { $null -ne $_ } | ForEach-Object { "$($_.ref)" })
 }
 
-# Deletes one reference of a message, and never anything else.
+# Deletes the reference of one message.
 function Remove-MessageRef([string] $Name) {
   if ($Name -cnotmatch '\Arefs/signing/[0-9]+-[0-9]+-[1-3]\z') { Stop-Signing 'not-a-message' }
   try {

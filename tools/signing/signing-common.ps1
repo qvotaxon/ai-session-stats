@@ -49,7 +49,7 @@ function Get-MessageRefName([string] $RunId, [string] $Attempt, [int] $Number) {
   return "refs/signing/$RunId-$Attempt-$Number"
 }
 
-# The message and nothing else: first word, run id, attempt, number, random value, code, valid-until.
+# The lines of the message: first word, run id, attempt, number, random value, code, valid-until.
 function New-CodeMessage([string] $RunId, [string] $Attempt, [int] $Number, [string] $Random, [string] $Code, [long] $ValidUntil) {
   return (@($MessageWord, $RunId, $Attempt, "$Number", $Random, $Code, "$ValidUntil") -join "`n")
 }

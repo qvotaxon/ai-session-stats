@@ -1,10 +1,7 @@
 #Requires -Version 7.2
 # The one script of the job that runs while the login is open (#823): waits for the code, logs in, signs the listed
 # files and the uninstaller, has Setup compiled, signs Setup, logs out and checks everything. The login ends inside this
-# script, also after a failure. It reads GitHub with the job's read access and writes nothing to it.
-#
-# The account comes from CERTUM_ACCOUNT_ADDRESS, the certificate from certificate-thumbprint.txt, the files from
-# unsigned-files.json. The code goes to the login program only.
+# script, also after a failure. It writes nothing to GitHub.
 param(
   # The package as it was built. It is not changed: the files are signed in RUNNER_TEMP\setup-source.
   [string] $PackagePath,
@@ -31,7 +28,6 @@ $BuildScript = Join-Path $PSScriptRoot '..\..\scripts\installer\build-setup.ps1'
 
 function Write-Line([string] $Line) { Write-Host $Line }
 
-# Read once and taken out of the environment.
 function Get-AccountAddress {
   $address = $env:CERTUM_ACCOUNT_ADDRESS
   Remove-Item -Path Env:CERTUM_ACCOUNT_ADDRESS -ErrorAction SilentlyContinue

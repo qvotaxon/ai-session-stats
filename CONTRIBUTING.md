@@ -111,6 +111,7 @@ pnpm --dir apps/frontend run build
    powershell -NoProfile -File scripts/tests/tray-toast.tests.ps1
    powershell -NoProfile -File scripts/tests/release-packaging.tests.ps1
    powershell -NoProfile -File scripts/tests/check-signed-file.tests.ps1
+   powershell -NoProfile -File scripts/tests/check-package-signatures.tests.ps1
    powershell -NoProfile -File scripts/tests/installer-registration.tests.ps1
    powershell -NoProfile -File scripts/tests/write-test-summary.tests.ps1
    powershell -NoProfile -File scripts/tests/remove-claude-protection.tests.ps1
@@ -197,7 +198,18 @@ The updater verifies releases with a pinned GitHub CLI that Setup installs and e
 3. Update `version`, `asset` and `sha256` in `scripts/tools/gh-pin.json`, the same three values (`$ghVersion`, `$ghAsset`, `$ghSha256`) in `scripts/install.ps1`, and the licence text in `THIRD-PARTY-NOTICES.md` if it changed. `scripts/tests/install-script.tests.ps1` fails when the script and the pin differ.
 4. Run `scripts/tests/release-readiness.tests.ps1` and open the pull request. A newer `gh` reaches installed machines only inside a later release archive, which the previously installed `gh` has already verified; never in the archive that is being verified. The Sigstore trusted root is fetched fresh at every release build.
 
-The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs` or `scripts/tools/gh-pin.json`, do not merge the release pull request until a preview build that contains the change is green. A run that creates a release builds no preview; the preview then comes with a later push to `main` that updates the release pull request.
+The release build checks the finished SBOM, and a stable release that fails the check cannot be published under the same version. The release build also checks which programs and libraries in the package carry no signature (below). So after a change to `.github/workflows/package-release.yml`, the pinned `anchore/sbom-action`, `apps/frontend/scripts/release-sbom.mjs`, `scripts/tools/gh-pin.json`, `tools/signing/`, a NuGet lock file or `global.json`, or when a program file of the package is added or renamed, do not merge the release pull request until a preview build that contains the change is green. A run that creates a release builds no preview; the preview then comes with a later push to `main` that updates the release pull request.
+
+`tools/signing/unsigned-files.json` lists every program and library of the release package that carries no signature of its own, with its path in the package and its maker (`ours` or `other`). `tools/signing/check-package-signatures.ps1` compares it with the extracted archive in the job `installer`, so a difference stops previews and stable releases. No pull request check sees it, because none builds the package. When the check fails, it names each file; change the list in a reviewed pull request:
+
+- An unsigned file that is new, or renamed: add its line. A renamed or removed file also loses its old line.
+- A listed file that now has a signature, for example because its maker started signing: remove its line.
+- A signature that Windows does not report as valid, or an `.exe` or `.dll` that is not a program file: the list cannot accept it; fix what goes into the package.
+- A new version of a listed file needs no change.
+
+This list is not `apps/backend/shipped-packages.json`, which says which NuGet packages may ship. A new package needs a line there, and also one here when its file is unsigned. The script and the list are not part of the release archive.
+
+A stable release takes both from its tag, so a wrong list cannot be repaired by a re-run and costs that version number. That is why the preview comes first. The proof is a Release run whose own commit contains the change, in which the step `Check the signatures in the package` ran; a green run of an older commit does not have the change.
 
 ## Updating the pinned build toolchain
 

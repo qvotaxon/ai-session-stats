@@ -1,0 +1,66 @@
+# Throwaway trial for #715: log in to SimplySign once on a GitHub-hosted runner. It signs nothing and makes no release
+# files. Branch trial/715-login-a is round A (made-up digits, no login attempt); trial/715-login-b is round B (one real
+# login). Delete both branches and their runs after the trial. Never merge this.
+name: Trial 715 login
+
+on:
+  push:
+    branches:
+      - trial/715-login-a
+      - trial/715-login-b
+
+permissions: {}
+
+concurrency:
+  group: trial-715-login
+  cancel-in-progress: false
+
+jobs:
+  login:
+    if: >-
+      github.repository == 'qvotaxon/ai-session-stats' &&
+      github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    # contents: write is what creating, reading and deleting the trial's own draft release takes. Nothing else is
+    # granted, the token is given only to the three steps that need it, and the script removes it from the
+    # environment before it starts the installer or SimplySign.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install and check SimplySign Desktop, make the key and the draft
+        id: prepare
+        shell: pwsh
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/trial-715/run-trial.ps1 -Step Prepare
+
+      # The public key goes to the maintainer as an artifact of this run: only the run itself can upload one.
+      - name: Publish the public key of this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: trial-715-key-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trial-715/public/key.txt
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Wait for the encrypted message and log in once
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/trial-715/run-trial.ps1 -Step Login
+
+      - name: Log out, delete the key and the draft
+        if: always()
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/trial-715/run-trial.ps1 -Step Cleanup

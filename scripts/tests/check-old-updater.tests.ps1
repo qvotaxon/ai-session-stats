@@ -91,6 +91,24 @@ try {
   Test-Refusal 'another download than the published archive' (Invoke-Check) 'not the published archive of v1.12.2'
   $seen.Source = $archive
 
+  Test-Refusal 'a malformed tag' (Invoke-Check @{ Tag = 'X1.12.2' }) 'The requested release tag is invalid.'
+
+  # ---- the script uses its own checks ----
+  # One run of a copy of the script with one piece of text changed. Invoke-Check runs the $check of the scope that
+  # calls it.
+  function Invoke-ChangedCheck([string] $Old, [string] $New) {
+    $source = [IO.File]::ReadAllText($check)
+    Assert ($source.Split([string[]] @($Old), [StringSplitOptions]::None).Count -eq 2) "The script does not hold '$Old' exactly once."
+    $check = Join-Path $work 'changed-check.ps1'
+    [IO.File]::WriteAllText($check, $source.Replace($Old, $New))
+    return Invoke-Check
+  }
+  $unpack = '[IO.Compression.ZipFile]::ExtractToDirectory($archive, $new)'
+  Test-Refusal 'a file gone after unpacking' `
+  (Invoke-ChangedCheck $unpack "$unpack; Remove-Item -LiteralPath (Join-Path `$new 'app\wwwroot\index.html')") `
+    'does not contain a complete application'
+  Test-Refusal 'a copy without a changed byte' (Invoke-ChangedCheck '-bxor 1' '-bxor 0') 'accepted an archive with a changed byte'
+
   # ---- the parts of the updater of 1.12.2 ----
   $old = Join-Path $work 'old'
   $null = New-Item -ItemType Directory -Path $old

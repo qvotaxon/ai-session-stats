@@ -124,6 +124,11 @@ try {
   Assert ($message -eq '') "An equal tree was refused: $message"
   Write-Host 'PASS: an equal tree passes the comparison.'
 
+  $message = Invoke-Build (New-Runner 'empty-compare') -More @{ CompareManifestPath = '' }
+  Assert ($message.Contains('-CompareManifestPath is empty')) "An empty manifest path was not refused: '$message'"
+  Assert (-not (Test-Path -LiteralPath (Join-Path $work 'empty-compare.log'))) 'The compiler was called with an empty manifest path.'
+  Write-Host 'PASS: refused: an empty manifest path.'
+
   function Test-Difference([string] $Name, [scriptblock] $Change, [string] $Named, [hashtable] $More = @{}) {
     $other = New-Runner $Name
     & $Change (Join-Path $other 'setup-source')

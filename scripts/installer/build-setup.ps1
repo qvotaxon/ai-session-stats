@@ -32,6 +32,10 @@ $setup = Join-Path $built 'SessionInsights-Setup.exe'
 $manifestPath = Join-Path $built 'tree-manifest.txt'
 
 if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw 'There is no package tree in RUNNER_TEMP\setup-source.' }
+# An empty value, such as an unset variable of a workflow, must not switch the comparison off.
+if ($PSBoundParameters.ContainsKey('CompareManifestPath') -and [string]::IsNullOrWhiteSpace($CompareManifestPath)) {
+  throw '-CompareManifestPath is empty. Give the manifest of the other compile, or leave the parameter out.'
+}
 # Read before this run writes its own manifest, which may have the same path.
 $compare = $null
 if ($CompareManifestPath) {

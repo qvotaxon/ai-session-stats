@@ -7,17 +7,20 @@ import test from 'node:test';
 import {
   CHANGELOG_TYPE,
   linkPullRequests,
+  main,
   pullRequestNumber,
   pullRequestOutputs,
   PullRequestLinkChangelogNotes,
   register,
+  releaseAndUpdate,
+  RELEASE_RUN_SECTION,
   releaseOutputs,
   setOutput,
 } from '../release-please.mjs';
 import { VALID_EXAMPLES } from './fixtures/changelog-text-examples.mjs';
 
 const require = createRequire(import.meta.url);
-const { getChangelogTypes, Manifest } = require('release-please');
+const { getChangelogTypes, GitHub, Manifest } = require('release-please');
 const { parseConventionalCommits } = require('release-please/build/src/commit.js');
 const { DefaultVersioningStrategy } = require('release-please/build/src/versioning-strategies/default.js');
 const { Version } = require('release-please/build/src/version.js');
@@ -242,4 +245,175 @@ test('the config does not switch off the changelog texts', () => {
   for (const settings of [config, ...Object.values(config.packages)]) {
     assert.notEqual(settings['ignore-pull-request-overrides'], true);
   }
+});
+
+// Which run may make the release (issue 812). The real Manifest of the pinned release-please, and only GitHub faked.
+
+const RUN = '8888888ddddddd8888888ddddddd8888888ddddd';
+const OTHER = '7777777eeeeeee7777777eeeeeee7777777eeeee';
+
+const releasePullRequest = (number, version, extra = {}) => ({
+  number,
+  title: `chore(main): release ${version}`,
+  body: [
+    ':robot: I have created a release *beep* *boop*',
+    '---',
+    '',
+    '',
+    `## [${version}](${REPO}/compare/v1.8.4...v${version}) (2026-01-01)`,
+    '',
+    '',
+    '### Bug Fixes',
+    '',
+    '* keep the filter',
+    '',
+    '---',
+    'This PR was generated with [Release Please](https://github.com/googleapis/release-please).',
+  ].join('\n'),
+  labels: ['autorelease: pending'],
+  headBranchName: 'release-please--branches--main',
+  baseBranchName: 'main',
+  sha: RUN,
+  files: [],
+  ...extra,
+});
+
+// A loader like the one in main(), over a fake GitHub that records every call that would write. The update of the
+// release pull request is a stub: it does not change.
+const fakeRun = (merged) => {
+  const writes = [];
+  const calls = { createReleases: 0, createPullRequests: 0 };
+  const github = {
+    repository: { owner: 'owner', repo: 'repo', defaultBranch: 'main' },
+    async *pullRequestIterator() {
+      yield* merged;
+    },
+    async createRelease(release) {
+      writes.push(['createRelease', release.tag.toString()]);
+      return { id: 1, tagName: release.tag.toString(), sha: release.sha, url: `${REPO}/releases/1` };
+    },
+    async commentOnIssue(_comment, number) {
+      writes.push(['commentOnIssue', number]);
+    },
+    async removeIssueLabels(labels, number) {
+      writes.push(['removeIssueLabels', labels, number]);
+    },
+    async addIssueLabels(labels, number) {
+      writes.push(['addIssueLabels', labels, number]);
+    },
+  };
+  const config = JSON.parse(read('release-please-config.json'));
+  const packages = {
+    '.': { releaseType: config['release-type'], includeComponentInTag: config['include-component-in-tag'] },
+  };
+  const load = async () => {
+    const manifest = new Manifest(github, 'main', packages, {});
+    const createReleases = manifest.createReleases.bind(manifest);
+    manifest.createReleases = () => {
+      calls.createReleases += 1;
+      return createReleases();
+    };
+    manifest.createPullRequests = async () => {
+      calls.createPullRequests += 1;
+      return [{ number: 500 }];
+    };
+    return manifest;
+  };
+  return { load, writes, calls };
+};
+
+// The run fails with a message that holds every part, and nothing on GitHub changes.
+const assertRefused = async (run, parts) => {
+  await assert.rejects(releaseAndUpdate(run.load, RUN), (error) => {
+    for (const part of [...parts, RUN, RELEASE_RUN_SECTION, 'CONTRIBUTING.md']) {
+      assert.ok(error.message.includes(part), `"${part}" is missing in: ${error.message}`);
+    }
+    return true;
+  });
+  assert.deepEqual(run.writes, []);
+  assert.deepEqual(run.calls, { createReleases: 0, createPullRequests: 0 });
+};
+
+test('the run of the release merge makes the release and updates the release pull request', async () => {
+  const run = fakeRun([releasePullRequest(131, '1.9.0')]);
+
+  const outputs = await releaseAndUpdate(run.load, RUN);
+
+  assert.deepEqual(outputs, { release_created: 'true', tag_name: 'v1.9.0', pr: { number: 500 } });
+  assert.deepEqual(run.writes, [
+    ['createRelease', 'v1.9.0'],
+    ['commentOnIssue', 131],
+    ['removeIssueLabels', ['autorelease: pending'], 131],
+    ['addIssueLabels', ['autorelease: tagged'], 131],
+  ]);
+  assert.deepEqual(run.calls, { createReleases: 1, createPullRequests: 1 });
+});
+
+test('a run of another commit makes no release and touches nothing', async () => {
+  const run = fakeRun([releasePullRequest(131, '1.9.0', { sha: OTHER })]);
+  await assertRefused(run, ['v1.9.0', '#131', OTHER]);
+});
+
+test('one candidate of another commit stops all, also when another candidate matches', async () => {
+  const run = fakeRun([releasePullRequest(131, '1.9.0'), releasePullRequest(129, '1.8.5', { sha: OTHER })]);
+  await assertRefused(run, ['v1.8.5', '#129', OTHER]);
+});
+
+// release-please leaves such a candidate out itself, so the list is stubbed.
+test('a candidate without a commit is refused and nothing is called', async () => {
+  const called = [];
+  const manifest = {
+    buildReleases: async () => [{ tag: 'v1.9.0', sha: undefined, pullRequest: { number: 131 } }],
+    createReleases: async () => called.push('createReleases'),
+    createPullRequests: async () => called.push('createPullRequests'),
+  };
+  await assertRefused({ load: async () => manifest, writes: [], calls: { createReleases: 0, createPullRequests: 0 } }, [
+    'v1.9.0',
+    '#131',
+    'not known',
+  ]);
+  assert.deepEqual(called, []);
+});
+
+const LEFT_OUT = 'repeating the run alone does not help until that is corrected';
+
+for (const [name, extra, parts] of [
+  ['without a merge commit', { sha: undefined }, ['#131', '1.9.0', 'not known', LEFT_OUT]],
+  ['with a title release-please cannot read', { title: 'Release the next version' }, ['#131', `of commit ${RUN}`, LEFT_OUT]],
+]) {
+  test(`a merged release pull request ${name} is not taken for nothing to release`, async () => {
+    const run = fakeRun([releasePullRequest(131, '1.9.0', extra)]);
+    const manifest = await run.load();
+    assert.deepEqual(await manifest.buildReleases(), []);
+    const found = [];
+    for await (const pullRequest of manifest.findMergedReleasePullRequests()) found.push(pullRequest.number);
+    assert.deepEqual(found, [131]);
+
+    await assertRefused(run, parts);
+  });
+}
+
+test('nothing to release updates the release pull request and never calls createReleases', async () => {
+  const run = fakeRun([releasePullRequest(131, '1.9.0', { labels: ['autorelease: tagged'] })]);
+
+  assert.deepEqual(await releaseAndUpdate(run.load, RUN), { pr: { number: 500 } });
+  assert.deepEqual(run.calls, { createReleases: 0, createPullRequests: 1 });
+  assert.deepEqual(run.writes, []);
+});
+
+test('without GITHUB_SHA the script fails before it contacts GitHub', async (t) => {
+  const create = t.mock.method(GitHub, 'create', async () => {
+    throw new Error('GitHub was contacted');
+  });
+  t.mock.method(console, 'log', () => {});
+
+  await assert.rejects(
+    main({ RELEASE_TOKEN: 'x', GITHUB_REPOSITORY: 'owner/repo' }),
+    (error) => /GITHUB_SHA is not set/.test(error.message) && error.message.includes(RELEASE_RUN_SECTION),
+  );
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test('CONTRIBUTING.md has the section the errors name', () => {
+  assert.ok(read('CONTRIBUTING.md').includes(`\n## ${RELEASE_RUN_SECTION}\n`));
 });

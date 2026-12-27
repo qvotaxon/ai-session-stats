@@ -209,6 +209,50 @@ CI and the release build use exact toolchain versions, so a toolchain change sho
 - **Node.js**: `.node-version`, read by `actions/setup-node` through `node-version-file`. Bump it by hand.
 - **Runner images**: the `runs-on` labels (`ubuntu-24.04`, `windows-2025`) in `.github/workflows/`. Bump them by hand when GitHub announces a new image or retires one.
 
+## Releasing from the run of the release merge
+
+Each merge to `main` starts its own Release run, and each run waits for the owner's approval. Only the run of the merge of the release pull request makes the release: `scripts/release-please.mjs` compares the commit of every release that release-please would make with the commit of the run.
+
+After a release merge:
+
+1. Approve `release-please` of the run of that merge. If it was rejected, or failed on a passing error of the GitHub API, choose **Re-run failed jobs** on it and approve it again; nothing else is needed. But if `release-please` itself failed and there is already a draft release for the version, do not repeat it: that can make a second draft, or no release. Never choose **Re-run all jobs** once the release exists.
+2. Every other approved Release run fails until the release is made, and does not update the release pull request. Once it is made, **Re-run failed jobs** on the newest of them, or the next merge, brings the release pull request up to date.
+
+The error names the version and the pull request, and the commit whose run to approve or repeat, or says that the commit is not known. It means that this run made and changed nothing. When it says that release-please could not make a release from the pull request (no merge commit, or a title or branch name it cannot read), repeating the run alone does not help until that is corrected.
+
+Make the release soon after the merge:
+
+- GitHub lets a run be repeated up to 30 days after it first started. After that, no run can make the release from that merge any more, and it takes the repair below.
+- release-please looks only at the 200 merged pull requests that were updated last. If the release pull request drops out of those 200 before its release is made, no run sees it any more, not even its own, and the check reports nothing. That also takes the repair below.
+
+A run that started before this check existed has none: never approve or repeat such a run after a release merge.
+
+### Repairing a release that was not made
+
+Use this only when repeating the run of the release merge cannot help, for example because the check wrongly refuses it or the 30 days are over. The version is not lost while there is no tag `vX.Y.Z` and no stable draft release for it: it can be released from a new release merge.
+
+An agent may prepare the pull requests of steps 4 and 5. The owner does the rest: cancel and approve runs, change the label and merge. These steps were checked with release-please 17.13.1 and a fake GitHub, and never tried on GitHub. `X.Y.Z` is the version, `<commit>` the merge commit of the release pull request and `<n>` its number.
+
+1. Check that nothing was made: `git ls-remote --tags origin vX.Y.Z` prints nothing, and there is no release or draft for `vX.Y.Z` (`gh release view vX.Y.Z` and the Releases page). Previews (`vX.Y.Z-preview.N`) do not count. If there is one, stop: neither this repair nor the fallback is for that case.
+2. Cancel every waiting Release run, and never repeat the run of the release merge. Until step 5, also approve no run of a later merge: with the new version on `main` and no tag for it, release-please proposes a wrong version.
+3. Remove the label: `gh pr edit <n> --remove-label "autorelease: pending"`. Do not add `autorelease: tagged`, because nothing was released.
+4. If the check is at fault, repair it in a `ci` pull request and merge that. Do not approve its Release run.
+5. Undo the version bump in a second pull request. It reverts what the release pull request changed in exactly three files, `.release-please-manifest.json`, `CHANGELOG.md` and `README.md`, and nothing else. Title: `chore: undo the version bump of X.Y.Z`, not `Revert ...` and not `revert: ...`. Use the normal template, without the changelog marker words. Merge it and approve `release-please` of only its run.
+6. Check the new release pull request: the version is right, and the changelog has every change since the last published release and no older one.
+7. Merge it and approve only the run of that merge, as above.
+
+### Fallback: skip the version
+
+Use this instead of the repair above, not after its step 5 was merged, and under the same condition: no tag and no stable draft release. The changes then come out under the next version. Only the owner does this; an agent never pushes a tag. These steps were never tried on GitHub either.
+
+1. Do the check of step 1 above.
+2. Mark the version as used: `git fetch origin`, `git tag vX.Y.Z <commit>`, `git push origin vX.Y.Z`. No workflow starts on a tag, and this makes no release.
+3. **Only after that**, change the label: `gh pr edit <n> --remove-label "autorelease: pending" --add-label "autorelease: tagged"`. In the other order release-please has no starting point for X.Y.Z and can put old changes in the next changelog.
+4. Approve `release-please` of the newest Release run. If the check already refused that run, choose **Re-run failed jobs** on it first. The next change that users notice then gives a release pull request with the next version.
+5. Say in the text of that next release that X.Y.Z was never published and that its changes are included. release-please does not list them again.
+
+After the fallback, never publish anything as X.Y.Z.
+
 ## Signing a stable release
 
 The maintainer signs the installer of each stable release by hand with Certum's program, SimplySign Desktop, and `signtool` from the Windows SDK ([ADR-0031](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)). Previews are not signed and need none of this. Only the maintainer does these steps; an agent never logs in to Certum.

@@ -85,21 +85,28 @@ export function pullRequestOutputs(pullRequests) {
   return created.length ? { pr: created[0] } : {};
 }
 
+export const RELEASE_RUN_SECTION = 'Releasing from the run of the release merge';
+
+export async function releaseAndUpdate(load, commit) {
+  // Releases first, then the pull request, each from a freshly loaded manifest, as release-please-action does.
+  const releases = releaseOutputs(await (await load()).createReleases());
+  const pullRequests = pullRequestOutputs(await (await load()).createPullRequests());
+  return { ...releases, ...pullRequests };
+}
+
 export async function main(env = process.env) {
   const token = env.RELEASE_TOKEN;
   if (!token) throw new Error('RELEASE_TOKEN is not set.');
   const [owner, repo] = String(env.GITHUB_REPOSITORY ?? '').split('/');
   if (!owner || !repo) throw new Error('GITHUB_REPOSITORY is not set as owner/repo.');
 
+  const commit = env.GITHUB_SHA;
   register();
   console.log(`Running release-please version: ${VERSION}`);
   const github = await GitHub.create({ owner, repo, token });
   const load = () => Manifest.fromManifest(github, github.repository.defaultBranch, CONFIG_FILE, MANIFEST_FILE);
 
-  // Releases first, then the pull request, each from a freshly loaded manifest, as release-please-action does.
-  const releases = releaseOutputs(await (await load()).createReleases());
-  const pullRequests = pullRequestOutputs(await (await load()).createPullRequests());
-  for (const [name, value] of Object.entries({ ...releases, ...pullRequests })) setOutput(env, name, value);
+  for (const [name, value] of Object.entries(await releaseAndUpdate(load, commit))) setOutput(env, name, value);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

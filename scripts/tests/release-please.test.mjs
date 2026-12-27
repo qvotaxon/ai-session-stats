@@ -17,7 +17,7 @@ import {
 import { VALID_EXAMPLES } from './fixtures/changelog-text-examples.mjs';
 
 const require = createRequire(import.meta.url);
-const { getChangelogTypes } = require('release-please');
+const { getChangelogTypes, Manifest } = require('release-please');
 const { parseConventionalCommits } = require('release-please/build/src/commit.js');
 const { DefaultVersioningStrategy } = require('release-please/build/src/versioning-strategies/default.js');
 const { Version } = require('release-please/build/src/version.js');
@@ -140,6 +140,48 @@ test('CHANGELOG.md links every entry to its pull request with /pull/', () => {
   const entryLinks = read('CHANGELOG.md').match(/\(\[#\d+\]\([^)]*\)\) \(\[[0-9a-f]{7}\]/g) ?? [];
   assert.ok(entryLinks.length > 0);
   for (const link of entryLinks) assert.match(link, /\/pull\/\d+\)\)/, link);
+});
+
+// The run after the release pull request is merged: release-please reads the version and the notes back from
+// that pull request and releases them. Only GitHub is faked.
+test('a merged release pull request gives its tag and its full notes', async () => {
+  const notes = await build([commit('9999999ccccccc', 'fix: keep `<name>` in the list (#130)', 130)]);
+  assert.match(notes, /`<name>`/);
+  const merged = {
+    number: 131,
+    title: 'chore(main): release 1.9.0',
+    body: [
+      ':robot: I have created a release *beep* *boop*',
+      '---',
+      '',
+      '',
+      notes,
+      '',
+      '---',
+      'This PR was generated with [Release Please](https://github.com/googleapis/release-please).',
+    ].join('\n'),
+    labels: ['autorelease: pending'],
+    headBranchName: 'release-please--branches--main',
+    baseBranchName: 'main',
+    sha: '8888888ddddddd',
+    files: [],
+  };
+  const github = {
+    repository: { owner: 'owner', repo: 'repo', defaultBranch: 'main' },
+    async *pullRequestIterator() {
+      yield merged;
+    },
+  };
+  const config = JSON.parse(read('release-please-config.json'));
+  const packages = {
+    '.': { releaseType: config['release-type'], includeComponentInTag: config['include-component-in-tag'] },
+  };
+
+  const releases = await new Manifest(github, 'main', packages, {}).buildReleases();
+
+  assert.equal(releases.length, 1);
+  assert.equal(releases[0].tag.toString(), 'v1.9.0');
+  assert.equal(releases[0].notes, notes.trim());
 });
 
 // The changelog text in a pull request body (issue 794). check-pr-changelog.mjs accepts a form; these tests run

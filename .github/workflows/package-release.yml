@@ -31,16 +31,27 @@ env:
 
 jobs:
   # SessionInsights.exe is published on a Windows runner (ADR-0028) and handed to the build job as an artifact. The
-  # archive, its attestation and its bill of materials stay in the build and attest-archive jobs, so the attestation
-  # covers the zip that contains this file.
+  # archive, its attestation and its bill of materials stay in the package and attest-archive jobs, so the attestation
+  # covers the zip that contains this file. All jobs of a run work on the same commit.
   build-app:
     runs-on: windows-2025
     permissions:
       contents: read
     steps:
+      - name: Check that the tag is the commit of this run
+        if: inputs.preview == false
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tagged="$(gh api "repos/$GH_REPO/commits/tags/$RELEASE_TAG" --jq .sha)"
+          if [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $RELEASE_TAG does not point at the commit of this run ($GITHUB_SHA)."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.preview == true && inputs.ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -72,16 +83,23 @@ jobs:
           name: app-exe
           if-no-files-found: error
           path: app-exe/SessionInsights.exe
+          overwrite: true
 
   build:
     needs: build-app
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    # A job that is repeated alone does not repeat this one, so the readers take the name and the checksums from here.
+    outputs:
+      artifact: unsigned-package-${{ github.run_attempt }}
+      tar-sha256: ${{ steps.hand-over.outputs.tar-sha256 }}
+      lockfile-sha256: ${{ steps.hand-over.outputs.lockfile-sha256 }}
+      list-sha256: ${{ steps.hand-over.outputs.list-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.preview == true && inputs.ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -195,14 +213,80 @@ jobs:
           }
           ship Microsoft.NETCore.App.Runtime.win-x64 dotnet-runtime
           ship Microsoft.AspNetCore.App.Runtime.win-x64 aspnetcore
+      # Only the npm packages whose content is in the built frontend, not everything the workspace locks. It reads the
+      # installed packages, so it runs in the job that installs them.
+      - name: Stage the frontend part of the SBOM input
+        run: |
+          node apps/frontend/scripts/release-sbom.mjs stage "$RUNNER_TEMP/frontend-bundle.json" pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml "$RUNNER_TEMP/bundled-packages.json"
+      - name: Hand over the package tree
+        id: hand-over
+        run: |
+          tar -cf unsigned-package.tar -C release app scripts tools
+          cp sbom-source/frontend/pnpm-lock.yaml bundle-pnpm-lock.yaml
+          cp "$RUNNER_TEMP/bundled-packages.json" bundled-packages.json
+          tar_sha256="$(sha256sum unsigned-package.tar | cut -d ' ' -f 1)"
+          lockfile_sha256="$(sha256sum bundle-pnpm-lock.yaml | cut -d ' ' -f 1)"
+          list_sha256="$(sha256sum bundled-packages.json | cut -d ' ' -f 1)"
+          echo "tar-sha256=$tar_sha256" >> "$GITHUB_OUTPUT"
+          echo "lockfile-sha256=$lockfile_sha256" >> "$GITHUB_OUTPUT"
+          echo "list-sha256=$list_sha256" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-package-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            unsigned-package.tar
+            bundle-pnpm-lock.yaml
+            bundled-packages.json
+
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.preview == true && inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # Without a name, download-artifact takes every artifact of the run.
+      - name: Check what the build job hands over
+        shell: bash
+        env:
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          TAR_SHA256: ${{ needs.build.outputs.tar-sha256 }}
+          LOCKFILE_SHA256: ${{ needs.build.outputs.lockfile-sha256 }}
+          LIST_SHA256: ${{ needs.build.outputs.list-sha256 }}
+        run: |
+          [[ -n "$ARTIFACT" ]]
+          [[ "$TAR_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$LOCKFILE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$LIST_SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+      - name: Check and unpack the package tree
+        shell: bash
+        env:
+          TAR_SHA256: ${{ needs.build.outputs.tar-sha256 }}
+          LOCKFILE_SHA256: ${{ needs.build.outputs.lockfile-sha256 }}
+          LIST_SHA256: ${{ needs.build.outputs.list-sha256 }}
+        run: |
+          echo "$TAR_SHA256  unsigned-package.tar" | sha256sum --check
+          echo "$LOCKFILE_SHA256  bundle-pnpm-lock.yaml" | sha256sum --check
+          echo "$LIST_SHA256  bundled-packages.json" | sha256sum --check
+          mkdir release
+          tar -xf unsigned-package.tar -C release
+          mkdir -p sbom-source/frontend
+          cp bundle-pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml
+          cp bundled-packages.json "$RUNNER_TEMP/bundled-packages.json"
       - name: Stage dependency inventory for the SBOM
         run: |
-          mkdir -p sbom-source
           cp -R release/app sbom-source/app
           cp -R release/tools sbom-source/tools
-          mkdir -p sbom-source/frontend
-          # Only the npm packages whose content is in the built frontend, not everything the workspace locks.
-          node apps/frontend/scripts/release-sbom.mjs stage "$RUNNER_TEMP/frontend-bundle.json" pnpm-lock.yaml sbom-source/frontend/pnpm-lock.yaml "$RUNNER_TEMP/bundled-packages.json"
       - name: Package release and checksum
         run: |
           cd release
@@ -228,9 +312,10 @@ jobs:
             SessionInsights-win-x64.zip
             SessionInsights-win-x64.zip.sha256
             SessionInsights-win-x64.spdx.json
+          overwrite: true
 
   attest-archive:
-    needs: build
+    needs: package
     if: inputs.preview == false
     runs-on: ubuntu-24.04
     permissions:
@@ -260,6 +345,7 @@ jobs:
           name: package-provenance
           if-no-files-found: error
           path: SessionInsights-win-x64.zip.sigstore.json
+          overwrite: true
 
   installer:
     needs: build
@@ -269,16 +355,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.preview == true && inputs.ref || github.sha }}
           persist-credentials: false
+      - name: Check what the build job hands over
+        shell: bash
+        env:
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          TAR_SHA256: ${{ needs.build.outputs.tar-sha256 }}
+        run: |
+          [[ -n "$ARTIFACT" ]]
+          [[ "$TAR_SHA256" =~ ^[0-9a-f]{64}$ ]]
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: package-archive
+          name: ${{ needs.build.outputs.artifact }}
       - name: Extract the release archive
         shell: bash
+        env:
+          TAR_SHA256: ${{ needs.build.outputs.tar-sha256 }}
         run: |
-          sha256sum --check SessionInsights-win-x64.zip.sha256
-          7z x SessionInsights-win-x64.zip -orelease
+          echo "$TAR_SHA256  unsigned-package.tar" | sha256sum --check
+          mkdir release
+          tar -xf unsigned-package.tar -C release
       # The programs and libraries without a signature must be exactly those on tools/signing/unsigned-files.json (#811).
       - name: Check the signatures in the package
         shell: powershell
@@ -312,6 +409,7 @@ jobs:
           path: |
             scripts/installer/output/SessionInsights-Setup.exe
             scripts/installer/output/SessionInsights-Setup.exe.sha256
+          overwrite: true
 
   # The installer of a stable release is signed by hand, outside this workflow (#715). This job waits for approval in the
   # release environment, takes the signed file from the draft release, and goes on only when it is the installer built
@@ -328,7 +426,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.preview == true && inputs.ref || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -401,10 +499,11 @@ jobs:
           name: package-installer-provenance
           if-no-files-found: error
           path: SessionInsights-Setup.exe.sigstore.json
+          overwrite: true
 
   publish:
-    needs: [installer, attest-archive, attest-installer]
-    if: ${{ !cancelled() && needs.installer.result == 'success' && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success')) }}
+    needs: [installer, package, attest-archive, attest-installer]
+    if: ${{ !cancelled() && needs.installer.result == 'success' && needs.package.result == 'success' && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success')) }}
     runs-on: ubuntu-24.04
     environment: release
     permissions:

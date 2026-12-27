@@ -188,12 +188,14 @@ Assert-That ($siblings.Count -ge 3) "Found $($siblings.Count) scripts looked for
 Assert-That ((& $notShipped $siblings).Count -eq 0) "A packaged script looks for a script next to it that the archive does not carry: $((& $notShipped $siblings) -join ', ')."
 
 $build = & $jobBlock 'build'
-$zipAt = $build.IndexOf('zip -qr ../SessionInsights-win-x64.zip', [System.StringComparison]::Ordinal)
+$handOver = [regex]::Match($build, '(?m)^      - name: Hand over the package tree[ \t]*\r?$')
 foreach ($line in $fillLines) {
     $found = [regex]::Match($build, "(?m)^[ \t]*$([regex]::Escape($line))[ \t]*\r?$")
-    Assert-That ($found.Success -and $zipAt -ge 0 -and $found.Index -lt $zipAt) "The build job does not run '$line' before it makes the archive."
+    Assert-That ($found.Success -and $handOver.Success -and $found.Index -lt $handOver.Index) "The build job does not run '$line' before it hands over the package tree."
 }
-Assert-That (([regex]::Matches($workflow, '\bcd release\b')).Count -eq 1 -and $build -cmatch '(?m)^[ \t]*cd release[ \t]*\r?\n[ \t]*zip -qr \.\./SessionInsights-win-x64\.zip app scripts tools[ \t]*\r?\n[ \t]*cd \.\.[ \t]*\r?$') 'Only the zip line may stand between cd release and cd .., and cd release may occur once.'
+$package = & $jobBlock 'package'
+Assert-That ($package -cmatch '(?m)^    needs: (build|\[([^\]]*,)?[ \t]*build[ \t]*(,[^\]]*)?\])[ \t]*\r?$') 'The job package does not need build.'
+Assert-That (([regex]::Matches($workflow, '\bcd release\b')).Count -eq 1 -and $package -cmatch '(?m)^[ \t]*cd release[ \t]*\r?\n[ \t]*zip -qr \.\./SessionInsights-win-x64\.zip app scripts tools[ \t]*\r?\n[ \t]*cd \.\.[ \t]*\r?$') 'Only the zip line may stand between cd release and cd .., in the job package, and cd release may occur once.'
 
 # The pin covers released updaters only; this covers the one that ships next.
 $fromArchive = & $matchedNames (Get-Content -LiteralPath $updaterPath -Raw) '(?i)Join-Path[ \t]+\$packageRoot[ \t]+["'']scripts[\\/]([^"''\r\n]+)["'']'

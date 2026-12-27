@@ -34,7 +34,7 @@ try {
   Assert ($seen.Requested.Count -eq 1 -and $seen.Requested[0] -ceq 'https://github.com/jrsoftware/issrc/releases/download/is-6_6_1/innosetup-6.6.1.exe') 'Another address was downloaded.'
   Write-Host 'PASS: a download with another SHA-256 is refused before anything starts.'
 
-  # The pin is the one of the 1.12.2 releases.
+  # The pin is the one that package-release.yml has today.
   $text = [IO.File]::ReadAllText($install)
   Assert ($text.Contains('d243ce440c02705530699554fb9612b9b2bd7a2a90629cdb7f41e66f5faeb91f')) 'The pinned SHA-256 changed.'
 

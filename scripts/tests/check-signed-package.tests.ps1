@@ -96,15 +96,14 @@ try {
   Test-Refusal 'missing-file' { param($c) Remove-Item -LiteralPath "$c\signed\app\readme.txt" } 'app/readme.txt: is missing from the signed package.'
   Test-Refusal 'extra-file' { param($c) Write-Text "$c\signed\app\more.txt" 'x' } 'app/more.txt: is extra in the signed package.'
   Test-Refusal 'extra-folder' { param($c) $null = New-Item -ItemType Directory "$c\signed\app\empty" } 'app/empty/: is extra in the signed package.'
-  Test-Refusal 'other-case-of-a-name' {
-    param($c)
-    Move-Item -LiteralPath "$c\signed\app\readme.txt" "$c\signed\app\moved"
-    Move-Item -LiteralPath "$c\signed\app\moved" "$c\signed\app\Readme.txt"
-    # Two problems otherwise: the same name in the built package.
-    Remove-Item -LiteralPath "$c\built\app\readme.txt"
-    Write-Text "$c\built\app\Readme.txt" 'made up'
-    Write-Text "$c\signed\app\Readme.txt" 'made uP'
-  } 'app/Readme.txt: differs'
+  # A name in another case is another name: the old one is missing and the new one is extra.
+  $case = New-Case 'other-case-of-a-name'
+  Move-Item -LiteralPath "$case\signed\app\readme.txt" "$case\signed\app\moved"
+  Move-Item -LiteralPath "$case\signed\app\moved" "$case\signed\app\Readme.txt"
+  $message = Invoke-Check $case
+  Assert ($message.Contains('(2 problem(s))') -and $message.Contains('app/readme.txt: is missing from the signed package.') -and
+    $message.Contains('app/Readme.txt: is extra in the signed package.')) "A name in another case was not refused: $message"
+  Write-Host 'PASS: refused: another case of a name.'
   Test-Refusal 'listed-file-not-signed' { param($c) Write-File "$c\signed\app\Ours.exe" $built } 'app/Ours.exe: The signed file has no certificate table.'
   Test-Refusal 'listed-file-changed' {
     param($c)

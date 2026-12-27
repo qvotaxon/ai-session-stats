@@ -33,8 +33,8 @@ public sealed class ReportCoordinatorLoggingTests
     private readonly IProcessRunner runner = Substitute.For<IProcessRunner>();
     private readonly IExecutableLocator locator = Substitute.For<IExecutableLocator>();
 
-    private ReportCoordinator Coordinator(ListLogger<ReportCoordinator> logger) => new(
-        fs,
+    private ReportCoordinator Coordinator(ListLogger<ReportCoordinator> logger, IFileSystem? system = null) => new(
+        system ?? fs,
         index,
         Substitute.For<IExcludedSessions>(),
         runner,
@@ -122,6 +122,70 @@ public sealed class ReportCoordinatorLoggingTests
         entry.Exception.ShouldBeNull(); // an exception object would put the file path and user name in the log
         entry.Properties["ExceptionType"].ShouldBe(nameof(IOException));
         entry.Properties["FileName"].ShouldBe("v1.json");
+        logger.AllText().ShouldNotContain(text => text.Contains(Sentinel, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException), 2)]
+    [InlineData(typeof(UnauthorizedAccessException), 2)]
+    [InlineData(typeof(IOException), 3)]
+    [InlineData(typeof(UnauthorizedAccessException), 3)]
+    public async Task Execute_StatusCannotBeSaved_LogsOneWarningWithTypeAndCodeOnly(Type failureType, int refusedWrite)
+    {
+        var session = GivenClaudeSession();
+        runner.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessResult(0, """{"result":"# Report","session_id":"00000000-0000-0000-0000-000000000001","is_error":false}""", string.Empty));
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = write => write == refusedWrite };
+        var logger = new ListLogger<ReportCoordinator>();
+        var coordinator = Coordinator(logger, files.System);
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        ShouldHoldOneSaveWarning(logger, files.Failure);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public async Task Load_StatusCannotBeSaved_LogsOneWarningWithTypeAndCodeOnly(Type failureType)
+    {
+        var session = GivenClaudeSession();
+        await Coordinator(new ListLogger<ReportCoordinator>()).StartAsync(session.Id, TestContext.Current.CancellationToken);
+        var files = new RefusingFiles(fs, failureType) { RefusesWrite = _ => true };
+        var logger = new ListLogger<ReportCoordinator>();
+
+        _ = Coordinator(logger, files.System);
+
+        ShouldHoldOneSaveWarning(logger, files.Failure);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void Load_RunFileCannotBeRead_LogsOneWarningWithTypeAndCodeOnly(Type failureType)
+    {
+        fs.AddFile(fs.Path.Combine(DataRoot, "reports", NewId(), "v1.json"), new MockFileData("{}"));
+        var files = new RefusingFiles(fs, failureType) { RefusesRead = _ => true };
+        var logger = new ListLogger<ReportCoordinator>();
+
+        _ = Coordinator(logger, files.System);
+
+        var entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Exception.ShouldBeNull();
+        entry.Properties["ExceptionType"].ShouldBe(failureType.Name);
+        entry.Properties["HResult"].ShouldBe(files.Failure.HResult);
+        logger.AllText().ShouldNotContain(text => text.Contains(Sentinel, StringComparison.Ordinal));
+    }
+
+    private static void ShouldHoldOneSaveWarning(ListLogger<ReportCoordinator> logger, Exception failure)
+    {
+        var entry = logger.Entries.Where(e => e.Level >= LogLevel.Warning).ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Exception.ShouldBeNull(); // an exception object would put the file path and user name in the log
+        entry.Properties["ExceptionType"].ShouldBe(failure.GetType().Name);
+        entry.Properties["HResult"].ShouldBe(failure.HResult);
         logger.AllText().ShouldNotContain(text => text.Contains(Sentinel, StringComparison.Ordinal));
     }
 

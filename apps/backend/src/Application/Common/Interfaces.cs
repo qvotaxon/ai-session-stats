@@ -79,6 +79,13 @@ public interface ITerminalLauncher
     void Launch(string terminalId, string workingDirectory, string cli, IReadOnlyList<string> cliArguments);
 }
 
+/// <summary>Opens a Claude Code session in the Claude desktop app.</summary>
+public interface IClaudeDesktopLauncher
+{
+    /// <summary>Waits until Claude Code has handed the session over. Throws <see cref="UnprocessableException"/> when it does not.</summary>
+    Task OpenAsync(string sessionId, string workingDirectory, CancellationToken cancellationToken);
+}
+
 public interface IValidatable
 {
     /// <summary>Returns an error message, or null when the request is valid.</summary>

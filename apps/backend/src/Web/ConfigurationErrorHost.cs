@@ -38,6 +38,8 @@ internal static class ConfigurationErrorHost
             .MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
             .Enrich.FromLogContext()
+            // The content root is an absolute path, which on an installed app holds the profile name (ADR-0021 item 7).
+            .Filter.ByExcluding(e => e.MessageTemplate.Text.Contains("{ContentRoot}", System.StringComparison.Ordinal))
             .WriteTo.Console()
             .WriteTo.File(
                 Path.Combine(bootstrap.ResolveDataRoot(), "logs", "session-insights-.log"),
@@ -59,6 +61,8 @@ internal static class ConfigurationErrorHost
 
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<HostOriginMiddleware>();
+        // As in the full host: a failed request is logged by exception type and top method, not by its message (ADR-0021 item 7).
+        app.UseMiddleware<ExceptionHandlingMiddleware>();
         app.UseMiddleware<SpaIndexMiddleware>();
         if (staticFilesPath is not null && Directory.Exists(staticFilesPath))
         {

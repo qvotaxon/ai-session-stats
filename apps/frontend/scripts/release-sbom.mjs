@@ -266,9 +266,15 @@ function bundledPackages(record) {
     }
 
     const names = new Set([...packages].map((key) => key.slice(0, key.lastIndexOf("@"))));
-    const declared = Object.keys(readJson(`${root}/package.json`).dependencies ?? {});
+    const manifest = readJson(`${root}/package.json`);
+    const declared = Object.keys(manifest.dependencies ?? {});
     for (const name of new Set([...REQUIRED, ...declared.filter((name) => !NOT_BUNDLED.has(name))])) {
         if (!names.has(name)) problems.push(`expected in the bundle, not recorded: ${name}`);
+    }
+    // What ships stands in `dependencies`, so that `devDependencies` stays out of the installed app.
+    for (const name of Object.keys(manifest.devDependencies ?? {})) {
+        if (names.has(name))
+            problems.push(`in the bundle but listed in devDependencies, move it to dependencies: ${name}`);
     }
 
     return { packages: [...packages].sort(), problems };

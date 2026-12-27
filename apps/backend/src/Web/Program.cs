@@ -12,7 +12,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using Scalar.AspNetCore;
 using Serilog;
 using SessionInsights.Application;
 using SessionInsights.Application.Common;
@@ -77,6 +76,8 @@ builder.Host.UseSerilog((context, services, logger) => logger
     .MinimumLevel.Information()
     .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
     .Enrich.FromLogContext()
+    // The content root is an absolute path, which on an installed app holds the profile name (ADR-0021 item 7).
+    .Filter.ByExcluding(e => e.MessageTemplate.Text.Contains("{ContentRoot}", System.StringComparison.Ordinal))
     .WriteTo.Console()
     .WriteTo.File(
         Path.Combine(bootstrap.ResolveDataRoot(), "logs", "session-insights-.log"),
@@ -98,7 +99,6 @@ builder.Services.AddSingleton<IInstalledVersion>(new SessionInsights.Web.Assembl
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure();
 builder.Services.AddControllers();
-builder.Services.AddOpenApi();
 
 builder.Services.AddSingleton(sp => new SpaIndexService(staticFilesPath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SpaIndexService>>()));
 
@@ -125,12 +125,6 @@ app.UseMiddleware<SpaIndexMiddleware>();
 if (staticFilesPath is not null && Directory.Exists(staticFilesPath))
 {
     app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(staticFilesPath) });
-}
-
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-    app.MapScalarApiReference();
 }
 
 app.MapDefaultEndpoints();

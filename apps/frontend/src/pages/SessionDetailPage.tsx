@@ -42,7 +42,8 @@ const SessionDetailPage = () => {
       </div>
     );
   }
-  return <SessionDetailView session={query.data} />;
+  // Keyed per session: a cached one renders without the skeleton, and would otherwise keep the last one's button state.
+  return <SessionDetailView key={query.data.id} session={query.data} />;
 };
 
 export default SessionDetailPage;

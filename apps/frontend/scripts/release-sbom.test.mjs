@@ -285,6 +285,34 @@ describe("release-sbom stage", () => {
     it("fails when a dependency is not in the record", () => {
         expect(project({ dependencies: ["react", "lost"] }).run).toThrow("lost");
     });
+
+    /** The same made-up app, with a package.json that also names development dependencies. */
+    function withDevDependencies(devDependencies, options = {}) {
+        const fixture = project(options);
+        const manifest = JSON.parse(readFileSync(`${fixture.root}/package.json`, "utf8"));
+        manifest.devDependencies = Object.fromEntries(devDependencies.map((name) => [name, "^1"]));
+        writeFileSync(`${fixture.root}/package.json`, JSON.stringify(manifest));
+        return fixture;
+    }
+
+    it("fails and names a development dependency that a stylesheet brings into the bundle", () => {
+        const fixture = withDevDependencies(["tw-animate-css"]);
+
+        expect(fixture.run).toThrow("listed in devDependencies, move it to dependencies: tw-animate-css");
+    });
+
+    it("fails and names a development dependency that a script brings into the bundle", () => {
+        const fixture = withDevDependencies(["@scope/leaf"], { packages: { "@scope/leaf": {} } });
+        const record = JSON.parse(readFileSync(`${fixture.root}/record.json`, "utf8"));
+        record.moduleIds.push(`${fixture.root}/${storeDir("@scope/leaf", "1.0.0")}/index.js`);
+        writeFileSync(`${fixture.root}/record.json`, JSON.stringify(record));
+
+        expect(fixture.run).toThrow("listed in devDependencies, move it to dependencies: @scope/leaf");
+    });
+
+    it("passes a development dependency that is not in the bundle", () => {
+        expect(withDevDependencies(["vitest"]).run().list).toEqual(BASE);
+    });
 });
 
 describe("release-sbom stage on stylesheets that could ship a package unseen", () => {

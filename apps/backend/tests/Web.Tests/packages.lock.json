@@ -682,9 +682,7 @@
       "sessioninsights.web": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.AspNetCore.OpenApi": "[10.0.16, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.16, )",
-          "Scalar.AspNetCore": "[3.5.0, )",
           "Serilog.AspNetCore": "[11.0.1, )",
           "SessionInsights.Application": "[1.0.0, )",
           "SessionInsights.Infrastructure": "[1.0.0, )",
@@ -700,15 +698,6 @@
           "Microsoft.Extensions.DependencyInjection.Abstractions": "8.0.0"
         }
       },
-      "Microsoft.AspNetCore.OpenApi": {
-        "type": "CentralTransitive",
-        "requested": "[10.0.16, )",
-        "resolved": "10.0.16",
-        "contentHash": "NPHf2gF36awdM8oW1bDNGTuHaDCSoI1ir51LTHdbHDq4pk3T4tEtKXc17cFFmvMnZQNZZ6ZHIYKGj9120ILTbA==",
-        "dependencies": {
-          "Microsoft.OpenApi": "[2.13.0, 3.0.0)"
-        }
-      },
       "Microsoft.Extensions.Hosting.WindowsServices": {
         "type": "CentralTransitive",
         "requested": "[10.0.16, )",
@@ -719,18 +708,6 @@
           "Microsoft.Extensions.Logging.EventLog": "10.0.16",
           "System.ServiceProcess.ServiceController": "10.0.16"
         }
-      },
-      "Microsoft.OpenApi": {
-        "type": "CentralTransitive",
-        "requested": "[2.13.0, )",
-        "resolved": "2.13.0",
-        "contentHash": "wavlgBYnn7uU/ZGhFHNl0UlDOlwz+6KRduKkqdCCbfxxANaQ1rmBpETVGdwXanAM6twQOxsvI3CBEGF4OScbeQ=="
-      },
-      "Scalar.AspNetCore": {
-        "type": "CentralTransitive",
-        "requested": "[3.5.0, )",
-        "resolved": "3.5.0",
-        "contentHash": "TXn70YMPW6eQ4W6Nai2BI9Al8RVkiP5BFg1+OF80HUyTNG03dn+cQnrvNCKvbmBhu7mLDtie0U2aktiCLLwjXw=="
       },
       "Serilog.AspNetCore": {
         "type": "CentralTransitive",

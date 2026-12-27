@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ReportPanel } from "@/features/reports/components/ReportPanel";
 import { ContinueButton } from "@/features/continue/components/ContinueButton";
+import { OpenInDesktopButton } from "@/features/continue/components/OpenInDesktopButton";
 import { ReportStatusBadge } from "@/features/reports/components/ReportStatusBadge";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import type { SessionDetail } from "../schemas";
@@ -77,13 +78,17 @@ export const SessionDetailView = ({ session }: { session: SessionDetail }) => (
         {formatDuration(session.durationSeconds)}
       </p>
       <p className="font-mono text-[11.5px] break-all text-subtle-foreground">{session.id}</p>
+      {/* Size sm, so the three actions fit on one row of the narrow panel next to its scrollbar. */}
       <div className="flex flex-wrap items-start gap-2">
-        <Button asChild variant="outline">
+        <ContinueButton sessionId={session.id} canContinue={session.canContinue} />
+        {session.source === "claude" && (
+          <OpenInDesktopButton sessionId={session.id} canContinue={session.canContinue} />
+        )}
+        <Button asChild variant="outline" size="sm">
           <Link to="/evolve" search={{ sessionId: session.id }}>
             Find skill opportunities
           </Link>
         </Button>
-        <ContinueButton sessionId={session.id} canContinue={session.canContinue} />
       </div>
     </header>
 

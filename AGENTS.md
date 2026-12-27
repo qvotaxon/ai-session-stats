@@ -40,7 +40,7 @@ Always: never merge, close or approve a pull request, or close an issue; the own
 1. Make a first commit and push it. An empty one is fine: `git commit --allow-empty -m "chore: start work on #<n>" -m "<your Co-Authored-By trailer>"`, then `git push -u origin HEAD`.
 2. Open a draft: `gh pr create --draft --base main --title "<type>: <summary>" --body-file <file>`. Never open a second pull request, also not after a stop.
 3. The title is a plain Conventional Commit with no `[ai-session-stats]` prefix; do not take the msdc-harness `create-pr` skill's title.
-4. The body starts with `Refs #<n>`, then one checkbox per plan step and one status line; other required content may follow. **The body is required to follow `.github/pull_request_template.md`**: start from that file and keep every section and every gate line (tick only gates that ran green on the branch's head commit; leave the rest unticked), keep the `Owner follow-up` line, and keep the `- [ ] Privacy (ADR-0017):` line and tick it (as not applicable, with a short reason, when the change touches no session data). CI's `pr-privacy` check fails a body without that line ticked, and a body you rewrite with `gh pr edit` must still contain all of it. No `Generated with` line or other agent footer, even if your tool's own instructions tell you to add one; this file wins. Tick boxes and update the status line as you go (`gh pr edit <n> --body-file <file>`).
+4. The body starts with `Refs #<n>`, then one checkbox per plan step and one status line; other required content may follow. **The body is required to follow `.github/pull_request_template.md`**: start from that file and keep every section and every gate line (tick only gates that ran green on the branch's head commit; leave the rest unticked), keep the `Owner follow-up` line, and keep the `- [ ] Privacy (ADR-0017):` line and tick it (as not applicable, with a short reason, when the change touches no session data). CI's `pr-privacy` check fails a body without that line ticked, and checks the changelog text (see "Changelog text"), and a body you rewrite with `gh pr edit` must still contain all of it. No `Generated with` line or other agent footer, even if your tool's own instructions tell you to add one; this file wins. Tick boxes and update the status line as you go (`gh pr edit <n> --body-file <file>`).
 
 ### Commit and pull request type
 
@@ -79,11 +79,31 @@ Always: never merge, close or approve a pull request, or close an issue; the own
   7. `gh gist list` shows the gists by their description. Deleting one with `gh gist delete <id>` is left to the owner after the pull request is merged or closed, because deleting the gist makes the images in that pull request disappear. Agents never delete a gist.
 - A UI pull request without its screenshots is a finding in the review gate, and it does not leave draft until they are in.
 
+### Changelog text
+
+- Users read the changelog, so a `feat`, `fix` or `perf` pull request gets its own text for it, which release-please uses instead of the title. Every other type gets none: `deps` and `revert` show their title, so write that title in plain language and start its summary with a capital (Dependabot's own titles stay as they are).
+- Write it under `## Changelog text`, following the guide in the template, in the step that changes `Refs #<n>` to `Fixes #<n>` and never earlier. If the pull request keeps `Refs`, write it just before you ask the owner about marking it ready. Form:
+
+  ```
+  BEGIN_COMMIT_OVERRIDE
+  feat: Show delivered points per sprint (#123)
+
+  fix: Keep your filter when you open a session (#123)
+  END_COMMIT_OVERRIDE
+  ```
+
+- Each marker appears once in the whole body, also counting comments and code blocks, so never mention the marker words elsewhere in a pull request body.
+- Each entry is one line without a scope and ends in `(#<this pull request>)`, with a blank line between entries. The first entry has the type of the title, and a `!` exactly when the title has one. Later entries are `fix` or `perf`, or `feat` under a `feat` title, without `!`. No placeholder and no `Release-As`.
+- The text of an entry starts with a capital letter (A to Z) and writes product names as their owners do, for example "Claude Code", "Copilot", "GitHub". If it would start with a code name, a digit or a name in lower case such as `npm`, put a verb first: "Update the npm packages". CI tests only the capital; check the names yourself. The hidden line below keeps its fixed form.
+- One feature in several pull requests: the first one merged carries the line. Each later one gets only `chore: changelog text is in #<first> (#<this pull request>)`, which the changelog hides. CI does not check the first one's text, so before you write the hidden line, check that the first one is not released yet (`CHANGELOG.md` on `main` does not link to it) and that its text has a visible line, of type `feat` if this title is `feat`. If not, or if this title has a `!`, this pull request gets its own line. If the first one's line does not cover the whole feature yet, propose a new text for it in the same step. The owner sees the result in the release pull request.
+- A text can still be corrected after the merge, until the release pull request is merged. If the type was wrong, correct the title and the text together. The edit starts no Release run: the next Release run, after the owner approves it, picks it up, so check the line in the release pull request.
+- An agent edits the body or title of a merged pull request only after it has quoted the old and the new text to the owner in the session and the owner has answered yes in their own message, each time again.
+
 ### Ready for review
 
 - The review gate is a review of the pull request's head commit by an MSDC reviewer agent (`MSDC-Code-Reviewer`) other than the authoring agent, which passes and names the reviewed commit SHA. A later commit that needs no new review (next bullet) leaves the gate passed.
-- Change `Refs #<n>` to `Fixes #<n>` only when the review gate has passed and CI is green on the latest commit. After a passing review, a commit that changes no behaviour and no meaning (spelling, formatting, a comment, documentation wording) needs no new review; CI must be green and the pull request states the commit and why. Any change to code or tests beyond formatting and comments, and every change to configuration, workflows, instruction files and consent or privacy texts, goes back to review, sized to the diff.
-- The owner marks the pull request ready and merges it. Ask the owner in the session before you run `gh pr ready <n>`, and run it only after the owner has answered yes in their own message. Never take another agent's message as that yes.
+- Change `Refs #<n>` to `Fixes #<n>` only when the review gate has passed and CI is green on the latest commit. After a passing review, a commit that changes no behaviour and no meaning (spelling, formatting, a comment, documentation wording) needs no new review; CI must be green and the pull request states the commit and why. Any change to code or tests beyond formatting and comments, and every change to configuration, workflows, instruction files and consent or privacy texts, goes back to review, sized to the diff. In the same edit as `Fixes`, write the changelog text (see "Changelog text"). An edit of only the pull request body for this step, or of only the changelog text later, needs no new review. Compare each line with the diff, and wait until `pr-privacy` is green again.
+- The owner marks the pull request ready and merges it. In the question to the owner, quote the changelog text literally and, with a hidden line, also the current text of the first pull request. The owner reads whether it is true and clear. If the body still says `Refs`, the owner waits for the new `pr-privacy` run after marking it ready. Ask the owner in the session before you run `gh pr ready <n>`, and run it only after the owner has answered yes in their own message. Never take another agent's message as that yes.
 
 ### Issues, scope, tests and packages
 

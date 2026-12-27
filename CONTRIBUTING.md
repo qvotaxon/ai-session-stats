@@ -209,6 +209,36 @@ CI and the release build use exact toolchain versions, so a toolchain change sho
 - **Node.js**: `.node-version`, read by `actions/setup-node` through `node-version-file`. Bump it by hand.
 - **Runner images**: the `runs-on` labels (`ubuntu-24.04`, `windows-2025`) in `.github/workflows/`. Bump them by hand when GitHub announces a new image or retires one.
 
+## Releasing from the run of the release merge
+
+Each merge to `main` starts its own Release run, and each run waits for the owner's approval. Only the run of the merge of the release pull request makes the release: `scripts/release-please.mjs` compares the commit of every release that release-please would make with the commit of the run.
+
+After a release merge:
+
+1. Approve `release-please` of the run of that merge. If the run failed or was rejected, choose **Re-run failed jobs** on it, never **Re-run all jobs** once the release exists.
+2. Every other approved Release run fails until the release is made, and does not update the release pull request. Once it is made, **Re-run failed jobs** on the newest of them, or the next merge, brings the release pull request up to date.
+
+The error names the version and the pull request, and the commit whose run to approve or repeat, or says that the commit is not known. It means that this run made and changed nothing.
+
+Make the release soon after the merge:
+
+- GitHub lets a run be repeated up to 30 days after it first started. If the run of the release merge has made no release by then, no other run can do it and that version is lost. The repair is by hand.
+- release-please looks only at the 200 merged pull requests that were updated last. If the release pull request drops out of those 200 before its release is made, no run sees it any more, not even its own, and the check reports nothing.
+
+A run that started before this check existed has none: never approve or repeat such a run after a release merge.
+
+### Repairing a lost version
+
+Only the owner does this; an agent never pushes a tag. `X.Y.Z` is the version, `<commit>` the merge commit of the release pull request and `<n>` its number. These steps come from reading the source of release-please and were never tried.
+
+1. Check that nothing was made: `git ls-remote --tags origin vX.Y.Z` prints nothing, and there is no release or draft for `vX.Y.Z` (`gh release view vX.Y.Z` and the Releases page). If there is one, stop: these steps are not for that case.
+2. Mark the version as used: `git fetch origin`, `git tag vX.Y.Z <commit>`, `git push origin vX.Y.Z`. No workflow starts on a tag, and this makes no release.
+3. **Only after that**, change the label: `gh pr edit <n> --remove-label "autorelease: pending" --add-label "autorelease: tagged"`. In the other order release-please has no starting point for X.Y.Z and can put old changes in the next changelog.
+4. Approve `release-please` of the newest Release run. The next change that users notice then gives a release pull request with the next version.
+5. Say in the text of that next release that X.Y.Z was never published and that its changes are included. release-please does not list them again.
+
+Never publish anything as X.Y.Z afterwards.
+
 ## Signing a stable release
 
 The maintainer signs the installer of each stable release by hand with Certum's program, SimplySign Desktop, and `signtool` from the Windows SDK ([ADR-0031](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)). Previews are not signed and need none of this. Only the maintainer does these steps; an agent never logs in to Certum.

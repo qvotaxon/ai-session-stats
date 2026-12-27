@@ -9,6 +9,8 @@
 // links each commit's own pull request number to `/pull/N`. Every other reference, such as `closes #N` for a real issue,
 // keeps `/issues/N`. The same notes go into CHANGELOG.md, the release pull request body and the GitHub release.
 //
+// Unlike the action, it makes a release only in the run of the release merge itself (releaseAndUpdate below).
+//
 // release-please is pinned to an exact version in the root package.json. The builder imports DefaultChangelogNotes from
 // release-please's build folder, which is not part of its public API: scripts/tests/release-please.test.mjs runs the
 // real builder, so an update that moves or changes it fails in CI before it reaches a release.
@@ -87,9 +89,53 @@ export function pullRequestOutputs(pullRequests) {
 
 export const RELEASE_RUN_SECTION = 'Releasing from the run of the release merge';
 
+// Why a release is refused, with what the owner does next. A commit that is not known is said to be not known.
+function refusal(problems, commit) {
+  const lines = problems.map(({ version, number, sha }) => {
+    const action = sha
+      ? `approve or repeat the Release run of commit ${sha}`
+      : 'the commit whose run must be approved or repeated is not known';
+    return `${version} (pull request #${number}): ${action}.`;
+  });
+  return new Error(
+    [
+      'This run may not make the release. Nothing was changed.',
+      ...lines,
+      `This run is for commit ${commit}.`,
+      `See "${RELEASE_RUN_SECTION}" in CONTRIBUTING.md.`,
+    ].join(' '),
+  );
+}
+
+// Each merge starts its own run, and release-please puts the tag on the merge commit of the release pull request. So
+// only the run of that commit may make the release: the attestations of any other run name the wrong commit (#812).
 export async function releaseAndUpdate(load, commit) {
+  const manifest = await load();
+  const candidates = await manifest.buildReleases();
+  let releases = {};
+  if (candidates.length === 0) {
+    // release-please leaves out a merged release pull request without a merge commit, or with a title or branch name it
+    // cannot read, and only logs a line. That looks like "nothing to release", but the pull request is still found here.
+    const pending = [];
+    for await (const { number, sha, title } of manifest.findMergedReleasePullRequests()) {
+      const version = /\d+\.\d+\.\d+\S*/.exec(title)?.[0];
+      pending.push({ version: version ? `v${version}` : 'An unknown version', number, sha });
+    }
+    if (pending.length > 0) throw refusal(pending, commit);
+    // createReleases() is not called: it builds the list again, and a release merge that landed in between would then
+    // be released by this run.
+  } else {
+    // Every candidate, not only the first: createReleases() makes all of them in one call.
+    const others = candidates.filter(candidate => candidate.sha !== commit);
+    if (others.length > 0) {
+      throw refusal(
+        others.map(({ tag, pullRequest, sha }) => ({ version: String(tag), number: pullRequest.number, sha })),
+        commit,
+      );
+    }
+    releases = releaseOutputs(await (await load()).createReleases());
+  }
   // Releases first, then the pull request, each from a freshly loaded manifest, as release-please-action does.
-  const releases = releaseOutputs(await (await load()).createReleases());
   const pullRequests = pullRequestOutputs(await (await load()).createPullRequests());
   return { ...releases, ...pullRequests };
 }
@@ -99,8 +145,11 @@ export async function main(env = process.env) {
   if (!token) throw new Error('RELEASE_TOKEN is not set.');
   const [owner, repo] = String(env.GITHUB_REPOSITORY ?? '').split('/');
   if (!owner || !repo) throw new Error('GITHUB_REPOSITORY is not set as owner/repo.');
-
   const commit = env.GITHUB_SHA;
+  if (!commit) {
+    throw new Error(`GITHUB_SHA is not set, so the commit of this run is not known. See "${RELEASE_RUN_SECTION}" in CONTRIBUTING.md.`);
+  }
+
   register();
   console.log(`Running release-please version: ${VERSION}`);
   const github = await GitHub.create({ owner, repo, token });

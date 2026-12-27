@@ -1,0 +1,145 @@
+name: Trial 715 C1
+
+# Throwaway trial for #715, on its own branch, never merged. No secrets, no environment, no release.
+on:
+  push:
+    branches:
+      - trial/715-c1
+
+permissions:
+  contents: read
+
+jobs:
+  compile-a:
+    if: github.repository == 'qvotaxon/ai-session-stats' && github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Inno Setup, fetch the release archive, set the file times
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step Prepare -Role a
+      - name: First compile, which stops for the signature
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step FirstCompile -Role a
+      - name: Sign the uninstaller with a throwaway certificate
+        shell: powershell
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step Sign -Role a
+      - name: Remove the throwaway certificate if it is still there
+        if: always()
+        shell: powershell
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step RemoveCertificate
+      - name: Compile Setup twice
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step Compile -Role a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: c1-a
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/c1/out/result.json
+            ${{ runner.temp }}/c1/out/signed-uninstaller.e32
+
+  compile-b:
+    needs: compile-a
+    if: github.repository == 'qvotaxon/ai-session-stats' && github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Inno Setup, fetch the release archive, set the file times
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step Prepare -Role b
+      - name: First compile, which stops for the signature
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step FirstCompile -Role b
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: c1-a
+          path: ${{ runner.temp }}/c1/a
+      - name: Take the signed uninstaller of runner a
+        id: take
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step TakeSigned -Role b
+      - name: Compile Setup
+        if: steps.take.outputs.same == 'true'
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step Compile -Role b
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: c1-b
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/c1/out/result.json
+
+  compare:
+    needs: [compile-a, compile-b]
+    if: ${{ !cancelled() && github.repository == 'qvotaxon/ai-session-stats' && github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A missing artifact ends as "inconclusive" in the last step, never as "no".
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: c1-a
+          path: ${{ runner.temp }}/c1/a
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: c1-b
+          path: ${{ runner.temp }}/c1/b
+      - name: Compare
+        shell: pwsh
+        run: ./tools/trial-715-c1/trial-c1.ps1 -Step Compare
+
+  # Can a repeated job use its artifact names again? The answer shows only when this one job is run a second time.
+  names:
+    if: github.repository == 'qvotaxon/ai-session-stats' && github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Make a small file
+        run: echo "attempt $GITHUB_RUN_ATTEMPT" > name.txt
+      - id: plain
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c1-name-plain
+          retention-days: 1
+          path: name.txt
+      # What the name holds now: this attempt's file, or still the one of an earlier attempt.
+      - continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: c1-name-plain
+          path: got
+      - id: overwrite
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c1-name-overwrite
+          retention-days: 1
+          overwrite: true
+          path: name.txt
+      - name: Report
+        env:
+          PLAIN: ${{ steps.plain.outcome }}
+          OVERWRITE: ${{ steps.overwrite.outcome }}
+        run: |
+          held="$(cat got/name.txt 2>/dev/null || echo 'not downloaded')"
+          line="attempt $GITHUB_RUN_ATTEMPT: upload without overwrite: $PLAIN; c1-name-plain holds: $held; with overwrite: $OVERWRITE"
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"

@@ -127,7 +127,7 @@ foreach ($post in $sent) {
 $trees = @($script:world.Posts | Where-Object { $_.Path -eq 'git/trees' })
 Assert (@($trees[0].Body.tree).Count -eq 1 -and $trees[0].Body.tree[0].path -ceq 'message.txt') 'The tree is not one small file.'
 Assert ($trees[0].Body.tree[0].content -ceq "signing channel message`n") 'The file of the tree holds another text.'
-Assert (($script:world.Deleted -join ',') -ceq 'refs/signing/77-2-1,refs/signing/77-2-2') 'The own messages were not removed after the job.'
+Assert (($script:world.Deleted -join ',') -ceq 'refs/signing/77-2-1,refs/signing/77-2-2') 'The own references were not removed after the job.'
 $output = $script:world.Output -join "`n"
 Assert ($output -match $head) 'The commit of the run was not shown.'
 Assert ($output -notmatch '123456|654321') 'A code was printed.'
@@ -169,7 +169,7 @@ function Read-Code { if ($script:world.Codes.Count -eq 0) { throw 'No code left.
 New-World; $null = $script:world.Refs.Add('refs/signing/77-2-1')
 $script:world.Runs['77'] = $script:world.Run
 Assert-Nothing (Invoke-Case) 'number-used' 'A used number'
-Assert ($script:world.Deleted.Count -eq 0) 'The message of this attempt was removed while the job runs.'
+Assert ($script:world.Deleted.Count -eq 0) 'A reference of this attempt was removed while the job runs.'
 
 # Too little time left: not sent, the next code is asked. Not six digits: asked again.
 New-World; $script:world.Time = $now + 8; $script:world.Step = 7
@@ -193,12 +193,12 @@ New-World
 foreach ($look in @('fail') * 5 + 'ok' + @('fail') * 5) { $script:world.JobPlan.Enqueue($look) }
 $reason = Invoke-Case
 Assert ($reason -ceq '') "A few failed looks stopped the helper: $reason"
-Assert (($script:world.Deleted -join ',') -ceq 'refs/signing/77-2-1') 'The message was not removed after failed looks.'
+Assert (($script:world.Deleted -join ',') -ceq 'refs/signing/77-2-1') 'The reference was not removed after failed looks.'
 New-World
 foreach ($look in @('fail') * 20) { $script:world.JobPlan.Enqueue($look) }
 Assert ((Invoke-Case) -ceq 'github-call-failed') 'Endless failed looks did not stop.'
 Assert ($script:world.JobPlan.Count -eq 14) "Not six looks in a row: $($script:world.JobPlan.Count) left."
-Assert ($script:world.Deleted.Count -eq 0) 'A message was removed without knowing that the job ended.'
+Assert ($script:world.Deleted.Count -eq 0) 'A reference was removed without knowing that the job ended.'
 
 # ---- removal at the start ----
 

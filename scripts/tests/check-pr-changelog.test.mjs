@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -291,6 +292,46 @@ test('hidden line: a draft with Refs gets a notice', async () => {
   const result = await run(`Refs #7\n\n${entries(HIDDEN)}`, { draft: true }, reader(404, {}));
   assert.equal(result.code, 'hidden-not-merged');
   assert.equal(result.level, 'notice');
+});
+
+// The repository's own files
+
+const readRepoFile = (file) =>
+  readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+
+test('pr-privacy.yml: runs the check on the right events, with the body and the token in env only', () => {
+  const workflow = readRepoFile('.github/workflows/pr-privacy.yml');
+  assert.match(workflow, /^ {4}types: \[opened, edited, synchronize, reopened, ready_for_review\]$/m);
+
+  const runLines = workflow.split('\n').filter((line) => /^\s*(- )?run:/.test(line));
+  for (const line of runLines) {
+    assert.ok(!line.includes('${{') && !/run: *[|>]/.test(line), line);
+  }
+
+  const steps = workflow.split(/^ {6}- /m).slice(1);
+  const names = runLines.map((line) => line.trim().replace('run: ', ''));
+  assert.deepEqual(names, [
+    'node --test scripts/tests/check-pr-privacy.test.mjs',
+    'node --test scripts/tests/check-pr-changelog.test.mjs',
+    'node scripts/check-pr-privacy.mjs',
+    'node scripts/check-pr-changelog.mjs',
+  ]);
+
+  const check = steps.find((step) => step.includes('run: node scripts/check-pr-changelog.mjs'));
+  assert.match(check, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+  for (const [name, value] of [
+    ['PR_TITLE', 'github.event.pull_request.title'],
+    ['PR_NUMBER', 'github.event.pull_request.number'],
+    ['PR_BODY', 'github.event.pull_request.body'],
+    ['PR_DRAFT', 'github.event.pull_request.draft'],
+    ['PR_MERGED', 'github.event.pull_request.merged'],
+    ['REPOSITORY', 'github.repository'],
+    ['GITHUB_TOKEN', 'github.token'],
+  ]) {
+    assert.ok(check.includes(`\n          ${name}: \${{ ${value} }}\n`), name);
+  }
+  assert.equal(workflow.split('GITHUB_TOKEN').length - 1, 1, 'no other step gets the token');
+  assert.equal(workflow.split('github.token').length - 1, 1);
 });
 
 // Command line

@@ -2,14 +2,14 @@
 
 ## Result
 
-Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. It gives no model or sources, and it needs a real run before it can be used at all.
+Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. No model or sources are documented for it, and it needs a real run before it can be used at all.
 
 This is desk research only (phase 1). **No CLI was run**, not even a version or help command, and no model was called. No transcript, settings file, credential file or environment variable was read. The issue lists no approved command, so every command below is `not run: awaiting owner approval`.
 
 ## How to read this document
 
 - **[documented]**: an official vendor page says it. The link is given; every page was read on 2026-12-27.
-- **[code]**: read from this repository on `main` at commit `b78ac18`, on 2026-12-27.
+- **[code]**: read from this repository on `main` at commit `b78ac18`, on 2026-12-27, and compared the same day with `main` at `4b93b4f`. Of the files named, only `ProcessRunner.cs` changed: it can now start a process without capturing its output. What is said here about the environment still holds, and Evolve's files are unchanged.
 - **[unknown]**: the pages read do not say. Only a real run, or a vendor statement, can settle it.
 
 "Not found" means not found in the pages listed under [Sources](#sources). It does not prove that a command or field does not exist. Vendor pages change often and describe the newest CLI version, which may differ from the installed one.
@@ -72,7 +72,7 @@ not run: awaiting owner approval
 | Command | What the documentation says | Reports the effective provider? | Run |
 | --- | --- | --- | --- |
 | `claude auth status` | Prints authentication status as JSON; exit code 0 when logged in, 1 when not. `authMethod` is `none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper` or `third_party`; `configDirectory` names the configuration folder (v2.1.268 or later); `loginExpiresAt` gives a stored login's latest expected end date, or `null` (v2.1.318 or later) [documented: [CLI reference][cc-cli]] | Partly at most: no endpoint, model or sources. No documented JSON field names the provider | not run: awaiting owner approval |
-| `claude auth status --text` | The same status for people to read [documented: [CLI reference][cc-cli]]. A vendor setup page says to confirm that its `API provider` line contains `on Google Cloud` [documented: [Claude models on Google Cloud][cc-gcloud]] | The provider, documented for that one only. What the line says for other providers, a gateway or the default is [unknown]. No model, no sources | not run: awaiting owner approval |
+| `claude auth status --text` | The same status for people to read [documented: [CLI reference][cc-cli]]. A vendor setup page says to confirm that its `API provider` line contains `on Google Cloud` [documented: [Claude models on Google Cloud][cc-gcloud]] | The provider, documented for that one only. What the line says for other providers, a gateway or the default is [unknown]. No model or sources are documented | not run: awaiting owner approval |
 | `claude doctor` | Read-only installation and settings diagnostics without starting a session [documented: [CLI reference][cc-cli]]. Lists dropped managed settings and a skipped server-managed settings fetch with its cause [documented: [managed settings][cc-managed], [server-managed settings][cc-server]] | Not documented to report provider or endpoint. The output is text for people | not run: awaiting owner approval |
 | `claude mcp list` | Lists MCP servers with a health status, that is, it connects to them [documented: [MCP][cc-mcp]] | No, and it contacts other hosts. Do not use it | not run: awaiting owner approval |
 | `/status` | Interactive view with version, model, account and connectivity; shows `Anthropic base URL` when a gateway is set, and the active setting sources [documented: [commands][cc-commands], [gateway][cc-gateway], [settings][cc-settings]] | Yes for much of it, but interactive. Excluded by the issue | not run: awaiting owner approval |
@@ -108,7 +108,7 @@ not run: awaiting owner approval
 
 ## Proposed UI text
 
-The form "Evolve will send your session digest to: <provider host>, model <name>, configured via <source name>." cannot be filled from either CLI, so it is not proposed.
+The form "Evolve will send your session digest to: <provider host>, model <name>, configured via <source name>." cannot be filled from what either CLI documents, so it is not proposed.
 
 Where the provider cannot be determined (today: always), in the Evolve consent area:
 
@@ -117,7 +117,7 @@ Where the provider cannot be determined (today: always), in the Evolve consent a
 
 Since no check is made, "does not check" (the current wording) is more exact than "could not check". Keeping the current remark unchanged is a sound option.
 
-Only if a phase 2 run shows what the `API provider` line or `third_party` says, and the owner wants it: "Your Claude Code CLI reports that it uses a provider other than Anthropic's service." Whether that message can also name the provider depends on the values the run shows. There is no opposite message: no result may be shown as confirming the default.
+Only if a phase 2 run shows what the `API provider` line or `third_party` says, and the owner wants it: "Your Claude Code CLI reports that it does not use the default connection to Anthropic." Whether that message can also name the provider depends on the values the run shows. There is no opposite message: no result may be shown as confirming the default.
 
 Not on the settings page in a first version, and not in reports (#57) without an owner decision.
 

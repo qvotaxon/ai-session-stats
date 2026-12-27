@@ -90,7 +90,7 @@ export function pullRequestOutputs(pullRequests) {
 export const RELEASE_RUN_SECTION = 'Releasing from the run of the release merge';
 
 // Why a release is refused, with what the owner does next. A commit that is not known is said to be not known.
-function refusal(problems, commit) {
+function refusal(problems, commit, reason) {
   const lines = problems.map(({ version, number, sha }) => {
     const action = sha
       ? `approve or repeat the Release run of commit ${sha}`
@@ -101,6 +101,7 @@ function refusal(problems, commit) {
     [
       'This run may not make the release. Nothing was changed.',
       ...lines,
+      ...(reason ? [reason] : []),
       `This run is for commit ${commit}.`,
       `See "${RELEASE_RUN_SECTION}" in CONTRIBUTING.md.`,
     ].join(' '),
@@ -121,7 +122,14 @@ export async function releaseAndUpdate(load, commit) {
       const version = /\d+\.\d+\.\d+\S*/.exec(title)?.[0];
       pending.push({ version: version ? `v${version}` : 'An unknown version', number, sha });
     }
-    if (pending.length > 0) throw refusal(pending, commit);
+    if (pending.length > 0) {
+      throw refusal(
+        pending,
+        commit,
+        'release-please found this merged pull request but could not make a release from it (no merge commit, or a ' +
+          'title or branch name it cannot read), so repeating the run alone does not help until that is corrected.',
+      );
+    }
     // createReleases() is not called: it builds the list again, and a release merge that landed in between would then
     // be released by this run.
   } else {

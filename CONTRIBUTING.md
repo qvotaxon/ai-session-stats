@@ -218,7 +218,7 @@ After a release merge:
 1. Approve `release-please` of the run of that merge. If the run failed or was rejected, choose **Re-run failed jobs** on it, never **Re-run all jobs** once the release exists.
 2. Every other approved Release run fails until the release is made, and does not update the release pull request. Once it is made, **Re-run failed jobs** on the newest of them, or the next merge, brings the release pull request up to date.
 
-The error names the version and the pull request, and the commit whose run to approve or repeat, or says that the commit is not known. It means that this run made and changed nothing.
+The error names the version and the pull request, and the commit whose run to approve or repeat, or says that the commit is not known. It means that this run made and changed nothing. When it says that release-please could not make a release from the pull request (no merge commit, or a title or branch name it cannot read), repeating the run alone does not help until that is corrected.
 
 Make the release soon after the merge:
 

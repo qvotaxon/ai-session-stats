@@ -375,9 +375,11 @@ test('a candidate without a commit is refused and nothing is called', async () =
   assert.deepEqual(called, []);
 });
 
+const LEFT_OUT = 'repeating the run alone does not help until that is corrected';
+
 for (const [name, extra, parts] of [
-  ['without a merge commit', { sha: undefined }, ['#131', '1.9.0', 'not known']],
-  ['with a title release-please cannot read', { title: 'Release the next version' }, ['#131', RUN]],
+  ['without a merge commit', { sha: undefined }, ['#131', '1.9.0', 'not known', LEFT_OUT]],
+  ['with a title release-please cannot read', { title: 'Release the next version' }, ['#131', `of commit ${RUN}`, LEFT_OUT]],
 ]) {
   test(`a merged release pull request ${name} is not taken for nothing to release`, async () => {
     const run = fakeRun([releasePullRequest(131, '1.9.0', extra)]);

@@ -28,7 +28,7 @@
   "System.IO.Pipelines": "Dependency of System.Text.Json.",
   "System.ServiceProcess.ServiceController": "Dependency of Microsoft.Extensions.Hosting.WindowsServices.",
   "System.Text.Encodings.Web": "Dependency of System.Text.Json.",
-  "System.Text.Json": "Version Microsoft.Extensions.DependencyModel asks for; the app reads and writes JSON with it.",
+  "System.Text.Json": "Dependency of Microsoft.Extensions.DependencyModel, kept at the version set in Directory.Packages.props; the app reads and writes JSON with it.",
   "TestableIO.System.IO.Abstractions": "Dependency of System.IO.Abstractions that holds the file interfaces.",
   "TestableIO.System.IO.Abstractions.Wrappers": "Dependency of System.IO.Abstractions that does the real file access.",
   "Testably.Abstractions.FileSystem.Interface": "Dependency of the TestableIO packages.",

@@ -233,7 +233,7 @@ test('artifact names: a repeated job replaces its own artifact, and the handed-o
 
 const REF = '${{ inputs.preview == true && inputs.ref || github.sha }}';
 
-test('every checkout uses the commit of the run in a stable release, never the tag', () => {
+test('every checkout has the expected ref', () => {
   const found = [...jobs.values()].flatMap(({ steps }) => steps.filter((step) => /^actions\/checkout@/i.test(step.uses ?? '')));
   // Counted in the raw text too, so a checkout that the reading above misses fails here.
   const written = text.split('\n').filter((line) => !isComment(line) && /actions\/checkout@/i.test(line));
@@ -366,7 +366,7 @@ for (const id of ['package', 'installer']) {
   });
 }
 
-test('a stable release stops in the first job when the tag is not at the commit of the run', () => {
+test('the first job checks the release tag', () => {
   const [first] = jobs.get('build-app').steps;
   const step = stepNamed('build-app', 'Check that the tag is the commit of this run');
   assert.equal(first, step, 'the check is the first step of the first job');
@@ -383,8 +383,8 @@ test('a stable release stops in the first job when the tag is not at the commit 
         existsSync(path.join(folder, 'passed')) &&
         readFileSync(path.join(folder, 'asked'), 'utf8').trim() === 'api repos/owner/repo/commits/tags/v1.2.3 --jq .sha',
     );
-  assert.ok(run(`echo ${commit}`), 'the tag at the commit of the run');
-  assert.ok(!run(`echo ${'b'.repeat(40)}`), 'the tag at another commit');
+  assert.ok(run(`echo ${commit}`), 'the expected answer');
+  assert.ok(!run(`echo ${'b'.repeat(40)}`), 'another answer');
   assert.ok(!run('true'), 'no answer');
   assert.ok(!run(`echo ${commit}; return 1`), 'a failed read');
 });

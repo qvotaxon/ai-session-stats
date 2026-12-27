@@ -32,8 +32,7 @@ env:
 jobs:
   # SessionInsights.exe is published on a Windows runner (ADR-0028) and handed to the build job as an artifact. The
   # archive, its attestation and its bill of materials stay in the package and attest-archive jobs, so the attestation
-  # covers the zip that contains this file. Every job checks out the commit of the run for a stable release, and the
-  # given ref for a preview.
+  # covers the zip that contains this file. All jobs of a run work on the same commit.
   build-app:
     runs-on: windows-2025
     permissions:

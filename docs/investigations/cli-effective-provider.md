@@ -2,7 +2,7 @@
 
 ## Result
 
-Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. No model or sources are documented for it, and it needs a real run before it can be used at all.
+Neither CLI has a documented, non-interactive command that reports the effective provider, endpoint and model together with the sources of that configuration. Recommendation for both: **use a fallback**. Show the default service and say that the CLI's configuration was not checked. Evolve's present remark does this, and it stays. No command is approved for a real run. Claude Code has a documented partial signal: `claude auth status --text` shows an `API provider` line, documented for one provider only. No model or sources are documented for it, and it needs a real run before it can be used at all.
 
 This is desk research only (phase 1). **No CLI was run**, not even a version or help command, and no model was called. No transcript, settings file, credential file or environment variable was read. The issue lists no approved command, so every command below is `not run: awaiting owner approval`.
 
@@ -110,20 +110,20 @@ not run: awaiting owner approval
 
 The form "Evolve will send your session digest to: <provider host>, model <name>, configured via <source name>." cannot be filled from what either CLI documents, so it is not proposed.
 
-Where the provider cannot be determined (today: always), in the Evolve consent area:
+Where the provider cannot be determined (today: always), Evolve's present remark stays, unchanged [code: `EvolvePage.tsx`]:
 
-- Claude Code: "Session Insights could not check which provider your Claude Code CLI uses. By default it sends requests to Anthropic's service. Your configuration, or your organization's, can send them to another provider."
-- Copilot CLI: "Session Insights could not check which provider your GitHub Copilot CLI uses. By default it sends requests to GitHub's Copilot service. Your configuration, or your organization's, can send them to another provider."
+- Claude Code: "Where the requests go depends on how the Claude Code CLI is configured. By default it sends them to Anthropic's service, but you or your organization can configure it to use another AI provider. Session Insights does not check that configuration."
+- Copilot CLI: "Where the requests go depends on how the GitHub Copilot CLI is configured. By default it sends them to GitHub's Copilot service, but you or your organization can configure it to use another AI provider. Session Insights does not check that configuration."
 
-Since no check is made, "does not check" (the current wording) is more exact than "could not check". Keeping the current remark unchanged is a sound option.
+It says "does not check", which is exact, since the app makes no check.
 
-Only if a phase 2 run shows what the `API provider` line or `third_party` says, and the owner wants it: "Your Claude Code CLI reports that it does not use the default connection to Anthropic." Whether that message can also name the provider depends on the values the run shows. There is no opposite message: no result may be shown as confirming the default.
+One further message is possible, and it is not in use because no run is approved. If a later run shows what the `API provider` line or `third_party` says: "Your Claude Code CLI reports that it does not use the default connection to Anthropic." Whether that message could also name the provider depends on the values the run shows. There is no opposite message: no result may be shown as confirming the default.
 
-Not on the settings page in a first version, and not in reports (#57) without an owner decision.
+Nothing is added to the settings page, and no reported provider value to reports (#57). The report panel already has its own remark of this kind [code: `apps/frontend/src/features/reports/components/ReportPanel.tsx`].
 
 ## What only a real run could settle
 
-Candidate commands, for the owner to decide on. Listing them here approves nothing; approval is given only in the issue body.
+No command is approved. These candidates are kept for a later decision; listing them here approves nothing, and approval is given only in the issue body.
 
 | Command | Question it could settle |
 | --- | --- |
@@ -139,18 +139,19 @@ Also still open: the precedence between `providers.json` and the `COPILOT_PROVID
 
 ## Proposed follow-up implementation issue (not filed)
 
-**Title:** Say in Evolve's consent area what is known about the provider of each CLI
+The present remark stays, so no change of wording is proposed. What is left is small: Evolve's page test checks that the remark names the default service and that another provider can be configured, but not that the app says it does not check [code: `apps/frontend/src/pages/EvolvePage.test.tsx`].
 
-**Scope:** Only if the owner prefers the new wording over the current remark. Change the remark text in `apps/frontend/src/pages/EvolvePage.tsx` and its test, and the matching sentence in the user guide if it quotes it. No backend change, no CLI call, no reading of settings, variables or credential files.
+**Title:** test: pin the sentence in Evolve that says the provider is not checked
+
+**Scope:** Add that assertion to the Evolve page test, for both CLIs. No change to the app, its text or its behaviour.
 
 **Acceptance criteria:**
 
-- The remark names the default service of the selected CLI and states that the configuration was not checked.
-- No text presents a destination, host or model as verified.
-- The app starts no additional process and reads no additional file.
-- The design system is followed; screenshots in light and dark are in the pull request.
+- The test fails when "Session Insights does not check that configuration." is removed from the remark.
+- It covers the Claude Code and the Copilot CLI choice.
+- No file outside the frontend tests changes.
 
-**Privacy and security review needed:** check that the wording matches what Evolve really does (transparency under the GDPR), and that it still fits the text of the consent checkbox above it. No new data is processed.
+**Privacy and security review needed:** none beyond the normal review. The test keeps a transparency statement (GDPR) from disappearing unnoticed, and no data is processed.
 
 ## Sources
 

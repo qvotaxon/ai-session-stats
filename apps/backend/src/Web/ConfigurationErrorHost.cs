@@ -61,6 +61,8 @@ internal static class ConfigurationErrorHost
 
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<HostOriginMiddleware>();
+        // As in the full host: a failed request is logged by exception type and top method, not by its message (ADR-0021 item 7).
+        app.UseMiddleware<ExceptionHandlingMiddleware>();
         app.UseMiddleware<SpaIndexMiddleware>();
         if (staticFilesPath is not null && Directory.Exists(staticFilesPath))
         {

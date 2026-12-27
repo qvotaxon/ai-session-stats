@@ -81,6 +81,7 @@ test('markers: each exactly once, begin first, also in comments and code blocks'
   await assertProblem('markers', `${END}\n${ENTRY}\n${BEGIN}\n`);
   await assertProblem('markers', `${entries(ENTRY)}<!-- ${BEGIN} -->\n`);
   await assertProblem('markers', `\`${END}\`\n\n${entries(ENTRY)}`);
+  await assertProblem('markers', `${entries(ENTRY)}${END}\n`);
 });
 
 test('empty: nothing between the markers', async () => {
@@ -279,6 +280,7 @@ test('hidden line: a problem GitHub is not asked about', async () => {
     ['hidden-form', entries('chore: the text is in #100 (#123)')],
     ['hidden-form', entries('chore(x): changelog text is in #100 (#123)')],
     ['hidden-form', entries(ENTRY, HIDDEN)],
+    ['hidden-form', entries(`${HIDDEN} and more`)],
     ['hidden-self', entries('chore: changelog text is in #123 (#123)')],
   ];
   for (const [code, body] of cases) {

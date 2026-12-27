@@ -1,9 +1,10 @@
 # Answers before a release is published: will an installed 1.12.2 accept this update (#822)? It takes the verifier and the
-# code of update-release.ps1 out of the published archive of 1.12.2 and applies them to a release archive: the checksum
-# file, the build provenance, the files the updater looks for and the version. Then it changes one byte in a copy, with a
-# matching checksum file, and demands that the provenance check refuses that copy. Throws on the first thing that is wrong.
+# code of update-release.ps1 out of the published archive of 1.12.2 and applies them to a release: the form of the tag, the
+# checksum file, the build provenance, the files the updater looks for and the version. Then it changes one byte in a
+# copy, with a matching checksum file, and demands that the provenance check refuses that copy. Throws on the first
+# thing that is wrong.
 #
-# update-release.ps1 is never run as a whole, which would start a real update: its functions and the statements of its two
+# update-release.ps1 is never run as a whole, which would start a real update: its functions and the statements of its
 # inline checks are taken out with the PowerShell parser. Runs in Windows PowerShell 5.1 and needs no token or login.
 param(
   [Parameter(Mandatory = $true)][string] $ArchivePath,
@@ -29,7 +30,7 @@ function Get-ArchiveSha256([string] $Path) {
   }
 }
 
-# The functions of the updater and the statements of its two inline checks, as script blocks. Stops unless the script has
+# The functions of the updater and the statements of its inline checks, as script blocks. Stops unless the script has
 # exactly the shape that these rules were written for.
 function Get-UpdaterParts([string] $Path) {
   $tokens = $null
@@ -72,6 +73,8 @@ function Get-UpdaterParts([string] $Path) {
   $invalid = Find-Check 'The release checksum file is invalid.'
   $hash = Find-Check 'The downloaded release failed its SHA-256 check.'
   $complete = Find-Check 'The verified release archive does not contain a complete application.'
+  # The test of the tag is one 'if' of its own.
+  $tagTest = Find-Check 'The requested release tag is invalid.'
   $checksum = Get-Block $hash '$checksumText' 5
   if ($invalid -le ($hash - 5) -or $invalid -ge $hash) { throw 'The checksum check does not hold the test of the checksum file.' }
   $files = Get-Block $complete '$newAppPath' 2
@@ -79,9 +82,15 @@ function Get-UpdaterParts([string] $Path) {
   $join = { param($nodes) [scriptblock]::Create(($nodes | ForEach-Object { $_.Extent.Text }) -join "`n") }
   return @{
     Functions = & $join $functions
+    Tag       = & $join $statements[$tagTest]
     Checksum  = & $join $checksum
     Files     = & $join $files
   }
+}
+
+# The tag, by the 'if' of the updater, which reads this variable.
+function Test-RequestedTag($Parts, [string] $ExpectedTag) {
+  . $Parts.Tag
 }
 
 # The checksum file, by the five statements of the updater, which read these two variables.
@@ -151,6 +160,8 @@ try {
   $parts = Get-UpdaterParts (Join-Path $old 'update-release.ps1')
   . $parts.Functions
 
+  Test-RequestedTag $parts $Tag
+  Write-Host 'PASS: the form of the tag.'
   Test-ChecksumFile $parts $archive $checksum
   Write-Host 'PASS: the checksum file.'
   $null = Test-ReleaseProvenance $archive $bundle $Commit

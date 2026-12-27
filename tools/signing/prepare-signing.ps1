@@ -32,6 +32,16 @@ function Invoke-Guard([string] $Actor, [string] $Starter, [string] $RunnerDebug,
   }
 }
 
+# The files that run or decide during the signing, each with its expected SHA-256.
+function Get-GuardFiles([string] $Root, [string] $BuildSetupSha256, [string] $InstallerScriptSha256, [string] $ListSha256, [string] $ThumbprintSha256) {
+  return @{
+    (Join-Path $Root 'scripts\installer\build-setup.ps1')          = $BuildSetupSha256
+    (Join-Path $Root 'scripts\installer\SessionInsights.iss')      = $InstallerScriptSha256
+    (Join-Path $Root 'tools\signing\unsigned-files.json')          = $ListSha256
+    (Join-Path $Root 'tools\signing\certificate-thumbprint.txt') = $ThumbprintSha256
+  }
+}
+
 function New-SigningKeys([string] $RunId, [string] $Attempt, [string] $Commit, [string] $Folder) {
   if ($RunId -cnotmatch '\A[0-9]+\z' -or $Attempt -cnotmatch '\A[0-9]+\z' -or $Commit -cnotmatch '\A[0-9a-f]{40}\z') { Stop-Signing 'run-unknown' }
   $null = New-Item -ItemType Directory -Force -Path $Folder
@@ -69,12 +79,8 @@ try {
     'Guard' {
       $thumbprintFile = Join-Path $PSScriptRoot 'certificate-thumbprint.txt'
       Invoke-Guard -Actor $env:GITHUB_ACTOR -Starter $env:GITHUB_TRIGGERING_ACTOR -RunnerDebug $env:RUNNER_DEBUG `
-        -StepDebug $env:ACTIONS_STEP_DEBUG -ThumbprintPath $thumbprintFile -Expected @{
-        (Join-Path $root 'scripts\installer\build-setup.ps1')   = $BuildSetupSha256
-        (Join-Path $root 'scripts\installer\SessionInsights.iss') = $InstallerScriptSha256
-        (Join-Path $PSScriptRoot 'unsigned-files.json')           = $ListSha256
-        $thumbprintFile                                           = $ThumbprintSha256
-      }
+        -StepDebug $env:ACTIONS_STEP_DEBUG -ThumbprintPath $thumbprintFile `
+        -Expected (Get-GuardFiles $root $BuildSetupSha256 $InstallerScriptSha256 $ListSha256 $ThumbprintSha256)
       Write-Host 'guard passed: yes'
     }
     'Keys' {

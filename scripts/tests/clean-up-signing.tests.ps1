@@ -20,7 +20,10 @@ function Remove-SigningKey([string] $Name) {
   $null = $script:keys.Remove($Name)
 }
 
-function Invoke-Case([bool] $LogoutFails = $false, [bool] $Present = $false, [string] $Stuck = '') {
+$thumbprintFile = Join-Path ([IO.Path]::GetTempPath()) ('clean-up-signing-' + [Guid]::NewGuid().ToString('N') + '.txt')
+Set-Content -LiteralPath $thumbprintFile -Value ('AB' * 20)
+
+function Invoke-Case([bool] $LogoutFails = $false, [bool] $Present = $false, [string] $Stuck = '', [string] $ThumbprintPath = $thumbprintFile) {
   $script:calls = [System.Collections.Generic.List[string]]::new()
   $script:keys = [System.Collections.Generic.List[string]]::new()
   foreach ($name in '77-2-1', '77-2-3', '77-1-1', '78-2-1') { $script:keys.Add("session-insights-signing-$name") }
@@ -29,7 +32,7 @@ function Invoke-Case([bool] $LogoutFails = $false, [bool] $Present = $false, [st
   $script:stuck = $Stuck
   $script:reason = ''
   $script:output = & {
-    try { Invoke-CleanUp -RunId '77' -Attempt '2' -Thumbprint ('AB' * 20) } catch { $script:reason = Get-Reason $_ }
+    try { Invoke-CleanUp -RunId '77' -Attempt '2' -ThumbprintPath $ThumbprintPath } catch { $script:reason = Get-Reason $_ }
   } *>&1 | Out-String
   Assert (-not $script:output.Contains('Made Up Name')) 'The output shows the text of an error.'
   return $script:reason
@@ -47,4 +50,8 @@ Assert ($script:output -match 'clean-up failed for: certificate') 'The part that
 
 Assert ((Invoke-Case -Stuck 'session-insights-signing-77-2-1') -ceq 'clean-up-failed') 'A key that is left did not fail.'
 Assert ($script:calls -contains 'delete session-insights-signing-77-2-3') 'It did not go on after a failed key.'
+Assert ((Invoke-Case -ThumbprintPath "$thumbprintFile.missing") -ceq 'clean-up-failed') 'A thumbprint that cannot be read did not fail.'
+Assert (($script:calls -join ';') -ceq (@('logout') + $own -join ';')) "Without a thumbprint: $($script:calls -join ';')"
+Assert ($script:output -match 'clean-up failed for: thumbprint') 'The failed read is not named.'
+Remove-Item -LiteralPath $thumbprintFile
 Write-Host 'clean-up-signing tests passed.'

@@ -17,6 +17,7 @@ $AuthorName = 'signing channel'
 $AuthorEmail = 'channel@signing.invalid'
 $TreeText = "signing channel message`n"
 $MinimumSecondsLeft = 20
+$MaximumFailures = 6
 # Set by the agent tools in the shells they run.
 $AgentVariables = @('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'COPILOT_CLI', 'COPILOT_AGENT_SESSION_ID', 'COPILOT_RUN_APP')
 
@@ -199,9 +200,17 @@ function Invoke-Helper([string] $RunId) {
 
   Write-Line 'Waiting for the job to end, then the references are removed.'
   # On an early stop the references stay: a later start removes them when the run or attempt has ended.
+  # A look can fail; several in a row mean that waiting is of no use, such as with an ended login.
+  $failures = 0
   while ($true) {
-    $job = Get-SignJob $RunId $run.Attempt
-    if ($job -and $job.status -ceq 'completed') { break }
+    try {
+      $job = Get-SignJob $RunId $run.Attempt
+      $failures = 0
+      if ($job -and $job.status -ceq 'completed') { break }
+    } catch {
+      $failures++
+      if ($failures -ge $MaximumFailures) { Stop-Signing 'github-call-failed' }
+    }
     Start-Sleep -Seconds 10
   }
   foreach ($name in $sent) { Remove-MessageRef $name }

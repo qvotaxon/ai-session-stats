@@ -53,6 +53,20 @@ try {
     Assert ((Invoke-Case @{ Hash = @{ $name = '' } }) -ceq 'file-differs') "An empty expected hash of $name was let in."
   }
 
+  $guarded = Get-GuardFiles -Root 'C:\made-up' -BuildSetupSha256 'b' -InstallerScriptSha256 'i' -ListSha256 'l' -ThumbprintSha256 't'
+  $listed = @($guarded.Keys | Sort-Object | ForEach-Object { "$_=$($guarded[$_])" })
+  $wanted = @(
+    'C:\made-up\scripts\installer\build-setup.ps1=b'
+    'C:\made-up\scripts\installer\SessionInsights.iss=i'
+    'C:\made-up\tools\signing\certificate-thumbprint.txt=t'
+    'C:\made-up\tools\signing\unsigned-files.json=l') | Sort-Object
+  Assert (($listed -join '|') -ceq ($wanted -join '|')) "The guard checks other files: $($listed -join ', ')"
+
+  $env:GH_TOKEN = 'made-up-token'
+  $env:GITHUB_TOKEN = 'made-up-token-2'
+  Assert ((Get-JobToken) -ceq 'made-up-token') 'The token was not read.'
+  Assert (-not (Test-Path Env:GH_TOKEN) -and -not (Test-Path Env:GITHUB_TOKEN)) 'A token stays in the environment.'
+
   $folder = Join-Path $work 'public'
   New-SigningKeys -RunId $runId -Attempt '2' -Commit ('c' * 40) -Folder $folder
   $file = Get-Content -LiteralPath (Join-Path $folder 'signing-keys.json') -Raw | ConvertFrom-Json

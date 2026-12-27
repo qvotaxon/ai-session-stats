@@ -14,8 +14,14 @@ function Remove-SigningKey([string] $Name) {
   [Security.Cryptography.CngKey]::Open($Name).Delete()
 }
 
-function Invoke-CleanUp([string] $RunId, [string] $Attempt, [string] $Thumbprint) {
+function Invoke-CleanUp([string] $RunId, [string] $Attempt, [string] $ThumbprintPath) {
   $failed = New-Object System.Collections.Generic.List[string]
+  $Thumbprint = ''
+  try {
+    $Thumbprint = "$(Get-Content -LiteralPath $ThumbprintPath -Raw)".Trim()
+  } catch {
+    $failed.Add('thumbprint')
+  }
   if (-not (Test-GoneAfterLogout $Thumbprint)) { $failed.Add('certificate') }
   foreach ($number in 1..3) {
     $name = Get-KeyName $RunId $Attempt $number
@@ -37,8 +43,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 try {
   $null = Get-JobToken
   Assert-Runner
-  $thumbprint = "$(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'certificate-thumbprint.txt') -Raw)".Trim()
-  Invoke-CleanUp -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Thumbprint $thumbprint
+  Invoke-CleanUp -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -ThumbprintPath (Join-Path $PSScriptRoot 'certificate-thumbprint.txt')
 } catch {
   Write-Host "reason: $(Get-Reason $_)"
   exit 1

@@ -24,6 +24,7 @@ $CompileSeconds = 300
 $CallSeconds = 120
 $CheckSeconds = 300
 $MinimumSecondsLeft = 8
+$SettleSeconds = 3
 $BuildScript = Join-Path $PSScriptRoot '..\..\scripts\installer\build-setup.ps1'
 
 function Write-Line([string] $Line) { Write-Host $Line }
@@ -76,13 +77,83 @@ function Start-LoginProgram([string] $Address, [string] $Code) {
   }
 }
 
-# A login is one thing only: the expected certificate is in the store. The exit code of the program says nothing.
+function Get-SimplySignProcessId {
+  Get-Process -Name 'SimplySignDesktop' -ErrorAction SilentlyContinue | ForEach-Object Id
+}
+
+# The visible windows with their process and their texts, those of the controls in them included. A text is read to
+# recognise a window and is never printed.
+function Get-VisibleWindow {
+  if (-not ('SessionInsightsSigning.Windows' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace SessionInsightsSigning {
+    public class Window { public IntPtr Handle; public int ProcessId; public string Text; }
+    public static class Windows {
+        delegate bool Callback(IntPtr window, IntPtr state);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback, IntPtr state);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Callback callback, IntPtr state);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int count);
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+        static string TextOf(IntPtr window) {
+            var text = new StringBuilder(1024);
+            GetWindowText(window, text, text.Capacity);
+            return text.ToString();
+        }
+        public static List<Window> Visible() {
+            var found = new List<Window>();
+            EnumWindows((window, state) => {
+                uint owner;
+                GetWindowThreadProcessId(window, out owner);
+                if (IsWindowVisible(window)) {
+                    var all = new StringBuilder(TextOf(window));
+                    EnumChildWindows(window, (child, s) => { all.Append(' ').Append(TextOf(child)); return true; }, IntPtr.Zero);
+                    found.Add(new Window { Handle = window, ProcessId = (int)owner, Text = all.ToString() });
+                }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+    }
+}
+'@
+  }
+  [SessionInsightsSigning.Windows]::Visible()
+}
+
+# WM_CLOSE only: no key or click is ever sent, so nothing can be accepted.
+function Send-CloseWindow($Handle) {
+  $null = [SessionInsightsSigning.Windows]::PostMessage($Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+}
+
+# Closes a question of SimplySign about an update. Used while waiting for the login only.
+function Close-UpdateQuestion {
+  $ids = @(Get-SimplySignProcessId)
+  foreach ($window in @(Get-VisibleWindow)) {
+    if ($ids -contains $window.ProcessId -and $window.Text -match 'new version|update is available|do you want to update|aktualiz|nowa wersja') {
+      Send-CloseWindow $window.Handle
+      Write-Line 'a question about an update closed: yes'
+    }
+  }
+}
+
+# A login is one thing only: the expected certificate is in the store. The exit code of the program says nothing. A
+# program that has ended can no longer make one.
 function Connect-Session([string] $Address, [string] $Code, [string] $Thumbprint, [double] $LimitSeconds) {
   Start-LoginProgram $Address $Code
   $clock = [Diagnostics.Stopwatch]::StartNew()
+  Start-Sleep -Seconds $SettleSeconds
   while ($true) {
     if (Test-CertificatePresent $Thumbprint) { return $true }
+    if (@(Get-SimplySignProcessId).Count -eq 0) { Stop-Signing 'program-exited' }
     if ($clock.Elapsed.TotalSeconds -ge $LimitSeconds) { return $false }
+    # A failed look at the windows must not end the login.
+    try { Close-UpdateQuestion } catch { Write-Line 'A look at the windows failed.' }
     Start-Sleep -Seconds 1
   }
 }
@@ -99,7 +170,9 @@ function Find-SignTool {
   return $signtool.FullName
 }
 
-# Signs one file: 'signed', or 'session-ended'. Every try starts from a fresh unsigned copy, three tries at most.
+# Signs one file: 'signed', or 'session-ended'. Every try starts from a fresh unsigned copy, three tries at most. A call
+# that hangs, or that fails with a new window of signtool or SimplySign, is never followed by another one: such a window
+# can be a question for a PIN, and another call could count as a try of it.
 function Invoke-SignFile($Context, [string] $Target, [string] $Fresh) {
   foreach ($try in 1..3) {
     $left = $SignSeconds - $Context.Signing.Elapsed.TotalSeconds
@@ -107,13 +180,32 @@ function Invoke-SignFile($Context, [string] $Target, [string] $Fresh) {
     Copy-Item -LiteralPath $Fresh -Destination $Target -Force
     $arguments = @($Context.SignToolPrefix) + @('sign', '/sha1', $Context.Thumbprint, '/fd', 'sha256')
     if ($Context.TimestampUrl) { $arguments += @('/tr', $Context.TimestampUrl, '/td', 'sha256') }
+    $before = @{}
+    try { foreach ($window in @(Get-VisibleWindow)) { $before["$($window.Handle)"] = $true } } catch { Write-Line 'A look at the windows failed.' }
+    $seen = @{ Window = $false }
+    $watch = {
+      param($Id)
+      try {
+        $owners = @($Id) + @(Get-SimplySignProcessId)
+        foreach ($window in @(Get-VisibleWindow)) {
+          if (-not $before.ContainsKey("$($window.Handle)") -and $owners -contains $window.ProcessId) { $seen.Window = $true }
+        }
+      } catch {
+        # A failed look never decides anything: the clock does.
+        $null = $_
+      }
+    }
+    $limit = [Math]::Min([double] $CallSeconds, $left)
     $Context.Signing.Start()
     try {
-      $call = Invoke-Guarded $Context.SignToolFile ($arguments + $Target) ([Math]::Min([double] $CallSeconds, $left))
+      $call = Invoke-Guarded $Context.SignToolFile ($arguments + $Target) $limit $watch
     } finally {
       $Context.Signing.Stop()
     }
     if (-not $call.TimedOut -and $call.ExitCode -eq 0) { return 'signed' }
+    if ($call.TimedOut -and $limit -lt $CallSeconds) { Stop-Signing 'sign-time-over' }
+    if ($seen.Window) { Stop-Signing 'sign-window' }
+    if ($call.TimedOut) { Stop-Signing 'sign-hang' }
     Write-Line "signtool failed, try $try"
     if (-not (Test-CertificatePresent $Context.Thumbprint)) { return 'session-ended' }
   }
@@ -170,7 +262,7 @@ function Invoke-Release {
   param(
     [string] $PackagePath, [string] $UninstallerPath, [string] $AppVersion, [string] $Time, [string] $Address,
     [string] $RunId, [string] $Attempt, [string] $Thumbprint, [string] $SignToolFile, [string[]] $SignToolPrefix = @(),
-    [string] $TimestampUrl, [string] $CompilerPath, [string] $CheckFolder, [double] $LoginSeconds = 120, [double] $CodeSeconds = 600
+    [string] $TimestampUrl = 'http://time.certum.pl', [string] $CompilerPath, [string] $CheckFolder, [double] $LoginSeconds = 120, [double] $CodeSeconds = 600
   )
   if ([string]::IsNullOrEmpty($Address)) { Stop-Signing 'address-empty' }
   # The form is checked before the value goes into a line of the log or onto a command line.
@@ -215,6 +307,8 @@ function Invoke-Release {
   $done = $false
   $why = ''
   foreach ($number in 1..3) {
+    # Before a code is asked for, so that none is typed that cannot be used.
+    if ($logins -ge 2) { Stop-Signing 'no-login-left' }
     Write-Line "${why}waiting for code $number"
     $message = Wait-Message $RunId $Attempt $number $waited $CodeSeconds
     $text = Unprotect-WithKey (Get-KeyName $RunId $Attempt $number) $message.Text
@@ -224,7 +318,6 @@ function Invoke-Release {
       $why = "code $number came too late, "
       continue
     }
-    if ($logins -ge 2) { Stop-Signing 'no-login-left' }
     $logins++
     $gone = $false
     try {
@@ -265,7 +358,7 @@ try {
   $thumbprint = "$(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'certificate-thumbprint.txt') -Raw)".Trim()
   Invoke-Release -PackagePath $PackagePath -UninstallerPath $UninstallerPath -AppVersion $AppVersion -Time $Time -Address $address `
     -RunId $env:GITHUB_RUN_ID -Attempt $env:GITHUB_RUN_ATTEMPT -Thumbprint $thumbprint -SignToolFile (Find-SignTool) `
-    -TimestampUrl 'http://time.certum.pl' -CheckFolder $PSScriptRoot
+    -CheckFolder $PSScriptRoot
 } catch {
   Write-Line "reason: $(Get-Reason $_)"
   exit 1

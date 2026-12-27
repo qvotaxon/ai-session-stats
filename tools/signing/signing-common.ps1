@@ -94,8 +94,9 @@ function Unprotect-WithKey([string] $KeyName, [string] $Base64) {
 }
 
 # Runs a program, takes its output without showing it, and stops it with its child programs after the limit.
+# $Watch, when given, gets the process id twice a second while the program runs, and once after it.
 # Needs PowerShell 7.
-function Invoke-Guarded([string] $File, [string[]] $Arguments, [double] $LimitSeconds) {
+function Invoke-Guarded([string] $File, [string[]] $Arguments, [double] $LimitSeconds, [scriptblock] $Watch) {
   $start = New-Object System.Diagnostics.ProcessStartInfo -ArgumentList $File
   foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
   $start.UseShellExecute = $false
@@ -107,7 +108,17 @@ function Invoke-Guarded([string] $File, [string[]] $Arguments, [double] $LimitSe
   $process.StandardInput.Close()
   $output = $process.StandardOutput.ReadToEndAsync()
   $errors = $process.StandardError.ReadToEndAsync()
-  $timedOut = -not $process.WaitForExit([int] [Math]::Max(1, $LimitSeconds * 1000))
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $timedOut = $false
+  while (-not $process.WaitForExit(500)) {
+    if ($Watch) { & $Watch $process.Id }
+    if ($clock.Elapsed.TotalSeconds -ge $LimitSeconds) {
+      $timedOut = $true
+      break
+    }
+  }
+  # A program that ends within half a second is never looked at in the loop.
+  if ($Watch) { & $Watch $process.Id }
   if ($timedOut) {
     $process.Kill($true)
     $null = $process.WaitForExit(10000)

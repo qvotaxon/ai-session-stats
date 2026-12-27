@@ -11,9 +11,11 @@ $helper = Join-Path $root 'tools\signing\send-code.ps1'
 
 function Assert($condition, $message) { if (-not $condition) { throw $message } }
 
-$rsa = New-Object System.Security.Cryptography.RSACng -ArgumentList 2048
-$public = $rsa.ExportParameters($false)
-$key = [pscustomobject]@{ modulus = [Convert]::ToBase64String($public.Modulus); exponent = [Convert]::ToBase64String($public.Exponent) }
+$pairs = @(1..3 | ForEach-Object { New-Object System.Security.Cryptography.RSACng -ArgumentList 2048 })
+$keys = @(foreach ($pair in $pairs) {
+    $public = $pair.ExportParameters($false)
+    [pscustomobject]@{ modulus = [Convert]::ToBase64String($public.Modulus); exponent = [Convert]::ToBase64String($public.Exponent) }
+  })
 $head = 'd' * 40
 $random = 'AB' * 16
 $now = 1900000000 - (1900000000 % 30) + 5
@@ -28,7 +30,8 @@ function New-World {
       [pscustomobject]@{ name = 'release / signed'; status = 'queued'; started_at = $null }
       [pscustomobject]@{ name = 'release / sign'; status = 'in_progress'; started_at = '2026-01-02T03:00:00Z' })
     Artifacts  = @([pscustomobject]@{ name = 'signing-keys-2'; created_at = '2026-01-02T03:04:00Z' })
-    File       = [pscustomobject]@{ run = '77'; attempt = '2'; commit = $head; random = $random; keys = @($key, $key, $key) }
+    File       = [pscustomobject]@{ run = '77'; attempt = '2'; commit = $head; random = $random; keys = $keys }
+    JobPlan    = New-Object System.Collections.Queue
     Refs       = New-Object System.Collections.ArrayList
     Posts      = New-Object System.Collections.ArrayList
     Deleted    = New-Object System.Collections.ArrayList
@@ -63,7 +66,11 @@ function Invoke-GhApi([string] $Method, [string] $Path, $Body) {
   switch -Regex ($Path) {
     '\Aactions/runs/77\z' { return $script:world.Run }
     '\Aactions/runs/(\d+)\z' { if ($script:world.Runs.ContainsKey($Matches[1])) { return $script:world.Runs[$Matches[1]] } else { throw 'HTTP 500' } }
-    '\Aactions/runs/77/attempts/2/jobs' { return [pscustomobject]@{ jobs = $script:world.Jobs } }
+    '\Aactions/runs/77/attempts/2/jobs' {
+      # After a message is made, the plan says how each look at the job goes.
+      if ($script:world.Refs.Count -and $script:world.JobPlan.Count -and $script:world.JobPlan.Dequeue() -eq 'fail') { throw 'HTTP 502' }
+      return [pscustomobject]@{ jobs = $script:world.Jobs }
+    }
     '\Aactions/runs/77/artifacts' { return [pscustomobject]@{ artifacts = $script:world.Artifacts } }
     '\Agit/matching-refs/(.+)\z' {
       $prefix = 'refs/' + $Matches[1]
@@ -78,7 +85,7 @@ function Get-GitHubTime { $script:world.Time; $script:world.Time += $script:worl
 function Read-Answer([string] $Prompt) { if ($script:world.Answers.Count -eq 0) { throw 'No answer left.' }; return $script:world.Answers.Dequeue() }
 function Read-Code { if ($script:world.Codes.Count -eq 0) { throw 'No code left.' }; return $script:world.Codes.Dequeue() }
 function Write-Line([string] $Line) { $null = $script:world.Output.Add($Line) }
-function Start-Sleep { param($Seconds) $script:world.Run.status = 'completed'; foreach ($job in $script:world.Jobs) { $job.status = 'completed' } }
+function Start-Sleep { param($Seconds) if ($script:world.JobPlan.Count) { return }; $script:world.Run.status = 'completed'; foreach ($job in $script:world.Jobs) { $job.status = 'completed' } }
 
 # Runs the helper in this process and returns its reason, or nothing.
 function Invoke-Case([string] $RunId = '77', [string[]] $Answers = @('yes', '1', 'no'), [string[]] $Codes = @('123456')) {
@@ -89,8 +96,8 @@ function Invoke-Case([string] $RunId = '77', [string[]] $Answers = @('yes', '1',
 
 function Get-Sent { return @($script:world.Posts | Where-Object { $_.Path -eq 'git/commits' }) }
 
-function Open-Message($Post) {
-  return [Text.Encoding]::UTF8.GetString($rsa.Decrypt([Convert]::FromBase64String($Post.Body.message), [Security.Cryptography.RSAEncryptionPadding]::OaepSHA256))
+function Open-Message($Post, [int] $Key = 1) {
+  return [Text.Encoding]::UTF8.GetString($pairs[$Key - 1].Decrypt([Convert]::FromBase64String($Post.Body.message), [Security.Cryptography.RSAEncryptionPadding]::OaepSHA256))
 }
 
 function Assert-Nothing([string] $Reason, [string] $Expected, [string] $What) {
@@ -108,7 +115,8 @@ Assert ($sent.Count -eq 2) 'Two codes did not give two messages.'
 $parts = (Open-Message $sent[0]).Split("`n")
 Assert (($parts[0..5] -join ' ') -ceq "signingcode 77 2 1 $random 123456" -and $parts.Count -eq 7) 'Message 1 is not as expected.'
 Assert ([long] $parts[6] -eq ($now - ($now % 30) + 30)) 'Valid-until is not the end of the step of the code.'
-Assert (((Open-Message $sent[1]).Split("`n")[3]) -ceq '2') 'The second code did not get the next number.'
+$second = try { Open-Message $sent[1] 2 } catch { '' }
+Assert ($second -and $second.Split("`n")[3] -ceq '2') 'The second code did not get the next number and the next key.'
 $made = @($script:world.Posts | Where-Object { $_.Path -eq 'git/refs' } | ForEach-Object { $_.Body.ref })
 Assert (($made -join ',') -ceq 'refs/signing/77-2-1,refs/signing/77-2-2') "Other references: $($made -join ',')"
 foreach ($post in $sent) {
@@ -118,6 +126,7 @@ foreach ($post in $sent) {
 }
 $trees = @($script:world.Posts | Where-Object { $_.Path -eq 'git/trees' })
 Assert (@($trees[0].Body.tree).Count -eq 1 -and $trees[0].Body.tree[0].path -ceq 'message.txt') 'The tree is not one small file.'
+Assert ($trees[0].Body.tree[0].content -ceq "signing channel message`n") 'The file of the tree holds another text.'
 Assert (($script:world.Deleted -join ',') -ceq 'refs/signing/77-2-1,refs/signing/77-2-2') 'The own messages were not removed after the job.'
 $output = $script:world.Output -join "`n"
 Assert ($output -match $head) 'The commit of the run was not shown.'
@@ -178,6 +187,19 @@ New-World; $script:world.Who = @{ name = 'Somebody'; email = 'somebody@example.c
 Assert ((Invoke-Case) -ceq 'identity-differs') 'Another identity was accepted.'
 Assert (@($script:world.Posts | Where-Object { $_.Path -eq 'git/refs' }).Count -eq 0) 'A reference was made anyway.'
 
+# ---- looks that fail while the helper waits for the job to end ----
+
+New-World
+foreach ($look in @('fail') * 5 + 'ok' + @('fail') * 5) { $script:world.JobPlan.Enqueue($look) }
+$reason = Invoke-Case
+Assert ($reason -ceq '') "A few failed looks stopped the helper: $reason"
+Assert (($script:world.Deleted -join ',') -ceq 'refs/signing/77-2-1') 'The message was not removed after failed looks.'
+New-World
+foreach ($look in @('fail') * 20) { $script:world.JobPlan.Enqueue($look) }
+Assert ((Invoke-Case) -ceq 'github-call-failed') 'Endless failed looks did not stop.'
+Assert ($script:world.JobPlan.Count -eq 14) "Not six looks in a row: $($script:world.JobPlan.Count) left."
+Assert ($script:world.Deleted.Count -eq 0) 'A message was removed without knowing that the job ended.'
+
 # ---- removal at the start ----
 
 New-World
@@ -215,5 +237,5 @@ foreach ($name in $AgentVariables) {
 # Without any, the first thing it misses is the run id.
 $answer = Invoke-Child @{}
 Assert ($answer -ceq '1 reason: run-id-missing') "Without an agent variable: $answer"
-$rsa.Dispose()
+foreach ($pair in $pairs) { $pair.Dispose() }
 Write-Host 'send-code tests passed.'

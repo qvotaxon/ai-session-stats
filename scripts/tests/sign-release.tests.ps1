@@ -21,13 +21,23 @@ $madeUpName = 'Made Up Name 823'
 $address = 'someone@example.invalid'
 $thumbprint = 'AB' * 20
 $pwshExe = Join-Path $PSHOME 'pwsh.exe'
+$SettleSeconds = 0
+# The real look at the windows, before a fake takes its place: it has to compile.
+$null = Get-VisibleWindow
+Assert ('SessionInsightsSigning.Windows' -as [type]) 'The look at the windows does not compile.'
 
 # ---- the fake programs, which all print the made-up name ----
 
 $fakeSignTool = Join-Path $work 'fake-signtool.ps1'
 [IO.File]::WriteAllText($fakeSignTool, @'
 $target = $args[-1]
-$count = @(Get-Content -LiteralPath $env:FAKE_SIGNLOG -ErrorAction SilentlyContinue).Count + 1
+Add-Content -LiteralPath $env:FAKE_ARGLOG -Value ($args -join ' ')
+$count = @(Get-Content -LiteralPath $env:FAKE_ARGLOG).Count
+if (@("$env:FAKE_WINDOW_AT" -split ',') -contains "$count") {
+  $owner = switch ($env:FAKE_WINDOW_OWNER) { 'own' { $PID } 'program' { 4242 } default { 999999 } }
+  Set-Content -LiteralPath $env:FAKE_WINDOW -Value $owner
+}
+if (@("$env:FAKE_HANGS_AT" -split ',') -contains "$count") { Start-Sleep -Seconds 60 }
 Add-Content -LiteralPath $env:FAKE_SIGNLOG -Value "$([IO.Path]::GetFileName($target))|$([IO.File]::ReadAllText($target))"
 Add-Content -LiteralPath $target -Value '+signed' -NoNewline
 Write-Output 'Signing with Made Up Name 823'
@@ -86,15 +96,36 @@ function Invoke-Api([string] $Path) {
   throw "Unexpected call: $Path"
 }
 
+# A store of made-up certificates, read by the real functions that look for a certificate.
+$usage = [Security.Cryptography.OidCollection]::new()
+$null = $usage.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+$codeSigning = [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($usage, $false)
+function New-FakeCertificate([string] $Thumbprint) {
+  [pscustomobject]@{ Thumbprint = $Thumbprint; Extensions = @($codeSigning); Issuer = 'CN=Certum Made Up'; HasPrivateKey = $true }
+}
+
 function Start-LoginProgram([string] $Address, [string] $Code) {
   $script:logins.Add("$Address $Code")
   Remove-Item -LiteralPath $env:FAKE_ENDED -ErrorAction SilentlyContinue
-  $script:loggedIn = $script:accepts
+  $script:store = @(if ($script:accepts) { New-FakeCertificate $script:provides })
 }
-function Test-CertificatePresent([string] $Thumbprint) { $script:loggedIn -and -not (Test-Path -LiteralPath $env:FAKE_ENDED) }
-function Get-CertumThumbprint { if ($script:loggedIn -and -not (Test-Path -LiteralPath $env:FAKE_ENDED)) { $script:thumbprint } }
+function Get-StoreCertificate { if (-not (Test-Path -LiteralPath $env:FAKE_ENDED)) { $script:store } }
 # The call before the first login is not a logout.
-function Stop-SimplySign { if ($script:logins.Count) { $script:logouts++ }; $script:loggedIn = $false }
+function Stop-SimplySign {
+  if ($script:logins.Count) { $script:logouts++ }
+  if (-not $script:sticky) { $script:store = @() }
+}
+function Get-SimplySignProcessId { $script:programs }
+function Get-VisibleWindow {
+  $script:windows
+  if (Test-Path -LiteralPath $env:FAKE_WINDOW) {
+    [pscustomobject]@{ Handle = 7; ProcessId = [int] (Get-Content -LiteralPath $env:FAKE_WINDOW -TotalCount 1); Text = $madeUpName }
+  }
+}
+function Send-CloseWindow($Handle) {
+  $script:closed.Add("$Handle")
+  $script:store = @(New-FakeCertificate $script:provides)
+}
 
 # ---- a case ----
 
@@ -114,6 +145,17 @@ function New-Case {
   $env:FAKE_FAILS_AT = ''
   $env:FAKE_CHECK_FAILS = ''
   $env:FAKE_COMPILE_FAILS = ''
+  $env:FAKE_ARGLOG = Join-Path $folder 'arguments.log'
+  $env:FAKE_WINDOW = Join-Path $folder 'window'
+  $env:FAKE_WINDOW_AT = ''
+  $env:FAKE_WINDOW_OWNER = ''
+  $env:FAKE_HANGS_AT = ''
+  $script:store = @()
+  $script:provides = $thumbprint
+  $script:sticky = $false
+  $script:programs = @(4242)
+  $script:windows = @()
+  $script:closed = [System.Collections.Generic.List[string]]::new()
   Remove-Keys
   New-SigningKeys -RunId $runId -Attempt '1' -Commit ('c' * 40) -Folder (Join-Path $env:RUNNER_TEMP 'signing-keys')
   $script:keyFile = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'signing-keys\signing-keys.json') -Raw | ConvertFrom-Json
@@ -121,7 +163,6 @@ function New-Case {
   $script:logins.Clear()
   $script:logouts = 0
   $script:accepts = $true
-  $script:loggedIn = $false
   $script:folder = $folder
 }
 
@@ -148,7 +189,7 @@ function Invoke-Case([hashtable] $Change = @{}) {
     PackagePath = (Join-Path $script:folder 'package'); UninstallerPath = (Join-Path $script:folder 'uninst-made-up.e32')
     AppVersion = '1.2.3'; Time = '2026-01-02T03:04:05+00:00'; Address = $address; RunId = $runId; Attempt = '1'
     Thumbprint = $thumbprint; SignToolFile = $pwshExe; SignToolPrefix = @('-NoProfile', '-File', $fakeSignTool)
-    TimestampUrl = 'http://timestamp.invalid'; CompilerPath = $fakeCompiler; CheckFolder = $checks
+    CompilerPath = $fakeCompiler; CheckFolder = $checks
     LoginSeconds = 1; CodeSeconds = 3
   }
   foreach ($key in $Change.Keys) { $case[$key] = $Change[$key] }
@@ -183,14 +224,33 @@ try {
   Assert ([Security.Cryptography.CngKey]::Exists((Get-KeyName $runId '1' 2))) 'A key that was not used is gone.'
   Assert ($script:output -match 'waiting for code 1') 'The log does not say what it waits for.'
   Assert ($script:output -match '::add-mask::111111') 'The code was not masked.'
+  Assert ($script:output -match "(?m)^::add-mask::$([regex]::Escape($address))\r?$") 'The address was not masked.'
+  $given = @(Get-Content -LiteralPath $env:FAKE_ARGLOG)
+  Assert ($given.Count -eq 4) 'Not four calls of signtool.'
+  foreach ($line in $given) {
+    Assert ($line.StartsWith("sign /sha1 $thumbprint /fd sha256 /tr http://time.certum.pl /td sha256 $env:RUNNER_TEMP")) "Other arguments: $line"
+  }
   Assert-Quiet 'A good run'
 
+  # ---- the entry of the script ----
+  $start = [System.Diagnostics.ProcessStartInfo]::new($pwshExe)
+  foreach ($argument in '-NoProfile', '-NonInteractive', '-File', (Join-Path $root 'tools\signing\sign-release.ps1')) { $start.ArgumentList.Add($argument) }
+  $start.UseShellExecute = $false
+  $start.RedirectStandardOutput = $true
+  foreach ($name in 'CERTUM_ACCOUNT_ADDRESS', 'GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_STEP_DEBUG') { $null = $start.Environment.Remove($name) }
+  $start.Environment['GITHUB_ACTIONS'] = 'true'
+  $start.Environment['RUNNER_DEBUG'] = '1'
+  $start.Environment['RUNNER_TEMP'] = $env:RUNNER_TEMP
+  $child = [Diagnostics.Process]::Start($start)
+  $text = $child.StandardOutput.ReadToEnd().Trim()
+  $child.WaitForExit()
+  Assert ($child.ExitCode -eq 1 -and $text -ceq 'reason: debug-logging-on') "With debug logging on: $($child.ExitCode) $text"
+
   # ---- what stops before a login ----
-  # One that the logout does not remove.
-  New-Case; function Get-CertumThumbprint { 'CD' * 20 }
+  # A certificate that the logout does not remove.
+  New-Case; $script:store = @(New-FakeCertificate ('CD' * 20)); $script:sticky = $true
   Assert ((Invoke-Case) -ceq 'certificate-already-present') 'A certificate at the start did not stop.'
   Assert ($script:logins.Count -eq 0) 'It logged in anyway.'
-  function Get-CertumThumbprint { if ($script:loggedIn -and -not (Test-Path -LiteralPath $env:FAKE_ENDED)) { $script:thumbprint } }
   New-Case; Assert ((Invoke-Case @{ Address = '' }) -ceq 'address-empty') 'An empty address did not stop.'
   New-Case; Assert ((Invoke-Case @{ Address = 'a b@example.invalid' }) -ceq 'address-wrong') 'An address with a space did not stop.'
   $env:CERTUM_ACCOUNT_ADDRESS = $address
@@ -242,6 +302,49 @@ try {
   $names = @(Get-Signed | ForEach-Object { $_ })
   Assert (($names -join ';') -ceq 'one.dll|one;two.exe|two;two.exe|two;uninst-made-up.e32|uninstaller;compile|;SessionInsights-Setup.exe|setup;checked|') "Another order: $($names -join ';')"
 
+  New-Case; Add-Message 1 '111111'; $script:provides = 'CD' * 20
+  Assert ((Invoke-Case) -ceq 'login-failed') 'Another certificate counted as a login.'
+  Assert (@(Get-Signed).Count -eq 0) 'It signed after a login with another certificate.'
+  New-Case; Add-Message 1 '111111'; $script:sticky = $true
+  Assert ((Invoke-Case) -ceq 'certificate-still-present') 'A certificate that stays after the logout was not seen.'
+
+  New-Case; Add-Message 1 '111111'; Add-Message 2 '222222'; Add-Message 3 '333333'; $env:FAKE_ENDS_AT = '1,2'
+  Assert ((Invoke-Case) -ceq 'no-login-left') "A third login: $($script:reason)"
+  Assert ($script:logins.Count -eq 2) 'Not two logins.'
+  Assert ($script:output -notmatch 'waiting for code 3') 'A code was asked for that cannot be used.'
+  Assert ([Security.Cryptography.CngKey]::Exists((Get-KeyName $runId '1' 3))) 'The third key was used.'
+
+  # ---- the login program ----
+  New-Case; Add-Message 1 '111111'; $script:accepts = $false; $script:programs = @()
+  Assert ((Invoke-Case @{ LoginSeconds = 30 }) -ceq 'program-exited') 'An ended program was waited for.'
+  Assert ($script:logouts -eq 1) 'No logout after the program ended.'
+  New-Case; Add-Message 1 '111111'; $script:accepts = $false
+  $script:windows = @(
+    [pscustomobject]@{ Handle = 11; ProcessId = 4242; Text = "A new version is available $madeUpName" }
+    [pscustomobject]@{ Handle = 12; ProcessId = 4242; Text = 'Login' }
+    [pscustomobject]@{ Handle = 13; ProcessId = 999999; Text = 'A new version is available' })
+  Assert ((Invoke-Case @{ LoginSeconds = 10 }) -ceq '') "A question about an update was not closed: $($script:reason)"
+  Assert (($script:closed -join ',') -ceq '11') "Other windows were closed: $($script:closed -join ',')"
+  Assert-Quiet 'A question about an update'
+
+  # ---- signtool that hangs or opens a window: never a second call ----
+  $CallSeconds = 10
+  New-Case; Add-Message 1 '111111'; $env:FAKE_HANGS_AT = '1'
+  Assert ((Invoke-Case) -ceq 'sign-hang') "A call that hangs: $($script:reason)"
+  Assert (@(Get-Content -LiteralPath $env:FAKE_ARGLOG).Count -eq 1) 'Another call after a hang.'
+  Assert ($script:logouts -eq 1) 'No logout after a hang.'
+  New-Case; Add-Message 1 '111111'; $env:FAKE_HANGS_AT = '1'; $env:FAKE_WINDOW_AT = '1'; $env:FAKE_WINDOW_OWNER = 'own'
+  Assert ((Invoke-Case) -ceq 'sign-window') "A call that hangs with a window: $($script:reason)"
+  $CallSeconds = 120
+  foreach ($owner in 'own', 'program') {
+    New-Case; Add-Message 1 '111111'; $env:FAKE_FAILS_AT = '1'; $env:FAKE_WINDOW_AT = '1'; $env:FAKE_WINDOW_OWNER = $owner
+    Assert ((Invoke-Case) -ceq 'sign-window') "A failure with a window ($owner): $($script:reason)"
+    Assert (@(Get-Content -LiteralPath $env:FAKE_ARGLOG).Count -eq 1) "Another call after a window ($owner)."
+    Assert-Quiet "A window ($owner)"
+  }
+  New-Case; Add-Message 1 '111111'; $env:FAKE_FAILS_AT = '1'; $env:FAKE_WINDOW_AT = '1'; $env:FAKE_WINDOW_OWNER = 'other'
+  Assert ((Invoke-Case) -ceq '') "A window of another program stopped the signing: $($script:reason)"
+
   # ---- signtool, compiler, checks ----
   New-Case; Add-Message 1 '111111'; $env:FAKE_FAILS_AT = '1'
   Assert ((Invoke-Case) -ceq '') "One failure was not tried again: $($script:reason)"
@@ -271,8 +374,8 @@ try {
       $throwaway = "$(& $windowsPowerShell -NoProfile -NonInteractive -Command "(New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=$madeUpName' -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(1)).Thumbprint")".Trim()
       $env:PSModulePath = $savedModules
       Assert (Test-Thumbprint $throwaway) 'No throwaway certificate was made.'
-      New-Case; Add-Message 1 '111111'
-      $program = Join-Path $script:folder 'program.dll'
+      New-Case; Add-Message 1 '111111'; $script:provides = $throwaway
+      $program =Join-Path $script:folder 'program.dll'
       Add-Type -TypeDefinition 'public class MadeUp { }' -OutputAssembly $program -OutputType Library
       foreach ($target in 'package\app\one.dll', 'package\app\two.exe', 'uninst-made-up.e32', 'setup.bin') {
         Copy-Item -LiteralPath $program -Destination (Join-Path $script:folder $target) -Force

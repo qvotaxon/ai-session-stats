@@ -77,6 +77,8 @@ builder.Host.UseSerilog((context, services, logger) => logger
     .MinimumLevel.Information()
     .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
     .Enrich.FromLogContext()
+    // The content root is an absolute path, which on an installed app holds the profile name (ADR-0021 item 7).
+    .Filter.ByExcluding(e => e.MessageTemplate.Text.Contains("{ContentRoot}", System.StringComparison.Ordinal))
     .WriteTo.Console()
     .WriteTo.File(
         Path.Combine(bootstrap.ResolveDataRoot(), "logs", "session-insights-.log"),

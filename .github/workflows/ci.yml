@@ -112,6 +112,14 @@ jobs:
         run: ./scripts/tests/check-signed-file.tests.ps1
       - name: Package signature check tests
         run: ./scripts/tests/check-package-signatures.tests.ps1
+      - name: Signed package check tests
+        run: ./scripts/tests/check-signed-package.tests.ps1
+      - name: Old updater check tests
+        run: ./scripts/tests/check-old-updater.tests.ps1
+      - name: Setup build tests
+        run: ./scripts/tests/build-setup.tests.ps1
+      - name: Inno Setup installation tests
+        run: ./scripts/tests/install-inno-setup.tests.ps1
       - name: Release readiness tests
         run: ./scripts/tests/release-readiness.tests.ps1
       - name: Provenance verification tests

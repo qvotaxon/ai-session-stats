@@ -842,10 +842,11 @@ jobs:
           .\tools\signing\check-old-updater.ps1 -ArchivePath $archive -ChecksumPath "$archive.sha256" -BundlePath "$archive.sigstore.json" -Tag $env:RELEASE_TAG -Commit $env:GITHUB_SHA
 
   publish:
-    needs: [installer, package, attest-archive, attest-installer]
-    if: ${{ !cancelled() && needs.installer.result == 'success' && needs.package.result == 'success' && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success')) }}
+    needs: [installer, package, signed, attest-archive, attest-installer, check-updater]
+    if: ${{ !cancelled() && needs.installer.result == 'success' && needs.package.result == 'success' && (inputs.sign_preview != true || needs.signed.result == 'success') && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success' && needs.check-updater.result == 'success')) }}
     runs-on: ubuntu-24.04
-    environment: release
+    # A stable release has its own approval, in an environment that no other job uses.
+    environment: ${{ inputs.preview == true && 'release' || 'publish-stable' }}
     permissions:
       contents: write
       pull-requests: read
@@ -857,14 +858,61 @@ jobs:
           pattern: package-*
           merge-multiple: true
       - name: Check the files against the job outputs
-        # Before anything touches the draft: the archive is the one the job package built.
+        # Before anything touches the draft: every file is there, the archive is the one the job package built and Setup
+        # the one the job signed checked. Only an ordinary preview has no checksum from signed, which it skips.
         shell: bash
         env:
           ZIP_SHA256: ${{ needs.package.outputs.zip-sha256 }}
+          SETUP_SHA256: ${{ needs.signed.outputs.setup-sha256 }}
         run: |
+          files=(SessionInsights-win-x64.zip SessionInsights-win-x64.zip.sha256 SessionInsights-Setup.exe SessionInsights-Setup.exe.sha256)
+          if [[ "$PREVIEW" != true ]]; then
+            files+=(SessionInsights-win-x64.zip.sigstore.json SessionInsights-win-x64.spdx.json SessionInsights-Setup.exe.sigstore.json)
+          fi
+          for file in "${files[@]}"; do
+            if [[ ! -f "$file" ]]; then
+              echo "::error::$file is missing, so nothing was published. The files of a run are kept for a limited time: when they are gone, repeat the job that made them, in a stable release the job sign."
+              exit 1
+            fi
+          done
           if [[ ! "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
             ! echo "$ZIP_SHA256  SessionInsights-win-x64.zip" | sha256sum --check --status; then
-            echo "::error::SessionInsights-win-x64.zip is missing or is not the file that the job package built, so nothing was published."
+            echo "::error::SessionInsights-win-x64.zip is not the file that the job package built, so nothing was published."
+            exit 1
+          fi
+          if [[ -n "$SETUP_SHA256" || "$PREVIEW" != true || "$SIGN_PREVIEW" == true ]]; then
+            if [[ ! "$SETUP_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+              ! echo "$SETUP_SHA256  SessionInsights-Setup.exe" | sha256sum --check --status; then
+              echo "::error::SessionInsights-Setup.exe is not the file that the job signed checked, so nothing was published."
+              exit 1
+            fi
+          fi
+      # A stable release only: before anything is uploaded, what GitHub holds about both files must say that this
+      # workflow built them from the commit of this run.
+      - name: Verify the attestations
+        if: inputs.preview == false
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/package-release.yml" --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners)
+          for file in SessionInsights-win-x64.zip SessionInsights-Setup.exe; do
+            if ! gh attestation verify "$file" --bundle "$file.sigstore.json" "${flags[@]}"; then
+              echo "::error::The build provenance of $file could not be verified, so nothing was published."
+              exit 1
+            fi
+          done
+          # Without --bundle: GitHub itself has to hold the SBOM attestation, which can take a moment.
+          verified=false
+          for attempt in 1 2 3 4 5; do
+            if gh attestation verify SessionInsights-win-x64.zip "${flags[@]}" --predicate-type https://spdx.dev/Document/v2.3; then
+              verified=true
+              break
+            fi
+            if [[ "$attempt" != 5 ]]; then sleep 10; fi
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::The SBOM attestation of SessionInsights-win-x64.zip could not be verified, so nothing was published."
             exit 1
           fi
       - name: Publish completed release
@@ -924,6 +972,63 @@ jobs:
                 (index("SessionInsights-win-x64.spdx.json") != null and
                  index("SessionInsights-win-x64.zip.sigstore.json") != null and
                  index("SessionInsights-Setup.exe.sigstore.json") != null)' | grep -qx true
+          fi
+          # A stable release only. This step runs without pipefail, so what gh gives is kept before it is read.
+          if [[ "$PREVIEW" != true ]]; then
+            # What GitHub holds must be exactly the seven checked files. A file that was just uploaded may not have its
+            # digest yet, so the draft is looked at a few times.
+            declare -A checked
+            for name in SessionInsights-win-x64.zip SessionInsights-win-x64.zip.sha256 \
+              SessionInsights-win-x64.zip.sigstore.json SessionInsights-win-x64.spdx.json \
+              SessionInsights-Setup.exe SessionInsights-Setup.exe.sha256 SessionInsights-Setup.exe.sigstore.json; do
+              sum="$(sha256sum "$name")"
+              checked[$name]="sha256:${sum%% *}"
+            done
+            complete=false
+            for attempt in 1 2 3 4 5 6; do
+              listed="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name == env.RELEASE_TAG) | "release \(.draft)", (.assets[] | "asset \(.state) \(.digest) \(.name)")')"
+              releases=0
+              unset arrived
+              declare -A arrived
+              while read -r kind state digest name; do
+                if [[ "$kind" == release ]]; then
+                  releases=$((releases + 1))
+                  if [[ "$state" != true ]]; then
+                    echo "::error::Release $RELEASE_TAG is no longer a draft, so nothing was published by this job."
+                    exit 1
+                  fi
+                elif [[ "$kind" == asset ]]; then
+                  if [[ -z "${checked[$name]:-}" ]]; then
+                    echo "::error::The draft holds a file that does not belong to it ($name), so nothing was published. Delete that file from the draft."
+                    exit 1
+                  fi
+                  if [[ "$digest" != null && "$digest" != "${checked[$name]}" ]]; then
+                    echo "::error::The draft holds another $name than the checked one, so nothing was published."
+                    exit 1
+                  fi
+                  if [[ "$state" == uploaded && "$digest" != null ]]; then arrived[$name]=true; fi
+                fi
+              done <<< "$listed"
+              if [[ "$releases" != 1 ]]; then
+                echo "::error::There is not exactly one release for $RELEASE_TAG ($releases), so nothing was published."
+                exit 1
+              fi
+              if [[ "${#arrived[@]}" == "${#checked[@]}" ]]; then
+                complete=true
+                break
+              fi
+              if [[ "$attempt" != 6 ]]; then sleep 10; fi
+            done
+            if [[ "$complete" != true ]]; then
+              echo "::error::The draft does not hold all seven files with their checksums, so nothing was published."
+              exit 1
+            fi
+            # Directly before publishing: the tag is still the commit that was built, checked and attested.
+            tagged="$(gh api "repos/$GH_REPO/commits/tags/$RELEASE_TAG" --jq .sha)"
+            if [[ "$tagged" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $RELEASE_TAG does not point at the commit of this run, so nothing was published."
+              exit 1
+            fi
           fi
           # A preview stays a draft: only a stable release is published.
           if [[ "$PREVIEW" != true ]]; then

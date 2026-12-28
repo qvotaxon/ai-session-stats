@@ -127,6 +127,10 @@ const BASH =
 export const bash = (script, cwd, env) =>
   spawnSync(BASH, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
 
+// As GitHub runs a step without `shell:`: `bash -e`, and so without pipefail.
+export const bashByDefault = (script, cwd, env) =>
+  spawnSync(BASH, ['--noprofile', '--norc', '-e', '-c', script], { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
+
 export const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 // The `name=value` lines of a GITHUB_OUTPUT file. Windows PowerShell starts the file with a byte order mark.

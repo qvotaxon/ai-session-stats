@@ -114,7 +114,8 @@ const downloads = (job) => job.steps.filter((step) => action(step, 'actions/down
 // ---- the jobs ----
 
 const PUBLISH_IF =
-  "${{ !cancelled() && needs.installer.result == 'success' && needs.package.result == 'success' && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success')) }}";
+  "${{ !cancelled() && needs.installer.result == 'success' && needs.package.result == 'success' && (inputs.sign_preview != true || needs.signed.result == 'success') && (inputs.preview == true || (needs.attest-archive.result == 'success' && needs.attest-installer.result == 'success' && needs.check-updater.result == 'success')) }}";
+const PUBLISH_ENVIRONMENT = "${{ inputs.preview == true && 'release' || 'publish-stable' }}";
 const STABLE_ONLY = 'inputs.preview == false';
 const HANDOVER = 'unsigned-package-${{ github.run_attempt }}';
 const TAKEN = '${{ needs.build.outputs.artifact }}';
@@ -154,12 +155,12 @@ const EXPECTED = {
   'attest-installer': job(['signed'], STABLE_ONLY, ['package-installer'], ['package-installer-provenance'], ATTEST),
   'check-updater': job(['package', 'attest-archive'], STABLE_ONLY, ['package-archive', 'package-provenance'], []),
   publish: job(
-    ['installer', 'package', 'attest-archive', 'attest-installer'],
+    ['installer', 'package', 'signed', 'attest-archive', 'attest-installer', 'check-updater'],
     PUBLISH_IF,
     ['pattern package-*'],
     [],
     { contents: 'write', 'pull-requests': 'read', attestations: 'read' },
-    'release',
+    PUBLISH_ENVIRONMENT,
   ),
 };
 
@@ -196,15 +197,16 @@ test('package-release.yml: package installs no package', () => {
 
 const RESULTS = ['success', 'failure', 'skipped', 'cancelled'];
 
-function publishRuns(results, preview, cancelled = false) {
+function publishRuns(results, preview, cancelled = false, signPreview = false) {
   const code = jobs
     .get('publish')
     .if.replace(/^\$\{\{\s*|\s*\}\}$/g, '')
     .replace(/cancelled\(\)/g, 'cancelled')
     .replace(/needs\.([\w-]+)\.result/g, "results['$1']")
+    .replace(/inputs\.sign_preview/g, 'signPreview')
     .replace(/inputs\.preview/g, 'preview')
-    .replace(/==/g, '===');
-  return new Function('results', 'preview', 'cancelled', `return (${code});`)(results, preview, cancelled);
+    .replace(/([!=])=/g, '$1==');
+  return new Function('results', 'preview', 'cancelled', 'signPreview', `return (${code});`)(results, preview, cancelled, signPreview);
 }
 
 test('publish runs only when everything it needs has succeeded', () => {
@@ -213,11 +215,13 @@ test('publish runs only when everything it needs has succeeded', () => {
   assert.equal(combinations.length, RESULTS.length ** needs.length);
   for (const results of combinations) {
     const built = results.installer === 'success' && results.package === 'success';
-    const attested = results['attest-archive'] === 'success' && results['attest-installer'] === 'success';
+    const attested = ['attest-archive', 'attest-installer', 'check-updater'].every((name) => results[name] === 'success');
     assert.equal(publishRuns(results, false), built && attested, `stable ${JSON.stringify(results)}`);
     assert.equal(publishRuns(results, true), built, `preview ${JSON.stringify(results)}`);
+    assert.equal(publishRuns(results, true, false, true), built && results.signed === 'success', `signed preview ${JSON.stringify(results)}`);
     assert.equal(publishRuns(results, false, true), false);
     assert.equal(publishRuns(results, true, true), false);
+    assert.equal(publishRuns(results, true, true, true), false);
   }
 });
 

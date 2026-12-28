@@ -5,11 +5,12 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { ROOT, bash, inFolder, isComment, powershell, readOutputs, readText, readWorkflow, sha256 } from './read-workflow.mjs';
+import { ROOT, bash, bashByDefault, inFolder, isComment, powershell, readOutputs, readText, readWorkflow, sha256 } from './read-workflow.mjs';
 
 const PACKAGE = 'package-release.yml';
 const workflow = readWorkflow(PACKAGE);
@@ -615,7 +616,10 @@ test('publish stops on another archive than the job package built, before it tou
   assert.equal(step.shell, 'bash');
   assert.equal(step.if, undefined);
   assert.equal(step.continueOnError, undefined);
-  assert.deepEqual(step.env, { ZIP_SHA256: '${{ needs.package.outputs.zip-sha256 }}' });
+  assert.deepEqual(step.env, {
+    ZIP_SHA256: '${{ needs.package.outputs.zip-sha256 }}',
+    SETUP_SHA256: '${{ needs.signed.outputs.setup-sha256 }}',
+  });
   const at = indexOf('publish', (one) => one.name === step.name);
   assert.ok(at > indexOf('publish', (one) => usesAction(one, 'actions/download-artifact')));
   assert.ok(at < indexOf('publish', (one) => one.name === 'Publish completed release'));
@@ -623,8 +627,9 @@ test('publish stops on another archive than the job package built, before it tou
   inFolder((folder) => {
     const zip = path.join(folder, 'SessionInsights-win-x64.zip');
     writeFileSync(zip, 'made-up archive');
+    for (const file of PREVIEW_FILES.filter((one) => one !== 'SessionInsights-win-x64.zip')) writeFileSync(path.join(folder, file), file);
     const good = sha256(zip);
-    const run = (value) => bash(step.run, folder, { ZIP_SHA256: value });
+    const run = (value) => bash(step.run, folder, { ZIP_SHA256: value, SETUP_SHA256: '', PREVIEW: 'true', SIGN_PREVIEW: 'false' });
     assert.equal(run(good).status, 0, run(good).stderr);
     for (const [what, value] of [['another hash', '0'.repeat(64)], ['an empty output', ''], ['a short value', good.slice(1)]]) {
       const result = run(value);
@@ -750,4 +755,219 @@ test('check-updater: the old updater rules get the final archive, its checksum a
     'v1.2.3',
     'a'.repeat(40),
   ]);
+});
+
+// ---- publish ----
+
+const PREVIEW_FILES = ['SessionInsights-win-x64.zip', 'SessionInsights-win-x64.zip.sha256', 'SessionInsights-Setup.exe', 'SessionInsights-Setup.exe.sha256'];
+const STABLE_FILES = [...PREVIEW_FILES, 'SessionInsights-win-x64.zip.sigstore.json', 'SessionInsights-win-x64.spdx.json', 'SessionInsights-Setup.exe.sigstore.json'];
+const COMMIT = 'a'.repeat(40);
+const digestOf = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
+// What each made-up file holds: its own name, and a checksum file the line for the file beside it.
+const contentOf = (name) =>
+  name.endsWith('.sha256') ? `${digestOf(name.slice(0, -7)).slice(7)}  ${name.slice(0, -7)}\n` : name;
+
+// The lines that the draft check asks `gh` for: one for each release with the tag, then one for each of its files.
+const assetLine = (name, { state = 'uploaded', digest = digestOf(contentOf(name)) } = {}) => `asset ${state} ${digest} ${name}`;
+const draftWith = (lines, draft = true) => [`release ${draft}`, ...lines].join('\n');
+const goodDraft = () => draftWith(STABLE_FILES.map((name) => assetLine(name)));
+const changed = (name, how) => draftWith(STABLE_FILES.map((one) => assetLine(one, one === name ? how : {})));
+
+// Stand-ins: `gh` records each call and answers from the values and files of the run, `sleep` does not wait, and `jq`,
+// which only the steps of a preview use, answers whether the preview draft exists.
+const STAND_INS = `
+gh() {
+  printf '%s\\n' "\${*//$'\\n'/ }" >> calls
+  case "$1 $2" in
+    'attestation verify')
+      if [[ "$*" == *--predicate-type* ]]; then [[ -z "$REFUSE_SBOM" ]]; return; fi
+      [[ "$3" != "$REFUSE_PROVENANCE" ]]; return ;;
+    'pr view') echo '{}' ;;
+    'release view') if [[ "$*" == *'--jq .isDraft'* ]]; then echo true; else echo true; fi ;;
+    'api --paginate')
+      [[ -z "$FAIL_LIST" ]] || return 1
+      if [[ "$*" == *--jq* ]]; then
+        looks=$(($(cat looks 2>/dev/null || echo 0) + 1))
+        echo "$looks" > looks
+        if [[ -f "listing-$looks" ]]; then cat "listing-$looks"; else cat listing; fi
+      fi ;;
+    'api repos/'*) echo "$TAGGED"; [[ -z "$FAIL_TAG" ]] ;;
+  esac
+}
+sleep() { :; }
+jq() { cat > /dev/null; [[ "$*" != *'any('* ]] || [[ -n "$HAS_DRAFT" ]]; }
+`;
+
+// Runs the steps of publish after the download, in their order and each with its own shell, up to the first that fails.
+function publish({ run = STABLE, missing = [], outputs = {}, listings = [goodDraft()], env = {} } = {}) {
+  const preview = run.PREVIEW === 'true';
+  return inFolder((folder) => {
+    for (const file of STABLE_FILES) {
+      if (!missing.includes(file)) writeFileSync(path.join(folder, file), contentOf(file));
+    }
+    listings.forEach((lines, at) => writeFileSync(path.join(folder, at === listings.length - 1 ? 'listing' : `listing-${at + 1}`), `${lines}\n`));
+    const given = {
+      ZIP_SHA256: digestOf('SessionInsights-win-x64.zip').slice(7),
+      SETUP_SHA256: run === ORDINARY ? '' : digestOf('SessionInsights-Setup.exe').slice(7),
+      ...outputs,
+    };
+    const all = {
+      GH_REPO: 'owner/repo',
+      RELEASE_TAG: run.RELEASE_TAG,
+      RELEASE_REF: 'b'.repeat(40),
+      PREVIEW: run.PREVIEW,
+      SIGN_PREVIEW: run.SIGN_PREVIEW,
+      PR_NUMBER: '7',
+      GITHUB_SHA: COMMIT,
+      TAGGED: COMMIT,
+      HAS_DRAFT: '1',
+      REFUSE_SBOM: '',
+      REFUSE_PROVENANCE: '',
+      FAIL_LIST: '',
+      FAIL_TAG: '',
+      ...given,
+      ...env,
+    };
+    let status = 0;
+    let output = '';
+    for (const step of jobs.get('publish').steps.filter((one) => one.run)) {
+      assert.ok([undefined, 'inputs.preview == false'].includes(step.if), label(step));
+      if (step.if && preview) continue;
+      const result = (step.shell === 'bash' ? bash : bashByDefault)(`${STAND_INS}\n${step.run}`, folder, all);
+      output += result.stdout + result.stderr;
+      status = result.status;
+      if (status !== 0) break;
+    }
+    const calls = path.join(folder, 'calls');
+    return { status, output, calls: existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [] };
+  });
+}
+
+const callsOf = (result, start) => result.calls.filter((call) => call.startsWith(start));
+const uploaded = (result) => callsOf(result, 'release upload').length > 0;
+const published = (result) => callsOf(result, 'release edit').length > 0;
+const looks = (result) => callsOf(result, 'api --paginate').filter((call) => call.includes('--jq')).length;
+const FLAGS = `--repo owner/repo --signer-workflow owner/repo/.github/workflows/package-release.yml --source-ref refs/heads/main --source-digest ${COMMIT} --deny-self-hosted-runners`;
+
+test('publish: the step that publishes has no shell of its own, so these tests run it without pipefail as GitHub does', () => {
+  assert.equal(stepNamed('publish', 'Publish completed release').shell, undefined);
+  const verify = stepNamed('publish', 'Verify the attestations');
+  assert.equal(verify.if, 'inputs.preview == false');
+  assert.equal(verify.shell, 'bash');
+  assert.deepEqual(verify.env, { GH_TOKEN: '${{ github.token }}' });
+});
+
+test('publish: a stable release is verified, uploaded, compared and published, with the tag read directly before', () => {
+  const result = publish();
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(result.calls.slice(0, 3), [
+    `attestation verify SessionInsights-win-x64.zip --bundle SessionInsights-win-x64.zip.sigstore.json ${FLAGS}`,
+    `attestation verify SessionInsights-Setup.exe --bundle SessionInsights-Setup.exe.sigstore.json ${FLAGS}`,
+    `attestation verify SessionInsights-win-x64.zip ${FLAGS} --predicate-type https://spdx.dev/Document/v2.3`,
+  ]);
+  const at = result.calls.findIndex((call) => call.startsWith('release edit'));
+  assert.equal(result.calls[at - 1], 'api repos/owner/repo/commits/tags/v1.2.3 --jq .sha');
+  assert.match(result.calls[at - 2], /^api --paginate repos\/owner\/repo\/releases --jq /);
+  assert.equal(result.calls[at + 1], 'release verify v1.2.3');
+});
+
+test('publish: a missing file stops it before any call of gh', () => {
+  for (const [run, files] of [[STABLE, STABLE_FILES], [ORDINARY, PREVIEW_FILES], [SIGNED_PREVIEW, PREVIEW_FILES]]) {
+    for (const file of files) {
+      const result = publish({ run, missing: [file] });
+      assert.notEqual(result.status, 0, file);
+      assert.deepEqual(result.calls, [], file);
+      assert.match(result.output, /::error::.*(expire|kept).*sign|::error::.*nothing was published/i, file);
+    }
+  }
+});
+
+test('publish: another installer than signed checked stops it, and no checksum is right only in an ordinary preview', () => {
+  const good = digestOf('SessionInsights-Setup.exe').slice(7);
+  for (const run of [STABLE, SIGNED_PREVIEW]) {
+    for (const value of ['', '0'.repeat(64), good.slice(1)]) {
+      const result = publish({ run, outputs: { SETUP_SHA256: value } });
+      assert.notEqual(result.status, 0, `${run.RELEASE_TAG} '${value}'`);
+      assert.deepEqual(result.calls, []);
+      assert.match(result.output, /::error::SessionInsights-Setup\.exe .*nothing was published/);
+    }
+  }
+  assert.equal(publish({ run: ORDINARY }).status, 0);
+  assert.notEqual(publish({ run: ORDINARY, outputs: { SETUP_SHA256: '0'.repeat(64) } }).status, 0);
+});
+
+test('publish: a refused or missing attestation stops it before anything is uploaded', () => {
+  for (const [what, env] of [
+    ['the provenance of the archive', { REFUSE_PROVENANCE: 'SessionInsights-win-x64.zip' }],
+    ['the provenance of the installer', { REFUSE_PROVENANCE: 'SessionInsights-Setup.exe' }],
+    ['the SBOM attestation', { REFUSE_SBOM: '1' }],
+  ]) {
+    const result = publish({ env });
+    assert.notEqual(result.status, 0, what);
+    assert.ok(!uploaded(result) && !published(result), what);
+    assert.match(result.output, /::error::.*nothing was published/, what);
+    if (env.REFUSE_SBOM) assert.equal(result.calls.filter((call) => call.includes('--predicate-type')).length, 5);
+  }
+});
+
+test('publish: a draft with another content than the seven checked files is not published', () => {
+  const zip = 'SessionInsights-win-x64.zip';
+  const sum = 'SessionInsights-Setup.exe.sha256';
+  const files = STABLE_FILES.map((name) => assetLine(name));
+  for (const [what, listing, times] of [
+    ['an extra file', draftWith([...files, assetLine('extra.exe')]), 1],
+    ['another archive', changed(zip, { digest: digestOf('other') }), 1],
+    ['another checksum file', changed(sum, { digest: digestOf('other') }), 1],
+    ['no longer a draft', draftWith(files, false), 1],
+    ['two releases with the tag', `${draftWith(files)}\n${draftWith([])}`, 1],
+    ['no release with the tag', '', 1],
+    ['a missing file', draftWith(files.slice(1)), 6],
+    ['a file that did not arrive', changed(zip, { state: 'starter', digest: 'null' }), 6],
+    ['a digest that stays away', changed(zip, { digest: 'null' }), 6],
+  ]) {
+    const result = publish({ listings: [listing] });
+    assert.notEqual(result.status, 0, what);
+    assert.ok(uploaded(result) && !published(result), what);
+    assert.equal(looks(result), times, what);
+    assert.match(result.output, /::error::.*nothing was published/, what);
+  }
+});
+
+test('publish: a digest that comes a moment later does not stop it', () => {
+  const late = changed('SessionInsights-Setup.exe', { digest: 'null' });
+  const result = publish({ listings: [late, goodDraft()] });
+  assert.equal(result.status, 0, result.output);
+  assert.equal(looks(result), 2);
+  assert.ok(published(result));
+});
+
+test('publish: a failed read of gh or a moved tag stops it before publishing', () => {
+  for (const [what, env] of [
+    ['the list of releases', { FAIL_LIST: '1' }],
+    ['the tag', { FAIL_TAG: '1' }],
+    ['a moved tag', { TAGGED: 'c'.repeat(40) }],
+  ]) {
+    const result = publish({ env });
+    assert.notEqual(result.status, 0, what);
+    assert.ok(!published(result), what);
+  }
+});
+
+test('publish: a preview makes the calls of gh that it made before', () => {
+  const view = (tag) => [
+    'pr view 7 --json state,headRefOid',
+    'api --paginate repos/owner/repo/releases',
+    `release view ${tag} --json isDraft --jq .isDraft`,
+    `release upload ${tag} --clobber ${PREVIEW_FILES.join(' ')}`,
+  ];
+  for (const run of [ORDINARY, SIGNED_PREVIEW]) {
+    const result = publish({ run });
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(result.calls.slice(0, 4), view(run.RELEASE_TAG));
+    assert.equal(result.calls.length, 5);
+    assert.match(result.calls[4], new RegExp(`^release view ${run.RELEASE_TAG.replaceAll('.', '\\.')} --json isDraft,assets --jq `));
+    const fresh = publish({ run, env: { HAS_DRAFT: '' } });
+    assert.ok(fresh.calls[2].startsWith(`release create ${run.RELEASE_TAG} `));
+    assert.equal(fresh.calls.length, 6);
+  }
 });

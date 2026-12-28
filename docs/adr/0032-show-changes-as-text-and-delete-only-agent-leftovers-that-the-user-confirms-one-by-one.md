@@ -126,7 +126,7 @@ The interface shows these rules; the API applies them, also when a request does 
 - Every attempt gets two entries in the cleanup audit log of ADR-0021 (item 4), with the fields that ADR names: the kind of action, the time, the number of items, the bytes freed and the outcome. The first says "started"; the second gives the outcome, including refused and failed. File and folder names are added only with the file-and-folder consent. Retention is the 12 months of ADR-0021.
 - The app only appends and never edits an entry. The "started" entry is written before the delete; if it cannot be written, nothing is deleted. Attempts run one at a time, so an outcome belongs to the "started" entry before it. A "started" entry without an outcome shows that the app stopped halfway.
 - The user can read, export and delete the log in Settings (ADR-0021). It is a list of actions, never a figure about the user or a view of when they work (ADR-0029). The application log gets no paths of deleted items.
-- The log uses the database of #252, but no slice of #252 builds it, so it needs its own issue or belongs to #349. Removing that database must not remove audit entries before their 12 months are over. No delete ships before the log exists.
+- The log uses the database of #252, but no slice of #252 builds it, so it needs its own issue or belongs to #349. Removing that database for another record kind must not take audit entries with it. The user can still delete the log, or all data, at any time. No delete ships before the log exists.
 
 ### 8. How the effect is measured
 

@@ -18,6 +18,8 @@ using SessionInsights.Infrastructure.Security;
 using SessionInsights.Infrastructure.Sessions;
 using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Snapshots;
+using SessionInsights.Application.Insights;
+using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Terminals;
 using SessionInsights.Infrastructure.Updates;
 
@@ -59,6 +61,11 @@ public static class DependencyInjection
         services.AddSingleton<ConsentStartupState>();
         services.AddHostedService<ConsentStartup>();
         services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
+        services.AddSingleton<IInsightsFolderConfirmation, NoInsightsFolderConfirmation>();
+        services.AddSingleton<IInsightsSalt, InsightsSalt>();
+        services.AddSingleton<PromptRecordStore>();
+        services.AddSingleton<IPromptRecordStore>(sp => sp.GetRequiredService<PromptRecordStore>());
+        services.AddHostedService<InsightsStartup>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();

@@ -124,6 +124,12 @@ jobs:
         run: ./scripts/tests/sign-release.tests.ps1
       - name: Signing clean-up tests
         run: ./scripts/tests/clean-up-signing.tests.ps1
+      - name: List hash tests
+        run: ./scripts/tests/write-list-hashes.tests.ps1
+      - name: Handed-over file check tests
+        run: ./scripts/tests/check-handed-over.tests.ps1
+      - name: Signed file collection tests
+        run: ./scripts/tests/collect-signed-files.tests.ps1
       - name: Old updater check tests
         run: ./scripts/tests/check-old-updater.tests.ps1
       - name: Setup build tests
@@ -207,6 +213,16 @@ jobs:
         run: node --test scripts/tests/readme-facts.test.mjs
       - name: Package release job tests
         run: node --test scripts/tests/package-release-jobs.test.mjs
+      - name: Package release signing tests
+        run: node --test scripts/tests/package-release-signing.test.mjs
+      - name: Release authorization tests
+        run: node --test scripts/tests/release-authorization.test.mjs
+      - name: Environment rules check tests
+        run: node --test scripts/tests/check-environment-rules.test.mjs
+      - name: Signed files overlay tests
+        run: node --test scripts/tests/overlay-signed-files.test.mjs
+      - name: Signed SBOM check tests
+        run: node --test scripts/tests/check-signed-sbom.test.mjs
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Install release-please
         run: pnpm install --frozen-lockfile --filter ai-session-stats

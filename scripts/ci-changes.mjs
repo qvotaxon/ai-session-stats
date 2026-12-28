@@ -83,6 +83,8 @@ const RULES = {
   ],
   automation: [
     'scripts/**/*.mjs',
+    // The signing scripts in Node; their tests are in scripts/tests/.
+    'tools/signing/**/*.mjs',
     '.github/',
     'README.md',
     'package.json',

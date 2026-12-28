@@ -13,6 +13,8 @@ jobs:
       github.repository == 'qvotaxon/ai-session-stats' &&
       github.actor == 'qvotaxon' && github.triggering_actor == 'qvotaxon'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - name: Verify owner-only release approval is configured
         env:
@@ -25,6 +27,16 @@ jobs:
               .type == "required_reviewers" and .prevent_self_review == false and
               (.reviewers | length) == 1 and
               .reviewers[0].type == "User" and .reviewers[0].reviewer.login == "qvotaxon")'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A stable release is published after its own approval in publish-stable. GitHub makes a missing environment
+      # without any rule, so this stops the run here, before release-please makes a tag or anything else (#824).
+      - name: Check the rules of the environment publish-stable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/signing/check-environment-rules.mjs publish-stable
 
   release-validation:
     runs-on: windows-2025
@@ -87,6 +99,9 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
       ref: ${{ needs.release-please.outputs.tag_name }}
+    # Only a stable release signs. An environment secret reaches the called job only when the caller passes it by name.
+    secrets:
+      CERTUM_ACCOUNT_ADDRESS: ${{ secrets.CERTUM_ACCOUNT_ADDRESS }}
 
   preview-metadata:
     needs: [release-authorization, release-please, release-validation]

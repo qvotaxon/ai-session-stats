@@ -9,9 +9,10 @@
 
 ## Summary
 
-- Claude Code keeps its temporary files under `%TEMP%\claude\`. On the machine studied that folder held about **143 GB in 741,000 files** (logical size, hard links counted once per link; size on disk and what a delete frees can differ, see question 7). Scratchpads were the largest part (about 123 GB), then task output (about 20 GB, one file of 5.4 GB).
+- Claude Code keeps its temporary files under `%TEMP%\claude\`. On the machine studied that folder held about **155 GB in 1.9 million files** (logical size, hard links counted once per link; size on disk and what a delete frees can differ, see question 7). Scratchpads were the largest part (about 135 GB), then task output (about 20 GB, one file of 5.4 GB).
 - Task output is easy to tie to a session and to the command that started it: the transcript records the task id and the output path.
 - A running writer can be named without elevation with the Windows Restart Manager.
+- **`git worktree remove` can delete files outside the worktree**: through a junction in an ignored folder it emptied the junction's target, with exit code 0 and no warning (question 9).
 - A failed `git worktree remove` leaves a folder that git no longer lists. It does **not** always lack `.git`, so "no `.git`" alone is not a safe signal.
 - Copilot CLI's disk use is mainly its session state and its own installed versions, not task output.
 
@@ -24,7 +25,7 @@ Observed on one Windows 11 machine (NTFS, not elevated) with Claude Code 2.1.358
 - **Docs**: public documentation read for this investigation. Not reproduced.
 - **Unknown**: not established. Listed again under "Unknowns".
 
-Sizes are logical file sizes, hard links not deduplicated, unless stated otherwise. They are decimal (1 GB = 10^9 bytes) unless GiB is written, and are a snapshot of one heavily used machine, not typical values. Test files and test repositories were made in a scratch folder. In a test repository made for question 6, `git worktree remove` was run on test worktrees; nothing else was deleted.
+Sizes are logical file sizes, hard links not deduplicated, unless stated otherwise. They are decimal (1 GB = 10^9 bytes) unless GiB is written, and are a snapshot of one heavily used machine, not typical values. Test files and test repositories were made in a scratch folder. In test repositories made for questions 6 and 9, `git worktree remove` was run on test worktrees; only files those tests had created were deleted.
 
 Placeholders: `<project>`, `<session-id>`, `<task-id>`, `<repo>`, `<name>`, `<n>`.
 
@@ -35,7 +36,7 @@ Placeholders: `<project>`, `<session-id>`, `<task-id>`, `<repo>`, `<name>`, `<n>
 | What | Where | Measured | Removed by |
 |---|---|---|---|
 | Task output | `%TEMP%\claude\<project>\<session-id>\tasks\<task-id>.output` | 19.8 GB, 2,769 files; largest 5.4 GB | something removes it after about four weeks, see question 1 |
-| Scratchpads | `%TEMP%\claude\<project>\<session-id>\scratchpad\` and `%TEMP%\claude\s\<n>\scratchpad\` | 23 GB and 100 GB; 737,000 files together | Docs: with the transcript, after `cleanupPeriodDays` |
+| Scratchpads | `%TEMP%\claude\<project>\<session-id>\scratchpad\` and `%TEMP%\claude\s\<n>\scratchpad\` | 23 GB and 112 GB; 1.9 million files together | Docs: with the transcript, after `cleanupPeriodDays` |
 | Transcripts | `%USERPROFILE%\.claude\projects\` | 3.9 GB | Docs: after `cleanupPeriodDays` (default 30) |
 | Running sessions | `%USERPROFILE%\.claude\sessions\<pid>.json` | 6 files | not measured |
 | Worktrees | `<repo>\.claude\worktrees\<name>\` | see question 5 | see question 5 |
@@ -176,15 +177,15 @@ Run, warm or partly warm file cache (a cold cache could not be produced without 
 | `node_modules`, 29,063 files, 361 MB | enumerate directories and sum the sizes | 0.7 s first, 0.18 s repeated |
 | same | plus `GetCompressedFileSizeW` per file | 1.5 s |
 | same | plus opening each file (to count hard links) | 1.4 s |
-| all Claude worktrees of one repository, 19,754 files | enumerate | 1.0 s first, 0.4 s repeated |
-| `%TEMP%\claude`, 741,000 files, 143 GB | enumerate | 52 to 55 s |
+| all Claude worktrees of one repository, 49,736 files, 913 MB | enumerate | 0.5 s repeated |
+| `%TEMP%\claude`, 1.9 million files, 155 GB | enumerate | 68 s |
 
-- **Do not follow reparse points.** `node_modules` had 2,217 and the worktrees 31,548 (pnpm links). Following them counts files twice or leaves the tree.
+- **Do not follow links, but do count the other reparse points.** A junction or symbolic link has a name-surrogate reparse tag (bit `0x20000000`); following it counts files twice or leaves the tree. `node_modules` had 2,217 junctions (tag `0xA0000003`), the worktrees 2,604. But many ordinary files also carried the reparse point attribute, with a cloud-files tag (`0x9000601A`): 28,944 in the worktrees (361 MB) and 1,161,769 in the temp folder (12 GB). Skipping everything with the attribute misses them; a first pass here did, and reported 143 GB instead of 155 GB. Why these files carry the tag was not established.
 - **Long paths exist.** A first pass over the temp folder failed on a path longer than 260 characters. Use long path support or the `\\?\` prefix.
 - **Logical size and size on disk differ.** For `node_modules`: 361 MB logical, 445 MB when each file is rounded up to 4 KiB clusters.
   - `AllocationSize` is the size on disk (Docs): `FILE_ID_BOTH_DIR_INFO`, which comes with a directory enumeration through `GetFileInformationByHandleEx`, or `FILE_STANDARD_INFO` for one file. Not tested here.
   - `GetCompressedFileSizeW` covers compressed and sparse files only; here it returned the logical size.
-- **Hard links.** 2,533 files in the worktrees had more than one link. Deleting such a file frees nothing while another link exists, so "space you get back" can be lower than the size of the folder.
+- **Hard links.** At least 2,533 files in the worktrees had more than one link. Deleting such a file frees nothing while another link exists, so "space you get back" can be lower than the size of the folder.
 - **Interval (recommendation, not a measurement).** See the strategy below.
 
 ### 8. Naming what blocks a delete
@@ -202,16 +203,40 @@ The Restart Manager (`rstrtmgr.dll`: `RmStartSession`, `RmRegisterResources`, `R
 - `RmGetList` answers for all registered files together, not per file. The docs warn that registering is expensive and ask to group files. So register the files of a folder in one call, and narrow down only when there is a holder.
 - Holders owned by another user or running elevated were not tested.
 
+### 9. Junctions in a worktree
+
+Added after the issue's questions, because it decides how #349 may delete.
+
+**Run** (git 2.51.2.windows.1, NTFS, `core.symlinks=false`, not elevated). Fresh test repository; every junction pointed at a new test folder next to the repository and the worktrees. Each target held two files, one of them in a subfolder. `git status --porcelain` counted 0 lines before every removal except the marked case.
+
+| Case | Command | Result | Files in the target after |
+|---|---|---|---|
+| Junction inside an ignored folder | `git worktree remove` | exit 0, no message, worktree gone | **0 of 2**, the subfolder is gone too |
+| The ignored folder is itself a junction | `git worktree remove` | exit 0, no message, worktree gone | **0 of 2** |
+| No junction (control) | `git worktree remove` | exit 0 | 2 of 2 |
+| Junction not ignored (1 status line) | `git worktree remove` | refused: modified or untracked files | 2 of 2 |
+| The same | `git worktree remove --force` | exit 0 | **0 of 2** |
+
+In every case the target folder itself stayed; only its contents were deleted.
+
+- **Reported, not verified here:** another session saw the first case on git 2.53.0.windows.1. No other git version than 2.51.2 was tested.
+- **Changelog, Docs:** Claude Code 2.1.205 fixed its own worktree removal on Windows deleting files outside the worktree through a junction or directory symlink, and the docs say it now deletes only the link. That is about Claude Code's removal, not about running `git worktree remove`.
+- **This is not rare material (Run):** the temp folder held 104,700 junctions, 96,916 of them pointing outside `%TEMP%\claude\`. The agent worktrees of one repository held 2,604, all pointing inside their own worktree. Where the outside targets are was not examined.
+- **Consequence for #349:** an empty `git status` does not make a worktree safe to remove. Walk the folder without following links, resolve every junction and symbolic link, and do not remove anything while one points outside the folder being removed. Do this again directly before the removal.
+- **Not tested:** directory symbolic links (`mklink /D` needs a privilege this account does not have), file symbolic links, other git versions, `core.symlinks=true`, `git clean`, and how PowerShell's `Remove-Item` or .NET's `Directory.Delete` treat junctions.
+
 ## Recommended scan and watch strategy
 
 1. **Roots to scan:** `%TEMP%\claude\` (or `CLAUDE_CODE_TMPDIR`), including `s\`; `%TEMP%\copilot-tool-output-*`; `.claude\projects\`; `.copilot\session-state\`; `%LOCALAPPDATA%\copilot\`; and per repository known from session `cwd` values, `.claude\worktrees\` and `<repo>.worktrees\`.
-2. **Show scratchpads separately and first.** They were six times the size of the task output, so a page that only shows task output misses most of the space.
+2. **Show scratchpads separately and first.** They were nearly seven times the size of the task output, so a page that only shows task output misses most of the space.
 3. **Map by session id**, never by computing the `<project>` folder name. Accept both forms, and keep an "unknown session" group for folders without a transcript.
 4. **Full scan:** in the background, one tree at a time, at most once a day and on request; keep the last result with its time. A scan of this machine takes about a minute.
 5. **Watching growth:** list the `tasks\` folders of running sessions every 30 to 60 seconds and compare sizes. Ask for each file's size directly: NTFS can report a stale size in a directory listing while a file is open (the test here did not rule this out). This is a few files, not a full scan. A file system watcher on the temp root would also see every scratchpad change and is not needed.
 6. **Warn on** one large task output file, and on low free disk space, with the file's session and command from the transcript.
-7. **Before offering a delete** (#349): check holders with the Restart Manager, never follow reparse points, and report what could not be deleted and why.
-8. **Leftover worktrees:** apply the signal of question 6, and call them candidates, not leftovers.
+7. **Before offering a delete** (#349): check holders with the Restart Manager, list every junction and symbolic link inside it and never delete through one (question 9), and report what could not be deleted and why.
+8. **Never remove a folder or worktree without first checking it for links.** This also holds for `git worktree remove`. When a link points outside the folder, warn and remove the link itself first, or leave the folder alone.
+9. **Leftover worktrees:** apply the signal of question 6, and call them candidates, not leftovers.
+10. **When measuring,** skip only name-surrogate reparse points.
 
 The intervals and thresholds are proposals for #349, not measured limits.
 
@@ -224,6 +249,8 @@ The intervals and thresholds are proposals for #349, not measured limits.
 - Who removes Copilot's tool output files, and whether they have a size cap.
 - What a new Copilot CLI session writes today; only existing files and public text were used.
 - How to name a process that only has its current directory in a folder.
+- How other git versions and other delete functions treat junctions and symbolic links (question 9).
+- Why many files carry a cloud-files reparse tag.
 - Restart Manager behaviour for elevated or other users' processes.
 - Cold-cache scan times, and cost on other disks.
 

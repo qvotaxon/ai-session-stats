@@ -96,14 +96,30 @@ jobs:
       tar-sha256: ${{ steps.hand-over.outputs.tar-sha256 }}
       lockfile-sha256: ${{ steps.hand-over.outputs.lockfile-sha256 }}
       list-sha256: ${{ steps.hand-over.outputs.list-sha256 }}
+      file-time: ${{ steps.setup-inputs.outputs.file-time }}
+      iss-sha256: ${{ steps.setup-inputs.outputs.iss-sha256 }}
+      build-setup-sha256: ${{ steps.setup-inputs.outputs.build-setup-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.preview == true && inputs.ref || github.sha }}
           persist-credentials: false
+      # For the jobs that compile Setup: one time for every file, so that two machines give the same bytes, and the
+      # checksums of the two files that decide what is compiled.
+      - name: Read what Setup is built from
+        id: setup-inputs
+        shell: bash
+        run: |
+          file_time="$(git show -s --format=%cI HEAD)"
+          iss_sha256="$(sha256sum scripts/installer/SessionInsights.iss | cut -d ' ' -f 1)"
+          build_setup_sha256="$(sha256sum scripts/installer/build-setup.ps1 | cut -d ' ' -f 1)"
+          echo "file-time=$file_time" >> "$GITHUB_OUTPUT"
+          echo "iss-sha256=$iss_sha256" >> "$GITHUB_OUTPUT"
+          echo "build-setup-sha256=$build_setup_sha256" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -244,6 +260,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      zip-sha256: ${{ steps.archive.outputs.zip-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -252,6 +270,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       # Without a name, download-artifact takes every artifact of the run.
       - name: Check what the build job hands over
         shell: bash
@@ -304,6 +323,13 @@ jobs:
       - name: Check the SBOM against what ships
         run: |
           node apps/frontend/scripts/release-sbom.mjs check SessionInsights-win-x64.spdx.json "$RUNNER_TEMP/bundled-packages.json" release/app/SessionInsights.Web.deps.json scripts/tools/gh-pin.json
+      # publish compares the archive it downloads with this.
+      - name: Give the checksum of the archive
+        id: archive
+        shell: bash
+        run: |
+          zip_sha256="$(sha256sum SessionInsights-win-x64.zip | cut -d ' ' -f 1)"
+          echo "zip-sha256=$zip_sha256" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-archive
@@ -381,34 +407,31 @@ jobs:
         shell: powershell
         run: $null = .\tools\signing\check-package-signatures.ps1 -Path release
       - name: Install Inno Setup
-        shell: pwsh
-        run: |
-          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.6.1.exe'
-          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_6_1/innosetup-6.6.1.exe' -OutFile $setup
-          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'd243ce440c02705530699554fb9612b9b2bd7a2a90629cdb7f41e66f5faeb91f') {
-            throw 'Inno Setup checksum mismatch.'
-          }
-          $directory = Join-Path $env:RUNNER_TEMP 'InnoSetup'
-          $process = Start-Process $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$directory`"" -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Inno Setup installation failed: $($process.ExitCode)." }
+        shell: powershell
+        run: .\scripts\installer\install-inno-setup.ps1
       - name: Build installer
-        shell: pwsh
+        shell: powershell
+        env:
+          FILE_TIME: ${{ needs.build.outputs.file-time }}
         run: |
-          $iscc = Join-Path $env:RUNNER_TEMP 'InnoSetup\ISCC.exe'
           $version = $env:RELEASE_TAG.TrimStart('v')
           if ($env:PREVIEW -eq 'true') { $version = $version -replace '\.\d+$', '' }
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\release" scripts\installer\SessionInsights.iss
-          if ($LASTEXITCODE -ne 0) { throw 'ISCC failed.' }
-          $setup = 'scripts\installer\output\SessionInsights-Setup.exe'
-          "$((Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())  SessionInsights-Setup.exe" | Set-Content -NoNewline -Path "$setup.sha256"
+          # build-setup.ps1 takes the tree from, and writes to, fixed folders under RUNNER_TEMP in every job.
+          Move-Item -LiteralPath release -Destination (Join-Path $env:RUNNER_TEMP 'setup-source')
+          .\scripts\installer\build-setup.ps1 -Mode Unsigned -Time $env:FILE_TIME -AppVersion $version
+          $output = Join-Path $env:RUNNER_TEMP 'installer-output'
+          $null = New-Item -ItemType Directory -Path $output
+          $setup = Join-Path $output 'SessionInsights-Setup.exe'
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'built\SessionInsights-Setup.exe') -Destination $setup
+          # .NET instead of Get-FileHash, which a Windows PowerShell started from PowerShell 7 does not have (#452).
+          $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($setup))).Replace('-', '').ToLower()
+          "$hash  SessionInsights-Setup.exe" | Set-Content -NoNewline -Path "$setup.sha256"
       # A stable release still needs the signature, so its file gets a name that publish does not download (#715).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.preview == true && 'package-installer' || 'unsigned-installer' }}
           if-no-files-found: error
-          path: |
-            scripts/installer/output/SessionInsights-Setup.exe
-            scripts/installer/output/SessionInsights-Setup.exe.sha256
+          path: ${{ runner.temp }}/installer-output
           overwrite: true
 
   # The installer of a stable release is signed by hand, outside this workflow (#715). This job waits for approval in the
@@ -516,6 +539,17 @@ jobs:
         with:
           pattern: package-*
           merge-multiple: true
+      - name: Check the files against the job outputs
+        # Before anything touches the draft: the archive is the one the job package built.
+        shell: bash
+        env:
+          ZIP_SHA256: ${{ needs.package.outputs.zip-sha256 }}
+        run: |
+          if [[ ! "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            ! echo "$ZIP_SHA256  SessionInsights-win-x64.zip" | sha256sum --check --status; then
+            echo "::error::SessionInsights-win-x64.zip is missing or is not the file that the job package built, so nothing was published."
+            exit 1
+          fi
       - name: Publish completed release
         env:
           GH_TOKEN: ${{ github.token }}

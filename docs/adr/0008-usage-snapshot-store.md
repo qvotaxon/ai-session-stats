@@ -768,3 +768,11 @@ The fields change and `schemaVersion` does not, and there is no migration code. 
 - On a test install, a row stored before this change can keep an earlier failure count and dropped fields when no later complete read changes it. Switching usage history off and on again removes such rows. Owner: the repository owner. Trigger: before the release.
 - This amendment does not change the consent texts, `docs/metrics.md` or the other documents; they are updated in the pull request of #728 before it leaves draft. Owner: whoever implements #728. Trigger: that pull request.
 - The code that does this is in the pull request of #728.
+
+## Amendment 2026-12-28: per-prompt rows are not stored in the month files (#619)
+
+This amendment appends to the record above and rewrites none of it. The storage design of the developer-insights kinds is in the amendment of 2026-12-28 of ADR-0021 (#619). It rests on the owner's decisions recorded there, which are choices on scope, not legal conclusions.
+
+- Per-prompt rows are not stored in the month files; they have their own folder. So the retention and the per-kind rewrite of the month files that the amendment of #248 gives for per-prompt rows do not apply to them.
+- This answers the open point of the amendment of #544 on where the delete of one consent kind stops and another begins.
+- The global "Delete all" of the amendment of #562 stays with the Settings issue. The delete of the developer-insights kinds, "Delete all insights data" included, is not that action.

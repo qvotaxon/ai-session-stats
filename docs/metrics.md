@@ -489,7 +489,7 @@ A count of sessions that says nothing about when or how long someone works. It h
 This lists what the metrics above need from the ADR-0008 record schema, and whether the store has it. The check follows the ADR-0008 schema as its amendments and ADR-0021 change it. Two facts about the ADRs matter here:
 
 - ADR-0008 is `Accepted` (2026-12-19), set by its amendment of #544.
-- ADR-0021 changed the "never stored" list: repository names and file or folder names only after consent, free text only encrypted and after consent. ADR-0021 also sets a 12-month retention for per-prompt rows (a retention change, item 4 of its decision, not part of the never-stored list); the metric contribution rows stay until cleared. No metric on this page needs a per-prompt row, a repository name, a file name or free text. Per-name usage needs names, which the names consent below covers.
+- ADR-0021 changed the "never stored" list: repository names and file or folder names only after consent, free text only encrypted and after consent. ADR-0021 also sets a 12-month retention for per-prompt rows (a retention change, item 4 of its decision, not part of the never-stored list); the metric contribution rows stay until cleared. The ADR-0021 amendment of #619 keeps per-prompt rows in `prompts/`, not in the month files, and also keeps build and test outcomes and effort ratings for 12 months. No metric on this page needs a per-prompt row, a repository name, a file name or free text. Per-name usage needs names, which the names consent below covers.
 
 Fields that the ADR-0008 amendment of #544 added for these metrics, and whether they are stored after the amendment of #728:
 
@@ -774,7 +774,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **The rules of "Usage metrics over time" apply here and are not repeated:** consent first; per user on the user's machine; no team data and no delivered work; contributions, not totals; ISO weeks by the local `day`; the `saltId` break for per-repository views; Claude and Copilot kept apart; not available is not zero; small samples; history starts when the store starts. Read them in [Scope and rules for these metrics](#scope-and-rules-for-these-metrics).
 - **Own sessions only.** Every figure is computed from the running user's own sessions, on the user's machine (ADR-0017). No metric uses another person's sessions, team data or Azure DevOps data, and none compares people.
 - **Every figure is per source.** Signals, baselines, medians and labels are computed per `source`, Claude and Copilot, and are never pooled or compared across the two. A repository used with both CLIs can have two labels, one per CLI.
-- **Not stored until a lawful basis exists.** This page defines metrics; it decides no lawful basis and creates none. Each metric names the kind of record it needs, and none is stored until the ADR-0021 amendment gives that kind a basis. The ADR-0021 amendment of #543 has five consents: `usage-history`, `agent-names`, `prompt-records`, `effort-ratings` and `build-test-outcomes`. `usage-history` covers only the contributions of "Usage metrics over time" (its decision 1), and no consent covers per-session or derived records (decision 2). `prompt-records`, `effort-ratings` and `build-test-outcomes` have a basis, but nothing of them is stored until a later issue gives the storage design and the purpose (#252 and this page). `build-test-outcomes` also waits for the confirmation of the ADR-0021 item 7 interpretation (D3, metric 8), and has no retention defined yet. Each metric's Store and gate line ends with "lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later)". The amendment may still defer a kind.
+- **Not stored until a lawful basis exists.** This page defines metrics; it decides no lawful basis and creates none. Each metric names the kind of record it needs, and none is stored until the ADR-0021 amendment gives that kind a basis. The ADR-0021 amendment of #543 has five consents: `usage-history`, `agent-names`, `prompt-records`, `effort-ratings` and `build-test-outcomes`. `usage-history` covers only the contributions of "Usage metrics over time" (its decision 1), and no consent covers per-session or derived records (decision 2). `prompt-records`, `effort-ratings` and `build-test-outcomes` have a basis, and the ADR-0021 amendment of #619 gives their storage design and a retention of 12 months. Nothing of them is stored until the store of #252 exists and the user gives that kind's consent. `build-test-outcomes` also waits for the confirmation of the ADR-0021 item 7 interpretation (D3, metric 8). Each metric's Store and gate line ends with "lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later)". The amendment may still defer a kind.
 - **Being defined on this page does not bring a field under "keep usage history"; each field is covered only by the consent that the ADR-0021 amendment names for its kind.**
 - **Never stored.** Prompt text, tool arguments, tool output, file contents and paths, and branch names are never stored by any metric here. Where a command or a branch name is needed (metrics 8 and 9), it is used in memory to choose a category or a count and then discarded.
 - **Dimensions.** Each metric lists the dimensions it can be cut by, from this set: prompt, session, repository (`projectHash`), week (ISO), task type (from #259, "not available" without that consent) and harness version (later, from the attribution of #72). A dimension that a metric does not offer has its reason on its Dimensions line.
@@ -784,17 +784,17 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Fields.** Each metric lists Formula, Source, Granularity, Dimensions, Unit, Minimum, Stored fields, Store and gate, Privacy source, Comparable across Claude and Copilot, Own sessions only, Caveats and Anti-gaming, in that order. A Terms line follows Formula where a word needs defining. The **Privacy source** line names the data source of the privacy sentence that an info dialog for the metric ends with (see "Rules for every metric"): `transcripts`, `your ratings` or `classification by your own CLI`. The last two are new sources: the dialog that first shows a figure from one needs a true sentence for it, with the owner's agreement, as the design system says. The info dialog sections for these metrics are written by the pages that show them (#373, #369), each with its content module and agreement test.
 - **Sources.** "Claude transcript" and "Copilot session state" refer to the sections of [the data inventory](investigations/ai-usage-data-inventory.md) (#66), as above. The prompt-level signals are in [the prompt-level signals investigation](investigations/prompt-level-signals.md) (#249), cited by question. Tool names below are those seen in the owner's own history on 2026-12-19 (structure only, counts only). A tool name never seen is not in a list, except the Claude tools `MultiEdit` and `NotebookEdit` (edit tools) and `WebFetch` (a search tool), which are listed before they are seen because metrics 6 and 7 store no list version, so a later addition would silently mix old and new history; the lists of metrics 6 and 7 are fixed, and changing either needs a list-version field first, added in the same change as the list change. For a metric that stores a version (`allowlistVersion`, `labelVersion`, `ruleVersion`), a change to its list or rules is a new version.
 - **Store kinds.**
-  - **Per-prompt records** (ADR-0021's per-prompt kind, JSON-lines, 12 months), for metrics 1 to 3. Each record carries `source`, `sessionId`, `projectHash` and `saltId` itself, because the consents are independent and nothing may rely on a join with another kind.
+  - **Per-prompt records** (ADR-0021's per-prompt kind, JSON-lines in `prompts/`, 12 months), for metrics 1 and 3. Each record carries `source`, `sessionId`, `projectHash` and `saltId` itself, because the consents are independent and nothing may rely on a join with another kind. Metric 2 (agent working time) is not stored (ADR-0021 amendment of #619).
   - **Fields on the day contribution rows** (ADR-0008), for metrics 6, 7 and 9(b) and for `interruptions` (the label's interruptions signal). No consent of the ADR-0021 amendment covers them yet, so they are not stored until a later amendment names one. The per-session figure is derived from them at read time. See the Developer insights schema check for the row that carries each field and how a session adds up.
-  - **Build and test outcomes**, its own record kind under its own consent, independent of history, for metric 8.
+  - **Build and test outcomes**, its own record kind under its own consent, independent of history (JSON-lines in `outcomes/`, 12 months), for metric 8.
   - **Derived records** (labels, `insights.db`, removed with their sources), for metric 5 and the label of metric 11.
-  - **User-entered records** (ratings, `insights.db`, until the user deletes them), for metric 10.
+  - **User-entered records** (ratings, `insights/insights.db`, 12 months after the rating's `day`), for metric 10.
   - Metrics 4 and 9(a) are not stored: they are computed at read time from the transcripts still present (metric 4 for one session at a time).
 
 | Metric | Unit | Granularity | Store kind | Comparable across Claude and Copilot |
 |---|---|---|---|---|
 | [Context size per prompt](#context-size-per-prompt) | tokens | prompt | per-prompt | no |
-| [Agent working time per prompt](#agent-working-time-per-prompt) | seconds | prompt | per-prompt | no |
+| [Agent working time per prompt](#agent-working-time-per-prompt) | seconds | prompt | not stored | no |
 | [Blocked time per prompt](#blocked-time-per-prompt) | permission waits (count per prompt; per 10 prompts from the session up); seconds within one session | prompt | per-prompt (the count only) | no |
 | [User reply time per prompt](#user-reply-time-per-prompt) | seconds | prompt, within one session | not stored (read time) | no |
 | [Corrections per 10 prompts](#corrections-per-10-prompts) | corrections per 10 prompts | session | derived | no |
@@ -814,8 +814,8 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Dimensions:** prompt, session, repository, week, task type, harness version.
 - **Unit:** tokens.
 - **Minimum:** 20 prompts with a value, per source and week.
-- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `promptId`, `promptIndex`, `day`, `contextTokens`. Metrics 2 and 3 add their fields to the same record.
-- **Store and gate:** per-prompt records (ADR-0021, 12 months). The amendment gives `prompt-records` a basis, but nothing is stored until a later issue gives the storage design and the purpose; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `promptId`, `promptIndex`, `day`, `contextTokens`. Metric 3 adds its field to the same record.
+- **Store and gate:** per-prompt records (`prompt-records`), in `prompts/`, kept 12 months (ADR-0021 amendment of #619). Nothing is stored until the store of #252 exists and that consent is given; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no. The two CLIs count input and cache differently, and Copilot's figure is a proxy.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
@@ -830,8 +830,8 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Dimensions:** prompt, session, repository, week, task type, harness version.
 - **Unit:** seconds.
 - **Minimum:** 20 prompts with a value, per source and week.
-- **Stored fields:** `agentWorkingMs` on the per-prompt record of Context size per prompt.
-- **Store and gate:** per-prompt records (`prompt-records`). The amendment gives that consent a basis, but nothing is stored until a later issue gives the storage design and the purpose; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Stored fields:** none. `agentWorkingMs` is not stored (ADR-0021 amendment of #619, decision 8).
+- **Store and gate:** not stored, until a separate decision brings it back; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no. The two CLIs mark the end of a turn differently.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
@@ -848,7 +848,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Unit:** permission waits (a count per prompt; per 10 prompts from the session up); seconds (the duration, within one session).
 - **Minimum:** for the count, 30 prompts in sessions that write permission events, per source and week; for the duration inside one session, none (it is a sum).
 - **Stored fields:** `permissionWaits` (a count) on the per-prompt record of Context size per prompt. The duration is not stored; it is computed at read time from the session's transcript while it exists.
-- **Store and gate:** per-prompt records (`prompt-records`). The amendment gives that consent a basis, but nothing is stored until a later issue gives the storage design and the purpose; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later). The Copilot figure needs the reader change of #560.
+- **Store and gate:** per-prompt records (`prompt-records`), in `prompts/`, kept 12 months (ADR-0021 amendment of #619). Nothing is stored until the store of #252 exists and that consent is given; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later). The Copilot figure needs the reader change of #560.
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no. Claude's count comes from a recorded decision source (without the `AskUserQuestion` and `ExitPlanMode` results) and its duration is an upper bound only; Copilot's comes from request and completion events.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
@@ -937,7 +937,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Unit:** % and counts.
 - **Minimum:** 100 runs per category, per source and week, for a percentage (the rule of "Usage metrics over time"). Below that, the counts only.
 - **Stored fields:** `source`, `sessionId`, `day`, `projectHash`, `saltId`, `commandCategory`, `allowlistVersion`, `runs`, `failures`.
-- **Store and gate:** its own record kind, build and test outcomes, under its own consent (`build-test-outcomes`, independent of history; not a contribution row). The amendment gives that consent a basis, but nothing is stored until a later issue gives the storage design and the purpose and the interpretation above is confirmed; no retention is defined for it yet; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Store and gate:** its own record kind, build and test outcomes, under its own consent (`build-test-outcomes`, independent of history; not a contribution row). Stored in `outcomes/`, kept 12 months (ADR-0021 amendment of #619). Nothing is stored until the store of #252 exists, that consent is given and the interpretation above is confirmed; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no. The two CLIs report a failure differently, and the Copilot rule is not confirmed.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
@@ -969,8 +969,8 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Dimensions:** session, repository, week, task type, harness version. No prompt: a rating belongs to a session, not to one prompt.
 - **Unit:** % of rated sessions.
 - **Minimum:** 5 rated sessions, per source and week.
-- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `rating`, `ratedAt`.
-- **Store and gate:** user-entered records (`insights.db`), until the user deletes them, under the effort-rating consent (`effort-ratings`). The amendment gives that consent a basis, but nothing is stored until a later issue gives the storage design and the purpose; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `rating`, `ratedAt`, `day`. `day` is the local day of the rated session's first prompt, given when the user rates, in the same local time zone as the local day of `ratedAt`. Its user is the weekly count of rated sessions. The weekly read API (#593) places a session in an ISO week by its local `day`, so a rating counts in the ISO week of `day`. The number of rated sessions (n) and the number of sessions beside it (m) both use the day of the first prompt, so n never exceeds m. This differs from [Sessions per week](#sessions-per-week), where a session counts in every week with activity.
+- **Store and gate:** user-entered records (`insights/insights.db`), kept 12 months after `day`, under the effort-rating consent (`effort-ratings`) (ADR-0021 amendment of #619). Nothing is stored until the store of #252 exists and that consent is given; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** `your ratings` (a new source; see the scope rules).
 - **Comparable across Claude and Copilot:** no. This is the default, and the owner kept it: a "yes" would let the Working style page show Claude against Copilot ratings.
 - **Own sessions only:** yes. The rating is the user's own, about the user's own sessions.
@@ -1032,9 +1032,10 @@ This lists what the metrics above need from the ADR-0008 and ADR-0021 record sch
 | `hadEdit` | flag | metrics 6 and 7 | the day row of a day with an edit tool call; any | missing; add in #252, #254, #255, #256 or #257 |
 | `maxParallelTasks` | count | Parallel tasks (b) | the most other same-source sessions active during that day's part of the session; max | missing; add in #252, #254, #255, #256 or #257 |
 | `interruptions` | count | the interruptions signal of the label | that day's interruptions as "Session counts" defines them; sum | missing; add in #252, #254, #255, #256 or #257 |
-| `promptId`, `promptIndex`, `contextTokens`, `agentWorkingMs`, `permissionWaits` | id, count, number, number, count | metrics 1 to 3 | per-prompt record | missing; add in #252, #254, #255, #256 or #257 |
+| `promptId`, `promptIndex`, `contextTokens`, `permissionWaits` | id, count, number, count | metrics 1 and 3 | per-prompt record | missing; add in #252, #254, #255, #256 or #257 |
+| `agentWorkingMs` | number | Agent working time per prompt | none | not stored (ADR-0021 amendment of #619) |
 | `correction`, `labelVersion`, `confidence` | flag, text, number | Corrections per 10 prompts | derived record per prompt | missing; add in #259 (the correction labels) |
-| `rating`, `ratedAt` | enum, time | Effort rating share | user-entered record per session | missing; add in #252, #254, #255, #256 or #257 |
+| `rating`, `ratedAt`, `day` | enum, time, local date | Effort rating share | user-entered record per session | missing; add in #252, #254, #255, #256 or #257 |
 | `label`, `mainCause`, `since`, `ruleVersion` | enum, enum, date, text | the repository label | derived record per repository and source | missing; add in #252, #254, #255, #256 or #257 |
 | `source`, `sessionId`, `projectHash`, `saltId` | text, text, opaque id, opaque id | every per-prompt, rating, label and outcome record | carried by the record itself, because the consents are independent and a record must not rely on a join with another kind | missing on these record kinds; add in #252, #254, #255, #256 or #257 |
 

@@ -124,6 +124,12 @@ jobs:
         run: ./scripts/tests/sign-release.tests.ps1
       - name: Signing clean-up tests
         run: ./scripts/tests/clean-up-signing.tests.ps1
+      - name: List hash tests
+        run: ./scripts/tests/write-list-hashes.tests.ps1
+      - name: Handed-over file check tests
+        run: ./scripts/tests/check-handed-over.tests.ps1
+      - name: Signed file collection tests
+        run: ./scripts/tests/collect-signed-files.tests.ps1
       - name: Old updater check tests
         run: ./scripts/tests/check-old-updater.tests.ps1
       - name: Setup build tests

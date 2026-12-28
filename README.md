@@ -6,7 +6,7 @@
 [![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#check-what-you-install)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/qvotaxon/ai-session-stats)](LICENSE)
 
-SLSA Build Level 3 is about the update archive, and it is [our own assessment](#check-what-you-install).
+SLSA Build Level 3 is about the update archive from version 1.13.0, and it is [our own assessment](#check-what-you-install).
 
 You asked for a one-line fix. Forty minutes, three subagents and a heroic number of tokens later, you got one. What happened in there?
 
@@ -221,9 +221,9 @@ The script saves only your limit percentages and reset times. It doesn't read yo
 
 ## Check what you install
 
-Every stable release since 1.5.0 is built by GitHub Actions on GitHub's own servers from this repository's code, and comes with a signed record of its files and the commit (a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). The update archive is built and attested by one workflow on GitHub's hosted runners, and we assess that process ourselves as SLSA Build Level 3.
+Every stable release since 1.5.0 is built by GitHub Actions on GitHub's own servers from this repository's code, and comes with a signed record of its files and the commit (a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). From version 1.13.0, one workflow on GitHub's hosted runners builds, signs, checks and attests the update archive. We assess this process ourselves as SLSA Build Level 3 ([specification v1.2](https://slsa.dev/spec/v1.2/build-requirements)). Nobody has certified it, and it says nothing about how the dependencies were built.
 
-From version 1.13.0 the same release run signs the installer, the uninstaller, the programs of Session Insights and the libraries that arrive without a signature. It signs them before it makes the archive, the checksums, the list of components (SBOM) and the attestations. The archive, the checksums and the attestations cover the signed files. Before publishing, a separate job checks the signatures, and builds Setup a second time to compare it with the signed one ([how signing works](docs/adr/0031-sign-the-app-and-its-installer-in-the-release-workflow-with-a-one-time-code-for-each-release.md)). The maintainer approves each stable release.
+From that version the same release run signs the installer, the uninstaller, the programs of Session Insights and the libraries that arrive without a signature. It signs them before it makes the archive, the checksums, the list of components (SBOM) and the attestations. The archive, the checksums and the attestations cover the signed files. Before publishing, a separate job checks the signatures, and builds Setup a second time to compare it with the signed one ([how signing works](docs/adr/0031-sign-the-app-and-its-installer-in-the-release-workflow-with-a-one-time-code-for-each-release.md)). The maintainer approves each stable release.
 
 Files that their makers already signed, such as Microsoft's and the GitHub CLI, keep that signature. Our signature on a library from someone else shows who packaged it, not who wrote it ([third-party notices](THIRD-PARTY-NOTICES.md)). Session Insights does not code-sign the PowerShell scripts, including `install.ps1`, or preview builds.
 

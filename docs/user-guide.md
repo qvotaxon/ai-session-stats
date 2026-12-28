@@ -121,7 +121,7 @@ Get-ChildItem "$env:LOCALAPPDATA\SessionInsights\app", "$env:LOCALAPPDATA\Sessio
 
 Expect `Valid` for the programs and libraries in the app and tools folders, under the maintainer's name or the name of a maker who signed their own files (Microsoft signs some of its libraries as `.NET`). There are two exceptions. An update from the tray or the dashboard does not replace the uninstaller, so after an update from a version before 1.13.0 the uninstaller shows `NotSigned`. The installer does not empty the app folder, so if you ran it over a version before 1.13.0, a library that is no longer used can stay behind and show `NotSigned`: `Scalar.AspNetCore.dll`. Our signature on a library from someone else shows who packaged it, not who wrote it.
 
-If any other file is not `Valid`, do not start the app, and get the installer again through the [verified install](#verified-install). To see which files are not `Valid`:
+From version 1.13.0, if any other file is not `Valid`, choose **Quit Session Insights** in the tray menu, do not start the app again, and get the installer again through the [verified install](#verified-install). In an older version or a preview build, the programs of Session Insights and some libraries show `NotSigned`; that is expected. To see which files are not `Valid`:
 
 ```powershell
 Get-ChildItem "$env:LOCALAPPDATA\SessionInsights\app", "$env:LOCALAPPDATA\SessionInsights\tools", "$env:LOCALAPPDATA\SessionInsights\uninstall" -Recurse -Include *.exe, *.dll | Get-AuthenticodeSignature | Where-Object Status -ne 'Valid' | ForEach-Object { '{0}  {1}' -f $_.Status, (Split-Path $_.Path -Leaf) }

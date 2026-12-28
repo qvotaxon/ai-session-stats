@@ -79,6 +79,10 @@ the package's `.nuspec` and the copyright line is its `copyright` element where 
 from the package itself where the package carries it (Mediator.Abstractions) and otherwise from the `LICENSE` file
 of the repository commit that the package's `.nuspec` names.
 
+### Signatures added by Session Insights
+
+Some third-party libraries in the application folder arrive without a code signature. From version 1.13.0 Session Insights signs them, the Serilog assemblies included. Adding the Authenticode signature is the only change made to these files. The signature shows who packaged a file, not who wrote it. Authors, copyright and licences stay as stated in this document. No author or project named here endorses Session Insights because of it.
+
 ### Microsoft .NET libraries (MIT)
 
 - Microsoft.Extensions.Hosting.WindowsServices 10.0.16, System.ServiceProcess.ServiceController 10.0.16
@@ -217,6 +221,7 @@ SOFTWARE.
 - Copyright: Serilog Contributors (the `copyright` element of the Serilog 4.4.2 nuspec; the other packages name none)
 - Licence: Apache License, Version 2.0. The text below is the `LICENSE` of `serilog/serilog` at the commit named in
   the nuspecs; the `LICENSE` of `serilog/serilog-sinks-file` is the same licence (not compared line by line). Neither repository has a `NOTICE` file at that commit.
+- Modified files: from version 1.13.0 Session Insights adds an Authenticode signature to the Serilog assemblies it ships. The code is unchanged.
 
 ```text
 Apache License
@@ -416,6 +421,7 @@ third-party archives.
 
 - Component: Inno Setup 6.6.1, which builds `SessionInsights-Setup.exe` (the release workflow installs the version and SHA-256 it pins). The installer executable contains Inno Setup's own setup code, so it redistributes part of Inno Setup.
 - Source: https://github.com/jrsoftware/issrc
+- Signature: from version 1.13.0 Session Insights signs the installer and the uninstaller that Setup creates, which also contains Inno Setup code.
 - Licence: the Inno Setup License, copied from `license.txt` of the `is-6_6_1` tag. Its condition 2 requires that redistributions in binary form retain all occurrences of the copyright notice and web site addresses that are currently in place (for example, in the About boxes). Whether the built installer shows them was not checked.
 
 ```text

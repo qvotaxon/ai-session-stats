@@ -267,7 +267,7 @@ function Install-SessionInsights([string] $requestedVersion) {
         Test-InstallerProvenance $ghPath $installerPath $bundlePath $commit (Join-Path $workDir 'gh-config')
 
         Write-Step "Verified: $installerName matches the attestation made by the packaging workflow of $repository on a GitHub-hosted runner for commit $commit, the commit of release $tag."
-        Write-Step 'Not verified: that the code is harmless, or that the repository, its workflows or its maintainers'' accounts are uncompromised. This script does not check a code signature; installers before version 1.13.0 have none, and later ones are signed outside GitHub. This script does not mark the file as downloaded from the internet, as a browser download would.'
+        Write-Step 'Not verified: that the code is harmless, or that the repository, its workflows or its maintainers'' accounts are uncompromised. This script does not check a code signature; installers before version 1.13.0 have none.This script does not mark the file as downloaded from the internet, as a browser download would.'
         Write-Step 'Starting Setup.'
         Start-Setup $installerPath
     } finally {

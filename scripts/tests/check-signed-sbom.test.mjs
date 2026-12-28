@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -124,4 +124,19 @@ test('a listed file that is not in the package stops', (t) => {
 test('an empty list or a bill of materials without files stops', (t) => {
   assertRefused(fixture(t, good(), { listed: [] }), /the list of files to sign is empty/);
   assertRefused(fixture(t, undefined), /the bill of materials has no list of files/);
+});
+
+// A path with a link in it: Node then knows the module by another path than the one it was started with.
+test('started through a link it still runs its check, and never ends without one', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'linked-script-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, 'real'));
+  copyFileSync(SCRIPT, join(folder, 'real', 'check-signed-sbom.mjs'));
+  symlinkSync(join(folder, 'real'), join(folder, 'linked'), 'junction');
+  const result = spawnSync(process.execPath, [join(folder, 'linked', 'check-signed-sbom.mjs'), 'no-sbom', 'no-list', 'no-release'], {
+    encoding: 'utf8',
+    env: { ...process.env, GH_TOKEN: '' },
+  });
+  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /::error::/);
 });

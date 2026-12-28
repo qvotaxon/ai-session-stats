@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -131,4 +131,19 @@ test('a missing handed-over folder stops', (t) => {
   const paths = fixture(t);
   rmSync(paths.signed, { recursive: true, force: true });
   assertRefused(paths, /the folder that was handed over could not be read/);
+});
+
+// A path with a link in it: Node then knows the module by another path than the one it was started with.
+test('started through a link it still runs its check, and never ends without one', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'linked-script-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, 'real'));
+  copyFileSync(SCRIPT, join(folder, 'real', 'overlay-signed-files.mjs'));
+  symlinkSync(join(folder, 'real'), join(folder, 'linked'), 'junction');
+  const result = spawnSync(process.execPath, [join(folder, 'linked', 'overlay-signed-files.mjs'), 'no-list', 'no-signed', 'no-package'], {
+    encoding: 'utf8',
+    env: { ...process.env, GH_TOKEN: '' },
+  });
+  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /::error::/);
 });

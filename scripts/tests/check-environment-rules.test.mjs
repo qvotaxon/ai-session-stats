@@ -1,8 +1,11 @@
 // Issue 824. The check of the rules of a GitHub environment that a release job relies on: who approves it, and which
 // branch may use it. GitHub is replaced by a fake; one test runs the script itself against a local server.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { decide } from '../ci-changes.mjs';
@@ -232,4 +235,19 @@ test('the script itself: exit 0 for the expected rules, exit 1 with the reason o
 test('a change to a Node script next to the signing scripts runs the Node tests', () => {
   const { needed } = decide(['tools/signing/check-environment-rules.mjs']);
   assert.equal(needed.automation, true);
+});
+
+// A path with a link in it: Node then knows the module by another path than the one it was started with.
+test('started through a link it still runs its check, and never ends without one', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'linked-script-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  mkdirSync(join(folder, 'real'));
+  copyFileSync(script, join(folder, 'real', 'check-environment-rules.mjs'));
+  symlinkSync(join(folder, 'real'), join(folder, 'linked'), 'junction');
+  const result = spawnSync(process.execPath, [join(folder, 'linked', 'check-environment-rules.mjs'), 'signing'], {
+    encoding: 'utf8',
+    env: { ...process.env, GH_TOKEN: '' },
+  });
+  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout + result.stderr, /token/);
 });

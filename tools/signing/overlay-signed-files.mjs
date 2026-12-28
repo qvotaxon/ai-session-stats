@@ -5,9 +5,9 @@
 //
 // Workflow logs are public: a message holds a path inside the package and never a folder of the runner.
 
-import { copyFileSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 class Refused extends Error {}
 
@@ -80,4 +80,5 @@ function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();
+// Both paths are resolved: a path with a link in it would otherwise end this script with success and without a check.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();

@@ -5,7 +5,8 @@
 //
 // The workflow log is public: only fixed words, the environment name and the status of an answer are printed, never
 // what GitHub answered.
-import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const OWNER = 'qvotaxon';
 const BRANCH = 'main';
@@ -112,4 +113,5 @@ async function main() {
   process.exitCode = 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
+// Both paths are resolved: a path with a link in it would otherwise end this script with success and without a check.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main();

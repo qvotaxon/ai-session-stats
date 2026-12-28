@@ -114,6 +114,16 @@ jobs:
         run: ./scripts/tests/check-package-signatures.tests.ps1
       - name: Signed package check tests
         run: ./scripts/tests/check-signed-package.tests.ps1
+      - name: SimplySign installation tests
+        run: ./scripts/tests/install-simplysign.tests.ps1
+      - name: Signing guard and key tests
+        run: ./scripts/tests/prepare-signing.tests.ps1
+      - name: Code sending helper tests
+        run: ./scripts/tests/send-code.tests.ps1
+      - name: Release signing tests
+        run: ./scripts/tests/sign-release.tests.ps1
+      - name: Signing clean-up tests
+        run: ./scripts/tests/clean-up-signing.tests.ps1
       - name: Old updater check tests
         run: ./scripts/tests/check-old-updater.tests.ps1
       - name: Setup build tests

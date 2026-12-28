@@ -23,7 +23,13 @@ internal sealed class FakeSalt : IInsightsSalt
 {
     public ProjectHasher? Hasher { get; set; } = new("salt-1", [1, 2, 3]);
 
-    public ProjectHasher? GetOrCreate() => Hasher;
+    public Action? OnGetOrCreate { get; set; }
+
+    public ProjectHasher? GetOrCreate()
+    {
+        OnGetOrCreate?.Invoke();
+        return Hasher;
+    }
 
     public ProjectHasher? StartNew() => Hasher = new("salt-2", [4, 5, 6]);
 

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using SessionInsights.Application.Insights;
 using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Tests.Consent;
 using SessionInsights.Infrastructure.Tests.Snapshots;
@@ -19,6 +21,7 @@ public sealed class PromptRecordInterruptionTests
 {
     private const int SharingViolation = unchecked((int)0x80070020);
     private const string Marker = "prompts.delete-pending";
+    private const string Duplicate = """{"clearedAt":"2026-12-10T00:00:00.000Z","clearedAt":"2026-12-11T00:00:00.000Z","schemaVersion":1}""";
 
     private static readonly CancellationToken Ct = CancellationToken.None;
 
@@ -43,6 +46,76 @@ public sealed class PromptRecordInterruptionTests
         (await f.Store.BackfillAsync(reader, Ct)).ToString().ShouldBe(expected);
 
         f.Fs.AllFiles.ShouldNotContain(p => p.EndsWith(".jsonl", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("write")]
+    [InlineData("start")]
+    [InlineData("grant")]
+    public async Task WithdrawalWhileTheDeleteTimeIsRewritten_WritesNoRowAndNoSalt(string operation)
+    {
+        HookedFile? file = null;
+        var f = new PromptStoreFixture(realSalt: true, wrap: fs => new HookedFileSystem(fs, file = new HookedFile(fs), fs.Directory));
+        f.Add("consents.json", """{"schemaVersion":1,"kinds":{}}""");
+        (await f.Answers.SetClearedAtAsync(InsightsConsentKinds.PromptRecords, DateTimeOffset.Parse("2026-11-01T00:00:00Z", CultureInfo.InvariantCulture), Ct)).ShouldBeTrue();
+        var rewritten = false;
+        file!.BeforeMove = (_, target) =>
+        {
+            if (target.EndsWith("cleared.json", StringComparison.Ordinal))
+            {
+                rewritten = true;
+                f.Gate.Given.Clear();
+            }
+        };
+
+        await (operation switch
+        {
+            "write" => f.Write(PromptStoreFixture.Draft()),
+            "start" => f.Store.StartAsync(Ct),
+            _ => f.Store.GrantAsync(Ct),
+        });
+
+        rewritten.ShouldBeTrue();
+        f.Fs.AllFiles.ShouldNotContain(p => p.EndsWith(".jsonl", StringComparison.Ordinal) || p.EndsWith("insights-salt.json", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task WithdrawalWhileTheSaltIsRead_WritesNoRow()
+    {
+        var f = new PromptStoreFixture();
+        f.Salt.OnGetOrCreate = f.Gate.Given.Clear;
+
+        var written = await f.Write(PromptStoreFixture.Draft());
+
+        written.ShouldBe(InsightsWriteResult.NotGiven);
+        f.Fs.AllFiles.ShouldNotContain(p => p.EndsWith(".jsonl", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Marker, nameof(InsightsWriteResult.DeletePending))]
+    [InlineData(@"prompts\cleared.json", nameof(InsightsWriteResult.WatermarkUnreadable))]
+    public async Task DuplicatePropertyInADeleteTimeFile_PausesAtStartAndDoesNotThrow(string path, string expected)
+    {
+        var f = new PromptStoreFixture();
+        f.Add(path, Duplicate);
+
+        await f.Store.StartAsync(Ct);
+
+        (await f.Write(PromptStoreFixture.Draft())).ToString().ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(Marker)]
+    [InlineData(@"prompts\cleared.json")]
+    public async Task DuplicatePropertyInADeleteTimeFile_LeavesDeleteWorking(string path)
+    {
+        var f = new PromptStoreFixture();
+        f.Add(@"prompts\2026-12.jsonl", PromptStoreFixture.Row("old", "2026-12-01") + "\n");
+        f.Add(path, Duplicate);
+
+        await f.Store.DeleteAsync(Ct);
+
+        f.Fs.AllFiles.ShouldNotContain(p => p.EndsWith(".jsonl", StringComparison.Ordinal) || p.EndsWith(Marker, StringComparison.Ordinal));
     }
 
     [Fact]

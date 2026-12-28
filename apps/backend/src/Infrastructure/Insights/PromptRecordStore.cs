@@ -221,7 +221,8 @@ internal sealed class PromptRecordStore : IPromptRecordStore
             async () =>
             {
                 var ready = await PrepareAsync(cancellationToken).ConfigureAwait(false);
-                return ready.Stopped ?? Write(ready, drafts);
+                // Again, because the consent may have changed while PrepareAsync waited.
+                return ready.Stopped ?? Gate() ?? Write(ready, drafts);
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -292,7 +293,10 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                 {
                     await ReconcileAsync(cancellationToken).ConfigureAwait(false);
                     salt.DeleteLeftoverTemps();
-                    salt.GetOrCreate();
+                    if (consent.IsGiven(ConsentKind))
+                    {
+                        salt.GetOrCreate();
+                    }
                 }
 
                 return true;
@@ -314,7 +318,10 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                 if (consent.IsGiven(ConsentKind) && await FinishDeleteAsync(cancellationToken).ConfigureAwait(false))
                 {
                     await ReconcileAsync(cancellationToken).ConfigureAwait(false);
-                    salt.GetOrCreate();
+                    if (consent.IsGiven(ConsentKind))
+                    {
+                        salt.GetOrCreate();
+                    }
                 }
 
                 return true;
@@ -494,6 +501,12 @@ internal sealed class PromptRecordStore : IPromptRecordStore
             return new(InsightsWriteResult.UnreadableMonthFile);
         }
 
+        // Rewriting the delete time can wait on the consent lock, and a withdrawal in that wait must stop the salt.
+        if (Gate() is { } closed)
+        {
+            return new(closed);
+        }
+
         return salt.GetOrCreate() is { } hasher
             ? new(null, watermark, stored, hasher)
             : new(InsightsWriteResult.SaltUnavailable);
@@ -619,7 +632,8 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
         try
         {
-            var node = JsonNode.Parse(fs.File.ReadAllText(path))!.AsObject();
+            // A repeated property would otherwise throw only at the first access, past the catch below.
+            var node = JsonNode.Parse(fs.File.ReadAllText(path), documentOptions: new() { AllowDuplicateProperties = false })!.AsObject();
             return (int?)node["schemaVersion"] == CurrentSchemaVersion
                 && DateTimeOffset.TryParse(
                     (string?)node["clearedAt"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out at)

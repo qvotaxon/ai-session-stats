@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-28). The owner decides on it in the pull request for #261.
+Accepted (2026-12-28)
 
 ## Prologue (Summary)
 

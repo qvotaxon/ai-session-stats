@@ -276,6 +276,54 @@ public sealed record OwnSessionsConfirmation(IReadOnlyList<ConfirmedKind> Kinds)
 public sealed record ConsentShown(
     int Version, int Revision, ConsentTextVariant Variant, ConsentTextForm Form, ConsentSurface Surface, OwnSessionsConfirmation? Confirmation = null);
 
+/// <summary>A recorded <c>give</c> or <c>withdraw</c> of one developer-insights kind (issue #620).</summary>
+public sealed record ConsentChange(string ConsentKind, ConsentAction Action);
+
+public enum ConsentTimeState
+{
+    /// <summary>No such time is recorded, or there is no <c>consents.json</c>.</summary>
+    None,
+
+    Ok,
+
+    /// <summary>The value, or the whole of <c>consents.json</c>, cannot be read. It never means "none".</summary>
+    Unreadable,
+}
+
+/// <summary>A time read from <c>consents.json</c>; <paramref name="At"/> is set only when <paramref name="State"/> is <see cref="ConsentTimeState.Ok"/>.</summary>
+public sealed record ConsentTimeRead(ConsentTimeState State, DateTimeOffset? At);
+
+/// <summary>
+/// What the developer-insights store needs from the consent layer (issue #620). It is apart from <see cref="IConsentService"/>, so that
+/// a store can subscribe and also be a caller of that service without a dependency cycle. Every member that takes a kind throws
+/// <see cref="ArgumentOutOfRangeException"/> for a kind it does not serve.
+/// </summary>
+public interface IInsightsConsent
+{
+    /// <summary>
+    /// Raised after a <c>give</c> or a withdrawal of one of the three kinds is stored, and after the consent lock is released. A repeated
+    /// withdrawal raises it too, although nothing is appended. A handler returns at once and queues its work: the caller of the consent
+    /// layer may hold a lock of the store, so a handler takes none inline. A handler that throws is logged and changes nothing; the
+    /// notification is not repeated.
+    /// </summary>
+    event Action<ConsentChange>? Changed;
+
+    /// <summary>The time of the latest withdrawal of one of the three kinds, also when a later <c>give</c> follows it.</summary>
+    ConsentTimeRead ReadLatestWithdrawal(string consentKind);
+
+    /// <summary>The delete watermark of <c>prompt-records</c> or <c>build-test-outcomes</c>.</summary>
+    ConsentTimeRead ReadClearedAt(string consentKind);
+
+    /// <summary>
+    /// Stores the delete watermark, in every consent state; a later stored time stays. False when <c>consents.json</c> does not hold it:
+    /// the file is missing or unreadable (it is then neither created nor renamed), or it could not be restricted to the current user.
+    /// </summary>
+    Task<bool> SetClearedAtAsync(string consentKind, DateTimeOffset at, CancellationToken cancellationToken);
+
+    /// <summary>Removes the delete watermark. False when it may still be stored: the file is unreadable or could not be restricted.</summary>
+    Task<bool> RemoveClearedAtAsync(string consentKind, CancellationToken cancellationToken);
+}
+
 /// <summary>The consent layer that every screen and sub-issue uses.</summary>
 public interface IConsentService
 {

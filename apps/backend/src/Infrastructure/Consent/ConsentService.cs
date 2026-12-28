@@ -19,7 +19,8 @@ internal sealed class ConsentService(
     TimeProvider clock,
     IOwnSessionsFolders? folders = null,
     FolderConfirmationKey? confirmationKey = null,
-    ILogger<ConsentService>? logger = null) : IConsentService
+    ILogger<ConsentService>? logger = null,
+    InsightsConsent? insights = null) : IConsentService
 {
     internal ConsentCatalogue Catalogue => catalogue;
 
@@ -63,7 +64,19 @@ internal sealed class ConsentService(
             }
         }
 
-        return GiveCoreAsync(consentKind, shown, null, cancellationToken);
+        return NotifyWhenDoneAsync(consentKind, ConsentAction.Give, GiveCoreAsync(consentKind, shown, null, cancellationToken));
+    }
+
+    /// <summary>The notification of issue #620, after <see cref="MutateAsync"/> has returned and so released the lock.</summary>
+    private async Task<ConsentChangeResult> NotifyWhenDoneAsync(string consentKind, ConsentAction action, Task<ConsentChangeResult> change)
+    {
+        var result = await change.ConfigureAwait(false);
+        if (result == ConsentChangeResult.Done)
+        {
+            insights?.Publish(consentKind, action);
+        }
+
+        return result;
     }
 
     /// <summary>True when the confirmation names every (source, kind) that the reading raised.</summary>
@@ -179,7 +192,7 @@ internal sealed class ConsentService(
     public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken)
     {
         ValidateSurface(surface);
-        return WithdrawCoreAsync(consentKind, surface, cancellationToken);
+        return NotifyWhenDoneAsync(consentKind, ConsentAction.Withdraw, WithdrawCoreAsync(consentKind, surface, cancellationToken));
     }
 
     private Task<ConsentChangeResult> WithdrawCoreAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken) =>

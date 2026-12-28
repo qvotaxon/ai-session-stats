@@ -52,6 +52,8 @@ public static class DependencyInjection
             sp.GetRequiredService<IOwnSessionsFolders>(),
             sp.GetRequiredService<FolderConfirmationKey>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OwnSessionsConsentGate>>()));
+        services.AddSingleton<InsightsConsent>();
+        services.AddSingleton<IInsightsConsent>(sp => sp.GetRequiredService<InsightsConsent>());
         services.AddSingleton<ConsentService>();
         services.AddSingleton<IConsentService>(sp => sp.GetRequiredService<ConsentService>());
         services.AddSingleton<ConsentStartupState>();

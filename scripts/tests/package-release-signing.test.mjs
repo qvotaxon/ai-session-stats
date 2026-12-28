@@ -525,6 +525,334 @@ test('signed: the installer is kept for 7 days, or 1 in a signed preview', () =>
   assert.deepEqual([days(kept, RUNS.stable), days(kept, RUNS['signed preview'])], [7, 1]);
 });
 
+// ---- every step of every job ----
+
+const WHEN_SIGNED = 'inputs.preview == false || inputs.sign_preview == true';
+
+// Each step in order as name or Action, shell and condition. A step that is removed, moved or given a condition is seen.
+const EVERY_STEP = {
+  'build-app': [
+    ['Check that the tag is the commit of this run', 'bash', 'inputs.preview == false'],
+    ['actions/checkout'],
+    ['actions/setup-dotnet'],
+    ['Publish the app executable', 'bash'],
+    ['actions/upload-artifact'],
+  ],
+  build: [
+    ['actions/checkout'],
+    ['Read what Setup is built from', 'bash'],
+    ['actions/setup-node'],
+    ['pnpm/action-setup'],
+    ['actions/setup-dotnet'],
+    ['Build frontend'],
+    ['Publish self-contained Windows application'],
+    ['actions/download-artifact'],
+    ['Put the Windows-built app executable in the archive'],
+    ['Fetch the pinned verifier tools'],
+    ['Ship the runtime and framework notice files'],
+    ['Stage the frontend part of the SBOM input'],
+    ['Hand over the package tree'],
+    ['actions/upload-artifact'],
+  ],
+  package: [
+    ['actions/checkout'],
+    ['actions/setup-node'],
+    ['Check what the build job hands over', 'bash'],
+    ['actions/download-artifact'],
+    ['Check and unpack the package tree', 'bash'],
+    ['Check what the sign job hands over', 'bash', WHEN_SIGNED],
+    ['actions/download-artifact', undefined, WHEN_SIGNED],
+    ['Put the signed files over the package tree', undefined, WHEN_SIGNED],
+    ['Stage dependency inventory for the SBOM'],
+    ['Package release and checksum'],
+    ['Generate SBOM'],
+    ['Check the SBOM against what ships'],
+    ['Check the signed files in the SBOM', undefined, WHEN_SIGNED],
+    ['Give the checksum of the archive', 'bash'],
+    ['actions/upload-artifact'],
+  ],
+  'attest-archive': [
+    ['actions/download-artifact'],
+    ['Verify the archive checksum before attesting'],
+    ['Compare the archive with the one the job signed checked', 'bash'],
+    ['Attest build provenance for the archive'],
+    ['Attest the SBOM for the archive'],
+    ['Collect the provenance bundle for offline verification'],
+    ['actions/upload-artifact'],
+  ],
+  sign: SIGN_STEPS.map(([name, , shell]) => [name, shell, name === 'Clean up' ? 'always()' : undefined]),
+  installer: [
+    ['actions/checkout'],
+    ['Check what the build job hands over', 'bash'],
+    ['actions/download-artifact'],
+    ['Extract the release archive', 'bash'],
+    ['Check the signatures in the package', 'powershell'],
+    ['Install Inno Setup', 'powershell'],
+    ['Build installer', 'powershell'],
+    ['Give the checksums of the list of files to sign and of the signer', 'powershell'],
+    ['actions/upload-artifact'],
+  ],
+  signed: [
+    ['actions/checkout'],
+    ['Check what this job is given', 'powershell'],
+    ['actions/download-artifact'],
+    ['actions/download-artifact'],
+    ['actions/download-artifact'],
+    ['actions/download-artifact'],
+    ['Check and unpack what was handed over', 'powershell'],
+    ['Check the signatures in the signed package', 'powershell'],
+    ['Check the signed package against the built one', 'powershell'],
+    ['Put the signed uninstaller and Setup in their places', 'powershell'],
+    ['Install Inno Setup', 'powershell'],
+    ['Build installer', 'powershell'],
+    ['Give the checksums of the archive and the installer', 'powershell'],
+    ['Check the signed installer', 'powershell'],
+    ['Write the checksum of the signed installer', 'powershell'],
+    ['actions/upload-artifact'],
+  ],
+  'attest-installer': [
+    ['actions/download-artifact'],
+    ['Verify the installer checksum before attesting'],
+    ['Compare the installer with the one the job signed checked', 'bash'],
+    ['Attest build provenance for the installer'],
+    ['Collect the provenance bundle for offline verification'],
+    ['actions/upload-artifact'],
+  ],
+  'check-updater': [
+    ['actions/checkout'],
+    ['actions/download-artifact'],
+    ['actions/download-artifact'],
+    ['Check that the updater of 1.12.2 accepts the archive', 'powershell'],
+  ],
+  publish: [
+    ['actions/download-artifact'],
+    ['Check the files against the job outputs', 'bash'],
+    ['Verify the attestations', 'bash', 'inputs.preview == false'],
+    ['Publish completed release'],
+  ],
+};
+
+test('every job: each step in its order, with its shell and condition, and none that may fail', () => {
+  assert.deepEqual([...jobs.keys()].sort(), Object.keys(EVERY_STEP).sort());
+  for (const [id, expected] of Object.entries(EVERY_STEP)) {
+    const actual = jobs.get(id).steps;
+    assert.deepEqual(
+      actual.map((step) => [label(step), step.shell, step.if]),
+      expected.map(([name, shell, when]) => [name, shell, when]),
+      id,
+    );
+    for (const step of actual) assert.equal(step.continueOnError, undefined, `${id}: ${label(step)}`);
+  }
+});
+
+// ---- the checks of the job signed ----
+
+// Runs a step with a stand-in for one script and gives the parameters the script got. Paths below RUNNER_TEMP are given
+// relative to it.
+function calledWith(step, script, parameters, env = {}, arrange) {
+  return inFolder((folder) => {
+    const temp = path.join(folder, 'temp');
+    const file = path.join(folder, ...script.split('/'));
+    mkdirSync(path.dirname(file), { recursive: true });
+    mkdirSync(temp);
+    arrange?.(temp, folder);
+    writeFileSync(
+      file,
+      [
+        `param(${parameters.join(', ')})`,
+        "$given = @($PSBoundParameters.GetEnumerator() | ForEach-Object { '{0}={1}' -f $_.Key, $_.Value }) + @($args | ForEach-Object { \"extra=$_\" })",
+        "$given | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'asked')",
+      ].join('\n'),
+    );
+    const result = powershell(step, folder, { ...env, RUNNER_TEMP: temp });
+    assert.equal(result.status, 0, result.stderr);
+    const lines = readFileSync(path.join(temp, 'asked'), 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    return Object.fromEntries(
+      lines.map((line) => {
+        const [name, ...rest] = line.split('=');
+        const value = rest.join('=');
+        const below = path.isAbsolute(value) ? path.relative(temp, value) : value;
+        return [name, below.replaceAll('\\', '/')];
+      }),
+    );
+  });
+}
+
+const madeUpUninstaller = (temp) => {
+  mkdirSync(path.join(temp, 'unsigned-uninstaller'));
+  writeFileSync(path.join(temp, 'unsigned-uninstaller', 'uninst-made-up.e32'), 'made-up');
+};
+
+test('signed: it takes the archive, the built tree, the uninstaller and the signed files of this run', () => {
+  assert.deepEqual(
+    jobs.get('signed').steps.filter((step) => usesAction(step, download)).map((step) => [step.with.name, step.with.path]),
+    [
+      ['package-archive', '${{ runner.temp }}/package-archive'],
+      ['${{ needs.build.outputs.artifact }}', '${{ runner.temp }}/unsigned-package'],
+      ['${{ needs.installer.outputs.artifact }}', '${{ runner.temp }}/unsigned-uninstaller'],
+      ['${{ needs.sign.outputs.artifact }}', '${{ runner.temp }}/signed-files'],
+    ],
+  );
+});
+
+test('signed: another zip, package or uninstaller than the job outputs say, or an empty output, stops it', () => {
+  const step = stepNamed('signed', 'Check and unpack what was handed over');
+  assert.deepEqual(step.env, {
+    TAR_SHA256: '${{ needs.build.outputs.tar-sha256 }}',
+    UNINSTALLER_SHA256: '${{ needs.installer.outputs.uninstaller-sha256 }}',
+    ZIP_SHA256: '${{ needs.package.outputs.zip-sha256 }}',
+  });
+  // The step names a folder with a backslash, which tar on Linux does not read as one.
+  const tar = 'function tar { $given = @($args | ForEach-Object { "$_".Replace([string][char]92, "/") }); & (Get-Command tar -CommandType Application | Select-Object -First 1).Source @given }\n';
+  const run = (change) =>
+    inFolder((folder) => {
+      const temp = path.join(folder, 'temp');
+      const handed = path.join(temp, 'unsigned-package');
+      const archive = path.join(temp, 'package-archive');
+      for (const made of [handed, archive, path.join(temp, 'unsigned-uninstaller'), path.join(folder, 'tools', 'signing'), path.join(folder, 'built', 'app'), path.join(folder, 'signed', 'app')]) {
+        mkdirSync(made, { recursive: true });
+      }
+      copyFileSync(path.join(ROOT, 'tools', 'signing', 'check-handed-over.ps1'), path.join(folder, 'tools', 'signing', 'check-handed-over.ps1'));
+      writeFileSync(path.join(folder, 'built', 'app', 'a'), 'built');
+      writeFileSync(path.join(folder, 'signed', 'app', 'a'), 'signed');
+      execFileSync('tar', ['-cf', 'package.tar', '-C', 'built', 'app'], { cwd: folder });
+      copyFileSync(path.join(folder, 'package.tar'), path.join(handed, 'unsigned-package.tar'));
+      const zipped = powershell(
+        { shell: 'pwsh', run: "Add-Type -AssemblyName System.IO.Compression.FileSystem\n[IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'signed'), (Join-Path $env:RUNNER_TEMP 'package-archive/SessionInsights-win-x64.zip'))" },
+        folder,
+        { RUNNER_TEMP: temp },
+      );
+      assert.equal(zipped.status, 0, zipped.stderr);
+      const zip = path.join(archive, 'SessionInsights-win-x64.zip');
+      const uninstaller = path.join(temp, 'unsigned-uninstaller', 'uninst-made-up.e32');
+      writeFileSync(uninstaller, 'made-up uninstaller');
+      const env = { TAR_SHA256: sha256(path.join(handed, 'unsigned-package.tar')), UNINSTALLER_SHA256: sha256(uninstaller), ZIP_SHA256: sha256(zip), RUNNER_TEMP: temp };
+      change?.(env);
+      const result = powershell({ ...step, run: tar + step.run }, folder, env);
+      const content = (tree) => {
+        const file = path.join(temp, tree, 'app', 'a');
+        return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      };
+      return { status: result.status, stderr: result.stderr, signed: content('setup-source'), built: content('built-package') };
+    });
+  const good = run();
+  assert.equal(good.status, 0, good.stderr);
+  assert.deepEqual([good.signed, good.built], ['signed', 'built']);
+  for (const name of ['ZIP_SHA256', 'TAR_SHA256', 'UNINSTALLER_SHA256']) {
+    for (const [what, value] of [['another', '0'.repeat(64)], ['an empty', '']]) {
+      const result = run((env) => (env[name] = value));
+      assert.notEqual(result.status, 0, `${what} ${name}`);
+      assert.deepEqual([result.signed, result.built], [undefined, undefined], `${what} ${name}`);
+    }
+  }
+});
+
+test('signed: the signature check looks at the signed tree, as after signing', () => {
+  const step = stepNamed('signed', 'Check the signatures in the signed package');
+  assert.deepEqual(calledWith(step, 'tools/signing/check-package-signatures.ps1', ['[string] $Path', '[switch] $AfterSigning']), {
+    Path: 'setup-source',
+    AfterSigning: 'True',
+  });
+});
+
+test('signed: the signed tree and uninstaller are compared with the built ones', () => {
+  const step = stepNamed('signed', 'Check the signed package against the built one');
+  const parameters = ['BuiltPath', 'SignedPath', 'BuiltUninstallerPath', 'SignedUninstallerPath'].map((name) => `[string] $${name}`);
+  assert.deepEqual(calledWith(step, 'tools/signing/check-signed-package.ps1', parameters, {}, madeUpUninstaller), {
+    BuiltPath: 'built-package',
+    SignedPath: 'setup-source',
+    BuiltUninstallerPath: 'unsigned-uninstaller/uninst-made-up.e32',
+    SignedUninstallerPath: 'signed-files/uninstaller/uninst-made-up.e32',
+  });
+});
+
+test('signed: the signed uninstaller and Setup of the job sign are the ones put in place', () => {
+  const step = stepNamed('signed', 'Put the signed uninstaller and Setup in their places');
+  inFolder((folder) => {
+    const temp = path.join(folder, 'temp');
+    for (const [under, name] of [['uninstaller', 'uninst-made-up.e32'], ['setup', 'SessionInsights-Setup.exe']]) {
+      mkdirSync(path.join(temp, 'signed-files', under), { recursive: true });
+      writeFileSync(path.join(temp, 'signed-files', under, name), `signed ${name}`);
+    }
+    const result = powershell(step, folder, { RUNNER_TEMP: temp });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(path.join(temp, 'setup-uninstaller', 'uninst-made-up.e32'), 'utf8'), 'signed uninst-made-up.e32');
+    assert.equal(readFileSync(path.join(temp, 'signed', 'SessionInsights-Setup.exe'), 'utf8'), 'signed SessionInsights-Setup.exe');
+  });
+});
+
+test('signed: Setup is compiled with the signed uninstaller and compared with the tree the job sign used', () => {
+  const step = stepNamed('signed', 'Build installer');
+  assert.deepEqual(step.env, { FILE_TIME: '${{ needs.build.outputs.file-time }}' });
+  const parameters = ['Mode', 'Time', 'AppVersion', 'CompareManifestPath'].map((name) => `[string] $${name}`);
+  for (const [run, version] of [[STABLE, '1.2.3'], [SIGNED_PREVIEW, '1.2.3-preview']]) {
+    assert.deepEqual(calledWith(step, 'scripts/installer/build-setup.ps1', parameters, run), {
+      Mode: 'SignedUninstaller',
+      Time: TIME,
+      AppVersion: version,
+      CompareManifestPath: 'signed-files/tree-manifest.txt',
+    });
+  }
+});
+
+test('signed: the checksums it gives are those of the archive of package and of the signed Setup', () => {
+  const { outputs } = jobs.get('signed');
+  assert.deepEqual(outputs, {
+    'zip-sha256': '${{ steps.checksums.outputs.zip-sha256 }}',
+    'setup-sha256': '${{ steps.checksums.outputs.setup-sha256 }}',
+  });
+  const step = stepNamed('signed', 'Give the checksums of the archive and the installer');
+  assert.equal(step.id, 'checksums');
+  const write = stepNamed('signed', 'Write the checksum of the signed installer');
+  const zipFile = ['package-archive', 'SessionInsights-win-x64.zip'];
+  const setupFile = ['signed', 'SessionInsights-Setup.exe'];
+  const run = (missing) =>
+    inFolder((folder) => {
+      const temp = path.join(folder, 'temp');
+      for (const file of [zipFile, setupFile, ['built', 'SessionInsights-Setup.exe']]) {
+        mkdirSync(path.join(temp, file[0]), { recursive: true });
+        if (file.join('/') !== missing) writeFileSync(path.join(temp, ...file), `made-up ${file.join('/')}`);
+      }
+      writeFileSync(path.join(temp, 'outputs'), '');
+      const result = powershell(step, folder, { RUNNER_TEMP: temp, GITHUB_OUTPUT: path.join(temp, 'outputs') });
+      if (result.status !== 0) return { status: result.status };
+      const written = powershell(write, folder, { RUNNER_TEMP: temp });
+      return {
+        status: written.status,
+        outputs: readOutputs(path.join(temp, 'outputs')),
+        expected: { 'zip-sha256': sha256(path.join(temp, ...zipFile)), 'setup-sha256': sha256(path.join(temp, ...setupFile)) },
+        checksum: readFileSync(`${path.join(temp, ...setupFile)}.sha256`, 'utf8'),
+      };
+    });
+  const good = run();
+  assert.equal(good.status, 0);
+  assert.deepEqual(good.outputs, good.expected);
+  assert.equal(good.checksum, `${good.expected['setup-sha256']}  SessionInsights-Setup.exe`);
+  for (const file of [zipFile, setupFile]) assert.notEqual(run(file.join('/')).status, 0, `no ${file.join('/')}`);
+});
+
+test('signed: the signed Setup is checked against the built one and the certificate of the repository', () => {
+  const step = stepNamed('signed', 'Check the signed installer');
+  const parameters = ['BuiltPath', 'SignedPath', 'ExpectedThumbprint'].map((name) => `[string] $${name}`);
+  const given = calledWith(step, 'tools/signing/check-signed-file.ps1', parameters, {}, (temp, folder) => {
+    mkdirSync(path.join(folder, 'tools', 'signing'), { recursive: true });
+    writeFileSync(path.join(folder, 'tools', 'signing', 'certificate-thumbprint.txt'), `${'A'.repeat(40)}\n`);
+  });
+  assert.deepEqual(given, {
+    BuiltPath: 'built/SessionInsights-Setup.exe',
+    SignedPath: 'signed/SessionInsights-Setup.exe',
+    ExpectedThumbprint: 'A'.repeat(40),
+  });
+});
+
+test('installer: the signature check looks at the extracted package, before signing', () => {
+  const step = stepNamed('installer', 'Check the signatures in the package');
+  assert.deepEqual(step.env, {});
+  assert.deepEqual(calledWith(step, 'tools/signing/check-package-signatures.ps1', ['[string] $Path', '[switch] $AfterSigning']), {
+    Path: 'release',
+  });
+});
+
 // ---- the signed files in package and signed ----
 
 const SIGNED_RUN = 'inputs.preview == false || inputs.sign_preview == true';

@@ -4,9 +4,10 @@ namespace SessionInsights.Domain.Sessions;
 
 /// <summary>
 /// What a session's working folder counts as: the git common directory when the folder is inside a repository or worktree, so that
-/// all worktrees of one repository are equal, and otherwise the folder itself. A repository reached through a junction, a
-/// <c>subst</c> drive or an 8.3 name counts as another one. The path is local data: it is not stored or returned, and
-/// <see cref="ToString"/> leaves it out so that a log line cannot carry it.
+/// all worktrees of one repository are equal, and otherwise the folder itself. Links and drive mappings are not resolved, so a
+/// repository reached through a junction or a <c>subst</c> drive, and possibly one named by an 8.3 name, counts as another one.
+/// The path is local data: it is not stored or returned, and <see cref="ToString"/> leaves it out so that a log line cannot carry
+/// it.
 /// </summary>
 public sealed class RepositoryIdentity(string path, bool isRepository) : IEquatable<RepositoryIdentity>
 {

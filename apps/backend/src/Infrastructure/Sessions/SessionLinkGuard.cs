@@ -64,8 +64,11 @@ internal sealed class SessionLinkGuard(IFileSystem fs, Func<string, OwnFolderRes
             : fs.FileInfo.New(path).LinkTarget;
     }
 
-    /// <summary>Follows every link on the way, parents included, by reading link texts only.</summary>
-    private bool LeadsToLocalTarget(string path)
+    /// <summary>
+    /// Follows every link on the way, parents included, by reading link texts only: false when one leads to a network or device
+    /// target. No own-folder check, and a disk error is thrown.
+    /// </summary>
+    public bool LeadsToLocalTarget(string path)
     {
         var current = fs.Path.GetFullPath(path);
         for (var links = 0; links < MaxLinks; links++)

@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using SessionInsights.Application.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Sessions;
@@ -22,10 +23,73 @@ public sealed class RepositoryResolverTests
     private const string ClaudeWorktree = @"C:\my work\demo\.claude\worktrees\one";
     private const string CopilotWorktree = @"C:\my work\demo.worktrees\two";
 
+    private const string MappedRoot = @"Z:\";
+    private const string Share = @"\\elsewhere\share";
+
     private readonly MockFileSystem fs = new();
 
-    private RepositoryResolver Resolver => new(fs);
+    private RepositoryResolver Resolver =>
+        new(fs, new SessionLinkGuard(fs, _ => OwnFolderResult.Own, root => root == MappedRoot));
 
+    private void DirectoryLink(string path, string target)
+    {
+        fs.Directory.CreateDirectory(fs.Path.GetDirectoryName(path)!);
+        fs.Directory.CreateSymbolicLink(path, target);
+    }
+
+    // Links are made in the file-system abstraction: a link to a share cannot be made on a test machine.
+    [Theory]
+    [InlineData(Share + @"\repo.git")]
+    [InlineData(@"\\?\UNC\elsewhere\share\repo.git")]
+    [InlineData(MappedRoot + "repo.git")]
+    public void Resolve_GitFolderIsALinkToTheNetwork_GivesTheFolder(string target)
+    {
+        GitDirectory(Common);
+        GitDirectory(Share + @"\repo.git");
+        GitDirectory(MappedRoot + "repo.git");
+        var inside = $@"{Main}\downloaded";
+        DirectoryLink($@"{inside}\.git", target);
+
+        Resolver.Resolve(inside).ShouldBe(Folder(inside));
+    }
+
+    [Fact]
+    public void Resolve_GitFileIsALinkToTheNetwork_GivesTheFolder()
+    {
+        GitDirectory(Common);
+        GitDirectory(@"C:\stray");
+        fs.AddFile(Share + @"\dotgit", new MockFileData("gitdir: C:/stray\n"));
+        var inside = $@"{Main}\downloaded";
+        fs.AddDirectory(inside);
+        fs.File.CreateSymbolicLink($@"{inside}\.git", Share + @"\dotgit");
+
+        Resolver.Resolve(inside).ShouldBe(Folder(inside));
+    }
+
+    [Theory]
+    [InlineData("gitdir")]
+    [InlineData("commondir")]
+    public void Resolve_LinkOnTheWayToATargetLeadsToTheNetwork_GivesTheFolder(string through)
+    {
+        GitDirectory(Common);
+        GitDirectory(Share + @"\repo.git");
+        DirectoryLink(@"C:\links\out", Share);
+        var inside = $@"{Main}\downloaded";
+        if (through == "gitdir")
+        {
+            DotGitFile(inside, "gitdir: C:/links/out/repo.git\n");
+        }
+        else
+        {
+            GitDirectory(@"C:\stray");
+            fs.AddFile(@"C:\stray\commondir", new MockFileData("C:/links/out/repo.git\n"));
+            DotGitFile(inside, "gitdir: C:/stray\n");
+        }
+
+        Resolver.Resolve(inside).ShouldBe(Folder(inside));
+    }
+
+    // Local links that keep working are proven on a real disk, in RepositoryResolverDiskTests: the abstraction does not follow them.
     private static RepositoryIdentity Repository(string path) => new(path, isRepository: true);
 
     private static RepositoryIdentity Folder(string path) => new(path, isRepository: false);

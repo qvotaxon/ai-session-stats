@@ -12,7 +12,7 @@ namespace SessionInsights.Infrastructure.Sessions;
 /// <c>.git</c> file and <c>commondir</c>, nothing else. Nothing is logged. A <c>.git</c> that leads nowhere is skipped and the
 /// search goes on upwards; one that is refused or cannot be read ends the search, because naming a parent could be wrong.
 /// </summary>
-internal sealed class RepositoryResolver(IFileSystem fs) : IRepositoryResolver
+internal sealed class RepositoryResolver(IFileSystem fs, SessionLinkGuard links) : IRepositoryResolver
 {
     private const int MaxMetadataBytes = 64 * 1024;
     private const string LinkPrefix = "gitdir: ";
@@ -106,9 +106,18 @@ internal sealed class RepositoryResolver(IFileSystem fs) : IRepositoryResolver
         return AttributesOf(common) is { } found && found.HasFlag(FileAttributes.Directory) ? common : null;
     }
 
-    /// <summary>Null when nothing is there. Any other failure is thrown, so that an entry that cannot be read is not taken as absent.</summary>
+    /// <summary>
+    /// Null when nothing is there. Any other failure is thrown, so that an entry that cannot be read is not taken as absent. Every
+    /// entry is asked for here before it is read, so this is also where a link to another computer, on the entry or on the way to
+    /// it, is refused.
+    /// </summary>
     private FileAttributes? AttributesOf(string path)
     {
+        if (!links.LeadsToLocalTarget(path))
+        {
+            throw new UnauthorizedAccessException("A link to another computer is not followed.");
+        }
+
         try
         {
             return fs.File.GetAttributes(path);
@@ -122,20 +131,23 @@ internal sealed class RepositoryResolver(IFileSystem fs) : IRepositoryResolver
     /// <summary>The first line of a small metadata file without its line ending; null when the file is empty or too large.</summary>
     private string? FirstLine(string path)
     {
-        if (fs.FileInfo.New(path).Length > MaxMetadataBytes)
+        // The length of the opened stream: that of a file link itself says nothing about what is read.
+        using var stream = fs.File.OpenRead(path);
+        if (stream.Length > MaxMetadataBytes)
         {
             return null;
         }
 
-        using var reader = fs.File.OpenText(path);
+        using var reader = new StreamReader(stream);
         return reader.ReadLine();
     }
 
     /// <summary>
-    /// The full path of a link target, taken from <paramref name="from"/> when relative. A target on another computer is refused
-    /// without being opened, unless it is on the same share as the session's folder: a <c>.git</c> file from a downloaded archive
-    /// must not make the app contact another computer. The raw text is checked first, because making a path full can already
-    /// touch the disk or the network (8.3 names).
+    /// The full path of a <c>gitdir:</c> or <c>commondir</c> target, taken from <paramref name="from"/> when relative. A target
+    /// written as a network or device path is refused without being opened, unless it is on the same share as the session's folder:
+    /// a <c>.git</c> file from a downloaded archive must not make the app contact another computer. A mapped drive letter written
+    /// in the target is not recognised here. The raw text is checked first, because making a path full can already touch the disk
+    /// or the network (8.3 names).
     /// </summary>
     private string Follow(string from, string target, string sessionRoot)
     {

@@ -32,6 +32,7 @@ None of them writes in a repository, and none deletes something that the user or
 - **The Recycle Bin is not always possible,** and a file in it still takes up space until the bin is emptied. The goal of #349 is free space, so undo and effect pull in opposite directions.
 - **Links.** Folders can hold junctions and symbolic links to other places. ADR-0011 observed that a recursive delete of a folder with a junction inside fails halfway on Windows: files are gone and the folder stays.
 - **Git does not see everything.** `git worktree remove` refuses a worktree with changed or untracked files unless it is forced, and refuses a locked one ([git-worktree](https://git-scm.com/docs/git-worktree)). Its documentation names no check for commits that were not pushed. Claude Code's documentation warns that ignored files, such as `.env`, do not count as work when it cleans up a worktree ([worktrees](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)).
+- **`git worktree remove` is not a safe delete by itself.** In tests during the review of this ADR (git 2.53.0 on Windows), without `--force`, it emptied the target outside the worktree of a junction in an ignored folder (three of three runs). It also removed a worktree with an untracked file when `status.showUntrackedFiles` was `no`, with an edit in a `skip-worktree` file, and with a nested worktree that held unsaved work in an ignored folder. Pruning the record of a worktree with a detached HEAD made its local-only commit unreachable.
 - **Running git is new for the app.** The backend starts no git command today. A repository's own git configuration can name programs that git runs; Claude Code's documentation describes this for filter drivers.
 - **Who can call the API.** It accepts only local requests with the token (ADR-0001, ADR-0016). Another process of the same Windows user can read that token. The server can therefore require a confirmation step, but cannot prove that a person clicked.
 - **Privacy.** ADR-0017 allows only the user's own sessions and asks for data minimisation. ADR-0021 already describes a cleanup audit log. ADR-0029 rules out figures about the person.
@@ -69,10 +70,10 @@ Only these, only when the app's own scan found them, and only when every conditi
 | Target | Extra conditions | How it goes |
 |---|---|---|
 | **Agent task output file** in the CLI's own temp folder | #348 has shown where these files are, how they are tied to a session, and how to see that one is still being written. Until then this target is off. | Recycle Bin, or permanent when the user confirms that |
-| **Stale worktree** that git lists | Not the main worktree, not locked, no submodules. No changed or untracked files, and no commit that exists only locally. No remote means that this cannot be shown, so it is refused. | `git worktree remove`, never with `--force`. Permanent. The branch stays. |
-| **Leftover worktree folder** without `.git` | It is in a known worktree location, or was the working folder of the user's own session. Without git the app cannot tell whether work is left in it. | Recycle Bin only. If Windows cannot take it, the app deletes nothing and shows the folder so that the user can look. |
-| **Stale git record** of a worktree whose folder is gone | The drive is present, so that an unplugged disk is not read as "gone". The confirmation lists every record that git would remove. | `git worktree prune` |
-| **Build folder** named `bin`, `obj` or `node_modules` | It is in a repository or worktree of the user's own sessions, git ignores it, and it holds no tracked file. The separate consent of #349 is given. | Permanent, because a build makes it again |
+| **Agent worktree** that is stale and that git lists | One of the user's own agent sessions created it or ran in it. Not the main worktree, not locked, no submodules. No changed or untracked files, and no commit that exists only locally. No remote means that this cannot be shown, so it is refused. No link anywhere in the tree, ignored folders included, points outside the tree. The checks of section 5 pass. | `git worktree remove`, never with `--force`. Permanent. The branch stays, if it had one. |
+| **Leftover worktree folder** without `.git` | It was the working folder of one of the user's own agent sessions, and there is evidence that it was a worktree: a known worktree location, a git record or an earlier scan. A session that ran in the folder is not enough. Without git the app cannot tell whether work is left in it. | Recycle Bin only. If Windows cannot take it, the app deletes nothing and shows the folder so that the user can look. |
+| **Stale git record** of a worktree whose folder is gone | The drive is present, so that an unplugged disk is not read as "gone". The HEAD of every record that git would remove is reachable from a branch, a tag or a remote ref; if one is not, nothing is pruned. The confirmation lists every record. | `git worktree prune` |
+| **Build folder** named `bin`, `obj` or `node_modules` | It is in a linked worktree, never the main worktree, that one of the user's own sessions used. Git ignores it, and it holds no tracked file. The separate consent of #349 is given. | Permanent. A build makes its own output again, but nothing else that was put there. |
 
 ### 3. What may never be written or deleted
 
@@ -80,7 +81,7 @@ Only these, only when the app's own scan found them, and only when every conditi
 - Settings, permission rules, hooks and sign-in files of a CLI, with the one exception of ADR-0023.
 - Source files, the main worktree, and branches, commits, stashes, tags and remotes. The app never pushes, resets, cleans or forces.
 - Anything outside the five targets above, also when it is large. The app may show its size.
-- A drive root, the user's profile folder, the temp folder itself, or a folder that contains one of these, a repository or the app's data root.
+- A drive root, the user's profile folder, the temp folder itself, or a folder that contains one of these, a repository, a nested worktree or the app's data root.
 - A network location, a folder that belongs to another Windows user, or a target that is a link or lies under one.
 
 An addition to section 2 or an exception to section 3 needs a new ADR or an amendment, not only an issue.
@@ -89,6 +90,8 @@ An addition to section 2 or an exception to section 3 needs a new ADR or an amen
 
 - One confirmation for one item. No "select all", no schedule, no automatic cleanup, and no delete from a notification: a notification only opens the page.
 - Before the click the user sees the full path, the size, the number of files, the last session and its time, and whether it is **permanent** or goes to the Recycle Bin. For a worktree the app also names the ignored files that go with it, such as `.env`, apart from build folders, because git does not count them as work.
+- For a build folder the confirmation says that files which a build did not make, such as an ignored local database, are lost too.
+- For a prune the confirmation says that a worktree folder that was moved loses its link to the repository, and that `git worktree repair` restores it only before the prune.
 - The Recycle Bin text says that the space is free only after the bin is emptied.
 - The app never changes silently from the Recycle Bin to a permanent delete. If the bin turns out to be impossible, nothing is deleted and the user gets a new question.
 - The form follows "Destructive actions" in `docs/design-system/patterns.md`.
@@ -100,22 +103,24 @@ The interface shows these rules; the API applies them, also when a request does 
 1. **Two steps.** The first request names an item from the latest scan by its id. The server works out the plan (paths, sizes, way of deleting, or the reason for a refusal) and returns it with a plan id that works once and expires after a short time. The second request holds only that plan id. No request ever holds a path, a command, a pattern or a `force` flag.
 2. **Checked again just before the delete.** The server repeats every condition. If something changed since the plan, it deletes nothing and answers with a conflict, and the user sees a new plan.
 3. **Refuse when unsure.** An unreadable file, a git error, an unknown state or a missing git means no.
-4. **Never under a running session.** The app refuses when a session, a report or an Evolve run was active in the target, with at least the 5 minutes of ADR-0003 as the limit, when git has the worktree locked, or when a file is in use. An open session that has been idle for longer may not be noticed. The confirmation therefore says when the last activity was and asks the user to close sessions in that folder. #349 uses the better signal of #256 and #348 when there is one.
-5. **Links.** A link inside the target is removed as a link, and what it points to is never opened, measured or deleted. The delete goes through the tree itself, because the recursive delete of ADR-0011 stops halfway at a junction.
-6. **Git** is started by the server with fixed arguments and a full path to the program, and in such a way that the repository's own configuration cannot make it run another program. If that cannot be ensured for a repository, the target is refused. > TODO: confirm in #349 how this is done for the commands it needs.
-7. **One at a time.** A failure stops the action, and the answer says what was already deleted, what is left and, if known, which process holds the file.
+4. **The app checks for unsaved work itself.** The result does not depend on the user's git configuration, such as `status.showUntrackedFiles`. The app refuses a worktree with a `skip-worktree` or `assume-unchanged` file, and any target with a `.git` file or folder below it, other than the worktree's own.
+5. **Never under a running session.** The app refuses when a session, a report or an Evolve run was active in the target, with at least the 5 minutes of ADR-0003 as the limit, when git has the worktree locked, or when a file is in use. An open session that has been idle for longer may not be noticed. The confirmation therefore says when the last activity was and asks the user to close sessions in that folder. #349 uses the better signal of #256 and #348 when there is one.
+6. **Links.** What a link points to is never opened, measured or deleted. Where the app deletes itself, a link is removed as a link, and the delete goes through the tree, because the recursive delete of ADR-0011 stops halfway at a junction. A worktree is deleted by git, which follows a junction, so the app looks through the whole tree first and refuses it when a link points outside it.
+7. **Git** is started by the server with fixed arguments and a full path to the program, and in such a way that the repository's own configuration cannot make it run another program. If that cannot be ensured for a repository, the target is refused. > TODO: confirm in #349 how this is done for the commands it needs.
+8. **One at a time.** Only one delete runs at a time. A failure stops the action, and the answer says what was already deleted, what is left and, if known, which process holds the file.
 
 ### 6. Undo
 
 - **Recycle Bin:** the user restores it in Windows. The app has no Undo button, because it cannot promise that the restore works.
-- **Worktree:** the branch stays, so its commits can be checked out again. The ignored files are gone.
-- **Build folder:** build again.
+- **Worktree:** the branch stays, if it had one, so its commits can be checked out again. A detached HEAD leaves no branch; the worktree is only removed when its commits exist elsewhere. The ignored files are gone.
+- **Stale git record:** cannot be undone. The commits stay on their refs.
+- **Build folder:** build again. Files that a build did not make cannot be brought back.
 - **Permanent delete of a task output file:** cannot be undone, and the confirmation says so.
 
 ### 7. Audit log
 
-- Every attempt gets an entry in the cleanup audit log of ADR-0021 (item 4): the kind of action, the time, the number of items, the bytes, the way of deleting and the outcome, including refused and failed. File and folder names are added only with the file-and-folder consent. Retention is the 12 months of ADR-0021.
-- The entry is written before the delete and completed after it. If the log cannot be written, nothing is deleted. An entry without an outcome shows that the app stopped halfway.
+- Every attempt gets two entries in the cleanup audit log of ADR-0021 (item 4), with the fields that ADR names: the kind of action, the time, the number of items, the bytes freed and the outcome. The first says "started"; the second gives the outcome, including refused and failed. File and folder names are added only with the file-and-folder consent. Retention is the 12 months of ADR-0021.
+- The app only appends and never edits an entry. The "started" entry is written before the delete; if it cannot be written, nothing is deleted. Attempts run one at a time, so an outcome belongs to the "started" entry before it. A "started" entry without an outcome shows that the app stopped halfway.
 - The user can read, export and delete the log in Settings (ADR-0021). It is a list of actions, never a figure about the user or a view of when they work (ADR-0029). The application log gets no paths of deleted items.
 - The log is part of the store of #252. No delete ships before the log exists.
 
@@ -144,7 +149,7 @@ Negative:
 
 - The user applies each recommendation by hand. Some will not do it, and "applied" rests on their word.
 - The app gets code that deletes folders with possible work in them. It needs the same review as ADR-0011, with a test for each rule that fails when the rule is removed.
-- Cleanup will refuse often: repositories without a remote, unpushed work, locked worktrees and anything unclear. That is intended, and it limits how much space the page can free.
+- Cleanup will refuse often: repositories without a remote, unpushed work, locked worktrees, links that point outside a worktree and anything unclear. That is intended, and it limits how much space the page can free.
 - One item at a time is slow for someone with dozens of old worktrees.
 - An idle but open session may not be noticed, and a small gap stays between the last check and the delete. ADR-0011 and ADR-0023 accept such a gap as well.
 - A process of the same Windows user that has the token can ask for a plan and confirm it. The closed list, the checks and the log limit the harm. This is the trust boundary of ADR-0001.
@@ -155,5 +160,5 @@ Follow-ups:
 - Accept, change or reject this ADR. Owner: the repository owner. Trigger: the pull request for #261.
 - Update the README ("Outside that folder") and add this ADR and the delete actions to the scope in `SECURITY.md`. Owner: whoever implements #349. Trigger: the pull request that ships the first delete.
 - Settle the lawful basis of the audit log and of the scan results. ADR-0021 chose legitimate interest for the core metrics, later replaced it with consent for the usage history, and names no basis for machine records without names. > TODO: confirm. Owner: the repository owner. Trigger: before #252 or #349 stores the first machine record.
-- Test on Windows in #349: whether the server, which runs as a scheduled task, can use the Recycle Bin and can tell beforehand that an item does not fit; that `git worktree remove` keeps the branch; what it does with ignored files; that it removes a link inside the worktree without touching what the link points to (git does that delete, not the app; if it does not hold, a worktree with such a link is refused); and that the app's own delete removes links inside `node_modules` as links. > TODO: confirm. Owner: whoever implements #349. Trigger: before the matching target is switched on.
+- Test on Windows in #349: whether the server, which runs as a scheduled task, can use the Recycle Bin and can tell beforehand that an item does not fit; that `git worktree remove` keeps the branch; what it does with ignored files; that the app's link check finds every junction and symbolic link that points outside a worktree before git runs; and that the Recycle Bin and the app's own delete remove links, such as those inside `node_modules`, as links. > TODO: confirm. Owner: whoever implements #349. Trigger: before the matching target is switched on.
 - Reconsider option 4, a new file in the personal skills folder. Owner: the repository owner. Trigger: users say that copying is the reason they do not apply a recommendation. It needs its own ADR.

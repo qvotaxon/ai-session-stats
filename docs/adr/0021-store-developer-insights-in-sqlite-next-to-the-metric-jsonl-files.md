@@ -501,14 +501,14 @@ This amendment gives the storage design that decision 11 of the amendment of 202
 
 ### Layout
 
-`prompts/`, `outcomes/` and `insights/` (holding `insights.db` and the insights salt), each with a user-only access rule on the folder, sit next to `snapshots/` and `consents.json`, which do not move. This changes the location in item 1 ("in the data root") for the database. Grouping of repositories is not part of this design.
+`prompts/`, `outcomes/` and `insights/` (holding `insights.db` and the insights salt), each with a user-only access rule on the folder, sit next to `snapshots/` and `consents.json`, which do not move. This changes the location in item 1 ("in the data root") for the database, the "renamed aside (not deleted)" of item 3 (decision 14) and the placement of per-prompt records in the month files of ADR-0008 (decision 1). Grouping of repositories is not part of this design.
 
 Decisions 1 and 7 close, for these three kinds, the open point of the #543 amendment on one withdrawal reaching another kind's data, as the #596 amendment re-lists it.
 
 ### Per kind: identity, retention and delete
 
 - **`prompt-records`.** `source`, `sessionId` and `promptId`, as in item 4. Kept 12 months (decision 6). Delete and withdrawal as below, with the two watermark copies and the marker.
-- **`build-test-outcomes`.** Kept 12 months (decision 6), which sets the retention that decision 11 of the #543 amendment left missing. Delete and withdrawal as below, with the two watermark copies and the marker.
+- **`build-test-outcomes`.** Identity `source`, `sessionId`, `day`, `commandCategory` and `allowlistVersion` (the key that #631 gives its store). Kept 12 months (decision 6), which sets the retention that decision 11 of the #543 amendment left missing. Delete and withdrawal as below, with the two watermark copies and the marker.
 - **`effort-ratings`.** Identity `source` and `sessionId` (decision 13). Kept 12 months after `day` (decision 6), which changes the "until the user deletes it" of item 4, as decision 11 of the #543 amendment allows a later amendment to do. No watermark (decision 11 above).
 
 Every purge of the database sets `secure_delete`, runs a WAL checkpoint and logs no record content.

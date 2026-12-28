@@ -68,6 +68,51 @@ public sealed class OwnDataRemovalInsightsTests
         result.Left.Order().ShouldBe([@"insights\notes.txt", @"prompts\notes.txt"]);
     }
 
+    /// <summary>Damaged or empty files count as the app's own only in a folder that content of ours proves to be the app's.</summary>
+    [Theory]
+    [InlineData(@"prompts\cleared.json", "{}")]
+    [InlineData(@"prompts\2026-12.jsonl.tmp", "")]
+    [InlineData(@"insights\insights-salt.json", "{}")]
+    [InlineData(@"insights\insights-salt.json.0123456789abcdef0123456789abcdef.tmp", "")]
+    public void Run_DamagedLookingFileInAFolderWithoutProof_Stays(string path, string content)
+    {
+        f.Add(path, content);
+
+        var result = f.Run();
+
+        f.Has(path).ShouldBeTrue();
+        result.Left.ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(@"prompts\2026-11.jsonl")]
+    [InlineData(@"prompts\2026-11.jsonl.tmp")]
+    [InlineData(@"prompts\cleared.json.tmp")]
+    [InlineData(@"insights\insights-salt.json.0123456789abcdef0123456789abcdef.tmp")]
+    public void Run_SomebodyElsesContentInOurFolder_StaysAndIsNamed(string path)
+    {
+        f.Add(@"prompts\2026-12.jsonl", Row + "\n");
+        f.Add(@"insights\insights-salt.json", Salt);
+        f.Add(path, "{\"recipe\":\"soup\"}\n");
+
+        var result = f.Run();
+
+        f.Files().ShouldHaveSingleItem().ShouldEndWith(path);
+        result.Left.ShouldBe([path]);
+    }
+
+    [Fact]
+    public void Run_EmptyLockBesideSomebodyElsesFolder_Stays()
+    {
+        f.Add(@"prompts\notes.txt", "mine");
+        f.Add("prompts.lock");
+
+        var result = f.Run();
+
+        f.Has("prompts.lock").ShouldBeTrue();
+        result.Left.ShouldContain("prompts.lock");
+    }
+
     [Theory]
     [InlineData("prompts")]
     [InlineData("insights")]

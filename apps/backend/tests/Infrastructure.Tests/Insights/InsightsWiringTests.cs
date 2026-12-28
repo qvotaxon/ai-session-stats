@@ -57,6 +57,21 @@ public sealed class InsightsWiringTests
     }
 
     [Fact]
+    public async Task StartGrantAndNewSalt_WithoutConsent_CreateNothing()
+    {
+        var f = new PromptStoreFixture(realSalt: true);
+        f.Gate.Given.Clear();
+
+        await f.Store.StartAsync(Ct);
+        await f.Store.GrantAsync(Ct);
+        (await f.Store.StartNewSaltAsync(Ct)).ShouldBeFalse();
+        await f.Store.DeleteAsync(Ct);
+
+        f.Fs.AllFiles.ShouldBeEmpty();
+        f.Fs.Directory.Exists(PromptStoreFixture.Root).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Write_WhenNoGrantWasNotified_CreatesTheSaltFirst()
     {
         var f = new PromptStoreFixture(realSalt: true);

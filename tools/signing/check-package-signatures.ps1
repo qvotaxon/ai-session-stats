@@ -3,7 +3,7 @@
 # prints the unsigned files and returns the list as objects with a path and a maker.
 #
 # With -AfterSigning every listed file, ours and those of other makers, must have a valid, timestamped signature of the
-# certificate whose thumbprint certificate-thumbprint.txt holds. No workflow passes it yet.
+# certificate whose thumbprint certificate-thumbprint.txt holds. The job signed of package-release.yml passes it.
 #
 # Every file with a Windows program header counts, whatever its extension, and every .exe and .dll. PowerShell scripts do
 # not count (ADR-0031). Whether a file is signed is read from its own certificate table, because Windows also accepts a

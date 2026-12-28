@@ -207,6 +207,8 @@ The release build checks the finished SBOM, and a stable release that fails the 
 - A signature that Windows does not report as valid, or an `.exe` or `.dll` that is not a program file: the list cannot accept it; fix what goes into the package.
 - A new version of a listed file needs no change.
 
+A line in this list means that this project signs that file with its own certificate, also when another maker built it. So the review of that line decides that.
+
 This list is not `apps/backend/shipped-packages.json`, which says which NuGet packages may ship. A new package needs a line there, and also one here when its file is unsigned. The script and the list are not part of the release archive.
 
 A stable release takes both from its tag, so a wrong list cannot be repaired by a re-run and costs that version number. That is why the preview comes first. The proof is a Release run whose own commit contains the change, in which the step `Check the signatures in the package` ran; a green run of an older commit does not have the change.
@@ -267,27 +269,105 @@ After the fallback, never publish anything as X.Y.Z.
 
 ## Signing a stable release
 
-The maintainer signs the installer of each stable release by hand with Certum's program, SimplySign Desktop, and `signtool` from the Windows SDK ([ADR-0031](docs/adr/0031-sign-the-installer-by-hand-and-check-it-in-the-release-workflow.md)). Previews are not signed and need none of this. Only the maintainer does these steps; an agent never logs in to Certum.
+Each stable release is signed on GitHub, in the job `sign`, with one code from your phone ([ADR-0031](docs/adr/0031-sign-the-app-and-its-installer-in-the-release-workflow-with-a-one-time-code-for-each-release.md)). It signs the app's programs and libraries, the unsigned libraries of other makers, the uninstaller and the installer. Previews are not signed and need none of this. Only the maintainer does these steps. An agent never approves, never starts the helper and never logs in to Certum.
 
-Before the first signed release, and after every renewal of the certificate (yearly), `tools/signing/certificate-thumbprint.txt` holds the certificate's thumbprint, merged through a reviewed pull request. While it holds the placeholder, every stable release stops at the job `signed`.
+A preview does not run `sign`. So a green preview does not prove that signing works.
 
-The job `signed` reads the thumbprint as it is at the release's tag. So merge a new thumbprint before you merge the release pull request: merged later, it does not help that release, also not with **Re-run failed jobs**.
+### Before you merge the release pull request
 
-For each stable release:
+1. `tools/signing/certificate-thumbprint.txt` holds the thumbprint of the certificate. Change it after every renewal (yearly), in a reviewed pull request. The release reads it, and `unsigned-files.json`, as they are at its tag. A change merged later does not help that release.
+2. A preview that contains your last change is green.
+3. The environment `signing` has the secret `CERTUM_ACCOUNT_ADDRESS`. Check with `gh secret list --env signing`.
+4. The environments `signing` and `publish-stable` each have you as their only reviewer, do not let administrators bypass the review, and allow only branch `main`.
+5. Reject the other Release runs that are waiting. After the release merge, never approve an older one: it runs the workflow of its own commit.
 
-1. Approve the release run as usual. When it waits at the job `signed`, do not approve that job yet.
-2. In a new, empty folder, download the built installer: `gh run download <run-id> --repo qvotaxon/ai-session-stats -n unsigned-installer`
-3. Log in to SimplySign Desktop.
-4. Sign it. `signtool` is normally not on `PATH`, so call it by its full path in the Windows Kits folder, in PowerShell, with the installed SDK version for `<version>`: `& "${env:ProgramFiles(x86)}\Windows Kits\10\bin\<version>\x64\signtool.exe" sign /sha1 <thumbprint> /fd sha256 /tr http://time.certum.pl /td sha256 SessionInsights-Setup.exe`
-5. Add only the installer to the draft release: `gh release upload vX.Y.Z SessionInsights-Setup.exe --repo qvotaxon/ai-session-stats`
-6. Log out of SimplySign Desktop, then approve `signed`.
-7. When `signed` is green, install the signed file from the draft release once. Only then approve `publish`: a published release cannot be changed.
+### During the release run
 
-If `signed` refuses the file, start again at step 2 in a new, empty folder: never sign a refused or already signed file again. Add `--clobber` to the upload, then choose **Re-run failed jobs** and approve `signed` again.
+The approvals come in this order.
 
-**Never choose "Re-run all jobs".** It builds no new installer: release-please reports no new release, so the release jobs are skipped and the draft release and its tag stay behind.
+1. Approve `release-please` (environment `release`). Before it, the job `release-authorization` checks `release` and `publish-stable`.
+2. Wait for `build` and `installer`. Then approve `sign` (environment `signing`).
+3. Start the helper in your own PowerShell window, from an up-to-date checkout of `main`, signed in to `gh` as yourself. The run id is the number in the address of the run.
 
-After a certificate is revoked, put the placeholder `REPLACE-WITH-THE-CERTIFICATE-THUMBPRINT` back in the thumbprint file: the check does not ask whether a certificate is revoked. That does not stop a release whose tag already exists, so also reject a release run that waits at `signed`.
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tools\signing\send-code.ps1 -RunId <run-id>
+   ```
+
+   Check that the commit it shows is the release merge, and type `yes`. When the log of `sign` says `waiting for code 1`, give the number `1` and type the code from the app on your phone. The code stays hidden. The job waits 10 minutes in total. When the log asks for another code, answer `yes` and give the number that the log names.
+4. `package`, `signed`, `attest-archive`, `attest-installer` and `check-updater` run without an approval.
+5. `publish` waits for you in `publish-stable`. Do not approve it yet: first test the files.
+
+### Before you approve `publish`
+
+A published release cannot be changed. Do all of this first, within 7 days: after that the files are gone.
+
+1. Download the files into two new, empty folders:
+
+   ```powershell
+   gh run download <run-id> --repo qvotaxon/ai-session-stats -n package-installer -D <folder-for-setup>
+   gh run download <run-id> --repo qvotaxon/ai-session-stats -n package-archive -D <folder-for-zip>
+   ```
+
+2. Check that `Get-FileHash` of the installer and of the zip gives the value in its `.sha256` file.
+3. Verify both attestations. `<commit>` is the commit of the run (`gh run view <run-id> --repo qvotaxon/ai-session-stats --json headSha`). Run this for `SessionInsights-Setup.exe` and for `SessionInsights-win-x64.zip`:
+
+   ```powershell
+   gh attestation verify <file> --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --source-ref refs/heads/main --source-digest <commit> --deny-self-hosted-runners
+   ```
+
+4. Back up the app's data folder first: `%LOCALAPPDATA%\SessionInsights`, or the folder you chose for it. Then install the new installer over the previous release and start the app.
+5. While the first window of Setup is open, check its temporary copy. `Status` must be `Valid` and the thumbprint the one in the repository:
+
+   ```powershell
+   Get-Process | Where-Object Path -like '*\is-*.tmp\*' | ForEach-Object { Get-AuthenticodeSignature -LiteralPath $_.Path | Format-List Status, SignerCertificate }
+   ```
+
+6. Check the installed uninstaller the same way: `Get-AuthenticodeSignature "$env:LOCALAPPDATA\SessionInsights\uninstall\unins000.exe"`. Releases before the first signed one have an unsigned uninstaller, so this shows that the new one replaced it.
+7. On a computer with Smart App Control on, Setup runs and the app starts, with its tray and notifications, without a block.
+8. Put the previous release back by running its installer over the new one. Never uninstall for this: that deletes the app's data. Check that the app reports the previous version, so that the update after publishing starts from there.
+
+Then approve `publish`. Do not approve it while a check has failed or is not done. When you repeat a job that makes these files, test the new files again. Everything that `publish` checks runs after your approval, so it can still stop without publishing.
+
+After publishing, check `gh release verify vX.Y.Z --repo qvotaxon/ai-session-stats`, `scripts/install.ps1`, and a real update from the previous release.
+
+### When a test of yours fails
+
+1. Reject `publish`.
+2. Repeat jobs only when the repository needs no change.
+3. When it does need a change, never publish this version. Leave its tag. Delete its draft release, and in the run delete the artifacts `signed-files` (of every attempt), `package-archive` and `package-installer`.
+4. Release the repair as the next version. Say in the text of that release that the skipped version was never published and that its changes are included.
+5. Correct the public texts that name the skipped version.
+
+### When a job is red or stops
+
+To repeat, choose **Re-run failed jobs**, unless the table names one job. **Never choose "Re-run all jobs".** It builds no new installer: release-please reports no new release, so the release jobs are skipped and the draft release and its tag stay behind. Before you repeat `sign`, always reject a waiting `publish`. A run can be repeated up to 30 days after it first started. After that only a next version helps.
+
+| What stopped | What you do |
+|---|---|
+| `release-authorization` could not read an environment, or refused its rules | Correct the environment if the message names a rule. Then re-run failed jobs. |
+| `sign` stopped before it asked for a code | Correct what the message names, then re-run failed jobs. No code was used. A wrong thumbprint or list at the tag cannot be corrected for this version. |
+| SimplySign Desktop did not install within its 12 minutes | Re-run failed jobs. No code was used. |
+| No code or a late code, a failed login, signing or compile | Re-run failed jobs, and give a new code. |
+| `package` or `signed` refuses a signed file | Repeat the job `sign` itself, with a new code. |
+| `signed` says the files of the installer differ from those of `sign` | A script is wrong. Repair it and release the next version. |
+| An attest job or `check-updater` refuses a file | Stop. Do not repeat blindly. A failed download or an outage may be repeated. A real refusal needs a repair. |
+| `publish` says a file is missing or is not the checked one | Repeat the job `sign`, with a new code. |
+| `publish` cannot verify an attestation | After an outage, re-run failed jobs. Otherwise stop and find out why. |
+| `publish` stopped halfway an upload | Re-run failed jobs. It replaces the files in the draft. |
+| The draft holds a file that does not belong there | Delete that file from the draft, then re-run failed jobs. |
+| The draft holds another file than the checked one, or a file never got its checksum | Re-run failed jobs: it uploads again. Stop if it happens again. |
+| The release is no longer a draft, or there is not exactly one for the tag | Sort out the releases on GitHub first. |
+| The tag does not point at the commit of the run | Do not publish. Find out who moved it. Repair the tag, or release the next version. |
+| `publish` published, but could not verify the release | The release is out. Do not repeat. Check "Enable release immutability" in the settings and run `gh release verify vX.Y.Z`. |
+| The files are older than 7 days | Reject the waiting `publish`, repeat `sign` with a new code, and test again. |
+
+### The secret
+
+The environment `signing` holds `CERTUM_ACCOUNT_ADDRESS`, the address of the Certum account. The workflow uses it only for the login. To delete it, open Settings, Environments, `signing`, or run `gh secret delete CERTUM_ACCOUNT_ADDRESS --env signing --repo qvotaxon/ai-session-stats`. A stable release then stops at `sign`, before the login. To set it again, run `gh secret set CERTUM_ACCOUNT_ADDRESS --env signing --repo qvotaxon/ai-session-stats` and type the value when it asks.
+
+### After a certificate is revoked
+
+Put the placeholder `REPLACE-WITH-THE-CERTIFICATE-THUMBPRINT` back in the thumbprint file: the checks do not ask whether a certificate is revoked. That does not stop a release whose tag already exists, so also reject a release run that waits at `sign` or `publish`, and delete the secret.
 
 ## Architecture Decision Records
 

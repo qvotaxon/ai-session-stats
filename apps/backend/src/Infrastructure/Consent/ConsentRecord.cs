@@ -172,23 +172,45 @@ internal sealed class ConsentRecord
         array.Add(written);
     }
 
-    /// <summary>Sets the Clear watermark of <c>usage-history</c>, to the millisecond like the answer times. A later stored time stays.</summary>
-    public void SetClearedAt(DateTimeOffset at)
+    /// <summary>
+    /// The watermark of one kind. <see cref="Parse(JsonNode?)"/> checks only that of <c>usage-history</c>, so that an unreadable value of
+    /// another kind stays that kind's problem and never makes the record unreadable (issue #620).
+    /// </summary>
+    public ConsentTimeRead ReadClearedAt(string kind)
     {
-        if (ClearedAt is { } stored && stored > at)
+        if ((Kinds[kind] as JsonObject)?["clearedAt"] is not { } value)
+        {
+            return new ConsentTimeRead(ConsentTimeState.None, null);
+        }
+
+        try
+        {
+            return new ConsentTimeRead(ConsentTimeState.Ok, Parse((string)value!));
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        {
+            return new ConsentTimeRead(ConsentTimeState.Unreadable, null);
+        }
+    }
+
+    /// <summary>Sets the delete watermark of a kind, to the millisecond like the answer times. A later stored time stays.</summary>
+    public void SetClearedAt(DateTimeOffset at, string kind = ConsentKinds.UsageHistory)
+    {
+        if (ReadClearedAt(kind).At is { } stored && stored > at)
         {
             return;
         }
 
-        if (Kinds[ConsentKinds.UsageHistory] is not JsonObject entry)
+        if (Kinds[kind] is not JsonObject entry)
         {
-            Kinds[ConsentKinds.UsageHistory] = entry = new JsonObject();
+            Kinds[kind] = entry = new JsonObject();
         }
 
         entry["clearedAt"] = at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
     }
 
-    public void RemoveClearedAt() => (Kinds[ConsentKinds.UsageHistory] as JsonObject)?.Remove("clearedAt");
+    /// <returns>Whether there was a watermark to remove.</returns>
+    public bool RemoveClearedAt(string kind = ConsentKinds.UsageHistory) => (Kinds[kind] as JsonObject)?.Remove("clearedAt") ?? false;
 
     /// <summary>
     /// Empties the <c>folders</c> list of every <c>folderConfirmation</c> of <c>usage-history</c> (issue #728). The answer, its time,

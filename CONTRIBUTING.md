@@ -293,7 +293,7 @@ The approvals come in this order.
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\signing\send-code.ps1 -RunId <run-id>
    ```
 
-   Check that the commit it shows is the release merge, and type `yes`. Give the number `1` and type the code from the app on your phone. The code stays hidden. The job waits 10 minutes in total for a code, counted from that line. When the log asks for another code, answer `yes` and give the number that the log names.
+   Check that the commit it shows is the release merge, and type `yes`. Give the number `1` and type the code from the app on your phone. The code stays hidden. The job waits 10 minutes in total for your codes. That time runs only while it waits for one, not while it signs. When the log asks for another code, answer `yes` and give the number that the log names.
 4. `package`, `signed`, `attest-archive`, `attest-installer` and `check-updater` run without an approval.
 5. `publish` waits for you in `publish-stable`. Do not approve it yet: first test the files.
 
@@ -315,7 +315,11 @@ A published release cannot be changed. Do all of this first, within 7 days: afte
    gh attestation verify <file> --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --source-ref refs/heads/main --source-digest <commit> --deny-self-hosted-runners
    ```
 
-4. Back up the app's data folder first: `%LOCALAPPDATA%\SessionInsights`, or the folder you chose for it. Then start the new installer, to install it over the previous release, and leave its first window open.
+4. Do steps 4 to 8 on one computer that has the previous release installed. Back up the app's data folder first: `%LOCALAPPDATA%\SessionInsights`, or the folder you chose for it. For check 7, Smart App Control must be **On** there (not Evaluation) before Setup starts: Windows Security, **App & browser control**, **Smart App Control settings**.
+
+   **Warning:** on some computers Smart App Control cannot be turned off again once it is on, and once it is off it may not go on again without resetting Windows. Read step 8 before you turn it on, and use a computer where you can turn it off again or that you can reset.
+
+   Then start the new installer, to install it over the previous release, and leave its first window open.
 5. Before you go on in that window, check the temporary copy of Setup. `Status` must be `Valid` and the thumbprint the one in the repository:
 
    ```powershell
@@ -325,7 +329,7 @@ A published release cannot be changed. Do all of this first, within 7 days: afte
    Then finish the installation and start the app.
 
 6. Check the installed uninstaller the same way: `Get-AuthenticodeSignature "$env:LOCALAPPDATA\SessionInsights\uninstall\unins000.exe"`. Releases before the first signed one have an unsigned uninstaller, so this shows that the new one replaced it.
-7. On a computer with Smart App Control on, Setup runs, and the app and its tray icon start without a block. Windows must not have blocked anything of ours, which is any file that Setup or the app put there or started. Blocks are in Event Viewer under **Applications and Services Logs** > **Microsoft** > **Windows**: **CodeIntegrity** > **Operational** (programs and libraries, event 3077) and **AppLocker** > **MSI and Script** (scripts, event 8029). This lists those of the last two hours; an error that no events were found means none:
+7. On a computer with Smart App Control on, Setup runs, and the app and its tray icon start without a block. Windows must not have blocked anything of ours, which is any file that Setup or the app put there or started. Blocks are in Event Viewer under **Applications and Services Logs** > **Microsoft** > **Windows**: **CodeIntegrity** > **Operational** (programs and libraries, event 3077) and **AppLocker** > **MSI and Script** (scripts, event 8029). This lists those of the last two hours; when Setup started longer ago, use a larger number than 2. An error that no events were found means none:
 
    ```powershell
    Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-AppLocker/MSI and Script'; Id = 3077, 8029; StartTime = (Get-Date).AddHours(-2) } | Format-List TimeCreated, Id, Message
@@ -343,11 +347,19 @@ A published release cannot be changed. Do all of this first, within 7 days: afte
 
    "Windows status not read yet" is no failure, and neither is the app's own switch being off, which is the default. When one of the first three comes from a setting on the computer, you may change that setting and look again. This does not show that a notification really appears: a stable release cannot show one on request.
 
-8. Put the previous release back by running its installer over the new one. Never uninstall for this: that deletes the app's data. Check that the app reports the previous version, so that the update after publishing starts from there.
+8. When the previous release is older than the first signed one, turn Smart App Control off first: those releases are not signed, so Windows may block them. If it cannot be turned off, do not run that installer, and do not approve `publish`.
+
+   Put the previous release back by running its installer over the new one. Never uninstall for this: that deletes the app's data. Check that the app reports the previous version, so that the update after publishing starts from there.
 
 Then approve `publish`. Do not approve it while a check has failed or is not done. When you repeat a job that makes these files, test the new files again. Everything that `publish` checks runs after your approval, so it can still stop without publishing.
 
-After publishing, check `gh release verify vX.Y.Z --repo qvotaxon/ai-session-stats`, `scripts/install.ps1`, and a real update from the previous release.
+After publishing, check `gh release verify vX.Y.Z --repo qvotaxon/ai-session-stats`, `scripts/install.ps1`, and a real update from the previous release. For `install.ps1`, copy it to a computer or a sandbox without the app and run it there:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+It takes the latest release. It must say `Release vX.Y.Z selected.` and `Verified: ...`, and then it starts Setup. Finish Setup and check that the app reports X.Y.Z. The script checks the build attestation, not the code signature.
 
 ### When a test of yours fails
 

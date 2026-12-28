@@ -4,7 +4,7 @@
 
 | CLI | Source | #244 |
 | --- | --- | --- |
-| Claude Code | `claude auth status --json`, field `subscriptionType`, accepted only together with `authMethod` `claude.ai` and `apiProvider` `firstParty`. Only `team` counts as business today. | Could be unblocked, only if the owner accepts the exception and settles the custom endpoint gap below. |
+| Claude Code | `claude auth status --json`, field `subscriptionType`, accepted only together with `authMethod` `claude.ai` and `apiProvider` `firstParty`. Only `team` counts as business today. | Could be unblocked, only if the owner accepts the exception and settles the detection gap below. |
 | Copilot CLI | No usable source. Always **unknown**. | Stays blocked for Copilot. |
 
 **Proposal: treat unknown as personal**: it gets the warning and, while the setting of #244 is on, it is refused.
@@ -16,7 +16,7 @@ Four points wait for the owner's decision; the first three are proposals:
 1. Accepting `subscriptionType`, an exception to the "documented mechanism only" criterion of #244.
 2. Counting sign-ins with an API key, Bedrock, Vertex or Foundry as unknown.
 3. Refusing every Copilot user while the setting is on.
-4. The custom endpoint gap: keep #244 blocked for Claude Code too, or accept that the check can be wrong for a user with a custom endpoint and say so in the app.
+4. The detection gap: a custom endpoint, and keys or credentials set in a settings file (an `env` block or `apiKeyHelper`), cannot be seen reliably. Keep #244 blocked for Claude Code too, or accept that the check can be wrong for such a user and say so in the app.
 
 Two limits of this investigation are large. The Copilot CLI is not installed on the machine used, so everything about it comes from vendor pages and vendor source code. For Claude Code, one signed-in run was made; signed-out, key, token, cloud-provider and offline behaviour were not tested (see [Not verified](#not-verified)).
 
@@ -62,7 +62,7 @@ Not usable:
 | `claude auth status --text`, line `Login method` | The command is documented, the content of this line is not. It is text for people |
 | `/status` | Shows the login method, but only in an interactive session [documented: [authentication][cc-auth]] |
 | `.credentials.json` | Its location is documented [documented: [authentication][cc-auth]], its fields are not, and it holds tokens. Not read; the app never reads it |
-| Other files in the Claude Code folders, session transcripts | No documented plan field. Not inspected here. #244 reports that transcripts hold no plan type |
+| Other files in the Claude Code folders, session transcripts | The directory page says `~/.claude.json` holds account details and describes the transcripts; it lists no plan field [documented: [.claude directory][cc-dir]]. Not inspected here. #244 reports that transcripts hold no plan type |
 | Agent SDK `accountInfo()` | Documented, but it is a method of a running SDK session and the reference read is for TypeScript; the app is .NET and would need a new dependency |
 
 **Awaiting the owner's decision.** The body of #244 still asks for a documented mechanism only. A comment on #244 records an exception for `subscriptionType`, but comments are context. The proposal is that the owner puts the exception in the body, or rejects it, before anyone builds on it.
@@ -97,7 +97,7 @@ The difficulty is seeing it:
 
 ### Stability, signed out, unknown plan
 
-- `authMethod`, `configDirectory` and `loginExpiresAt` have documented version notes [documented: [CLI reference][cc-cli]]. `subscriptionType` has no documented value list and no stability promise.
+- `configDirectory` and `loginExpiresAt` have documented version notes [documented: [CLI reference][cc-cli]]. `subscriptionType` has no documented value list and no stability promise.
 - The command has changed and had faults: it once reported a stored Console key as `claude.ai`, and the stored `subscriptionType` could get lost when a profile request failed during a token refresh [documented: [changelog][cc-changelog]]. A missing value must therefore count as unknown, also for a user who has a Team plan.
 - Signed out: exit code 1 [documented: [CLI reference][cc-cli]] and, as the enumeration suggests, `authMethod` `none`. Not tested.
 - Values seen so far: `team` on a Team account and a personal value on a personal account, both reported on #244. The Enterprise value is not known. No documented value means "unknown plan".
@@ -114,6 +114,7 @@ Version installed: **none**. No `copilot` command was found, neither on the path
 | `/usage`, `/session info` | Yes [documented: [command reference][cp-ref]] | Session metrics and details; no plan is documented. Interactive | No |
 | `copilot config` | Yes [documented: [command reference][cp-ref]] | Settings; no plan | No |
 | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh` sign-in, own provider | Yes [documented: [authentication][cp-auth]] | These are ways to sign in. With your own provider or offline mode no GitHub sign-in is needed at all | No |
+| Microsoft Entra sign-in (public preview, Windows and macOS) | Yes [documented: [authentication][cp-auth]] | No plan is documented. Model requests can go to Microsoft 365 Copilot when the user has that licence. Result: unknown | No |
 | Plan shown in the GitHub settings pages | Yes [documented: [view your plan][cp-plan]] | Yes, for a person in a browser | No |
 | REST `GET /orgs/{org}/members/{username}/copilot` | Yes [documented: [REST][cp-rest]] | `plan_type` is `business`, `enterprise`, `unknown` or `access` | No, see below |
 | REST `GET /orgs/{org}/copilot/billing` | Yes [documented: [REST][cp-rest]] | `plan_type` is `business`, `enterprise` or `access` | No, see below |
@@ -126,7 +127,7 @@ Not usable, because not documented as a supported interface:
 | --- | --- |
 | Copilot SDK, session `gitHubAuth.getStatus`, field `copilotPlan` (for example `individual_pro`, `business`) | [vendor source] The .NET SDK has it, and marks the type and the method `[Experimental]` [SDK source][cp-sdk]. The same data has `copilot_plan` (`individual`, `business`, `enterprise`). The simpler `getAuthStatus` of the SDK has no plan field. Not found in the documentation pages read |
 | `copilot_internal` endpoints of GitHub | [vendor source] The SDK describes part of the user data as a passthrough from such an endpoint. Internal; not called |
-| Files in the Copilot home | No documented plan field |
+| Files in the Copilot home | The configuration directory page describes `config.json` as automatically managed state, including authentication, and lists no plan field [documented: [configuration directory][cp-dir]] |
 | A `ghe.com` sign-in host | It suggests an enterprise, but no page says that it shows the plan |
 
 The SDK field is the only route found that could answer the question for the account the CLI uses. It is worth watching. Using it now would need an experimental interface, a new NuGet package (owner approval), a CLI session, and tests with real accounts. Whether it needs the network, writes files or works with the installed CLI is [unknown].
@@ -146,10 +147,10 @@ The licence is **business** only when all of these hold; everything else is **un
 3. `authMethod` is `claude.ai`.
 4. `apiProvider` is `firstParty`.
 5. `subscriptionType` is on a fixed list of confirmed business values. Today the list holds `team` only. `enterprise` is added when the value is confirmed on an Enterprise account, not guessed.
-6. No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `apiKeyHelper` is present.
+6. No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `apiKeyHelper`, Anthropic profile or federation credential is present.
 7. No custom endpoint (`ANTHROPIC_BASE_URL` or a provider's base URL variable) is configured.
 
-**Conditions 6 and 7 cannot be checked completely.** The app can see whether a variable exists in the environment it gives the CLI (the name only, never the value). It cannot see reliably what a settings file adds. So even with all the checks it can make, the rule can return a wrong "business". This is open point 4 for #244.
+**Conditions 6 and 7 cannot be checked completely.** The app can see whether a variable exists in the environment it gives the CLI (the name only, never the value). It cannot see reliably what a settings file adds, including keys, tokens and `apiKeyHelper`, nor which profile or federation credential Claude Code would pick. So even with all the checks it can make, the rule can return a wrong "business". This is open point 4 for #244.
 
 A missing field, a new value, an error, a timeout or a signed-out CLI is unknown. Unknown is treated as personal for refusing, because the point of the check is that data only leaves under a business plan, and a wrong "business" cannot be undone. The message should still differ: say "could not be determined" for unknown, and do not call it personal. A personal account's data *may* be used for training: that depends on a privacy setting that the status does not show [documented: [data usage][cc-data]].
 
@@ -175,7 +176,7 @@ These are proposals; the four points under [Result](#result) await the owner's d
 
 - **Claude Code**: use `claude auth status --json` with the rule above. Test business, personal, unknown and signed-out with made-up output. Before release, confirm on real sign-ins what was not tested here.
 - **Copilot CLI**: report unknown. Do not call the SDK, internal endpoints or the REST endpoints. Look again when GitHub documents a CLI command or a supported SDK field for the plan.
-- **#244**: for Claude Code it could be unblocked only if the owner puts the exception in its body **and** accepts the custom endpoint gap; otherwise it stays blocked until Claude Code reports the endpoint in a documented way. It stays blocked for Copilot.
+- **#244**: for Claude Code it could be unblocked only if the owner puts the exception in its body **and** accepts the detection gap (custom endpoint, and keys or credentials set in a settings file); otherwise it stays blocked until Claude Code reports the endpoint and the active credential in a documented way that covers these. It stays blocked for Copilot.
 
 ## Not verified
 
@@ -197,6 +198,8 @@ All read on 2026-12-28.
 - [Connect Claude Code to a gateway][cc-connect]
 - [Claude Agent SDK, TypeScript reference][cc-sdk]
 - [Claude Code changelog][cc-changelog]
+- [The .claude directory][cc-dir]
+- [Copilot CLI configuration directory][cp-dir]
 - [Copilot CLI command reference][cp-ref]
 - [Authenticating Copilot CLI][cp-auth]
 - [Viewing and changing your Copilot plan][cp-plan]
@@ -210,6 +213,8 @@ All read on 2026-12-28.
 [cc-data]: https://code.claude.com/docs/en/data-usage
 [cc-sdk]: https://code.claude.com/docs/en/agent-sdk/typescript
 [cc-changelog]: https://code.claude.com/docs/en/changelog
+[cc-dir]: https://code.claude.com/docs/en/claude-directory
+[cp-dir]: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference
 [cp-ref]: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference
 [cp-auth]: https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli
 [cp-plan]: https://docs.github.com/en/copilot/how-tos/manage-your-account/view-and-change-your-copilot-plan

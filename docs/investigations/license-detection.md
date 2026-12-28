@@ -4,16 +4,19 @@
 
 | CLI | Source | #244 |
 | --- | --- | --- |
-| Claude Code | `claude auth status --json`, field `subscriptionType`, accepted only together with `authMethod` `claude.ai` and `apiProvider` `firstParty`. Only `team` counts as business today. | Could be unblocked, if the owner confirms the exception below. |
+| Claude Code | `claude auth status --json`, field `subscriptionType`, accepted only together with `authMethod` `claude.ai` and `apiProvider` `firstParty`. Only `team` counts as business today. | Could be unblocked, only if the owner accepts the exception and settles the custom endpoint gap below. |
 | Copilot CLI | No usable source. Always **unknown**. | Stays blocked for Copilot. |
 
 **Proposal: treat unknown as personal**: it gets the warning and, while the setting of #244 is on, it is refused.
 
-Three points are proposals that wait for the owner's decision:
+**Blocker for Claude Code:** with only `ANTHROPIC_BASE_URL` set, a saved claude.ai login stays the active credential while requests go through the gateway [documented: [gateways][cc-gateways]]. No documented way was found for the app to detect this reliably, so the check can answer "business" while the prompt goes somewhere else.
+
+Four points wait for the owner's decision; the first three are proposals:
 
 1. Accepting `subscriptionType`, an exception to the "documented mechanism only" criterion of #244.
 2. Counting sign-ins with an API key, Bedrock, Vertex or Foundry as unknown.
 3. Refusing every Copilot user while the setting is on.
+4. The custom endpoint gap: keep #244 blocked for Claude Code too, or accept that the check can be wrong for a user with a custom endpoint and say so in the app.
 
 Two limits of this investigation are large. The Copilot CLI is not installed on the machine used, so everything about it comes from vendor pages and vendor source code. For Claude Code, one signed-in run was made; signed-out, key, token, cloud-provider and offline behaviour were not tested (see [Not verified](#not-verified)).
 
@@ -66,7 +69,9 @@ Not usable:
 
 ### Sign-ins with a key, a token or a cloud provider
 
-Claude Code picks one credential in this order: cloud provider variables, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `apiKeyHelper`, `CLAUDE_CODE_OAUTH_TOKEN`, Anthropic profile and federation credentials, and the `/login` subscription. A gateway sign-in replaces several of these, and a profile can rank above or below the login [documented: [authentication][cc-auth]]. So a stored Team login does not show that a call uses it. That is why the rule below also checks `authMethod` and `apiProvider`.
+Claude Code picks one credential in this order: cloud provider variables, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `apiKeyHelper`, `CLAUDE_CODE_OAUTH_TOKEN`, Anthropic profile and federation credentials, and the `/login` subscription. A gateway sign-in replaces several of these, and a profile can rank above or below the login [documented: [authentication][cc-auth]]. So a stored Team login does not show that a call uses it. That is why the rule below also checks `authMethod` and `apiProvider`, and looks for a key or token.
+
+**An API key and the app's calls.** The app calls Claude Code with `-p` ([effective provider investigation](cli-effective-provider.md)). In non-interactive mode (`-p`) a present `ANTHROPIC_API_KEY` is always used, while interactive mode asks for approval first [documented: [authentication][cc-auth]]. What `auth status` reports for a key that is present but not approved is not documented and was not tested. It could report `claude.ai` while the app's own call uses the key. So a present key must count as unknown, whatever `authMethod` says.
 
 | Sign-in | What the documentation says | Licence result |
 | --- | --- | --- |
@@ -79,7 +84,16 @@ Claude Code picks one credential in this order: cloud provider variables, `ANTHR
 
 Which JSON values each of these sign-ins really gives, and whether `subscriptionType` stays in the output while a key or token overrides the login, was not tested.
 
-A custom endpoint (`ANTHROPIC_BASE_URL`) is not covered: it is not documented how `auth status` reports it, and it was not tested. See also [the effective provider investigation](cli-effective-provider.md) (#124).
+### Custom endpoint
+
+`ANTHROPIC_BASE_URL` points Claude Code at a gateway. Setting only that variable does not replace the subscription: requests route through the gateway, but the saved claude.ai login remains the active credential [documented: [gateways][cc-gateways], "Subscriptions and gateways"]. `authMethod`, `apiProvider` and `subscriptionType` can then all look like a Team login. A custom endpoint must therefore count as unknown.
+
+The difficulty is seeing it:
+
+- The variable can come from the shell or from the `env` block of a settings file, and the settings value wins over the shell [documented: [connect to a gateway][cc-connect]; see also [#124](cli-effective-provider.md)]. So looking at the app's own environment is not enough.
+- No documented `auth status` field was found that reports the endpoint, and what the command shows with a custom one was not tested. `/status` shows it, but only interactively [documented: [connect to a gateway][cc-connect]].
+- Reading settings files was out of scope in #124; their `env` blocks can hold keys and tokens, and managed settings can come from other places than a file.
+- The managed setting `allowedProviders` can block gateways [documented: [gateways][cc-gateways]], but an organisation must set it and the app has no documented way to check it.
 
 ### Stability, signed out, unknown plan
 
@@ -123,7 +137,7 @@ There is no usable source, so there is nothing stable to read. The documented RE
 
 ## The rule for "unknown"
 
-This rule is the proposal of this investigation. It depends on the three points that await the owner's decision (see [Result](#result)).
+This rule is the proposal of this investigation. It depends on the four points that await the owner's decision (see [Result](#result)).
 
 The licence is **business** only when all of these hold; everything else is **unknown or personal**:
 
@@ -132,6 +146,10 @@ The licence is **business** only when all of these hold; everything else is **un
 3. `authMethod` is `claude.ai`.
 4. `apiProvider` is `firstParty`.
 5. `subscriptionType` is on a fixed list of confirmed business values. Today the list holds `team` only. `enterprise` is added when the value is confirmed on an Enterprise account, not guessed.
+6. No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `apiKeyHelper` is present.
+7. No custom endpoint (`ANTHROPIC_BASE_URL` or a provider's base URL variable) is configured.
+
+**Conditions 6 and 7 cannot be checked completely.** The app can see whether a variable exists in the environment it gives the CLI (the name only, never the value). It cannot see reliably what a settings file adds. So even with all the checks it can make, the rule can return a wrong "business". This is open point 4 for #244.
 
 A missing field, a new value, an error, a timeout or a signed-out CLI is unknown. Unknown is treated as personal for refusing, because the point of the check is that data only leaves under a business plan, and a wrong "business" cannot be undone. The message should still differ: say "could not be determined" for unknown, and do not call it personal. A personal account's data *may* be used for training: that depends on a privacy setting that the status does not show [documented: [data usage][cc-data]].
 
@@ -153,11 +171,11 @@ How long the command takes was not measured. If it is too slow to run before eve
 
 ## Recommendation
 
-These are proposals; the three points under [Result](#result) await the owner's decision.
+These are proposals; the four points under [Result](#result) await the owner's decision.
 
 - **Claude Code**: use `claude auth status --json` with the rule above. Test business, personal, unknown and signed-out with made-up output. Before release, confirm on real sign-ins what was not tested here.
 - **Copilot CLI**: report unknown. Do not call the SDK, internal endpoints or the REST endpoints. Look again when GitHub documents a CLI command or a supported SDK field for the plan.
-- **#244**: it could be unblocked for Claude Code, if the owner puts the exception in its body. It stays blocked for Copilot.
+- **#244**: for Claude Code it could be unblocked only if the owner puts the exception in its body **and** accepts the custom endpoint gap; otherwise it stays blocked until Claude Code reports the endpoint in a documented way. It stays blocked for Copilot.
 
 ## Not verified
 
@@ -175,6 +193,8 @@ All read on 2026-12-28.
 - [Claude Code CLI reference][cc-cli]
 - [Claude Code authentication][cc-auth]
 - [Claude Code data usage][cc-data]
+- [Claude Code and LLM gateways][cc-gateways]
+- [Connect Claude Code to a gateway][cc-connect]
 - [Claude Agent SDK, TypeScript reference][cc-sdk]
 - [Claude Code changelog][cc-changelog]
 - [Copilot CLI command reference][cp-ref]
@@ -185,6 +205,8 @@ All read on 2026-12-28.
 
 [cc-cli]: https://code.claude.com/docs/en/cli-reference
 [cc-auth]: https://code.claude.com/docs/en/authentication
+[cc-gateways]: https://code.claude.com/docs/en/llm-gateway
+[cc-connect]: https://code.claude.com/docs/en/llm-gateway-connect
 [cc-data]: https://code.claude.com/docs/en/data-usage
 [cc-sdk]: https://code.claude.com/docs/en/agent-sdk/typescript
 [cc-changelog]: https://code.claude.com/docs/en/changelog

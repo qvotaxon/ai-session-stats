@@ -113,6 +113,27 @@ internal sealed class OwnDataContent(IFileSystem fs)
     public bool HasNameLine(string path) => Verdict(path, () =>
         Fits(path) && fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.NameRecord? _)));
 
+    /// <summary>A line of a per-prompt month file, of any schema version: a newer one is the app's own too.</summary>
+    public bool HasPromptLine(string path) => Verdict(path, () => Fits(path) && fs.File.ReadLines(path).Any(IsPromptLine));
+
+    private static bool IsPromptLine(string line)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(line, NoDuplicateProperties);
+            var row = document.RootElement;
+            return row.ValueKind == JsonValueKind.Object
+                && Has(row, "schemaVersion", JsonValueKind.Number)
+                && Has(row, "promptId", JsonValueKind.String)
+                && Has(row, "sessionId", JsonValueKind.String)
+                && Has(row, "saltId", JsonValueKind.String);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private bool IsJson(string path, Func<JsonElement, bool> check, [CallerMemberName] string name = "") => Verdict(
         path,
         () =>

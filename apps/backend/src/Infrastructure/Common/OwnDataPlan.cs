@@ -7,6 +7,7 @@ using System.Linq;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Consent;
+using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Snapshots;
 
@@ -67,6 +68,20 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             snapshotsAreForeign = !DecideSnapshots(snapshots);
         }
 
+        var promptsAreForeign = false;
+        foreach (var entry in entries)
+        {
+            var name = NameOf(entry);
+            if (Is(name, OwnInsightsFiles.PromptsFolderName))
+            {
+                promptsAreForeign = !DecidePrompts(entry);
+            }
+            else if (Is(name, OwnInsightsFiles.SaltFolderName))
+            {
+                DecideSaltFolder(entry);
+            }
+        }
+
         foreach (var entry in entries)
         {
             var name = NameOf(entry);
@@ -78,9 +93,100 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             {
                 DecideFolder(entry, DecideLog);
             }
-            else if (!Is(name, SnapshotFiles.FolderName))
+            else if (Is(name, OwnInsightsFiles.PromptsLockFileName))
+            {
+                Candidate(entry, p => !promptsAreForeign && content.IsEmpty(p));
+            }
+            else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName))
+            {
+                Candidate(entry, content.IsCleared);
+            }
+            else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName + OwnInsightsFiles.TempSuffix))
+            {
+                var beside = Beside(entry, OwnInsightsFiles.PromptsDeleteMarkerFileName);
+                Candidate(entry, p => content.IsEmpty(p) || content.IsCleared(p) || IsOurs(beside, content.IsCleared));
+            }
+            else if (!Is(name, SnapshotFiles.FolderName)
+                && !Is(name, OwnInsightsFiles.PromptsFolderName)
+                && !Is(name, OwnInsightsFiles.SaltFolderName))
             {
                 DecideRootFile(entry, name, snapshotsAreForeign);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>prompts</c> is an ordinary word: the folder is ours only through content of ours, the watermark or a row, never by a name.
+    /// </summary>
+    /// <returns>False when a <c>prompts</c> entry is there that is not ours.</returns>
+    private bool DecidePrompts(string folder)
+    {
+        if (List(folder) is not { } entries || entries.Count == 0)
+        {
+            return false;
+        }
+
+        if (!entries.Any(IsPromptsProof))
+        {
+            Leave(folder);
+            return false;
+        }
+
+        foreach (var entry in entries)
+        {
+            var name = NameOf(entry);
+            if (OwnInsightsFiles.IsMonthFile(name))
+            {
+                Candidate(entry, content.HasPromptLine);
+            }
+            else if (OwnInsightsFiles.IsMonthTempFile(name))
+            {
+                Candidate(entry, p => content.IsNotProvablyForeign(p, OwnInsightsFiles.PromptMonth));
+            }
+            else if (Is(name, OwnInsightsFiles.ClearedFileName) || Is(name, OwnInsightsFiles.ClearedFileName + OwnInsightsFiles.TempSuffix))
+            {
+                Candidate(entry, p => content.IsNotProvablyForeign(p, OwnInsightsFiles.Watermark));
+            }
+            else
+            {
+                Leave(entry);
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsPromptsProof(string entry)
+    {
+        var name = NameOf(entry);
+        return (Is(name, OwnInsightsFiles.ClearedFileName) && IsOurs(entry, content.IsCleared))
+            || ((OwnInsightsFiles.IsMonthFile(name) || OwnInsightsFiles.IsMonthTempFile(name)) && IsOurs(entry, content.HasPromptLine));
+    }
+
+    /// <summary><c>insights</c> is an ordinary word too: the folder is ours only through a salt of ours.</summary>
+    private void DecideSaltFolder(string folder)
+    {
+        if (List(folder) is not { } entries || entries.Count == 0)
+        {
+            return;
+        }
+
+        bool IsSaltName(string name) => Is(name, OwnInsightsFiles.SaltFileName) || OwnInsightsFiles.SaltTemp().IsMatch(name);
+        if (!entries.Any(entry => IsSaltName(NameOf(entry)) && IsOurs(entry, content.IsSalt)))
+        {
+            Leave(folder);
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            if (IsSaltName(NameOf(entry)))
+            {
+                Candidate(entry, p => content.IsNotProvablyForeign(p, OwnInsightsFiles.Salt));
+            }
+            else
+            {
+                Leave(entry);
             }
         }
     }

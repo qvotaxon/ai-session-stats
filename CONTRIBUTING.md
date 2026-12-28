@@ -323,7 +323,12 @@ A published release cannot be changed. Do all of this first, within 7 days: afte
    ```
 
 6. Check the installed uninstaller the same way: `Get-AuthenticodeSignature "$env:LOCALAPPDATA\SessionInsights\uninstall\unins000.exe"`. Releases before the first signed one have an unsigned uninstaller, so this shows that the new one replaced it.
-7. On a computer with Smart App Control on, Setup runs and the app starts, with its tray and notifications, without a block.
+7. On a computer with Smart App Control on, Setup runs, the app and its tray icon start, and **Settings** > **Notifications** says "Windows allows notifications from Session Insights". This does not show that a notification really appears: a stable release cannot show one on request. Windows must also not have blocked anything of ours, which is any file that Setup or the app put there or started. Blocks are in Event Viewer under **Applications and Services Logs** > **Microsoft** > **Windows**: **CodeIntegrity** > **Operational** (programs and libraries, event 3077) and **AppLocker** > **MSI and Script** (scripts, event 8029). This lists those of the last two hours; an error that no events were found means none. If anything of ours is listed, do not approve.
+
+   ```powershell
+   Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-AppLocker/MSI and Script'; Id = 3077, 8029; StartTime = (Get-Date).AddHours(-2) } | Format-List TimeCreated, Id, Message
+   ```
+
 8. Put the previous release back by running its installer over the new one. Never uninstall for this: that deletes the app's data. Check that the app reports the previous version, so that the update after publishing starts from there.
 
 Then approve `publish`. Do not approve it while a check has failed or is not done. When you repeat a job that makes these files, test the new files again. Everything that `publish` checks runs after your approval, so it can still stop without publishing.

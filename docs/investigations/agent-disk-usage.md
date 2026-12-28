@@ -9,7 +9,7 @@
 
 ## Summary
 
-- Claude Code keeps everything temporary under `%TEMP%\claude\`. On the machine studied that folder held about **143 GB in 741,000 files**. Scratchpads were the largest part (about 123 GB), then task output (about 20 GB, one file of 5.4 GB).
+- Claude Code keeps its temporary files under `%TEMP%\claude\`. On the machine studied that folder held about **143 GB in 741,000 files** (logical size, hard links counted once per link; size on disk and what a delete frees can differ, see question 7). Scratchpads were the largest part (about 123 GB), then task output (about 20 GB, one file of 5.4 GB).
 - Task output is easy to tie to a session and to the command that started it: the transcript records the task id and the output path.
 - A running writer can be named without elevation with the Windows Restart Manager.
 - A failed `git worktree remove` leaves a folder that git no longer lists. It does **not** always lack `.git`, so "no `.git`" alone is not a safe signal.
@@ -24,7 +24,7 @@ Observed on one Windows 11 machine (NTFS, not elevated) with Claude Code 2.1.358
 - **Docs**: public documentation read for this investigation. Not reproduced.
 - **Unknown**: not established. Listed again under "Unknowns".
 
-Sizes are decimal (1 GB = 10^9 bytes) unless GiB is written, and are a snapshot of one heavily used machine, not typical values. Test files and test repositories were made in a scratch folder. In a test repository made for question 6, `git worktree remove` was run on test worktrees; nothing else was deleted.
+Sizes are logical file sizes, hard links not deduplicated, unless stated otherwise. They are decimal (1 GB = 10^9 bytes) unless GiB is written, and are a snapshot of one heavily used machine, not typical values. Test files and test repositories were made in a scratch folder. In a test repository made for question 6, `git worktree remove` was run on test worktrees; nothing else was deleted.
 
 Placeholders: `<project>`, `<session-id>`, `<task-id>`, `<repo>`, `<name>`, `<n>`.
 
@@ -34,7 +34,7 @@ Placeholders: `<project>`, `<session-id>`, `<task-id>`, `<repo>`, `<name>`, `<n>
 
 | What | Where | Measured | Removed by |
 |---|---|---|---|
-| Task output | `%TEMP%\claude\<project>\<session-id>\tasks\<task-id>.output` | 19.8 GB, 2,769 files; largest 5.4 GB | Unknown, see question 1 |
+| Task output | `%TEMP%\claude\<project>\<session-id>\tasks\<task-id>.output` | 19.8 GB, 2,769 files; largest 5.4 GB | something removes it after about four weeks, see question 1 |
 | Scratchpads | `%TEMP%\claude\<project>\<session-id>\scratchpad\` and `%TEMP%\claude\s\<n>\scratchpad\` | 23 GB and 100 GB; 737,000 files together | Docs: with the transcript, after `cleanupPeriodDays` |
 | Transcripts | `%USERPROFILE%\.claude\projects\` | 3.9 GB | Docs: after `cleanupPeriodDays` (default 30) |
 | Running sessions | `%USERPROFILE%\.claude\sessions\<pid>.json` | 6 files | not measured |
@@ -65,18 +65,26 @@ The temp folder can be moved with `CLAUDE_CODE_TMPDIR` (Docs, Changelog 2.1.5).
 | The project path with separators replaced by `-`, like the folder under `.claude\projects\` | 2.1.302 | 30 November to 2 December 2026 |
 | 16 hexadecimal characters | 2.1.334, 2.1.355, 2.1.357, 2.1.358 | from 2 December 2026 |
 
-So the form changed somewhere after 2.1.302 and at or before 2.1.334. The changelog has no entry that names this change. The hexadecimal form is tied to the project: each of 24 such folders held sessions of one transcript project folder only (one transcript folder had two). Its algorithm is **Unknown**; MD5, SHA-1 and SHA-256 of the obvious inputs did not match. A scanner should therefore not compute the folder name, but find sessions by `<session-id>` or read the path from the transcript.
+So the form changed somewhere after 2.1.302 and at or before 2.1.334. The changelog for 2.1.317 says that on Windows the scratchpad and other temporary paths no longer grow with the length of the project path (in sessions not started by Claude Desktop). That is very likely this change; it was not tested with 2.1.317 itself. The hexadecimal form is tied to the project: each of 24 such folders held sessions of one transcript project folder only (one transcript folder had two). Its algorithm is **Unknown**; MD5, SHA-1 and SHA-256 of the obvious inputs did not match. A scanner should therefore not compute the folder name, but find sessions by `<session-id>` or read the path from the transcript.
 
 **Task ids (Run).** A 9-character id starting with `b` belongs to a background shell command or a monitor. A 17-character id starting with `a` belongs to a subagent. Subagent output files written by 2.1.334 and later were all empty (1,690 of 1,690); some written by 2.1.302 had content, up to 4.5 MB. The subagent's own transcript holds its work.
 
-**Does the CLI delete them?**
+**Does the CLI delete them?** Task output does disappear. Who removes it is not shown.
 
-- Run: task output of ended sessions was still there 28 days later. No file was older than 30 days, so this does not show whether the retention sweep removes them.
-- Docs: the retention sweep removes scratchpads together with the transcript, after `cleanupPeriodDays`. The docs do not say this for `tasks\`. The operating system may clear the temp folder.
+- Run: the transcripts were matched back to the files. Of the shell and subagent tasks they record:
+
+  | Task started | Shell tasks with output | Subagent tasks with output |
+  |---|---|---|
+  | 0 to 21 days ago | 666 of 667 | 1,252 of 1,285 |
+  | 22 to 28 days ago | 189 of 201 | 495 of 554 |
+  | 29 days ago or longer | 0 of 27 | 0 of 221 |
+
+  Nothing older than 28 days is left, which fits removal by age. The default `cleanupPeriodDays` is 30 (not set on this machine), so the cutoff does not match it exactly.
+- Docs: the retention sweep removes scratchpads together with the transcript, after `cleanupPeriodDays`. The list of swept paths does not name the temp `tasks\` folder (its `tasks/` entry is the task lists under `.claude\`). The operating system may clear the temp folder.
 - Changelog: 2.1.354 fixed command and monitor output staying in temp after a normal exit of a session without persistence; 2.1.323 fixed temp files left when a session that had changed folder expired.
-- **Unknown**: whether, and when, task output of a normal session is deleted.
+- **Unknown**: whether Claude Code or something else removes the older output, and the exact rule.
 
-**Size cap.** Changelog 2.1.77: background shell commands are killed when their output exceeds 5 GB. Run: one file of 5,380,026,349 bytes exists, just over 5 GiB, its task is recorded as `killed`, and the file is still on disk. The cap is per task; it does not limit the total.
+**Size cap.** Changelog 2.1.77: background shell commands are killed when their output exceeds 5 GB. Run: one file of 5,380,026,349 bytes exists, just over 5 GiB, its task is recorded as `killed` (no reason text was found, so that the cap was the reason is inferred from the size), and the file is still on disk. The cap is per task; it does not limit the total.
 
 **Versions that changed behaviour (Changelog).**
 
@@ -92,9 +100,9 @@ So the form changed somewhere after 2.1.302 and at or before 2.1.334. The change
 
 **Yes, without reading the output (Run).**
 
-- The session is the folder name.
+- The session is the folder name. Not every folder has a main transcript: 36 of the session folders under `%TEMP%\claude\` had none.
 - The transcript of that session (or of one of its subagents) has a tool result with the task id: `toolUseResult.backgroundTaskId` with `backgroundOutputPath` (shell commands), `toolUseResult.agentId` with `outputFile` (subagents), or `toolUseResult.taskId` (monitors).
-- The tool result answers a tool call in the same transcript; that call's input holds the command.
+- The tool result answers a tool call in the same transcript; that call's input holds the command. For shell commands this was checked: 894 of 895 recorded background tasks led to a tool call with a `command` input.
 - The same line carries the CLI `version` and a `timestamp`.
 
 Of 2,767 output files, 2,724 (98%) were matched this way. The other 43 had no matching line; why was not examined. Reading the command means reading transcript content, which the app already does for the user's own sessions; it never needs the output file's content.
@@ -110,7 +118,7 @@ Tested on a background shell command that wrote one line a second (Run):
 | Size over 3 seconds | grew | not tested |
 | Last write time | seconds old | not tested |
 
-- The Restart Manager is the best signal: it is direct, needs no elevation, and also works for a silent command that still holds the file. The first query took about 0.3 s, later ones 14 to 23 ms.
+- The Restart Manager is the best signal: it is direct, needs no elevation, and also works for a silent command that still holds the file. A query that found holders took about 0.24 to 0.27 s, one that found none 14 to 23 ms.
 - Growth alone misses a command that is quiet for a while.
 - Avoid the open probe: it takes a handle of its own on the agent's file.
 - For a subagent the output file is empty, so none of this applies; watch its transcript instead.
@@ -131,6 +139,8 @@ No new session was run; this is what earlier sessions left (Run).
 **Claude Code (Docs, Run).** By default `<repo>\.claude\worktrees\<name>\`, on a new branch `worktree-<name>`, for `--worktree`, the `EnterWorktree` tool, subagents with worktree isolation and background sessions. Subagent worktrees seen here were named `agent-<id>`. A `WorktreeCreate` hook can put them elsewhere. The docs describe a sweep that removes subagent and background-session worktrees older than `cleanupPeriodDays`, but keeps those with changed or untracked files or unpushed commits (ignored files do not count).
 
 **Copilot (Changelog, Run).** By default `<repo>.worktrees\<branch>\`, next to the repository, with `/` in the branch name turned into `-`. The setting `worktreePathTemplate` (1.0.87) changes it. 13 sessions on this machine ran in such a folder, all started by the VS Code agent host.
+
+The Copilot CLI's runtime library also contains the name `copilot-worktrees`, next to code of its agent host. No session on this machine used such a folder, and what it is for is **Unknown**.
 
 **By hand.** `git worktree add` can create one anywhere. `git worktree list` in each known repository is the only complete list of registered worktrees.
 
@@ -153,7 +163,7 @@ So a failed remove does drop the registration: the worktree is no longer listed 
 - a folder that never was a repository, but where a session ran;
 - a subfolder of a repository, which has no `.git` of its own.
 
-**A trap for Claude's default location:** the folder is inside the main checkout, so asking git from a leftover there finds the parent repository and looks healthy. Check the worktree folder itself for `.git`; do not rely on `git rev-parse` walking up.
+**A trap for Claude's default location (inferred, not tested there):** the folder is inside the main checkout, so asking git from a leftover there would find the parent repository and look healthy. The test worktrees were next to their repository; case E, a plain subfolder, showed the walk up. Check the worktree folder itself for `.git`; do not rely on `git rev-parse` walking up.
 
 A `cwd` that no longer exists is not a leftover: the folder was removed successfully.
 
@@ -196,9 +206,9 @@ The Restart Manager (`rstrtmgr.dll`: `RmStartSession`, `RmRegisterResources`, `R
 
 1. **Roots to scan:** `%TEMP%\claude\` (or `CLAUDE_CODE_TMPDIR`), including `s\`; `%TEMP%\copilot-tool-output-*`; `.claude\projects\`; `.copilot\session-state\`; `%LOCALAPPDATA%\copilot\`; and per repository known from session `cwd` values, `.claude\worktrees\` and `<repo>.worktrees\`.
 2. **Show scratchpads separately and first.** They were six times the size of the task output, so a page that only shows task output misses most of the space.
-3. **Map by session id**, never by computing the `<project>` folder name. Accept both forms.
+3. **Map by session id**, never by computing the `<project>` folder name. Accept both forms, and keep an "unknown session" group for folders without a transcript.
 4. **Full scan:** in the background, one tree at a time, at most once a day and on request; keep the last result with its time. A scan of this machine takes about a minute.
-5. **Watching growth:** list the `tasks\` folders of running sessions every 30 to 60 seconds and compare sizes. This is a few files, not a full scan. A file system watcher on the temp root would also see every scratchpad change and is not needed.
+5. **Watching growth:** list the `tasks\` folders of running sessions every 30 to 60 seconds and compare sizes. Ask for each file's size directly: NTFS can report a stale size in a directory listing while a file is open (the test here did not rule this out). This is a few files, not a full scan. A file system watcher on the temp root would also see every scratchpad change and is not needed.
 6. **Warn on** one large task output file, and on low free disk space, with the file's session and command from the transcript.
 7. **Before offering a delete** (#349): check holders with the Restart Manager, never follow reparse points, and report what could not be deleted and why.
 8. **Leftover worktrees:** apply the signal of question 6, and call them candidates, not leftovers.
@@ -207,9 +217,10 @@ The intervals and thresholds are proposals for #349, not measured limits.
 
 ## Unknowns
 
-- Whether the retention sweep deletes task output, and after how long.
-- The algorithm of the 16-character project folder name, and the exact version that introduced it.
+- What removes task output after about four weeks, and by which rule.
+- The algorithm of the 16-character project folder name, and the exact version that introduced it (2.1.317 is likely).
 - What `%TEMP%\claude\s\<n>\` is numbered by, and which version started it.
+- What Copilot's `copilot-worktrees` folder is, if it is a second worktree location.
 - Who removes Copilot's tool output files, and whether they have a size cap.
 - What a new Copilot CLI session writes today; only existing files and public text were used.
 - How to name a process that only has its current directory in a folder.

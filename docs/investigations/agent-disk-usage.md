@@ -41,16 +41,18 @@ Placeholders: `<project>`, `<session-id>`, `<task-id>`, `<repo>`, `<name>`, `<n>
 | Running sessions | `%USERPROFILE%\.claude\sessions\<pid>.json` | 6 files | not measured |
 | Worktrees | `<repo>\.claude\worktrees\<name>\` | see question 5 | see question 5 |
 
+**Retention exception (Docs).** From Claude Code 2.1.248 the sweep keeps the transcript of a session started, or last continued, in Claude Desktop or Cowork at any age, unless `desktopSessionCleanupPeriodDays` sets a limit; the docs list cases, such as `cleanupPeriodDays` in managed settings, where `cleanupPeriodDays` applies to them after all. A scratchpad goes with its transcript, so those stay too.
+
 The temp folder can be moved with `CLAUDE_CODE_TMPDIR` (Docs, Changelog 2.1.5). On Windows Claude Code then uses `<CLAUDE_CODE_TMPDIR>\claude\` (Docs), with no user part in the path. **Inferred, not tested:** if several accounts set the same override, they share that folder.
 
-**Whose are the `s\<n>\` scratchpads?** The path carries no session id (Run). A transcript names it in an `attachment` line of type `environment`, which gives the session its scratchpad directory. Of 183 `s\<n>\` folders, such lines cover 88, which hold all the bytes; the other 95 hold no files. 87 are declared by one session and 1 by several. A plain mention of the path is not ownership: counting every mention, 9 of the 88 are named by more than one session. The rule: a folder belongs to the session whose `environment` line declares it; with no declaration, or more than one, show it as unknown or shared. The line is internal to Claude Code and not documented.
+**Whose are the `s\<n>\` scratchpads?** The path carries no session id (Run). A transcript names it in an `attachment` line of type `environment`, in the field `attachment.snapshot.scratchpadDirectory`. To attribute a folder, only that field of the line is read. Of 183 `s\<n>\` folders, such lines cover 88, which hold all the bytes; the other 95 hold no files. 87 are declared by one session and 1 by several. A plain mention of the path is not ownership: counting every mention, 9 of the 88 are named by more than one session. The rule: a folder belongs to the session whose transcript declares it in that field; with no declaration, or more than one, show it as unknown or shared. The line is internal to Claude Code and not documented.
 
 ### GitHub Copilot CLI
 
 | What | Where | Measured | Removed by |
 |---|---|---|---|
 | Session state | `%USERPROFILE%\.copilot\session-state\<session-id>\` | 1.34 GB, 137 sessions; largest 314 MB, median 0.3 MB | the user ("Delete old sessions", Changelog) |
-| Installed CLI versions | `%LOCALAPPDATA%\copilot\pkg\` | 1.9 GB | Unknown |
+| Installed CLI versions | `%LOCALAPPDATA%\copilot\pkg\` | 1.9 GB | Changelog 0.0.388, 1.0.40: old versions cleaned up during auto-update |
 | Large tool output | `%TEMP%\copilot-tool-output-*.txt` | none present | Unknown |
 | Process logs | `%USERPROFILE%\.copilot\logs\` | 0.3 MB | Changelog 1.0.52: old files pruned at startup |
 | Worktrees | `<repo>.worktrees\<branch>\` | see question 5 | the user |
@@ -83,8 +85,10 @@ So the form changed somewhere after 2.1.302 and at or before 2.1.334. The change
   | 29 days ago or longer | 0 of 27 | 0 of 221 |
 
   Nothing older than 28 days is left, which fits removal by age. The default `cleanupPeriodDays` is 30 (not set on this machine), so the cutoff does not match it exactly.
+- Run: the oldest task output was 28.4 days old and the oldest main transcript 28.5 days, so both stop at about the same age. Output also goes while its transcript stays: in 2 sessions that still had a transcript and newer output, all 53 outputs of tasks started 29 days ago or longer were gone.
+- **Likely, not proven:** Claude Code's own retention sweep removes it.
 - Docs: the retention sweep removes scratchpads together with the transcript, after `cleanupPeriodDays`. The list of swept paths does not name the temp `tasks\` folder (its `tasks/` entry is the task lists under `.claude\`). The operating system may clear the temp folder.
-- Changelog: 2.1.354 fixed command and monitor output staying in temp after a normal exit of a session without persistence; 2.1.323 fixed temp files left when a session that had changed folder expired.
+- Changelog: 2.1.354 fixed command and monitor output staying in temp after a normal exit of a session without persistence; 2.1.323 fixed temporary files of a session that had changed directory being left behind when the session expired under `cleanupPeriodDays`.
 - **Unknown**: whether Claude Code or something else removes the older output, and the exact rule.
 
 **Size cap.** Changelog 2.1.77: background shell commands are killed when their output exceeds 5 GB. Run: one file of 5,380,026,349 bytes exists, just over 5 GiB, its task is recorded as `killed` (no reason text was found, so that the cap was the reason is inferred from the size), and the file is still on disk. The cap is per task; it does not limit the total.
@@ -133,7 +137,7 @@ No new session was run; this is what earlier sessions left (Run).
 
 - **Large tool output** goes to `%TEMP%\copilot-tool-output-<...>.txt`. The session logs name 1,261 such files between 21 September and 15 December 2026. None of them exists now. Who removed them is **Unknown**.
 - **Session state** is the main store: `events.jsonl` (585 MB together, largest 59 MB), a `files\` folder with files the agent kept there (build outputs such as `.dll` and `.pdb`, archives, a single `.bak` of 295 MB), `checkpoints\`, `rewind-file-snapshots\` and `session.db`.
-- **Installed versions** under `%LOCALAPPDATA%\copilot\pkg\` were the largest Copilot item, with several versions side by side.
+- **Installed versions** under `%LOCALAPPDATA%\copilot\pkg\` were the largest Copilot item, with several versions side by side. Changelog 0.0.388 and 1.0.40 say that old package versions are cleaned up during auto-update; how many are kept was not examined.
 - Changelog: a version before the installed one fixed code search indexes of removed repositories and worktrees that "could grow to tens of gigabytes".
 - No per-task output file that grows without limit, comparable to Claude Code's, was found. Whether the spill files have a size cap is **Unknown**.
 
@@ -166,7 +170,7 @@ So a failed remove does drop the registration: the worktree is no longer listed 
 - a folder that never was a repository, but where a session ran;
 - a subfolder of a repository, which has no `.git` of its own.
 
-**A trap for Claude's default location (inferred, not tested there):** the folder is inside the main checkout, so asking git from a leftover there would find the parent repository and look healthy. The test worktrees were next to their repository; case E, a plain subfolder, showed the walk up. Check the worktree folder itself for `.git`; do not rely on `git rev-parse` walking up.
+**A trap for Claude's default location (inferred, not tested there):** the folder is inside the main checkout, so asking git from a leftover there would find the parent repository and look healthy. The test worktrees were next to their repository; a separate check on a plain subfolder of the test repository showed git finding the parent repository. Check the worktree folder itself for `.git`; do not rely on `git rev-parse` walking up.
 
 A `cwd` that no longer exists is not a leftover: the folder was removed successfully.
 
@@ -232,8 +236,8 @@ In every case the target folder itself stayed; only its contents were deleted.
 
 1. **Roots to scan:** `%TEMP%\claude\`, or `<CLAUDE_CODE_TMPDIR>\claude\` when that is set, including `s\`; `%TEMP%\copilot-tool-output-*`; `.claude\projects\`; `.copilot\session-state\`; `%LOCALAPPDATA%\copilot\`; and per repository known from session `cwd` values, `.claude\worktrees\` and `<repo>.worktrees\`. Count only folders owned by the running user (ADR-0017): an overridden temp folder can be shared. The scan itself reads only names, sizes and times; it opens no file.
 2. **Show scratchpads separately and first.** They were nearly seven times the size of the task output, so a page that only shows task output misses most of the space.
-3. **Map folders to sessions** by the session id in the path, never by computing the `<project>` folder name, and accept both forms. `s\<n>\` has no session id: use the `environment` line of the transcripts, as described under "Source map". Keep an "unknown session" group for folders without a transcript or a single declaration.
-4. **Full scan:** in the background, one tree at a time, at most once a day and on request; keep the last result with its time. A scan of this machine takes about a minute.
+3. **Map folders to sessions** by the session id in the path, never by computing the `<project>` folder name, and accept both forms. `s\<n>\` has no session id: read `attachment.snapshot.scratchpadDirectory` from the transcripts, and nothing else of that line, as described under "Source map". Keep an "unknown session" group for folders without a transcript or a single declaration.
+4. **Full scan:** in the background, one tree at a time, at most once a day and on request; keep the last result with its time. A scan of this machine takes about a minute. This departs from #349, which asks for a scan "every few minutes and on request": walking about 1.9 million files that often would keep the disk busy for a large part of the time. The free-space check and the watch of step 5 can run at that pace instead. #349 has to accept or reject this.
 5. **Watching growth:** list the `tasks\` folders of running sessions every 30 to 60 seconds and compare sizes. Ask for each file's size directly: NTFS can report a stale size in a directory listing while a file is open (the test here did not rule this out). This is a few files, not a full scan. A file system watcher on the temp root would also see every scratchpad change and is not needed.
 6. **Warn on** one large task output file, and on low free disk space. The notification holds only the source, neutral text and at most the project label: no command, transcript text, session title or path (`windows-notifications.md`). If the app shows the command at all, it shows it inside the app, reads it from the transcript on demand, and does not store or log it.
 7. **Before offering a delete** (#349): check holders with the Restart Manager, list every junction and symbolic link inside it and never delete through one (question 9; compare both paths in full long form, without regard to case), and report what could not be deleted and why.

@@ -215,6 +215,8 @@ jobs:
         run: node --test scripts/tests/package-release-jobs.test.mjs
       - name: Package release signing tests
         run: node --test scripts/tests/package-release-signing.test.mjs
+      - name: Release authorization tests
+        run: node --test scripts/tests/release-authorization.test.mjs
       - name: Environment rules check tests
         run: node --test scripts/tests/check-environment-rules.test.mjs
       - name: Signed files overlay tests

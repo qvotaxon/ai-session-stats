@@ -122,7 +122,7 @@ test('Inno Setup comes from the one script that pins it', () => {
 
 // The step with a stand-in for build-setup.ps1 that records what it is given and, as the first compile does, leaves the
 // exit code of a compiler that stopped on purpose.
-function buildInstaller(env, { fails = false } = {}) {
+function buildInstaller(env, { fails = false, silent = false } = {}) {
   const step = stepNamed('installer', 'Build installer');
   return inFolder((folder) => {
     const temp = path.join(folder, 'temp');
@@ -137,6 +137,8 @@ function buildInstaller(env, { fails = false } = {}) {
         "$tree = Test-Path (Join-Path $env:RUNNER_TEMP 'setup-source/app/a')",
         '"$Mode|$Time|$AppVersion|$tree" | Set-Content -Path (Join-Path $env:RUNNER_TEMP \'asked\')',
         ...(fails ? ["throw 'no Setup'"] : []),
+        // Ends without a throw and without a file, with the exit code of a success.
+        ...(silent ? ['$global:LASTEXITCODE = 0', 'return'] : []),
         "$built = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'built')",
         "[IO.File]::WriteAllText((Join-Path $built 'tree-manifest.txt'), 'manifest')",
         "if ($Mode -eq 'WriteUninstaller') {",
@@ -205,6 +207,17 @@ test('installer: a failed compile gives no file', () => {
   const built = buildInstaller(STABLE, { fails: true });
   assert.notEqual(built.status, 0);
   assert.deepEqual(built.files, []);
+});
+
+// The step sets the exit code back after the compile, so a missing file has to stop it by itself.
+test('installer: a compile that leaves no uninstaller or no Setup stops the job', () => {
+  for (const [what, env] of [['no uninstaller, stable', STABLE], ['no uninstaller, signed preview', SIGNED_PREVIEW], ['no Setup', ORDINARY]]) {
+    const built = buildInstaller(env, { silent: true });
+    assert.notEqual(built.status, 0, what);
+    assert.deepEqual(built.files, [], what);
+    assert.equal(built.outputs, '', what);
+  }
+  assert.notEqual(buildInstaller(ORDINARY, { fails: true }).status, 0, 'a failed compile of a complete Setup');
 });
 
 test('installer: one upload of that folder, kept as long as the repository keeps artifacts', () => {

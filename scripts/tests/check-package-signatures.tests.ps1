@@ -406,9 +406,14 @@ try {
         run: $null = .\tools\signing\check-package-signatures.ps1 -Path release
 '@ -replace '\r\n', "`n"
     Assert ($steps[$at] -ceq $expected) "the step is not the expected text: $($steps[$at])"
-    foreach ($parameter in '-ListPath', '-ThumbprintPath', '-AfterSigning') {
+    foreach ($parameter in '-ListPath', '-ThumbprintPath') {
       Assert (-not $code.Contains($parameter)) "the workflow passes $parameter."
     }
+    # After signing: once, in the job signed, which needs the job that signs.
+    Assert (([regex]::Matches($code, '-AfterSigning')).Count -eq 1) 'the workflow does not run the check with -AfterSigning exactly once.'
+    $signed = [regex]::Match($code, '(?ms)^  signed:\n.*?(?=^  \w[\w-]*:$)').Value
+    Assert ($signed -match '(?m)^    needs: \[[^\]\n]*\bsign\b[^\]\n]*\]$') 'the job signed does not come after the job sign.'
+    Assert ($signed -match '(?m)^[ \t]*(\$null = )?\.\\tools\\signing\\check-package-signatures\.ps1 -Path \S.* -AfterSigning$') 'the job signed does not run the check with -AfterSigning.'
     $build = [regex]::Match($code, '(?ms)^  build:\n.*?(?=^  \w[\w-]*:$)').Value
     Assert ($build -and -not ($build -match 'tools[/\\]signing')) 'the build job takes a file of tools/signing into the package.'
   }

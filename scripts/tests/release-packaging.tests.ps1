@@ -89,24 +89,24 @@ $sbomCheck = [regex]::Match($workflow, '(?m)^[ \t]*node apps/frontend/scripts/re
 Assert-That ($sbomCheck.Success) 'The release workflow does not check the finished SBOM.'
 Assert-That ($sbomCheck.Index -gt $workflow.IndexOf('anchore/sbom-action@') -and $sbomCheck.Index -lt $workflow.IndexOf('name: package-archive')) 'The SBOM check is not between SBOM generation and its upload.'
 
-# --- A stable installer is released only after its signature is checked (#715) ------------------------------------------
-# The owner signs it by hand. So the installer job of a stable release hands over an unsigned file under a name that
-# publish does not download, and the job signed puts the checked, signed file under the name it does download.
+# --- A stable installer is released only after its signature is checked (#715, #824) -------------------------------------
+# The job sign signs it. So the installer job of a signed run hands over only the unsigned uninstaller, under a name that
+# publish does not download, and the job signed compiles Setup again and puts the checked, signed file under the name it
+# does download.
 $jobNames = @([regex]::Matches($workflow, '(?m)^  ([\w-]+):[ \t]*\r?$') | ForEach-Object { $_.Groups[1].Value })
 $signedAt = [array]::IndexOf($jobNames, 'signed')
 Assert-That ($signedAt -gt 0 -and $jobNames[$signedAt - 1] -eq 'installer' -and $jobNames[$signedAt + 1] -eq 'attest-installer') 'The release workflow has no job signed between installer and attest-installer.'
 $jobBlock = { param([string] $name) [regex]::Match($workflow, "(?ms)^  $name`:\r?\n.*?(?=^  \w[\w-]*:\r?$)").Value }
 $signedJob = & $jobBlock 'signed'
-Assert-That ($signedJob -match '(?m)^    needs: installer[ \t]*\r?$') 'signed does not need installer.'
-Assert-That ($signedJob -match '(?m)^    if: inputs\.preview == false[ \t]*\r?$') 'signed does not run for stable releases only.'
-Assert-That ($signedJob -match '(?m)^    environment: release[ \t]*\r?$') 'signed does not wait for approval in the release environment.'
-Assert-That ($signedJob -match '(?m)^    permissions:\r?\n      contents: write\r?\n    steps:') 'signed does not set its own permissions to contents: write and nothing else.'
+Assert-That ($signedJob -match '(?m)^    needs: \[build, installer, sign, package\][ \t]*\r?$') 'signed does not need build, installer, sign and package.'
+Assert-That ($signedJob -match '(?m)^    if: inputs\.preview == false \|\| inputs\.sign_preview == true[ \t]*\r?$') 'signed does not run for stable releases and signed previews only.'
+Assert-That ($signedJob -notmatch '(?m)^    environment:') 'signed names an environment.'
+Assert-That ($signedJob -match '(?m)^    permissions:\r?\n      contents: read\r?\n    steps:') 'signed does not set its own permissions to contents: read and nothing else.'
 # A step that runs after a failed check, or a failure that does not stop the job, would let an unchecked file through.
 Assert-That ($signedJob -notmatch 'continue-on-error' -and $signedJob -notmatch '(?m)^(      - |        )if:') 'A step of signed runs on a condition of its own or may fail without stopping the job.'
-Assert-That ($signedJob -match 'name: unsigned-installer\r?\n\s+path: \$\{\{ runner\.temp \}\}/built\r?\n') 'signed does not download the built installer into its own folder.'
-Assert-That ($signedJob -match 'gh release download \$env:RELEASE_TAG --pattern SessionInsights-Setup\.exe --dir \$folder' -and $signedJob -match "\`$folder = Join-Path \`$env:RUNNER_TEMP 'signed'") 'signed does not download the signed installer from the draft release into another folder.'
-Assert-That (([regex]::Matches($signedJob, 'GH_TOKEN')).Count -eq 1 -and $signedJob -match '(?m)^        env:\r?\n          GH_TOKEN: \$\{\{ github\.token \}\}\r?\n        run: \|\r?\n(?:          .*\r?\n)*?          gh release download ') 'The token is not given to the download step only.'
-Assert-That ($signedJob -match 'Re-run failed jobs' -and $signedJob -match "Never choose 'Re-run all jobs'") 'A missing signed installer does not say what to do.'
+Assert-That ($signedJob -match '(?m)^[ \t]*\.\\scripts\\installer\\build-setup\.ps1 -Mode SignedUninstaller ') 'signed does not compile the built installer itself.'
+Assert-That ($signedJob -notmatch 'gh release download') 'signed downloads from a release.'
+Assert-That ($signedJob -notmatch 'GH_TOKEN|github\.token') 'signed is given a token.'
 Assert-That ($signedJob -match "\`$built = Join-Path \`$env:RUNNER_TEMP 'built\\SessionInsights-Setup\.exe'" -and $signedJob -match "\`$signed = Join-Path \`$env:RUNNER_TEMP 'signed\\SessionInsights-Setup\.exe'") 'The names of the built and the signed file are not the two downloads.'
 Assert-That ($signedJob -match 'Get-Content -LiteralPath tools\\signing\\certificate-thumbprint\.txt') 'The expected thumbprint does not come from the repository.'
 $check = [regex]::Match($signedJob, '(?m)^          \.\\tools\\signing\\check-signed-file\.ps1 -BuiltPath \$built -SignedPath \$signed -ExpectedThumbprint \$thumbprint[ \t]*\r?$')
@@ -118,7 +118,7 @@ Assert-That ($check.Success -and $upload.Success -and $check.Index -lt $upload.I
 Assert-That ($signedJob -match 'name: package-installer\r?\n\s+if-no-files-found: error\r?\n\s+path: \|\r?\n\s+\$\{\{ runner\.temp \}\}/signed/SessionInsights-Setup\.exe\r?\n\s+\$\{\{ runner\.temp \}\}/signed/SessionInsights-Setup\.exe\.sha256\r?\n') 'signed does not upload the checked installer and its checksum as package-installer.'
 Assert-That ((& $jobBlock 'attest-installer') -match '(?m)^    needs: signed\r?\n    if: inputs\.preview == false') 'The installer can be attested before its signature is checked.'
 $installerJob = & $jobBlock 'installer'
-Assert-That (([regex]::Matches($installerJob, 'upload-artifact@')).Count -eq 1 -and $installerJob -match "(?m)^          name: \`$\{\{ inputs\.preview == true && 'package-installer' \|\| 'unsigned-installer' \}\}[ \t]*\r?$") 'A stable installer job uploads its unsigned file under a name that publish downloads.'
+Assert-That (([regex]::Matches($installerJob, 'upload-artifact@')).Count -eq 1 -and $installerJob -match "(?m)^          name: \`$\{\{ \(inputs\.preview == true && inputs\.sign_preview != true\) && 'package-installer' \|\| format\('unsigned-uninstaller-\{0\}', github\.run_attempt\) \}\}[ \t]*\r?$") 'A stable installer job uploads its unsigned file under a name that publish downloads.'
 
 # The patterns above find the check; they do not show that it still decides anything. So everything signed does from the
 # check on is compared as a whole: a try or if around the check, an exit before it, another thumbprint, a file copied over
@@ -145,6 +145,8 @@ $expectedTail = @'
           path: |
             ${{ runner.temp }}/signed/SessionInsights-Setup.exe
             ${{ runner.temp }}/signed/SessionInsights-Setup.exe.sha256
+          overwrite: true
+          retention-days: ${{ inputs.preview == false && 7 || 1 }}
 '@
 # The checkout on a Windows runner may give either file CRLF line endings.
 $signedText = ($signedJob -replace "`r`n", "`n").TrimEnd()
@@ -154,8 +156,8 @@ Assert-That (([regex]::Matches($workflow, 'certificate-thumbprint')).Count -eq 1
 # Only the checked installer is attested and published.
 $attestDownloads = [regex]::Matches((& $jobBlock 'attest-installer'), 'actions/download-artifact@[0-9a-f]{40}[^\r\n]*\r?\n        with:\r?\n          name: ([^\r\n]+)')
 Assert-That (([regex]::Matches((& $jobBlock 'attest-installer'), 'download-artifact@')).Count -eq 1 -and $attestDownloads.Count -eq 1 -and $attestDownloads[0].Groups[1].Value -ceq 'package-installer') 'attest-installer does not download package-installer and nothing else.'
-Assert-That (([regex]::Matches($workflow, 'name: unsigned-installer\b')).Count -eq 1) 'The unsigned installer is downloaded more than once: only signed may take it.'
-Assert-That (([regex]::Matches($workflow, 'gh release download')).Count -eq 1) 'The workflow downloads from a release more than once: only signed may take the file from the draft.'
+Assert-That (([regex]::Matches($workflow, '\bunsigned-installer\b')).Count -eq 0) 'The workflow still names unsigned-installer.'
+Assert-That (([regex]::Matches($workflow, 'gh release download')).Count -eq 0) 'The workflow downloads from a release.'
 $publishJob = [regex]::Match($workflow, '(?ms)^  publish:\r?\n.*\z').Value
 Assert-That (([regex]::Matches($publishJob, 'download-artifact@')).Count -eq 1 -and $publishJob -match 'download-artifact@[0-9a-f]{40}[^\r\n]*\r?\n        with:\r?\n          pattern: package-\*\r?\n          merge-multiple: true\r?\n      - name: ') 'publish does not have exactly one download step, of the package-* artifacts.'
 

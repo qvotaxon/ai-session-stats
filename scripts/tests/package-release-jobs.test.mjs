@@ -118,7 +118,12 @@ const PUBLISH_IF =
 const STABLE_ONLY = 'inputs.preview == false';
 const HANDOVER = 'unsigned-package-${{ github.run_attempt }}';
 const TAKEN = '${{ needs.build.outputs.artifact }}';
-const INSTALLER = "${{ inputs.preview == true && 'package-installer' || 'unsigned-installer' }}";
+const INSTALLER = "${{ (inputs.preview == true && inputs.sign_preview != true) && 'package-installer' || format('unsigned-uninstaller-{0}', github.run_attempt) }}";
+const SIGNED_RUN = 'inputs.preview == false || inputs.sign_preview == true';
+const PACKAGE_IF =
+  "${{ !cancelled() && needs.build.result == 'success' && ((inputs.preview == true && inputs.sign_preview != true) || needs.sign.result == 'success') }}";
+const UNINSTALLER = '${{ needs.installer.outputs.artifact }}';
+const SIGNED_FILES = '${{ needs.sign.outputs.artifact }}';
 const READ = { contents: 'read' };
 const ATTEST = { contents: 'read', 'id-token': 'write', attestations: 'write' };
 
@@ -134,10 +139,18 @@ const job = (needs, condition, takes, gives, permissions = READ, environment = u
 const EXPECTED = {
   'build-app': job([], undefined, [], ['app-exe']),
   build: job(['build-app'], undefined, ['app-exe'], [HANDOVER]),
-  package: job(['build'], undefined, [TAKEN], ['package-archive']),
+  package: job(['build', 'sign'], PACKAGE_IF, [TAKEN, SIGNED_FILES], ['package-archive']),
   'attest-archive': job(['package'], STABLE_ONLY, ['package-archive'], ['package-provenance'], ATTEST),
+  sign: job(
+    ['build', 'installer'],
+    SIGNED_RUN,
+    [TAKEN, UNINSTALLER],
+    ['signing-keys-${{ github.run_attempt }}', 'signed-files-${{ github.run_attempt }}'],
+    READ,
+    'signing',
+  ),
   installer: job(['build'], undefined, [TAKEN], [INSTALLER]),
-  signed: job(['installer'], STABLE_ONLY, ['unsigned-installer'], ['package-installer'], { contents: 'write' }, 'release'),
+  signed: job(['build', 'installer', 'sign', 'package'], SIGNED_RUN, ['package-archive', TAKEN, UNINSTALLER, SIGNED_FILES], ['package-installer']),
   'attest-installer': job(['signed'], STABLE_ONLY, ['package-installer'], ['package-installer-provenance'], ATTEST),
   publish: job(
     ['installer', 'package', 'attest-archive', 'attest-installer'],
@@ -212,8 +225,6 @@ test('publish runs only when everything it needs has succeeded', () => {
 test('artifact names: a repeated job replaces its own artifact, and the handed-over tree is read by its job output', () => {
   assert.equal(jobs.get('build').outputs.artifact, HANDOVER);
   for (const [id, { steps }] of jobs) {
-    // The job signed changes together with the signing of the installer.
-    if (id === 'signed') continue;
     for (const step of steps.filter((one) => action(one, 'actions/upload-artifact'))) {
       const { name } = step.with;
       if (name.includes('github.run_attempt')) {
@@ -234,13 +245,16 @@ test('artifact names: a repeated job replaces its own artifact, and the handed-o
 const REF = '${{ inputs.preview == true && inputs.ref || github.sha }}';
 
 test('every checkout has the expected ref', () => {
-  const found = [...jobs.values()].flatMap(({ steps }) => steps.filter((step) => /^actions\/checkout@/i.test(step.uses ?? '')));
+  const found = [...jobs].flatMap(([id, { steps }]) =>
+    steps.filter((step) => /^actions\/checkout@/i.test(step.uses ?? '')).map((step) => ({ ...step, job: id })),
+  );
   // Counted in the raw text too, so a checkout that the reading above misses fails here.
   const written = text.split('\n').filter((line) => !isComment(line) && /actions\/checkout@/i.test(line));
   assert.equal(found.length, written.length);
   assert.ok(found.length > 0);
   for (const step of found) {
-    assert.equal(step.with.ref, REF);
+    // sign takes the commit of the run also in a signed preview, so that a branch cannot choose what runs next to the login.
+    assert.equal(step.with.ref, step.job === 'sign' ? '${{ github.sha }}' : REF, step.job);
     assert.equal(step.with.repository, undefined);
   }
   // No step gets other files of the repository in another way.

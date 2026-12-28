@@ -4,7 +4,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +54,7 @@ function readStep(lines) {
     run: textOf(keys.get('run'), 10),
     if: keys.get('if')?.value,
     continueOnError: keys.get('continue-on-error')?.value,
+    timeout: keys.get('timeout-minutes')?.value,
     env: mapOf(keys.get('env'), 10),
     with: mapOf(keys.get('with'), 10),
   };
@@ -89,6 +90,13 @@ export function readWorkflow(name) {
       return [
         id,
         {
+          name: keys.get('name')?.value,
+          needs: keys.get('needs')?.value,
+          if: keys.get('if')?.value,
+          environment: keys.get('environment')?.value,
+          timeout: keys.get('timeout-minutes')?.value,
+          concurrency: mapOf(keys.get('concurrency'), 6),
+          permissions: mapOf(keys.get('permissions'), 6),
           runsOn: keys.get('runs-on')?.value,
           uses: keys.get('uses')?.value,
           outputs: mapOf(keys.get('outputs'), 6),
@@ -121,11 +129,31 @@ export const bash = (script, cwd, env) =>
 
 export const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-// The `name=value` lines of a GITHUB_OUTPUT file.
+// The `name=value` lines of a GITHUB_OUTPUT file. Windows PowerShell starts the file with a byte order mark.
 export const readOutputs = (file) =>
   Object.fromEntries(
     readFileSync(file, 'utf8')
+      .replace(/^\uFEFF/, '')
       .trim()
-      .split('\n')
+      .split(/\r?\n/)
       .map((line) => line.split('=')),
   );
+
+// As GitHub runs a step with `shell: powershell` or `shell: pwsh`: stop on the first error, and end with the exit code
+// of the last program. Where there is no Windows PowerShell, PowerShell 7 stands in for it.
+export function powershell(step, cwd, env) {
+  const script = path.join(cwd, 'step.ps1');
+  writeFileSync(
+    script,
+    `$ErrorActionPreference = 'Stop'\n${step.run}\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n`,
+  );
+  const own = { ...process.env, ...env };
+  const desktop = step.shell === 'powershell' && process.platform === 'win32';
+  // A Windows PowerShell started from PowerShell 7 would inherit its module folders.
+  if (desktop) delete own.PSModulePath;
+  return spawnSync(desktop ? 'powershell' : 'pwsh', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
+    cwd,
+    env: own,
+    encoding: 'utf8',
+  });
+}

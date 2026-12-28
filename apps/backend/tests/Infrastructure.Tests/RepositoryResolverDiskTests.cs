@@ -10,7 +10,10 @@ using Xunit;
 
 namespace SessionInsights.Infrastructure.Tests;
 
-/// <summary>Local junctions keep working on a real disk, which the file-system abstraction cannot show. Windows only.</summary>
+/// <summary>
+/// What the file-system abstraction cannot show, on a real disk: local links keep working, and a real link to a share is refused.
+/// Windows only.
+/// </summary>
 public sealed class RepositoryResolverDiskTests : IDisposable
 {
     // Full path: a temporary folder can be named in 8.3 form, which the resolver expands.
@@ -93,6 +96,30 @@ public sealed class RepositoryResolverDiskTests : IDisposable
         }
 
         Resolve(Path.GetDirectoryName(link)!).ShouldBe(new RepositoryIdentity(gitDirectory, isRepository: true));
+    }
+
+    [Fact]
+    public void Resolve_GitFolderIsALinkToOwnMachineShare_GivesTheFolder()
+    {
+        var store = GitDirectory("store");
+        // The store as seen through the administrative share of this machine, which exists without setup.
+        var drive = Path.GetPathRoot(store)!;
+        var share = $@"\\localhost\{drive[0]}$\{store[drive.Length..]}";
+        Assert.SkipUnless(Directory.Exists(share), "The administrative share of this machine cannot be opened.");
+        var checkout = Folder("checkout");
+        var link = Path.Combine(checkout, ".git");
+        try
+        {
+            Directory.CreateSymbolicLink(link, share);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("A directory symbolic link cannot be made without the privilege for it.");
+        }
+
+        junctions.Add(link); // removed like a junction: the link only
+
+        Resolve(checkout).ShouldBe(new RepositoryIdentity(checkout, isRepository: false));
     }
 
     [Fact]

@@ -37,7 +37,8 @@ public sealed class RepositoryResolverTests
         fs.Directory.CreateSymbolicLink(path, target);
     }
 
-    // Links are made in the file-system abstraction: a link to a share cannot be made on a test machine.
+    // Links are made in the file-system abstraction, so that these run on every account. A real link to a share needs a privilege:
+    // RepositoryResolverDiskTests tries one and skips without it.
     [Theory]
     [InlineData(Share + @"\repo.git")]
     [InlineData(@"\\?\UNC\elsewhere\share\repo.git")]

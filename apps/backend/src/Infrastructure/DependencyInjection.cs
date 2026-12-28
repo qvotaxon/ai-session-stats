@@ -65,6 +65,7 @@ public static class DependencyInjection
         services.AddSingleton(sp => SessionLinkGuard.OnDisk(sp.GetRequiredService<IFileSystem>()));
         services.AddSingleton<ISessionSourceReader, CopilotSessionReader>();
         services.AddSingleton<ISessionSourceReader, ClaudeSessionReader>();
+        services.AddSingleton<IRepositoryResolver, RepositoryResolver>();
         services.AddSingleton<SkillAnalysisActivity>();
         services.AddSingleton<ISkillAnalysisActivity>(sp => sp.GetRequiredService<SkillAnalysisActivity>());
         services.AddSingleton<IEvolveSessionCleanup, CopilotEvolveSessionCleanup>();

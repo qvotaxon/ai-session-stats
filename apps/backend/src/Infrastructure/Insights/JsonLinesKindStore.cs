@@ -49,6 +49,8 @@ internal sealed class JsonLinesKindStore<TRecord>(
 {
     private const int CurrentSchemaVersion = 1;
     private const int LockAttempts = 100;
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
     private const string SchemaVersionName = "schemaVersion";
     private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(100);
 
@@ -128,12 +130,12 @@ internal sealed class JsonLinesKindStore<TRecord>(
             months[month] = (fs.Path.Combine(Folder, name), [], []);
         }
 
-        var changed = new List<(int Removed, string Path, List<string> Lines)>();
+        var changed = new List<(string Path, bool Gains, List<string> Lines, List<string> Removed)>();
         foreach (var (month, (path, lines, result)) in months.OrderBy(m => m.Key))
         {
             var pending = additions[month].ToDictionary(kind.Key, StringComparer.Ordinal);
             var next = new List<TRecord>();
-            var removed = 0;
+            var removed = new List<TRecord>();
             foreach (var row in result)
             {
                 var key = kind.Key(row);
@@ -147,7 +149,7 @@ internal sealed class JsonLinesKindStore<TRecord>(
                 }
                 else
                 {
-                    removed++;
+                    removed.Add(row);
                 }
             }
 
@@ -155,22 +157,32 @@ internal sealed class JsonLinesKindStore<TRecord>(
             var text = next.Select(Serialize).ToList();
             if (!text.SequenceEqual(lines, StringComparer.Ordinal))
             {
-                changed.Add((removed, path, text));
+                changed.Add((path, text.Except(lines, StringComparer.Ordinal).Any(), text, [.. removed.Select(Serialize)]));
             }
         }
 
-        // Files that only gain come first: a crash in between leaves a row twice, never not at all.
-        foreach (var (_, path, lines) in changed.OrderBy(c => c.Removed))
+        // Every gain first, with the rows that will move away still in place; only then the removals. So a crash leaves a row
+        // twice, never not at all, also when one file both gains and loses.
+        foreach (var (path, _, lines, removed) in changed.Where(c => c.Gains))
+        {
+            Write(path, [.. lines, .. removed]);
+        }
+
+        foreach (var (path, _, lines, _) in changed.Where(c => !c.Gains || c.Removed.Count > 0))
         {
             if (lines.Count == 0)
             {
                 fs.File.Delete(path);
-                continue;
             }
-
-            InsightsFiles.WriteAtomic(fs, logger, path, string.Concat(lines.Select(line => line + "\n")), kind.MonthFiles);
+            else
+            {
+                Write(path, lines);
+            }
         }
     }
+
+    private void Write(string path, List<string> lines) =>
+        InsightsFiles.WriteAtomic(fs, logger, path, string.Concat(lines.Select(line => line + "\n")), kind.MonthFiles);
 
     /// <summary>
     /// The 12-month purge (ADR-0021, amendment of #619): a month whose days are all past <paramref name="cutoff"/> is deleted; in the
@@ -214,7 +226,12 @@ internal sealed class JsonLinesKindStore<TRecord>(
             }
         }
 
-        TryDeleteEmptyFolder();
+        // Only after a delete of ours: an empty folder that the purge did not empty may be somebody else's.
+        if (files > 0)
+        {
+            TryDeleteEmptyFolder();
+        }
+
         if (files > 0 || lines > 0)
         {
             logger.LogInformation("Retention removed {Files} files and {Lines} rows", files, lines);
@@ -255,6 +272,11 @@ internal sealed class JsonLinesKindStore<TRecord>(
         try
         {
             bytes = fs.File.ReadAllBytes(path);
+        }
+        catch (IOException ex) when (ex.HResult is SharingViolation or LockViolation)
+        {
+            // In use for a moment: rows still within retention must not go with it. The next purge tries again.
+            return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

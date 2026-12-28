@@ -139,6 +139,29 @@ public sealed class PromptRecordStoreTests
     }
 
     [Fact]
+    public async Task Upsert_RowsMovingInAChain_KeepsEveryRowOnce()
+    {
+        await f.Write(PromptStoreFixture.Draft("a", "2026-10-31"), PromptStoreFixture.Draft("b", "2026-11-30"));
+
+        await f.Write(PromptStoreFixture.Draft("a", "2026-11-01"), PromptStoreFixture.Draft("b", "2026-12-01"));
+
+        f.Has(@"prompts\2026-10.jsonl").ShouldBeFalse();
+        f.Text(@"prompts\2026-11.jsonl").ShouldContain("\"promptId\":\"a\"");
+        f.Text(@"prompts\2026-11.jsonl").ShouldNotContain("\"promptId\":\"b\"");
+        f.Text(December).ShouldContain("\"promptId\":\"b\"");
+    }
+
+    [Fact]
+    public async Task Purge_EmptyFolderThatItDidNotEmpty_Stays()
+    {
+        f.Fs.AddDirectory(f.At("prompts"));
+
+        await f.Purge();
+
+        f.Fs.Directory.Exists(f.At("prompts")).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Upsert_WritesNoProjectPathAndNoAgentWorkingTime()
     {
         await f.Write(PromptStoreFixture.Draft());

@@ -55,6 +55,12 @@ internal sealed class InsightsSalt(
 
         if (HoldsInsightsData())
         {
+            // Another kind may have created the salt and written its first row between the two looks.
+            if (Read(out hasher) == SaltState.Ok)
+            {
+                return hasher;
+            }
+
             logger.LogWarning("Insights writing is paused: the salt is missing while insights data exists");
             return null;
         }

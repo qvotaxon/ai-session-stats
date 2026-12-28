@@ -152,10 +152,18 @@ internal sealed class PromptRecordStore
     }
 
     /// <summary>
-    /// The salt at a grant of this kind and at start: created under the kind's lock when it may be, after the temp files of a crash
-    /// are gone. It reads no transcript, so a folder flag does not stop it. Without consent nothing is touched.
+    /// The salt at start: the temp files of a crash go first. Only start cleans them, because another kind creates the salt under
+    /// its own lock and a grant would delete the temp file it is about to move.
     /// </summary>
-    public async Task EnsureSaltAsync(CancellationToken cancellationToken)
+    public Task StartSaltAsync(CancellationToken cancellationToken) => SaltAsync(cleanTemps: true, cancellationToken);
+
+    /// <summary>
+    /// The salt at a grant of this kind: created under the kind's lock when it may be. It reads no transcript, so a folder flag does
+    /// not stop it. Without consent nothing is touched.
+    /// </summary>
+    public Task EnsureSaltAsync(CancellationToken cancellationToken) => SaltAsync(cleanTemps: false, cancellationToken);
+
+    private async Task SaltAsync(bool cleanTemps, CancellationToken cancellationToken)
     {
         if (!consent.IsGiven(ConsentKind))
         {
@@ -165,7 +173,11 @@ internal sealed class PromptRecordStore
         await files.LockedAsync(
             () =>
             {
-                salt.DeleteLeftoverTemps();
+                if (cleanTemps)
+                {
+                    salt.DeleteLeftoverTemps();
+                }
+
                 return consent.IsGiven(ConsentKind) && salt.GetOrCreate() is not null;
             },
             cancellationToken).ConfigureAwait(false);

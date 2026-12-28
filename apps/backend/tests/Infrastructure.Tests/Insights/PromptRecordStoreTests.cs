@@ -21,6 +21,10 @@ internal sealed class FakeSalt : IInsightsSalt
     public ProjectHasher? Hasher { get; set; } = new("salt-1", [1, 2, 3]);
 
     public ProjectHasher? GetOrCreate() => Hasher;
+
+    public void DeleteLeftoverTemps()
+    {
+    }
 }
 
 internal sealed class FakeConfirmation : IInsightsFolderConfirmation

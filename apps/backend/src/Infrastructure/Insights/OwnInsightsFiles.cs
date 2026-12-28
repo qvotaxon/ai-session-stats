@@ -20,6 +20,9 @@ internal static partial class OwnInsightsFiles
     /// <summary>A month file of per-prompt records, and its temp file.</summary>
     public static readonly OwnSnapshotFiles.Kind PromptMonth = new(lines: true, "promptId");
 
+    /// <summary>A month file of build and test outcomes, which its store writes later (#631).</summary>
+    public static readonly OwnSnapshotFiles.Kind OutcomeMonth = new(lines: true, "commandCategory");
+
     /// <summary>The delete watermark of a kind folder, and the delete marker beside the folder.</summary>
     public static readonly OwnSnapshotFiles.Kind Watermark = new(lines: false, "clearedAt");
 

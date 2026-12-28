@@ -70,6 +70,9 @@ internal interface IInsightsSalt
 {
     /// <summary>The hasher, creating the salt when it may be created; null when writing is paused because of the salt.</summary>
     ProjectHasher? GetOrCreate();
+
+    /// <summary>Deletes the temp files that a crash left.</summary>
+    void DeleteLeftoverTemps();
 }
 
 /// <summary>
@@ -146,6 +149,26 @@ internal sealed class PromptRecordStore
         }
 
         return await files.LockedAsync(() => Gate() ?? Upsert(drafts), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The salt at a grant of this kind and at start: created under the kind's lock when it may be, after the temp files of a crash
+    /// are gone. It reads no transcript, so a folder flag does not stop it. Without consent nothing is touched.
+    /// </summary>
+    public async Task EnsureSaltAsync(CancellationToken cancellationToken)
+    {
+        if (!consent.IsGiven(ConsentKind))
+        {
+            return;
+        }
+
+        await files.LockedAsync(
+            () =>
+            {
+                salt.DeleteLeftoverTemps();
+                return consent.IsGiven(ConsentKind) && salt.GetOrCreate() is not null;
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The purge of rows older than 12 months. It runs without consent and in every pause, and creates nothing.</summary>

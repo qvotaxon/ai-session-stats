@@ -1,0 +1,159 @@
+# ADR-0032 – Show changes to the user's files as text, and delete only agent leftovers that the user confirms one by one
+
+## Status
+
+Proposed (2026-12-28). The owner decides on it in the pull request for #261.
+
+## Prologue (Summary)
+
+In the context of Session Insights, where recommendations (#262) could change a repository or the user's setup and the page "This machine" (#349) should clean up what agents leave on the disk, facing the risk that the app damages work, weakens permissions or deletes something that cannot be brought back, we decided for a split in which the app only shows a change to the user's files as text to copy, and deletes only from a closed list of agent leftovers that its own scan found, one item per confirmation and with every rule enforced in the API, to achieve that no recommendation can break a repository or a setting and that a cleanup is checked at the moment it happens, accepting that the user applies every recommendation by hand, that some deletes cannot be undone, and that a cleanup is refused whenever the app cannot tell that it is safe.
+
+## Discussion (Context)
+
+### What the app does outside its data root today
+
+#261 says that the app writes nothing outside its own data root. That is not exact. These exceptions exist, each narrow, and most of them recorded:
+
+- **Delete.** After an Evolve analysis or a Copilot report run, the app deletes the one Copilot session folder that this run created (ADR-0011, `CopilotEvolveSessionCleanup.cs`).
+- **Write.** On an explicit opt-in, the app adds three fixed `Edit(...)` deny rules to the user's own Claude Code settings, and removes them again (ADR-0023, `ClaudeProtection.cs`).
+- **Through a CLI.** The harness update check has Claude Code refresh its plugin catalog, **Update** on the Harness page has the CLI update the plugin (`HarnessUpdates.cs`), and **Open in Desktop** has Claude Code import a session (ADR-0030).
+- **Temporary folders.** Evolve and Copilot reports use empty working folders in the temp folder, and the harness check creates and deletes its own Copilot cache there.
+- **Installation.** Setup, the tray and the updater add shortcuts, scheduled tasks and registry values (README, "What is stored, and for how long").
+
+None of them writes in a repository, and none deletes something that the user or their agent made. #262 and #349 would be the first to do so. The README also promises that Evolve "never installs" a skill, and that the user's original sessions "stay where they are".
+
+### Forces
+
+- **Work in progress.** The user, or an agent, may be working in the repository or worktree at that moment.
+- **Running sessions are hard to see.** The app has no reliable check for a running session. ADR-0003 uses activity in the last 5 minutes and accepts that a session that is open but idle for longer is not detected. #256 and #348 are open.
+- **Instruction and settings files steer agents.** A skill, `AGENTS.md`, `CLAUDE.md` or a settings file changes what later sessions do. Text suggested by Evolve is written by a model from the user's prompts, so it needs a human reader before it becomes an instruction.
+- **Permissions.** Claude Code evaluates deny, then ask, then allow, and a blocking hook goes before an allow rule ([permissions](https://code.claude.com/docs/en/permissions)). A new allow rule therefore removes a question the user would otherwise get, and removing a deny rule, an ask rule or a hook removes a guard.
+- **A delete is not repaired by reverting a commit** (ADR-0011).
+- **The Recycle Bin is not always possible,** and a file in it still takes up space until the bin is emptied. The goal of #349 is free space, so undo and effect pull in opposite directions.
+- **Links.** Folders can hold junctions and symbolic links to other places. ADR-0011 observed that a recursive delete of a folder with a junction inside fails halfway on Windows: files are gone and the folder stays.
+- **Git does not see everything.** `git worktree remove` refuses a worktree with changed or untracked files unless it is forced, and refuses a locked one ([git-worktree](https://git-scm.com/docs/git-worktree)). Its documentation names no check for commits that were not pushed. Claude Code's documentation warns that ignored files, such as `.env`, do not count as work when it cleans up a worktree ([worktrees](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)).
+- **Running git is new for the app.** The backend starts no git command today. A repository's own git configuration can name programs that git runs; Claude Code's documentation describes this for filter drivers.
+- **Who can call the API.** It accepts only local requests with the token (ADR-0001, ADR-0016). Another process of the same Windows user can read that token. The server can therefore require a confirmation step, but cannot prove that a person clicked.
+- **Privacy.** ADR-0017 allows only the user's own sessions and asks for data minimisation. ADR-0021 already describes a cleanup audit log. ADR-0029 rules out figures about the person.
+
+Non-goals: this ADR implements nothing (#262 and #349 do), does not define thresholds or what counts as stale (#349), and does not change ADR-0011, ADR-0023, ADR-0030 or the installer. Stopping processes is out of scope, as in #349.
+
+### Options considered
+
+1. **No writes and no deletes: show a diff or a command that the user runs.** Safest for the app, and it needs no new code that can do damage. Chosen for writes: a diff is read in the user's own editor and reviewed in their own git history. It lost for deletes. A copied delete command runs without the app's checks and possibly much later, when a session has started or work was added. The user would also have to repeat the search for each folder by hand, which is what #349 is meant to save.
+2. **Act after explicit confirmation, for writes and deletes, with undo where possible.** Chosen for deletes, within a closed list. It lost for writes:
+   - in a repository, the app would change files while the user or an agent works there, with formatting, encodings, merge conflicts and hooks to handle;
+   - in a personal folder or a settings file, one click would steer every later session, and a wrong write to a settings file can break the CLI. ADR-0023 needed many rules to write three fixed lines safely; free text has no such fixed form.
+3. **For a repository, write to a branch or a patch file, never to the working tree.** It lost. A branch still writes to the repository: a commit under the user's name, possibly with signing and hooks, and one more branch to clean up. A patch file in the repository is an untracked file there. The useful part, a change that the user applies with their own tools, is what option 1 gives. It also covers only repositories, not personal folders, settings or deletes.
+4. **Allow one narrow write: a new file in the user's personal skills folder, never an overwrite.** This is the strongest case for a write, because nothing existing changes. It lost for now: it breaks the README's promise about Evolve, it puts model-written text into every later session with one click, and copying one file by hand is little work. It can be added later by its own ADR if copying turns out to be a real obstacle.
+5. **Clean up automatically, or many items at once.** It lost. A schedule, a threshold or "clean everything" removes the moment at which the user sees what goes. One wrong rule would then reach every folder at once.
+6. **Always use the Recycle Bin.** It lost as the only way, because it frees no space until the bin is emptied, and Windows cannot take every file. It stays the first choice where a mistake would lose something that cannot be made again.
+
+## Solution (Decision)
+
+The rules for writes and deletes differ. **Writes: option 1. Deletes: option 2, limited to a closed list.**
+
+These rules are for new actions. The existing actions listed under "What the app does outside its data root today" stay as they are.
+
+### 1. Changes to the user's files are shown, never written
+
+- A recommendation shows its change as text or as a diff, with the name of the file it belongs in. The user can copy it. The app writes, creates or edits nothing in a repository, a personal skills folder, an instruction file or a settings file, and makes no branch, commit or patch file.
+- "Applied" is what the user tells the app. The app does not check it by reading the file, unless #262 needs that and says so on the screen.
+- A settings snippet comes from a fixed list in the code, never from a model or from session text. It never allows a command that can write, delete, run other code or use the network. It never removes or loosens a deny rule, an ask rule or a hook.
+- Text that a model wrote is marked as such.
+
+### 2. What may be deleted
+
+Only these, only when the app's own scan found them, and only when every condition holds:
+
+| Target | Extra conditions | How it goes |
+|---|---|---|
+| **Agent task output file** in the CLI's own temp folder | #348 has shown where these files are, how they are tied to a session, and how to see that one is still being written. Until then this target is off. | Recycle Bin, or permanent when the user confirms that |
+| **Stale worktree** that git lists | Not the main worktree, not locked, no submodules. No changed or untracked files, and no commit that exists only locally. No remote means that this cannot be shown, so it is refused. | `git worktree remove`, never with `--force`. Permanent. The branch stays. |
+| **Leftover worktree folder** without `.git` | It is in a known worktree location, or was the working folder of the user's own session. Without git the app cannot tell whether work is left in it. | Recycle Bin only. If Windows cannot take it, the app deletes nothing and shows the folder so that the user can look. |
+| **Stale git record** of a worktree whose folder is gone | The drive is present, so that an unplugged disk is not read as "gone". The confirmation lists every record that git would remove. | `git worktree prune` |
+| **Build folder** named `bin`, `obj` or `node_modules` | It is in a repository or worktree of the user's own sessions, git ignores it, and it holds no tracked file. The separate consent of #349 is given. | Permanent, because a build makes it again |
+
+### 3. What may never be written or deleted
+
+- The CLIs' session transcripts, session state and history, with the one exception of ADR-0011.
+- Settings, permission rules, hooks and sign-in files of a CLI, with the one exception of ADR-0023.
+- Source files, the main worktree, and branches, commits, stashes, tags and remotes. The app never pushes, resets, cleans or forces.
+- Anything outside the five targets above, also when it is large. The app may show its size.
+- A drive root, the user's profile folder, the temp folder itself, or a folder that contains one of these, a repository or the app's data root.
+- A network location, a folder that belongs to another Windows user, or a target that is a link or lies under one.
+
+An addition to section 2 or an exception to section 3 needs a new ADR or an amendment, not only an issue.
+
+### 4. Confirmation
+
+- One confirmation for one item. No "select all", no schedule, no automatic cleanup, and no delete from a notification: a notification only opens the page.
+- Before the click the user sees the full path, the size, the number of files, the last session and its time, and whether it is **permanent** or goes to the Recycle Bin. For a worktree the app also names the ignored files that go with it, such as `.env`, apart from build folders, because git does not count them as work.
+- The Recycle Bin text says that the space is free only after the bin is emptied.
+- The app never changes silently from the Recycle Bin to a permanent delete. If the bin turns out to be impossible, nothing is deleted and the user gets a new question.
+- The form follows "Destructive actions" in `docs/design-system/patterns.md`.
+
+### 5. Rules that the API enforces
+
+The interface shows these rules; the API applies them, also when a request does not come from the interface.
+
+1. **Two steps.** The first request names an item from the latest scan by its id. The server works out the plan (paths, sizes, way of deleting, or the reason for a refusal) and returns it with a plan id that works once and expires after a short time. The second request holds only that plan id. No request ever holds a path, a command, a pattern or a `force` flag.
+2. **Checked again just before the delete.** The server repeats every condition. If something changed since the plan, it deletes nothing and answers with a conflict, and the user sees a new plan.
+3. **Refuse when unsure.** An unreadable file, a git error, an unknown state or a missing git means no.
+4. **Never under a running session.** The app refuses when a session, a report or an Evolve run was active in the target, with at least the 5 minutes of ADR-0003 as the limit, when git has the worktree locked, or when a file is in use. An open session that has been idle for longer may not be noticed. The confirmation therefore says when the last activity was and asks the user to close sessions in that folder. #349 uses the better signal of #256 and #348 when there is one.
+5. **Links.** A link inside the target is removed as a link, and what it points to is never opened, measured or deleted. The delete goes through the tree itself, because the recursive delete of ADR-0011 stops halfway at a junction.
+6. **Git** is started by the server with fixed arguments and a full path to the program, and in such a way that the repository's own configuration cannot make it run another program. If that cannot be ensured for a repository, the target is refused. > TODO: confirm in #349 how this is done for the commands it needs.
+7. **One at a time.** A failure stops the action, and the answer says what was already deleted, what is left and, if known, which process holds the file.
+
+### 6. Undo
+
+- **Recycle Bin:** the user restores it in Windows. The app has no Undo button, because it cannot promise that the restore works.
+- **Worktree:** the branch stays, so its commits can be checked out again. The ignored files are gone.
+- **Build folder:** build again.
+- **Permanent delete of a task output file:** cannot be undone, and the confirmation says so.
+
+### 7. Audit log
+
+- Every attempt gets an entry in the cleanup audit log of ADR-0021 (item 4): the kind of action, the time, the number of items, the bytes, the way of deleting and the outcome, including refused and failed. File and folder names are added only with the file-and-folder consent. Retention is the 12 months of ADR-0021.
+- The entry is written before the delete and completed after it. If the log cannot be written, nothing is deleted. An entry without an outcome shows that the app stopped halfway.
+- The user can read, export and delete the log in Settings (ADR-0021). It is a list of actions, never a figure about the user or a view of when they work (ADR-0029). The application log gets no paths of deleted items.
+- The log is part of the store of #252. No delete ships before the log exists.
+
+### 8. How the effect is measured
+
+- **Delete:** the app reports the bytes it removed and reads the free space again. For the Recycle Bin it reports no freed space.
+- **Recommendation:** #262 compares its own metric before and after the date on which the user said it was applied. The result is about the change, not about the person (ADR-0029).
+
+### What each part means for the user
+
+| | What the user notices |
+|---|---|
+| Recommendations | "Copy" instead of "Apply for me". Nothing in a repository or setting changes unless the user does it. |
+| Cleanup | A button per item, with what goes and whether it can come back. Some items show a reason instead of a button. |
+
+## Consequences (Results)
+
+Positive:
+
+- A fault in a recommendation cannot damage a repository, a settings file or the user's permissions, because there is no code that writes there.
+- Deletes are limited to things an agent left behind, and the checks run at the moment of deleting.
+- #262 can start: showing text or a diff is what it may already do before this decision.
+- The README's promises about Evolve and about the user's sessions stay true.
+
+Negative:
+
+- The user applies each recommendation by hand. Some will not do it, and "applied" rests on their word.
+- The app gets code that deletes folders with possible work in them. It needs the same review as ADR-0011, with a test for each rule that fails when the rule is removed.
+- Cleanup will refuse often: repositories without a remote, unpushed work, locked worktrees and anything unclear. That is intended, and it limits how much space the page can free.
+- One item at a time is slow for someone with dozens of old worktrees.
+- An idle but open session may not be noticed, and a small gap stays between the last check and the delete. ADR-0011 and ADR-0023 accept such a gap as well.
+- A process of the same Windows user that has the token can ask for a plan and confirm it. The closed list, the checks and the log limit the harm. This is the trust boundary of ADR-0001.
+- Cleanup waits for #252 (log), and task output files also wait for #348.
+
+Follow-ups:
+
+- Accept, change or reject this ADR. Owner: the repository owner. Trigger: the pull request for #261.
+- Update the README ("Outside that folder") and add this ADR and the delete actions to the scope in `SECURITY.md`. Owner: whoever implements #349. Trigger: the pull request that ships the first delete.
+- Settle the lawful basis of the audit log and of the scan results. ADR-0021 chose legitimate interest for the core metrics, later replaced it with consent for the usage history, and names no basis for machine records without names. > TODO: confirm. Owner: the repository owner. Trigger: before #252 or #349 stores the first machine record.
+- Test on Windows in #349: whether the server, which runs as a scheduled task, can use the Recycle Bin and can tell beforehand that an item does not fit; that `git worktree remove` keeps the branch; what it does with ignored files; that it removes a link inside the worktree without touching what the link points to (git does that delete, not the app; if it does not hold, a worktree with such a link is refused); and that the app's own delete removes links inside `node_modules` as links. > TODO: confirm. Owner: whoever implements #349. Trigger: before the matching target is switched on.
+- Reconsider option 4, a new file in the personal skills folder. Owner: the repository owner. Trigger: users say that copying is the reason they do not apply a recommendation. It needs its own ADR.

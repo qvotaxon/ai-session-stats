@@ -41,7 +41,9 @@ Placeholders: `<project>`, `<session-id>`, `<task-id>`, `<repo>`, `<name>`, `<n>
 | Running sessions | `%USERPROFILE%\.claude\sessions\<pid>.json` | 6 files | not measured |
 | Worktrees | `<repo>\.claude\worktrees\<name>\` | see question 5 | see question 5 |
 
-The temp folder can be moved with `CLAUDE_CODE_TMPDIR` (Docs, Changelog 2.1.5).
+The temp folder can be moved with `CLAUDE_CODE_TMPDIR` (Docs, Changelog 2.1.5). On Windows Claude Code then uses `<CLAUDE_CODE_TMPDIR>\claude\` (Docs), with no user part in the path. **Inferred, not tested:** if several accounts set the same override, they share that folder.
+
+**Whose are the `s\<n>\` scratchpads?** The path carries no session id (Run). A transcript names it in an `attachment` line of type `environment`, which gives the session its scratchpad directory. Of 183 `s\<n>\` folders, such lines cover 88, which hold all the bytes; the other 95 hold no files. 87 are declared by one session and 1 by several. A plain mention of the path is not ownership: counting every mention, 9 of the 88 are named by more than one session. The rule: a folder belongs to the session whose `environment` line declares it; with no declaration, or more than one, show it as unknown or shared. The line is internal to Claude Code and not documented.
 
 ### GitHub Copilot CLI
 
@@ -221,20 +223,21 @@ In every case the target folder itself stayed; only its contents were deleted.
 
 - **Reported, not verified here:** another session saw the first case on git 2.53.0.windows.1. No other git version than 2.51.2 was tested.
 - **Changelog, Docs:** Claude Code 2.1.205 fixed its own worktree removal on Windows deleting files outside the worktree through a junction or directory symlink, and the docs say it now deletes only the link. That is about Claude Code's removal, not about running `git worktree remove`.
-- **This is not rare material (Run):** the temp folder held 104,700 junctions, 96,916 of them pointing outside `%TEMP%\claude\`. The agent worktrees of one repository held 2,604, all pointing inside their own worktree. Where the outside targets are was not examined.
-- **Consequence for #349:** an empty `git status` does not make a worktree safe to remove. Walk the folder without following links, resolve every junction and symbolic link, and do not remove anything while one points outside the folder being removed. Do this again directly before the removal.
+- **Junctions are common (Run):** the temp folder held 104,700. None resolved outside `%TEMP%\claude\`: 104,698 stayed inside their own session folder and 2 were dangling. In the worktrees of one repository, the 2,604 junctions under `.claude\worktrees\` and the 11,228 in its other registered worktrees all resolved inside their own worktree. So the dangerous case, a link that leads outside, was not found here; the test above shows what it would do.
+- **Compare full paths (Run).** `%TEMP%` was given in 8.3 short form on this machine. Comparing it as text with long target paths wrongly reported most of those junctions as pointing outside.
+- **Consequence for #349:** an empty `git status` does not make a worktree safe to remove. Walk the folder without following links, resolve every junction and symbolic link, bring both the target and the folder to full long form, compare them without regard to case, and do not remove anything while one points outside the folder being removed. Do this again directly before the removal.
 - **Not tested:** directory symbolic links (`mklink /D` needs a privilege this account does not have), file symbolic links, other git versions, `core.symlinks=true`, `git clean`, and how PowerShell's `Remove-Item` or .NET's `Directory.Delete` treat junctions.
 
 ## Recommended scan and watch strategy
 
-1. **Roots to scan:** `%TEMP%\claude\` (or `CLAUDE_CODE_TMPDIR`), including `s\`; `%TEMP%\copilot-tool-output-*`; `.claude\projects\`; `.copilot\session-state\`; `%LOCALAPPDATA%\copilot\`; and per repository known from session `cwd` values, `.claude\worktrees\` and `<repo>.worktrees\`.
+1. **Roots to scan:** `%TEMP%\claude\`, or `<CLAUDE_CODE_TMPDIR>\claude\` when that is set, including `s\`; `%TEMP%\copilot-tool-output-*`; `.claude\projects\`; `.copilot\session-state\`; `%LOCALAPPDATA%\copilot\`; and per repository known from session `cwd` values, `.claude\worktrees\` and `<repo>.worktrees\`. Count only folders owned by the running user (ADR-0017): an overridden temp folder can be shared. The scan itself reads only names, sizes and times; it opens no file.
 2. **Show scratchpads separately and first.** They were nearly seven times the size of the task output, so a page that only shows task output misses most of the space.
-3. **Map by session id**, never by computing the `<project>` folder name. Accept both forms, and keep an "unknown session" group for folders without a transcript.
+3. **Map folders to sessions** by the session id in the path, never by computing the `<project>` folder name, and accept both forms. `s\<n>\` has no session id: use the `environment` line of the transcripts, as described under "Source map". Keep an "unknown session" group for folders without a transcript or a single declaration.
 4. **Full scan:** in the background, one tree at a time, at most once a day and on request; keep the last result with its time. A scan of this machine takes about a minute.
 5. **Watching growth:** list the `tasks\` folders of running sessions every 30 to 60 seconds and compare sizes. Ask for each file's size directly: NTFS can report a stale size in a directory listing while a file is open (the test here did not rule this out). This is a few files, not a full scan. A file system watcher on the temp root would also see every scratchpad change and is not needed.
-6. **Warn on** one large task output file, and on low free disk space, with the file's session and command from the transcript.
-7. **Before offering a delete** (#349): check holders with the Restart Manager, list every junction and symbolic link inside it and never delete through one (question 9), and report what could not be deleted and why.
-8. **Never remove a folder or worktree without first checking it for links.** This also holds for `git worktree remove`. When a link points outside the folder, warn and remove the link itself first, or leave the folder alone.
+6. **Warn on** one large task output file, and on low free disk space. The notification holds only the source, neutral text and at most the project label: no command, transcript text, session title or path (`windows-notifications.md`). If the app shows the command at all, it shows it inside the app, reads it from the transcript on demand, and does not store or log it.
+7. **Before offering a delete** (#349): check holders with the Restart Manager, list every junction and symbolic link inside it and never delete through one (question 9; compare both paths in full long form, without regard to case), and report what could not be deleted and why.
+8. **Never remove a folder or worktree without first checking it for links.** This also holds for `git worktree remove`. Bring both paths to full long form and ignore case before deciding inside or outside. When a link points outside the folder, warn and remove the link itself first, or leave the folder alone.
 9. **Leftover worktrees:** apply the signal of question 6, and call them candidates, not leftovers.
 10. **When measuring,** skip only name-surrogate reparse points.
 

@@ -200,7 +200,7 @@ internal sealed class ConsentService(
                         store.DeleteAsideFiles();
                         confirmationKey?.Delete();
                     }
-                    else
+                    else if (consentKind == ConsentKinds.AgentNames)
                     {
                         steps.DeleteNames(deleteUnreadableJournal: true);
                     }

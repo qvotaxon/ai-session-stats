@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.13.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.12.2...v1.13.0) (2026-12-28)
+
+
+### Features
+
+* Open a Claude Code session in the Claude desktop app, straight from its page ([#746](https://github.com/qvotaxon/ai-session-stats/pull/746)) ([f0a514f](https://github.com/qvotaxon/ai-session-stats/commit/f0a514f5be9e71c85f649224d21aa5b2cffb2593))
+* Sign the app and its installer, so that you can check who published them ([#788](https://github.com/qvotaxon/ai-session-stats/pull/788)) ([b3ac27f](https://github.com/qvotaxon/ai-session-stats/commit/b3ac27f7681282ab382577a46ad03a331f990760))
+
+
+### Bug Fixes
+
+* Keep Session Insights running, and updates available, when the status of a report cannot be saved ([#829](https://github.com/qvotaxon/ai-session-stats/pull/829)) ([04cc1a8](https://github.com/qvotaxon/ai-session-stats/commit/04cc1a8cc10491de1f829e70d9f0bcc07f9f5762))
+* No longer log the app's folder path at startup ([#805](https://github.com/qvotaxon/ai-session-stats/pull/805)) ([bd18ba7](https://github.com/qvotaxon/ai-session-stats/commit/bd18ba710dd48a794337454e520a3ad0e3a1612d))
+* No longer log the full path of the access token file when the app cannot read or create it ([#808](https://github.com/qvotaxon/ai-session-stats/pull/808)) ([c004aab](https://github.com/qvotaxon/ai-session-stats/commit/c004aabd95f0db254724c5e8497857ac80fd2429))
+* Say what to do when a damaged app file stops a Copilot report or your usage history ([#781](https://github.com/qvotaxon/ai-session-stats/pull/781)) ([45027f1](https://github.com/qvotaxon/ai-session-stats/commit/45027f1a806d9393216213ea49b45188dea0e572))
+* Tell you what to do when the update you chose is no longer the newest version ([#791](https://github.com/qvotaxon/ai-session-stats/pull/791)) ([7e64921](https://github.com/qvotaxon/ai-session-stats/commit/7e6492124d1adbe003dc55b923791af2dcbd6c26))
+* Withdrawing a permission and other actions no longer wait when the browser reports no network ([#816](https://github.com/qvotaxon/ai-session-stats/pull/816)) ([0cf5cfb](https://github.com/qvotaxon/ai-session-stats/commit/0cf5cfb2d6f56506d52fd526b3e424ac247e1a00))
+
+
+### Dependencies
+
+* Update React Query, Lucide icons and Radix UI ([#800](https://github.com/qvotaxon/ai-session-stats/pull/800)) ([629d1ab](https://github.com/qvotaxon/ai-session-stats/commit/629d1ab624d9fe1e76256711fcce35feea32e9b8))
+
 ## [1.12.2](https://github.com/qvotaxon/ai-session-stats/compare/v1.12.1...v1.12.2) (2026-12-26)
 
 

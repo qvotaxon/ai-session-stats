@@ -102,8 +102,37 @@ public sealed class InsightsSaltTests
         fs.File.ReadAllText(@"D:\data\insights\insights-salt.not-from-session-insights.json").ShouldBe("{\"recipe\":1}");
     }
 
-    private InsightsSalt Salt(ISnapshotFolderAccess? access = null) => new(
-        fs, Options.Create(new SessionInsightsOptions { DataRoot = @"D:\data" }), access ?? new FakeAccess(), new ListLogger<InsightsSalt>());
+    [Fact]
+    public void GetOrCreate_AnotherKindCreatesSaltAndARowBetweenTheLooks_UsesItsSalt()
+    {
+        var file = new LateSaltFile(fs, () =>
+        {
+            fs.AddFile(SaltPath, new MockFileData(Theirs));
+            fs.AddFile(@"D:\data\prompts\2026-12.jsonl", new MockFileData("""{"promptId":"p"}"""));
+        });
+
+        Salt(fileSystem: new HookedFileSystem(fs, file, fs.Directory)).GetOrCreate()!.SaltId.ShouldBe("winner");
+    }
+
+    private sealed class LateSaltFile(MockFileSystem fileSystem, Action appear) : MockFile(fileSystem)
+    {
+        private bool looked;
+
+        public override bool Exists(string? path)
+        {
+            if (looked || path != SaltPath)
+            {
+                return base.Exists(path);
+            }
+
+            looked = true;
+            appear();
+            return false;
+        }
+    }
+
+    private InsightsSalt Salt(ISnapshotFolderAccess? access = null, System.IO.Abstractions.IFileSystem? fileSystem = null) => new(
+        fileSystem ?? fs,Options.Create(new SessionInsightsOptions { DataRoot = @"D:\data" }), access ?? new FakeAccess(), new ListLogger<InsightsSalt>());
 
     private sealed class HookAccess(Action hook) : ISnapshotFolderAccess
     {

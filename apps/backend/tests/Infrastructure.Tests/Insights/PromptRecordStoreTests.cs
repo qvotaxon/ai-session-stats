@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using System.Threading;
@@ -52,7 +53,7 @@ internal sealed class PromptStoreFixture
 {
     public const string Root = @"D:\data";
 
-    public PromptStoreFixture(MockFileSystem? fs = null, bool realSalt = false)
+    public PromptStoreFixture(MockFileSystem? fs = null, bool realSalt = false, Func<MockFileSystem, IFileSystem>? wrap = null, bool startupFinished = true)
     {
         Fs = fs ?? new(new Dictionary<string, MockFileData>(), @"C:\work");
         Gate.Given.Add(InsightsConsentKinds.PromptRecords);
@@ -60,8 +61,13 @@ internal sealed class PromptStoreFixture
         Record = new ConsentStore(Fs, options, new FakeFileAccess());
         var snapshots = new SnapshotStore(Fs, options, Gate, Access, new ContributionIdBuilder(), new ListLogger<SnapshotStore>());
         Answers = new InsightsConsent(Record, snapshots);
+        if (startupFinished)
+        {
+            Startup.MarkFinished();
+        }
+
         Store = new PromptRecordStore(
-            Fs,
+            wrap?.Invoke(Fs) ?? Fs,
             options,
             Gate,
             Access,
@@ -70,9 +76,12 @@ internal sealed class PromptStoreFixture
             realSalt ? new InsightsSalt(Fs, options, Access, new ListLogger<InsightsSalt>()) : Salt,
             Answers,
             Record,
+            Startup,
             Clock,
             new ListLogger<PromptRecordStore>());
     }
+
+    public ConsentStartupState Startup { get; } = new();
 
     public MockFileSystem Fs { get; }
 

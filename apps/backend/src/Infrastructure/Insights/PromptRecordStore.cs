@@ -57,6 +57,9 @@ internal enum InsightsWriteResult
     SaltUnavailable,
     FolderNotRestricted,
 
+    /// <summary>The start-up of the consent layer did not run to the end: nothing is written until the next start.</summary>
+    StartupUnfinished,
+
     /// <summary>A per-kind delete did not finish: nothing is written until it has.</summary>
     DeletePending,
 
@@ -124,6 +127,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     private readonly ConsentStore record;
     private readonly TimeProvider time;
     private readonly ILogger<PromptRecordStore> logger;
+    private readonly ConsentStartupState startup;
     private readonly JsonLinesKindStore<PromptRecord> files;
 
     public PromptRecordStore(
@@ -136,9 +140,11 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         IInsightsSalt salt,
         IInsightsConsent answers,
         ConsentStore record,
+        ConsentStartupState startup,
         TimeProvider time,
         ILogger<PromptRecordStore> logger)
     {
+        this.startup = startup;
         this.fs = fs;
         this.consent = consent;
         this.folders = folders;
@@ -186,6 +192,12 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         if (!consent.IsGiven(ConsentKind))
         {
             return InsightsWriteResult.NotGiven;
+        }
+
+        // As the usage history writer: nothing is written next to data that the consent start-up had still to recover or delete.
+        if (!startup.Finished)
+        {
+            return InsightsWriteResult.StartupUnfinished;
         }
 
         return folders.ReadSources().Flags.NeedsOwnSessionsConfirmation && !confirmation.IsConfirmed(ConsentKind)
@@ -243,10 +255,19 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                         return now;
                     }
 
-                    drafts.AddRange(reader.Read(session));
+                    try
+                    {
+                        drafts.AddRange(reader.Read(session));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // A transcript that went away or is locked costs that session only; its name and path are not logged.
+                        logger.LogWarning("A transcript was skipped by back-fill ({ExceptionType})", ex.GetType().Name);
+                    }
                 }
 
-                return Write(ready, drafts);
+                // Again, because the consent or the folder flag may have changed during the last read.
+                return Gate() ?? Write(ready, drafts);
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -258,7 +279,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!consent.IsGiven(ConsentKind) && !fs.File.Exists(MarkerPath))
+        if (!startup.Finished || (!consent.IsGiven(ConsentKind) && !fs.File.Exists(MarkerPath)))
         {
             return;
         }
@@ -282,7 +303,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// <summary>At a grant of this kind: the same without the temp files. It reads no transcript, so a folder flag does not stop it.</summary>
     public async Task GrantAsync(CancellationToken cancellationToken)
     {
-        if (!consent.IsGiven(ConsentKind))
+        if (!startup.Finished || !consent.IsGiven(ConsentKind))
         {
             return;
         }
@@ -304,7 +325,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// <summary>The user's action "start a new salt", only while the kind is given. False when nothing was done.</summary>
     public async Task<bool> StartNewSaltAsync(CancellationToken cancellationToken)
     {
-        if (!consent.IsGiven(ConsentKind))
+        if (!startup.Finished || !consent.IsGiven(ConsentKind))
         {
             return false;
         }

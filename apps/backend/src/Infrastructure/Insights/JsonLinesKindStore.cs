@@ -320,7 +320,8 @@ internal sealed class JsonLinesKindStore<TRecord>(
         }
 
         // An unreadable file has no dates to trust: its first day is past retention, so all of it goes.
-        if (Read(path).State == MonthFileState.Unreadable)
+        // Judged from the bytes already read: a second open could meet a lock and take a readable file for a broken one.
+        if (Parse(path, LinesOf(bytes)).State == MonthFileState.Unreadable)
         {
             fs.File.Delete(path);
             files++;
@@ -395,40 +396,60 @@ internal sealed class JsonLinesKindStore<TRecord>(
 
     private MonthFileRead<TRecord> Read(string path)
     {
-        var month = MonthOf(fs.Path.GetFileName(path));
-        var rows = new List<TRecord>();
-        var broken = false;
+        string[] lines;
         try
         {
-            foreach (var line in fs.File.ReadAllLines(path).Where(l => !string.IsNullOrWhiteSpace(l)))
-            {
-                try
-                {
-                    var row = JsonNode.Parse(line)!.AsObject();
-                    var version = (int)row[SchemaVersionName]!;
-                    if (version > CurrentSchemaVersion)
-                    {
-                        return new(path, month, MonthFileState.Newer, []);
-                    }
-
-                    var record = row.Deserialize<TRecord>(SnapshotJson.Options);
-                    if (version < CurrentSchemaVersion || record is null || !kind.IsComplete(record))
-                    {
-                        broken = true;
-                        continue;
-                    }
-
-                    rows.Add(record);
-                }
-                catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or NullReferenceException)
-                {
-                    broken = true;
-                }
-            }
+            lines = fs.File.ReadAllLines(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            broken = true;
+            return new(path, MonthOf(fs.Path.GetFileName(path)), MonthFileState.Unreadable, []);
+        }
+
+        return Parse(path, lines);
+    }
+
+    private static List<string> LinesOf(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
+    }
+
+    private MonthFileRead<TRecord> Parse(string path, IEnumerable<string> lines)
+    {
+        var month = MonthOf(fs.Path.GetFileName(path));
+        var rows = new List<TRecord>();
+        var broken = false;
+        foreach (var line in lines.Where(l => !string.IsNullOrWhiteSpace(l)))
+        {
+            try
+            {
+                var row = JsonNode.Parse(line)!.AsObject();
+                var version = (int)row[SchemaVersionName]!;
+                if (version > CurrentSchemaVersion)
+                {
+                    return new(path, month, MonthFileState.Newer, []);
+                }
+
+                var record = row.Deserialize<TRecord>(SnapshotJson.Options);
+                if (version < CurrentSchemaVersion || record is null || !kind.IsComplete(record))
+                {
+                    broken = true;
+                    continue;
+                }
+
+                rows.Add(record);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or NullReferenceException)
+            {
+                broken = true;
+            }
         }
 
         return new(path, month, broken ? MonthFileState.Unreadable : MonthFileState.Ok, rows);

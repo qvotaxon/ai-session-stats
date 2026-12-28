@@ -6,7 +6,7 @@
 [![SLSA Build Level 3](https://slsa.dev/images/gh-badge-level3.svg)](#check-what-you-install)
 [![Licence: Apache-2.0](https://img.shields.io/github/license/qvotaxon/ai-session-stats)](LICENSE)
 
-SLSA Build Level 3 is about the update archive. From version 1.13.0 the installer gets its signature outside GitHub, so [the claim for it is smaller](#check-what-you-install).
+SLSA Build Level 3 is about the update archive from version 1.13.0, and it is [our own assessment](#check-what-you-install).
 
 You asked for a one-line fix. Forty minutes, three subagents and a heroic number of tokens later, you got one. What happened in there?
 
@@ -197,7 +197,7 @@ The GDPR is a [ground rule](docs/adr/0017-gdpr-compliance-and-own-sessions-only-
 You need Windows and some Claude Code or Copilot CLI sessions. You don't need admin rights or .NET.
 
 1. Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it.
-2. Windows may warn you. Installers before version 1.13.0 are not signed, and from that version a signed installer can still be warned about, because a new certificate has to build reputation first. Choose **More info**, then **Run anyway**. Rather not? Use the [verified install](#verified-install) instead.
+2. Windows may warn you, also about a signed file: a signature does not guarantee that SmartScreen stays silent ([Microsoft on SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)). [Check the signature](#check-the-signature) first, and choose **More info** and then **Run anyway** only when that check passes. The installer of a version before 1.13.0 is not signed, so it cannot pass; use the [verified install](#verified-install) for it.
 3. Open **Session Insights** from the Start Menu. A startup page shows while the server starts, and the dashboard opens in a new tab once the server answers. The first start can take up to three minutes, so there is no need to click again.
 
 After that, **Settings** in the dashboard (Home links to it) and the tray icon's menu offer an update when there is one, and it is checked before it is installed. The dashboard asks you to confirm first, and refuses while a report or Evolve run is still going. Stuck? See the [user guide](docs/user-guide.md#troubleshooting). One exception: an install that was only updated to the version that adds [Windows notifications](docs/user-guide.md#windows-notifications) needs Setup run again to register them.
@@ -221,11 +221,19 @@ The script saves only your limit percentages and reset times. It doesn't read yo
 
 ## Check what you install
 
-Every stable release since 1.5.0 is built by GitHub Actions on GitHub's own servers from this repository's code, and comes with a signed record of its files and the commit (a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). The update archive is built and attested entirely on GitHub's servers; that process meets SLSA Build Level 3.
+Every stable release since 1.5.0 is built by GitHub Actions on GitHub's own servers from this repository's code, and comes with a signed record of its files and the commit (a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds)). From version 1.13.0, one workflow on GitHub's hosted runners builds the app, signs its unsigned program files, and makes, checks and attests the update archive. We assess this process ourselves as SLSA Build Level 3 ([specification v1.2](https://slsa.dev/spec/v1.2/build-requirements)). No other party has assessed it, and it says nothing about how the dependencies were built.
 
-From version 1.13.0 the installer is different. GitHub Actions builds it, and the maintainer then adds a digital signature outside GitHub. Before publishing, the release workflow checks that the file is the installer it built plus a valid, timestamped signature of the expected certificate ([what that check does and does not cover](docs/adr/0031-sign-the-app-and-its-installer-in-the-release-workflow-with-a-one-time-code-for-each-release.md)), and attests the signed file. That attestation shows that the workflow checked the file, not that GitHub produced every byte of it. The programs inside the installer and the uninstaller are not signed.
+From that version the same release run signs the installer, the uninstaller, the programs of Session Insights and the libraries that arrive without a signature. It signs them before it makes the archive, the checksums, the list of components (SBOM) and the attestations. The archive, the checksums and the attestations cover the signed files. Before publishing, a separate job checks the signatures, and builds Setup a second time to compare it with the signed one ([how signing works](docs/adr/0031-sign-the-app-and-its-installer-in-the-release-workflow-with-a-one-time-code-for-each-release.md)). The maintainer approves each stable release.
 
-You can check a release in three ways.
+Files that their makers already signed, such as Microsoft's and the GitHub CLI, keep that signature. Our signature on a library from someone else shows who packaged it, not who wrote it ([third-party notices](THIRD-PARTY-NOTICES.md)). Session Insights does not code-sign the PowerShell scripts, including `install.ps1`, or preview builds.
+
+An update from the tray or the dashboard does not replace the uninstaller, so after an update from a version before 1.13.0 the uninstaller is still the unsigned one.
+
+For a signed file, Windows shows the name on the certificate as the publisher: the maintainer's name, as in the [Licence](#licence) section, not the account name `qvotaxon`. The list of installed apps in Windows still shows `qvotaxon`.
+
+A signature shows who published a file and that it has not changed since. It does not guarantee that SmartScreen stays silent ([Microsoft on SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)): a new certificate or a new file can still be warned about.
+
+You can check a release in four ways.
 
 ### The tray does it for you
 
@@ -255,15 +263,17 @@ gh attestation verify SessionInsights-win-x64.zip --repo qvotaxon/ai-session-sta
 
 This works without logging in. The archive also comes with a signed list of its components (an SPDX SBOM). To tie an asset to one specific release, and for older releases, see [verify a release](docs/user-guide.md#verify-a-release).
 
-What this proves: the update archive, and an installer from before version 1.13.0, was built from this repository's code by its release workflow, and the record names the commit. A later installer was built the same way, then signed outside GitHub, and the workflow checked the signed file before attesting it. What it doesn't prove: that the code is free of bugs.
+What this proves: the update archive and the installer were built from this repository's code by its release workflow, and the record names the commit. From version 1.13.0 the installer and the programs also hold code signatures. What it doesn't prove: that the code is free of bugs.
 
-To check the signature of an installer from version 1.13.0 or later, run in PowerShell:
+### Check the signature
+
+For version 1.13.0 or later, run in PowerShell, in the folder with the download:
 
 ```powershell
-Get-AuthenticodeSignature .\SessionInsights-Setup.exe | Format-List Status, @{ n = 'Thumbprint'; e = { $_.SignerCertificate.Thumbprint } }
+Get-AuthenticodeSignature .\SessionInsights-Setup.exe | Format-List Status, @{ n = 'Publisher'; e = { $_.SignerCertificate.GetNameInfo('SimpleName', $false) } }, @{ n = 'Thumbprint'; e = { $_.SignerCertificate.Thumbprint } }
 ```
 
-`Status` should be `Valid`, and the thumbprint the one in `tools/signing/certificate-thumbprint.txt` [at that release's tag](docs/user-guide.md#check-the-installers-signature). An older installer is not signed and shows `NotSigned`.
+It only reads the file. Run the installer only when `Status` is `Valid` and `Thumbprint` is the one in `tools/signing/certificate-thumbprint.txt` [at that release's tag](docs/user-guide.md#check-the-signature). Anything else, also `NotSigned`: do not run it, and download it again from the release page. The installer of a version before 1.13.0 or of a preview build is not signed and shows `NotSigned`. `Publisher` is the maintainer's name, as in the [Licence](#licence) section, not the account name `qvotaxon`; the certificate can add a few words to it. Both must be right: a changed file can still show the right thumbprint.
 
 ## Security
 
@@ -317,7 +327,6 @@ From *what happened* towards *what could go better*, without ever grading you:
 - **Repositories:** which of your projects trip up your agent, and why
 - **Recommendations:** what to change, with the evidence next to it
 - **Periodic reviews:** your week, month or year in the app
-- **Signed programs:** the programs the installer puts on your computer, not only the installer itself
 
 These are plans, so they may change. See what already shipped in the [changelog](CHANGELOG.md).
 

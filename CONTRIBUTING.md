@@ -287,13 +287,13 @@ The approvals come in this order.
 
 1. Approve `release-please` (environment `release`). Before it, the job `release-authorization` checks `release` and `publish-stable`.
 2. Wait for `build` and `installer`. Then approve `sign` (environment `signing`).
-3. Start the helper in your own PowerShell window, from an up-to-date checkout of `main`, signed in to `gh` as yourself. The run id is the number in the address of the run.
+3. Open the log of `sign` and wait until it says `waiting for code 1`: the job installs its tools first. Then start the helper in your own PowerShell window, from an up-to-date checkout of `main`, signed in to `gh` as yourself. The run id is the number in the address of the run.
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\signing\send-code.ps1 -RunId <run-id>
    ```
 
-   Check that the commit it shows is the release merge, and type `yes`. When the log of `sign` says `waiting for code 1`, give the number `1` and type the code from the app on your phone. The code stays hidden. The job waits 10 minutes in total. When the log asks for another code, answer `yes` and give the number that the log names.
+   Check that the commit it shows is the release merge, and type `yes`. Give the number `1` and type the code from the app on your phone. The code stays hidden. The job waits 10 minutes in total for a code, counted from that line. When the log asks for another code, answer `yes` and give the number that the log names.
 4. `package`, `signed`, `attest-archive`, `attest-installer` and `check-updater` run without an approval.
 5. `publish` waits for you in `publish-stable`. Do not approve it yet: first test the files.
 
@@ -315,19 +315,33 @@ A published release cannot be changed. Do all of this first, within 7 days: afte
    gh attestation verify <file> --repo qvotaxon/ai-session-stats --signer-workflow qvotaxon/ai-session-stats/.github/workflows/package-release.yml --source-ref refs/heads/main --source-digest <commit> --deny-self-hosted-runners
    ```
 
-4. Back up the app's data folder first: `%LOCALAPPDATA%\SessionInsights`, or the folder you chose for it. Then install the new installer over the previous release and start the app.
-5. While the first window of Setup is open, check its temporary copy. `Status` must be `Valid` and the thumbprint the one in the repository:
+4. Back up the app's data folder first: `%LOCALAPPDATA%\SessionInsights`, or the folder you chose for it. Then start the new installer, to install it over the previous release, and leave its first window open.
+5. Before you go on in that window, check the temporary copy of Setup. `Status` must be `Valid` and the thumbprint the one in the repository:
 
    ```powershell
    Get-Process | Where-Object Path -like '*\is-*.tmp\*' | ForEach-Object { Get-AuthenticodeSignature -LiteralPath $_.Path | Format-List Status, SignerCertificate }
    ```
 
+   Then finish the installation and start the app.
+
 6. Check the installed uninstaller the same way: `Get-AuthenticodeSignature "$env:LOCALAPPDATA\SessionInsights\uninstall\unins000.exe"`. Releases before the first signed one have an unsigned uninstaller, so this shows that the new one replaced it.
-7. On a computer with Smart App Control on, Setup runs, the app and its tray icon start, and **Settings** > **Notifications** says "Windows allows notifications from Session Insights". This does not show that a notification really appears: a stable release cannot show one on request. Windows must also not have blocked anything of ours, which is any file that Setup or the app put there or started. Blocks are in Event Viewer under **Applications and Services Logs** > **Microsoft** > **Windows**: **CodeIntegrity** > **Operational** (programs and libraries, event 3077) and **AppLocker** > **MSI and Script** (scripts, event 8029). This lists those of the last two hours; an error that no events were found means none. If anything of ours is listed, do not approve.
+7. On a computer with Smart App Control on, Setup runs, and the app and its tray icon start without a block. Windows must not have blocked anything of ours, which is any file that Setup or the app put there or started. Blocks are in Event Viewer under **Applications and Services Logs** > **Microsoft** > **Windows**: **CodeIntegrity** > **Operational** (programs and libraries, event 3077) and **AppLocker** > **MSI and Script** (scripts, event 8029). This lists those of the last two hours; an error that no events were found means none:
 
    ```powershell
    Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-AppLocker/MSI and Script'; Id = 3077, 8029; StartTime = (Get-Date).AddHours(-2) } | Format-List TimeCreated, Id, Message
    ```
+
+   If either log shows a block of anything of ours, do not approve.
+
+   Then look at the **Notifications** card in **Settings**. The check fails only when the card says one of these:
+
+   - "Windows has notifications turned off for Session Insights"
+   - "Windows has notifications turned off for your account"
+   - "Your organisation's Windows policy turns notifications off"
+   - "The app's own registration turns notifications off"
+   - "Session Insights is not registered for notifications on this PC"
+
+   "Windows status not read yet" is no failure, and neither is the app's own switch being off, which is the default. When one of the first three comes from a setting on the computer, you may change that setting and look again. This does not show that a notification really appears: a stable release cannot show one on request.
 
 8. Put the previous release back by running its installer over the new one. Never uninstall for this: that deletes the app's data. Check that the app reports the previous version, so that the update after publishing starts from there.
 
@@ -350,6 +364,8 @@ To repeat, choose **Re-run failed jobs**, unless the table names one job. **Neve
 | What stopped | What you do |
 |---|---|
 | `release-authorization` could not read an environment, or refused its rules | Correct the environment if the message names a rule. Then re-run failed jobs. |
+| The helper stops with `reason: job-not-in-progress` | The job `sign` is not running: it is not approved yet, waits for another signing run, or has ended. While it runs or will run, wait for `waiting for code 1` in its log and start the helper again. No code was used. |
+| The helper stops with `reason: keys-not-found` | The job has not handed out its keys yet. Wait for `waiting for code 1` in its log and start the helper again. No code was used. |
 | `sign` stopped before it asked for a code | Correct what the message names, then re-run failed jobs. No code was used. A wrong thumbprint or list at the tag cannot be corrected for this version. |
 | SimplySign Desktop did not install within its 12 minutes | Re-run failed jobs. No code was used. |
 | No code or a late code, a failed login, signing or compile | Re-run failed jobs, and give a new code. |

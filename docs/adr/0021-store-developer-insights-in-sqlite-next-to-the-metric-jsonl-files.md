@@ -586,4 +586,4 @@ This is an AI-assisted reading, not a legal conclusion, and not a review by a pr
 
 - Each of the three kinds has a place, a retention, a delete, a withdrawal and an export. Nothing of them is stored yet: the store is #252, and a kind can be given only once its consent screen ships. Owner: whoever implements #252, then the consent-screen issue. Trigger: those issues.
 - Every delete, pause and repeat rule above has to be built and tested, which is the cost of keeping three consents independent across files and a database. Owner: whoever implements #252. Trigger: each pull request of #252.
-- The insights project hashes cannot be joined with those of the usage history, so no figure combines them by repository.
+- The insights project hashes do not match those of the usage history. The repository friction label in `docs/metrics.md` combines, by repository, interruptions (a field on the day contribution rows) with signals from per-prompt, rating, outcome and derived records, so it needs its own decision on how to match them. Owner: the repository owner. Trigger: the amendment that gives derived records a lawful basis.

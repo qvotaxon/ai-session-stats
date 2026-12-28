@@ -636,3 +636,118 @@ test('publish stops on another archive than the job package built, before it tou
     assert.equal(bash(step.run, folder, { ZIP_SHA256: '0'.repeat(64) }).status, 1, 'a missing archive');
   });
 });
+
+// ---- attesting and checking the updater ----
+
+// Each attest job: the one file it attests, the artifact that holds it, the output of signed it compares it with.
+const ATTESTED = {
+  'attest-archive': ['SessionInsights-win-x64.zip', 'package-archive', 'zip-sha256', 'ZIP_SHA256', 'package-provenance'],
+  'attest-installer': ['SessionInsights-Setup.exe', 'package-installer', 'setup-sha256', 'SETUP_SHA256', 'package-installer-provenance'],
+};
+const attests = (step) => step.uses?.startsWith('actions/attest') ?? false;
+
+test('attest: each job attests its one file and downloads only the artifact that holds it', () => {
+  for (const [id, [file, artifact]] of Object.entries(ATTESTED)) {
+    const { steps } = jobs.get(id);
+    const subjects = steps.filter(attests).map((step) => step.with['subject-path']);
+    assert.ok(subjects.length > 0, id);
+    for (const subject of subjects) assert.equal(subject, file, id);
+    assert.deepEqual(steps.filter((step) => usesAction(step, download)).map((step) => step.with), [{ name: artifact }], id);
+  }
+});
+
+test('attest: the published bundle is that of the provenance step, never that of the SBOM step', () => {
+  for (const [id, [file, , , , bundle]] of Object.entries(ATTESTED)) {
+    const { steps } = jobs.get(id);
+    const provenance = stepWhere(id, 'that attests the provenance', (step) => usesAction(step, 'actions/attest-build-provenance'));
+    assert.equal(provenance.id, id);
+    for (const step of steps.filter((one) => usesAction(one, 'actions/attest-sbom'))) assert.equal(step.id, undefined);
+    const copy = stepNamed(id, 'Collect the provenance bundle for offline verification');
+    assert.equal(copy.run, `cp "\${{ steps.${id}.outputs.bundle-path }}" ${file}.sigstore.json`);
+    assert.equal(steps.map((step) => step.run ?? '').join('\n').match(/bundle-path/g).length, 1, id);
+    assert.equal(uploadOf(id, bundle).with.path, `${file}.sigstore.json`);
+  }
+});
+
+test('attest: another file than signed checked, or no checksum from it, stops the job before it attests', () => {
+  for (const [id, [file, , output, variable]] of Object.entries(ATTESTED)) {
+    const { steps } = jobs.get(id);
+    const step = stepWhere(id, 'that is given the checksum of signed', (one) => Object.hasOwn(one.env, variable));
+    assert.deepEqual(step.env, { [variable]: `\${{ needs.signed.outputs.${output} }}` });
+    assert.equal(step.shell, 'bash');
+    for (const one of steps) {
+      assert.equal(one.if, undefined, label(one));
+      assert.equal(one.continueOnError, undefined, label(one));
+    }
+    assert.ok(steps.indexOf(step) > steps.findIndex((one) => usesAction(one, download)), id);
+    assert.ok(steps.indexOf(step) < steps.findIndex(attests), id);
+    inFolder((folder) => {
+      writeFileSync(path.join(folder, file), 'made-up file');
+      const good = sha256(path.join(folder, file));
+      const run = (value) => bash(step.run, folder, { [variable]: value });
+      assert.equal(run(good).status, 0, run(good).stderr);
+      for (const [what, value] of [['another hash', '0'.repeat(64)], ['an empty output', ''], ['a short value', good.slice(1)]]) {
+        const result = run(value);
+        assert.equal(result.status, 1, `${id}: ${what}`);
+        assert.match(result.stdout, new RegExp(`::error::${file.replaceAll('.', '\\.')} .*not attested`), `${id}: ${what}`);
+      }
+    });
+    inFolder((folder) => {
+      assert.equal(bash(step.run, folder, { [variable]: '0'.repeat(64) }).status, 1, `${id}: a missing file`);
+    });
+  }
+});
+
+// A job whose `if` calls no status function runs only when every job before it has succeeded, so a skipped or failed
+// signed leaves these jobs out.
+test('attest and check-updater: none runs after a job that was skipped or failed', () => {
+  for (const id of [...Object.keys(ATTESTED), 'check-updater']) {
+    const job = jobs.get(id);
+    assert.ok(job, `the job ${id} exists`);
+    assert.equal(job.if, 'inputs.preview == false', id);
+  }
+});
+
+test('check-updater: the old updater rules get the final archive, its checksum and its bundle, without a login', () => {
+  const job = jobs.get('check-updater');
+  assert.ok(job, 'the job check-updater exists');
+  assert.equal(job.timeout, '20');
+  assert.equal(job.environment, undefined);
+  assert.deepEqual(job.permissions, { contents: 'read' });
+  for (const step of job.steps) {
+    assert.deepEqual(step.env, {}, label(step));
+    assert.equal(step.if, undefined, label(step));
+    assert.equal(step.continueOnError, undefined, label(step));
+  }
+  const folder = '${{ runner.temp }}/release-files';
+  assert.deepEqual(job.steps.filter((step) => usesAction(step, download)).map((step) => step.with), [
+    { name: 'package-archive', path: folder },
+    { name: 'package-provenance', path: folder },
+  ]);
+  const step = stepNamed('check-updater', 'Check that the updater of 1.12.2 accepts the archive');
+  assert.equal(step.shell, 'powershell');
+  const parameters = ['ArchivePath', 'ChecksumPath', 'BundlePath', 'Tag', 'Commit'];
+  const { temp, asked } = inFolder((root) => {
+    const work = path.join(root, 'temp');
+    mkdirSync(path.join(root, 'tools', 'signing'), { recursive: true });
+    mkdirSync(work);
+    writeFileSync(
+      path.join(root, 'tools', 'signing', 'check-old-updater.ps1'),
+      [
+        `param(${parameters.map((name) => `[string] $${name}`).join(', ')})`,
+        `@(${parameters.map((name) => `$${name}`).join(', ')}) | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'asked')`,
+      ].join('\n'),
+    );
+    const result = powershell(step, root, { RUNNER_TEMP: work, RELEASE_TAG: 'v1.2.3', GITHUB_SHA: 'a'.repeat(40) });
+    assert.equal(result.status, 0, result.stderr);
+    return { temp: work, asked: readFileSync(path.join(work, 'asked'), 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/) };
+  });
+  const relative = (value) => path.relative(temp, value).replaceAll('\\', '/');
+  assert.deepEqual([...asked.slice(0, 3).map(relative), ...asked.slice(3)], [
+    'release-files/SessionInsights-win-x64.zip',
+    'release-files/SessionInsights-win-x64.zip.sha256',
+    'release-files/SessionInsights-win-x64.zip.sigstore.json',
+    'v1.2.3',
+    'a'.repeat(40),
+  ]);
+});

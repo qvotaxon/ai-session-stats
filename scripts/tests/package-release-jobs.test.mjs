@@ -140,7 +140,7 @@ const EXPECTED = {
   'build-app': job([], undefined, [], ['app-exe']),
   build: job(['build-app'], undefined, ['app-exe'], [HANDOVER]),
   package: job(['build', 'sign'], PACKAGE_IF, [TAKEN, SIGNED_FILES], ['package-archive']),
-  'attest-archive': job(['package'], STABLE_ONLY, ['package-archive'], ['package-provenance'], ATTEST),
+  'attest-archive': job(['signed'], STABLE_ONLY, ['package-archive'], ['package-provenance'], ATTEST),
   sign: job(
     ['build', 'installer'],
     SIGNED_RUN,
@@ -152,6 +152,7 @@ const EXPECTED = {
   installer: job(['build'], undefined, [TAKEN], [INSTALLER]),
   signed: job(['build', 'installer', 'sign', 'package'], SIGNED_RUN, ['package-archive', TAKEN, UNINSTALLER, SIGNED_FILES], ['package-installer']),
   'attest-installer': job(['signed'], STABLE_ONLY, ['package-installer'], ['package-installer-provenance'], ATTEST),
+  'check-updater': job(['package', 'attest-archive'], STABLE_ONLY, ['package-archive', 'package-provenance'], []),
   publish: job(
     ['installer', 'package', 'attest-archive', 'attest-installer'],
     PUBLISH_IF,

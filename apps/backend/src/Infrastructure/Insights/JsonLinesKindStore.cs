@@ -77,6 +77,40 @@ internal sealed class JsonLinesKindStore<TRecord>(
         }
     }
 
+    /// <summary>The same as <see cref="LockedAsync{T}(Func{T}, CancellationToken)"/> for an action that awaits, such as one on the consent record.</summary>
+    public async Task<T> LockedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
+            return await action().ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Deletes the app's own month files, readable or not and also newer ones, and their temp files.</summary>
+    public void DeleteMonthFiles()
+    {
+        if (!FolderExists)
+        {
+            return;
+        }
+
+        foreach (var path in fs.Directory.GetFiles(Folder))
+        {
+            var name = fs.Path.GetFileName(path);
+            if ((OwnInsightsFiles.IsMonthFile(name) || OwnInsightsFiles.IsMonthTempFile(name))
+                && !InsightsFiles.IsForeign(fs, path, kind.MonthFiles))
+            {
+                fs.File.Delete(path);
+            }
+        }
+    }
+
     /// <summary>The month files of the kind, without those that are provably somebody else's.</summary>
     public IReadOnlyList<MonthFileRead<TRecord>> Scan() =>
     [

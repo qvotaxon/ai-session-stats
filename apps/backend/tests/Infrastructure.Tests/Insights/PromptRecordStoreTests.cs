@@ -8,7 +8,9 @@ using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Insights;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Insights;
+using SessionInsights.Infrastructure.Snapshots;
 using SessionInsights.Infrastructure.Tests.Consent;
 using SessionInsights.Infrastructure.Tests.Snapshots;
 using Shouldly;
@@ -21,6 +23,8 @@ internal sealed class FakeSalt : IInsightsSalt
     public ProjectHasher? Hasher { get; set; } = new("salt-1", [1, 2, 3]);
 
     public ProjectHasher? GetOrCreate() => Hasher;
+
+    public ProjectHasher? StartNew() => Hasher = new("salt-2", [4, 5, 6]);
 
     public void DeleteLeftoverTemps()
     {
@@ -48,22 +52,33 @@ internal sealed class PromptStoreFixture
 {
     public const string Root = @"D:\data";
 
-    public PromptStoreFixture()
+    public PromptStoreFixture(MockFileSystem? fs = null, bool realSalt = false)
     {
+        Fs = fs ?? new(new Dictionary<string, MockFileData>(), @"C:\work");
         Gate.Given.Add(InsightsConsentKinds.PromptRecords);
+        var options = Options.Create(new SessionInsightsOptions { DataRoot = Root });
+        Record = new ConsentStore(Fs, options, new FakeFileAccess());
+        var snapshots = new SnapshotStore(Fs, options, Gate, Access, new ContributionIdBuilder(), new ListLogger<SnapshotStore>());
+        Answers = new InsightsConsent(Record, snapshots);
         Store = new PromptRecordStore(
             Fs,
-            Options.Create(new SessionInsightsOptions { DataRoot = Root }),
+            options,
             Gate,
             Access,
             Folders,
             Confirmation,
-            Salt,
+            realSalt ? new InsightsSalt(Fs, options, Access, new ListLogger<InsightsSalt>()) : Salt,
+            Answers,
+            Record,
             Clock,
             new ListLogger<PromptRecordStore>());
     }
 
-    public MockFileSystem Fs { get; } = new(new Dictionary<string, MockFileData>(), @"C:\work");
+    public MockFileSystem Fs { get; }
+
+    public ConsentStore Record { get; }
+
+    public InsightsConsent Answers { get; }
 
     public SwitchGate Gate { get; } = new();
 

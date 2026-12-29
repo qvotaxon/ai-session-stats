@@ -42,6 +42,9 @@ public sealed class Session
     /// <summary>The timeline per prompt, one entry per user turn (#254). The timeline API of the session returns it, without the prompts' ids.</summary>
     public IReadOnlyList<SessionPrompt> Prompts { get; init; } = [];
 
+    /// <summary>Where the time of each agent went, the activity windows and the last state (#256). Held in memory only.</summary>
+    public SessionTiming Timing { get; init; } = SessionTiming.Empty;
+
     /// <summary>A line of a transcript could not be read, so this session may be missing part of what happened.</summary>
     public bool HasSkippedLines { get; init; }
 

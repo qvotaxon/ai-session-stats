@@ -464,9 +464,10 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                     return false;
                 }
 
+                // The completion also returns true for a record it could not read, so month files of a withdrawn kind can remain.
                 if (Withdrawal().Withdrawn)
                 {
-                    return true;
+                    return !files.HoldsOwnFiles();
                 }
 
                 var at = ClearInstant.CeilToMillisecond(time.GetUtcNow());
@@ -490,12 +491,14 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     /// <summary>
     /// The delete of a withdrawal (#627), in every pause. It takes no lock when there is nothing to do, and throws when the delete
-    /// did not complete: the kind then stays pending.
+    /// did not complete: the kind then stays pending. It also throws while month files remain and the consent record cannot be read
+    /// or shows the kind as withdrawn or its delete as pending: a record that is in use looks like one without a withdrawal.
     /// </summary>
     public async Task WithdrawDeleteAsync(CancellationToken cancellationToken)
     {
-        if (NeedsCompletion()
-            && !await files.LockedAsync(() => CompleteWithdrawalAsync(cancellationToken), cancellationToken).ConfigureAwait(false))
+        if ((NeedsCompletion()
+                && !await files.LockedAsync(() => CompleteWithdrawalAsync(cancellationToken), cancellationToken).ConfigureAwait(false))
+            || MayHoldWithdrawnFiles())
         {
             throw new IOException("The delete of the withdrawal is not complete.");
         }
@@ -601,6 +604,19 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     private bool NeedsCompletion(KindWithdrawal withdrawal) =>
         withdrawal.Pending || (withdrawal.Withdrawn && HoldsLeftovers());
+
+    /// <summary>Month files remain, and the consent record cannot be read or shows the kind as withdrawn or its delete as pending.</summary>
+    private bool MayHoldWithdrawnFiles()
+    {
+        if (!files.HoldsOwnFiles())
+        {
+            return false;
+        }
+
+        var consents = record.Load();
+        var withdrawal = KindWithdrawal.Of(consents, ConsentKind, ReadWithdrawDone());
+        return consents.Health == ConsentFileHealth.Unreadable || withdrawal.Withdrawn || withdrawal.Pending;
+    }
 
     /// <summary>
     /// Unreadable, or lost with a copy renamed aside, whatever record stands there now: whether the kind was given is then unknown.

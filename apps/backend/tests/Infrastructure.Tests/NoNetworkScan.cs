@@ -46,6 +46,38 @@ internal static class NoNetworkScan
     public static bool IsProcessRunner(Type type) => type.Name == "IProcessRunner";
 
     /// <summary>
+    /// True for every way to start a process: the runner interface, the concrete <c>ProcessRunner</c> (so <c>new ProcessRunner()</c>
+    /// counts) and a <c>System.Diagnostics.Process*</c> type.
+    /// </summary>
+    public static bool IsProcessStart(Type type) =>
+        IsProcessRunner(type)
+        || type.FullName == "SessionInsights.Infrastructure.Reports.ProcessRunner"
+        || type.FullName is { } name && name.StartsWith("System.Diagnostics.Process", StringComparison.Ordinal);
+
+    /// <summary>The type a generated nested type (an <c>async</c> state machine or a lambda class) was written in; any other type itself.</summary>
+    public static Type Outermost(Type type)
+    {
+        while (type.DeclaringType is { } outer && type.Name.Contains('<', StringComparison.Ordinal))
+        {
+            type = outer;
+        }
+
+        return type;
+    }
+
+    /// <summary>Every method and constructor the method bodies of <paramref name="type"/> call or take a pointer to, generic ones with their type arguments.</summary>
+    public static IReadOnlyList<MethodBase> CalledMethods(Type type)
+    {
+        var found = new List<MethodBase>();
+        foreach (var method in type.GetMethods(AllDeclared).Cast<MethodBase>().Concat(type.GetConstructors(AllDeclared)))
+        {
+            ScanBody(type, method, _ => { }, found.Add);
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// The types that name the process runner and also name a type of the Snapshots or Consent namespaces. The DI composition root is
     /// left out by name: it registers both and calls neither.
     /// </summary>
@@ -123,7 +155,7 @@ internal static class NoNetworkScan
         return found;
     }
 
-    private static void ScanBody(Type owner, MethodBase method, Action<Type?> add)
+    private static void ScanBody(Type owner, MethodBase method, Action<Type?> add, Action<MethodBase>? call = null)
     {
         var body = method.GetMethodBody();
         if (body is null)
@@ -177,6 +209,7 @@ internal static class NoNetworkScan
                         add(field.FieldType);
                         break;
                     case MethodBase called:
+                        call?.Invoke(called);
                         add(called.DeclaringType);
                         if (called is MethodInfo calledInfo)
                         {

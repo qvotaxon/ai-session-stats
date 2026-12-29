@@ -12,7 +12,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
+using SessionInsights.Infrastructure.Tests.Consent;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Reports;
@@ -45,8 +47,8 @@ public sealed class SkillAnalyzerTests
 
     private const string CopilotHome = @"C:\data\copilot-home";
 
-    private SkillAnalyzer Analyzer(IEvolveSessionCleanup? cleanupOverride = null, IOptions<SessionInsightsOptions>? optionsOverride = null) =>
-        new(locator, processes, activity, fs, optionsOverride ?? options, cleanupOverride ?? cleanup, excluded, analyzerLog);
+    private SkillAnalyzer Analyzer(IEvolveSessionCleanup? cleanupOverride = null, IOptions<SessionInsightsOptions>? optionsOverride = null, IAiCallPolicy? policy = null) =>
+        new(locator, TestAiCalls.Gate(processes, policy), activity, fs, optionsOverride ?? options, cleanupOverride ?? cleanup, excluded, analyzerLog);
 
     private readonly ListLogger<SkillAnalyzer> analyzerLog = new();
     private readonly IExcludedSessions excluded = Substitute.For<IExcludedSessions>();
@@ -114,6 +116,56 @@ public sealed class SkillAnalyzerTests
             Analyzer(existing).AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
 
         excluded.DidNotReceive().Add(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task Blocked_analysis_is_a_conflict_with_the_reason_and_leaves_no_trace(SessionSource cli)
+    {
+        CliInstalled(cli);
+
+        var thrown = await Should.ThrowAsync<ConflictException>(() => Analyzer(policy: TestAiCalls.Blocking())
+            .AnalyzeAsync(TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        thrown.Code.ShouldBe(AiCallReasons.ConsentRequired);
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        excluded.DidNotReceive().Add(Arg.Any<string>());
+        activity.HasActiveAnalysis.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Analysis_blocked_directly_before_the_start_is_a_conflict_and_starts_nothing()
+    {
+        CliInstalled(SessionSource.Copilot);
+        var untouched = Substitute.For<IEvolveSessionCleanup>();
+
+        var thrown = await Should.ThrowAsync<ConflictException>(() => Analyzer(untouched, policy: TestAiCalls.BlockingFromTheSecondCheck())
+            .AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        thrown.Code.ShouldBe(AiCallReasons.ConsentRequired);
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        // The window of ADR-0033: the id was recorded after the first check, and no session exists to remove.
+        excluded.Received(1).Add(Arg.Any<string>());
+        await untouched.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        activity.HasActiveAnalysis.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task Analysis_starts_when_the_consent_file_cannot_be_read(SessionSource cli)
+    {
+        CliInstalled(cli);
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessResult(0, cli == SessionSource.Claude ? """{"result":"{\"opportunities\":[]}"}""" : """{"opportunities":[]}""", string.Empty));
+        var consent = new ConsentFixture();
+        consent.WriteRoot("consents.json", "{not json");
+
+        await Analyzer(policy: TestAiCalls.Policy(consent.Gate, consent.Service))
+            .AnalyzeAsync(TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
+
+        await processes.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
     }
 
     private static string SessionIdOf(ProcessSpec spec) => spec.Arguments[spec.Arguments.ToList().IndexOf("--session-id") + 1];
@@ -718,7 +770,7 @@ public sealed class SkillAnalyzerTests
         locator.Locate("claude").Returns("/usr/bin/claude");
         processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(new ProcessResult(0, """{"result":"{\"opportunities\":[]}"}""", string.Empty)));
-        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, cleanup, excluded, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, TestAiCalls.Gate(processes), activity, fs, options, cleanup, excluded, analyzerLog) { DigestEscaper = json => json };
         var session = new Session
         {
             Id = "session-a",
@@ -852,7 +904,7 @@ public sealed class SkillAnalyzerTests
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
         var untouched = Substitute.For<IEvolveSessionCleanup>();
-        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, untouched, excluded, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, TestAiCalls.Gate(processes), activity, fs, options, untouched, excluded, analyzerLog) { DigestEscaper = json => json };
         const string secret = "SECRET\uFF20path";
         var session = new Session
         {
@@ -874,7 +926,7 @@ public sealed class SkillAnalyzerTests
     public async Task Copilot_input_with_a_raw_at_sign_that_slips_past_the_escape_is_refused()
     {
         locator.Locate("copilot").Returns("/usr/bin/copilot");
-        var analyzer = new SkillAnalyzer(locator, processes, activity, fs, options, cleanup, excluded, analyzerLog) { DigestEscaper = json => json };
+        var analyzer = new SkillAnalyzer(locator, TestAiCalls.Gate(processes), activity, fs, options, cleanup, excluded, analyzerLog) { DigestEscaper = json => json };
         var session = new Session
         {
             Id = "session-a",
@@ -903,7 +955,7 @@ public sealed class SkillAnalyzerTests
     {
         CliInstalled(cli);
         var untouched = Substitute.For<IEvolveSessionCleanup>();
-        var analyzer = new SkillAnalyzer(locator, processes, activity, system ?? fs, options, untouched, excluded, analyzerLog);
+        var analyzer = new SkillAnalyzer(locator, TestAiCalls.Gate(processes), activity, system ?? fs, options, untouched, excluded, analyzerLog);
 
         var thrown = await Should.ThrowAsync<UnprocessableException>(() => analyzer.AnalyzeAsync(
             TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));

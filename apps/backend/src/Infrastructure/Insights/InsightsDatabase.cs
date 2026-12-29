@@ -110,7 +110,115 @@ internal sealed class InsightsDatabase(
         }
     }
 
-    public static OpenFailure Sort(int primaryResultCode) => primaryResultCode switch
+    /// <summary>
+    /// As <see cref="Use"/>, but a newer file is not opened at all, <paramref name="work"/> runs only on an opened database, and a
+    /// SQLite error of the work is a status too: a corrupt file is renamed aside then, as at an open.
+    /// </summary>
+    public DatabaseOpen Run(bool create, Action<SqliteConnection> work)
+    {
+        lock (gate)
+        {
+            var open = OpenWithRetry(create, openNewer: false);
+            try
+            {
+                if (open.Status != DatabaseOpenStatus.Opened)
+                {
+                    return open with { Connection = null };
+                }
+
+                work(open.Connection!);
+                return new(DatabaseOpenStatus.Opened);
+            }
+            catch (SqliteException e)
+            {
+                var failure = Sort(e.SqliteErrorCode);
+                logger.LogWarning("Work on {File} failed, result code {ResultCode}", OwnInsightsFiles.DatabaseFileName, e.SqliteErrorCode);
+                if (failure != OpenFailure.Corrupt)
+                {
+                    return new(failure == OpenFailure.Busy ? DatabaseOpenStatus.Busy : DatabaseOpenStatus.Failed, ErrorCode: e.SqliteErrorCode);
+                }
+
+                open.Dispose();
+                SqliteConnection.ClearAllPools();
+                isChecked = false;
+                return new(DatabaseOpenStatus.Corrupt, ErrorCode: e.SqliteErrorCode, RenamedTo: Copies.RenameAside());
+            }
+            finally
+            {
+                open.Dispose();
+            }
+        }
+    }
+
+    /// <summary>True while a rename of a database waits for the user, so that no new database is made.</summary>
+    public bool AwaitsUser()
+    {
+        lock (gate)
+        {
+            return fs.Directory.Exists(folder) && Copies.AwaitsUser();
+        }
+    }
+
+    /// <summary>
+    /// True when a database, a copy or a side file that a delete by the user would remove is on disk, and when that cannot be told.
+    /// </summary>
+    public bool HoldsOwnData()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            return fs.Directory.Exists(folder) && Copies.HoldsOwnData();
+        }
+    }
+
+    /// <summary>
+    /// True when <c>insights.db</c> shows our own format (<see cref="InsightsFiles.CarriesTrace"/>). With a damaged mark such a file
+    /// is not opened and not renamed aside, so only a delete by the user removes it.
+    /// </summary>
+    public bool CarriesTrace()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            return InsightsFiles.CarriesTrace(fs, DatabasePath);
+        }
+    }
+
+    /// <summary>The copies on disk that have a <c>renamed</c> notice now: what a purge run that begins now may delete.</summary>
+    public IReadOnlySet<string> NoticedCopies()
+    {
+        lock (gate)
+        {
+            return Copies.Noticed();
+        }
+    }
+
+    /// <summary>The copy part of a purge; see <see cref="InsightsCorruptCopies.Purge"/>.</summary>
+    public void PurgeCopies(IReadOnlySet<string> noticed)
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            Copies.Purge(noticed);
+        }
+    }
+
+    public void RemoveExpiredNotices()
+    {
+        lock (gate)
+        {
+            try
+            {
+                notices.RemoveExpired();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Old notices could not be removed ({ExceptionType})", ex.GetType().Name);
+            }
+        }
+    }
+
+    public static OpenFailure Sort(int primaryResultCode) =>primaryResultCode switch
     {
         11 or 26 => OpenFailure.Corrupt, // SQLITE_CORRUPT, SQLITE_NOTADB
         5 or 6 => OpenFailure.Busy, // SQLITE_BUSY, SQLITE_LOCKED
@@ -120,12 +228,12 @@ internal sealed class InsightsDatabase(
     /// <summary>Makes SQLite overwrite what a delete frees with zeros, for this connection.</summary>
     public static void SetSecureDelete(SqliteConnection connection) => Execute(connection, "PRAGMA secure_delete=ON");
 
-    private DatabaseOpen OpenWithRetry(bool create)
+    private DatabaseOpen OpenWithRetry(bool create, bool openNewer = true)
     {
         var started = time.GetTimestamp();
         while (true)
         {
-            var open = TryOpen(create);
+            var open = TryOpen(create, openNewer);
             if (open.Status is not (DatabaseOpenStatus.Busy or DatabaseOpenStatus.Failed) || time.GetElapsedTime(started) >= limit)
             {
                 if (open.Status == DatabaseOpenStatus.Corrupt)
@@ -149,7 +257,7 @@ internal sealed class InsightsDatabase(
         }
     }
 
-    private DatabaseOpen TryOpen(bool create)
+    private DatabaseOpen TryOpen(bool create, bool openNewer)
     {
         SqliteConnection.ClearAllPools();
         Copies.FinishInterruptedRename();
@@ -161,7 +269,7 @@ internal sealed class InsightsDatabase(
             DatabaseState.Empty when !create => new(DatabaseOpenStatus.Missing),
             DatabaseState.Empty => MayCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
             _ when !probe.HasOwnMark => new(DatabaseOpenStatus.NotOurs),
-            DatabaseState.Newer => ReadOnly(),
+            DatabaseState.Newer => openNewer ? ReadOnly() : new(DatabaseOpenStatus.Newer),
             _ => ReadWrite(isNew: false),
         };
     }

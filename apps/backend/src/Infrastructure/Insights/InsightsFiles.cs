@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SessionInsights.Infrastructure.Snapshots;
 
@@ -80,9 +81,95 @@ internal static class InsightsFiles
         }
     }
 
+    /// <summary>A file above this size is not read to judge it. Far above anything the app writes in one file.</summary>
+    public const int MaxContentBytes = 32 * 1024 * 1024;
+
+    private const int LargestPage = 65536;
+
+    /// <summary>
+    /// The content check of a renamed-aside database, shared with the uninstall. It goes by its name, which only the app makes,
+    /// unless its content may be somebody else's: a SQLite file without our mark, or a complete JSON document. A file that is no
+    /// SQLite file and too large to read as JSON stays. A file that cannot be read throws: that is not an answer.
+    /// </summary>
+    public static bool IsRemovableCopy(IFileSystem fs, string path) =>
+        DatabaseHeader(fs, path) is { } header
+            ? header.Marked
+            : fs.FileInfo.New(path).Length <= MaxContentBytes && !IsCompleteJson(fs, path);
+
+    /// <summary>
+    /// True when a database that fails <see cref="IsRemovableCopy"/> still shows our own format: our <c>application_id</c> in its
+    /// <c>-wal</c>, or the text of our ratings table in its first page. Never for a complete JSON document, and never by the name.
+    /// A file that cannot be read throws. The uninstall does not use it (#629, owner decisions).
+    /// </summary>
+    public static bool CarriesTrace(IFileSystem fs, string path)
+    {
+        var page = new byte[LargestPage];
+        int read;
+        long length;
+        using (var file = fs.File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            length = file.Length;
+            read = file.ReadAtLeast(page, page.Length, throwOnEndOfStream: false);
+        }
+
+        var content = page.AsSpan(0, read);
+        if (DatabaseVersionProbe.ReadHeader(page) is null)
+        {
+            // A file too large to parse counts as a document when it starts as one, so that it is kept.
+            var start = content.TrimStart("\u00EF\u00BB\u00BF \t\r\n"u8);
+            if (length <= MaxContentBytes ? IsCompleteJson(fs, path) : start.Length > 0 && start[0] is (byte)'{' or (byte)'[')
+            {
+                return false;
+            }
+        }
+
+        if (content.IndexOf(Utf8.GetBytes(DatabaseMigrations.EffortRatingsTable)) >= 0)
+        {
+            return true;
+        }
+
+        var walPath = path + OwnInsightsFiles.WalSuffix;
+        if (!fs.File.Exists(walPath))
+        {
+            return false;
+        }
+
+        using var wal = fs.File.Open(walPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return DatabaseVersionProbe.WalHasOwnMark(wal);
+    }
+
+    /// <summary>What a purge, and a delete by the user, may remove under a database name: the content check or the trace.</summary>
+    public static bool IsOwnCopy(IFileSystem fs, string path) => IsRemovableCopy(fs, path) || CarriesTrace(fs, path);
+
+    public static (int Version, bool Marked)? DatabaseHeader(IFileSystem fs, string path)
+    {
+        Span<byte> header = stackalloc byte[DatabaseVersionProbe.MarkedHeaderLength];
+        using var file = fs.File.OpenRead(path);
+        return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+            ? DatabaseVersionProbe.ReadHeader(header)
+            : null;
+    }
+
+    /// <summary>As in <see cref="OwnSnapshotFiles.Kind.IsProvablyForeign"/>, a byte order mark decides the encoding.</summary>
+    private static bool IsCompleteJson(IFileSystem fs, string path)
+    {
+        try
+        {
+            using var reader = new StreamReader(fs.File.OpenRead(path), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var document = JsonDocument.Parse(reader.ReadToEnd(), new JsonDocumentOptions { MaxDepth = int.MaxValue });
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// A month file or temp file in <c>prompts</c> or <c>outcomes</c>, the database with its side files, or a renamed-aside copy of
-    /// it. Watermarks, markers, lock files and a leftover salt temp file are not data, and neither is somebody else's file.
+    /// it. Watermarks, markers, lock files and a leftover salt temp file are not data, and neither is somebody else's file: a copy
+    /// that can be read and fails <see cref="IsOwnCopy"/> does not count. <c>insights.db</c> counts by its name and is never read
+    /// here, because another thread can have it open.
     /// </summary>
     public static bool HoldsInsightsData(IFileSystem fs, string root)
     {
@@ -97,7 +184,21 @@ internal static class InsightsFiles
             && fs.Directory.GetFiles(saltFolder)
                 .Select(fs.Path.GetFileName)
                 .Any(name => name!.StartsWith(OwnInsightsFiles.DatabaseFileName, StringComparison.OrdinalIgnoreCase)
-                    || name.StartsWith(OwnInsightsFiles.CorruptCopyPrefix, StringComparison.OrdinalIgnoreCase));
+                    || (name.StartsWith(OwnInsightsFiles.CorruptCopyPrefix, StringComparison.OrdinalIgnoreCase)
+                        && CopyHoldsData(fs, fs.Path.Combine(saltFolder, OwnInsightsFiles.WithoutSideSuffix(name) ?? name))));
+    }
+
+    /// <summary>A side file without its main file, and a copy that cannot be read, count.</summary>
+    private static bool CopyHoldsData(IFileSystem fs, string copy)
+    {
+        try
+        {
+            return !fs.File.Exists(copy) || IsOwnCopy(fs, copy);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>The temp files of a salt creation in <paramref name="saltFolder"/>, without those that are somebody else's.</summary>

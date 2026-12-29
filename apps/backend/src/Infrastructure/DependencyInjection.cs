@@ -70,6 +70,7 @@ public static class DependencyInjection
         services.AddSingleton<InsightsNotices>();
         services.AddSingleton<InsightsDatabase>();
         services.AddHostedService<InsightsDatabaseStartup>();
+        services.AddSingleton<EffortRatingStore>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();

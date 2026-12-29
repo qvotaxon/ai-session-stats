@@ -21,13 +21,12 @@ namespace SessionInsights.Infrastructure.Common;
 internal sealed class OwnDataContent(IFileSystem fs)
 {
     /// <summary>A file above this size is not read and is not ours. Far above anything the app writes in one file.</summary>
-    private const int MaxContentBytes = 32 * 1024 * 1024;
+    private const int MaxContentBytes = InsightsFiles.MaxContentBytes;
 
     private const int TokenLength = 43;
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
     private static readonly JsonDocumentOptions NoDuplicateProperties = new() { AllowDuplicateProperties = false };
-    private static readonly JsonDocumentOptions AnyDepth = new() { MaxDepth = int.MaxValue };
 
     private readonly Dictionary<(string Path, string Check), bool> verdicts = [];
     private readonly HashSet<string> inUse = new(StringComparer.OrdinalIgnoreCase);
@@ -117,14 +116,10 @@ internal sealed class OwnDataContent(IFileSystem fs)
     });
 
     /// <summary>A SQLite file with our <c>application_id</c>, of any size. A SQLite header alone is never proof.</summary>
-    public bool IsMarkedDatabase(string path) => Verdict(path, () => DatabaseHeader(path) is { Marked: true });
+    public bool IsMarkedDatabase(string path) => Verdict(path, () => InsightsFiles.DatabaseHeader(fs, path) is { Marked: true });
 
-    /// <summary>
-    /// A renamed-aside database goes by its name, which only the app makes, unless its content may be somebody else's: a SQLite file
-    /// without our mark, or a complete JSON document. A file that is no SQLite file and too large to read as JSON stays.
-    /// </summary>
-    public bool IsRemovableCopy(string path) => Verdict(path, () =>
-        DatabaseHeader(path) is { } header ? header.Marked : Fits(path) && !IsCompleteJson(path));
+    /// <summary>The rule of <see cref="InsightsFiles.IsRemovableCopy"/>, which the insights store shares.</summary>
+    public bool IsRemovableCopy(string path) => Verdict(path, () => InsightsFiles.IsRemovableCopy(fs, path));
 
     /// <summary>
     /// The notice record with at least one notice as the app writes it: an id, a known event, a recorded time and the name of the
@@ -148,30 +143,6 @@ internal sealed class OwnDataContent(IFileSystem fs)
     private static bool IsDatabaseName(string name) =>
         string.Equals(name, OwnInsightsFiles.DatabaseFileName, StringComparison.OrdinalIgnoreCase)
         || OwnInsightsFiles.CorruptCopy().IsMatch(name);
-
-    private (int Version, bool Marked)? DatabaseHeader(string path)
-    {
-        Span<byte> header = stackalloc byte[DatabaseVersionProbe.MarkedHeaderLength];
-        using var file = fs.File.OpenRead(path);
-        return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
-            ? DatabaseVersionProbe.ReadHeader(header)
-            : null;
-    }
-
-    /// <summary>As in <see cref="OwnSnapshotFiles.Kind.IsProvablyForeign"/>, a byte order mark decides the encoding.</summary>
-    private bool IsCompleteJson(string path)
-    {
-        try
-        {
-            using var reader = new StreamReader(fs.File.OpenRead(path), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            using var document = JsonDocument.Parse(reader.ReadToEnd(), AnyDepth);
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
 
     public bool HasContributionLine(string path) => Verdict(path, () =>
         Fits(path) && fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _)));

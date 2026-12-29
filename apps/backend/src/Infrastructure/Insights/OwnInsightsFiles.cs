@@ -58,6 +58,26 @@ internal static partial class OwnInsightsFiles
     public static bool IsMonthTempFile(string fileName) =>
         fileName.EndsWith(TempSuffix, System.StringComparison.OrdinalIgnoreCase) && IsMonthFile(fileName[..^TempSuffix.Length]);
 
+    public const string RatingsDeleteMarkerFileName = "insights.delete-pending";
+    public const string RatingsWithdrawDoneFileName = "insights.withdraw-done";
+
+    /// <summary>The endings of the files SQLite keeps beside a database.</summary>
+    public static readonly System.Collections.Generic.IReadOnlyList<string> SideSuffixes = [WalSuffix, ShmSuffix, JournalSuffix];
+
+    /// <summary>The name of the file a SQLite side file belongs to, or nothing when the name is not of a side file.</summary>
+    public static string? WithoutSideSuffix(string name)
+    {
+        foreach (var suffix in SideSuffixes)
+        {
+            if (name.EndsWith(suffix, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return name[..^suffix.Length];
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>A temp file of the salt: its name is unique, because two kinds can create the salt under different locks.</summary>
     [GeneratedRegex(@"\Ainsights-salt\.json\.[0-9a-f]{32}\.tmp\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex SaltTemp();

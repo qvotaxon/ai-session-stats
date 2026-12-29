@@ -42,6 +42,36 @@ public sealed class OwnDataRemovalInsightsTests
         f.Has("insights").ShouldBeFalse();
     }
 
+    /// <summary>The delete marker and the withdrawal record of the effort ratings (#629), with their temp files.</summary>
+    [Fact]
+    public void Run_RemovesTheMarkerAndWithdrawalRecordOfTheRatings()
+    {
+        f.Add("insights.delete-pending", OwnDataRemovalFixture.Cleared);
+        f.Add("insights.delete-pending.tmp", "{\"clear");
+        f.Add("insights.withdraw-done", """{"withdrawnAt":"2026-12-29T09:00:00.000Z"}""");
+        f.Add("insights.withdraw-done.tmp", "{\"withdr");
+
+        var result = f.Run();
+
+        result.Left.ShouldBeEmpty();
+        f.Files().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("insights.delete-pending")]
+    [InlineData("insights.delete-pending.tmp")]
+    [InlineData("insights.withdraw-done")]
+    [InlineData("insights.withdraw-done.tmp")]
+    public void Run_SomebodyElsesFileUnderARatingsName_Stays(string path)
+    {
+        f.Add(path, """{"mine":1}""");
+
+        var result = f.Run();
+
+        f.Has(path).ShouldBeTrue();
+        result.Left.ShouldBe([path]);
+    }
+
     [Theory]
     [InlineData(@"prompts\2026-12.jsonl", "{\"recipe\":\"soup\"}")]
     [InlineData(@"prompts\cleared.json", "{\"recipe\":\"soup\"}")]

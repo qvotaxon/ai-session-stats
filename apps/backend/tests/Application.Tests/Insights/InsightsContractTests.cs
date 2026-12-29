@@ -15,7 +15,7 @@ public sealed class InsightsContractTests
     private static readonly string[] PromptFields =
         ["contextTokens", "day", "permissionWaits", "projectHash", "promptId", "promptIndex", "saltId", "sessionId", "source"];
 
-    private static readonly string[] RatingFields = ["projectHash", "ratedAt", "rating", "saltId", "sessionId", "source"];
+    private static readonly string[] RatingFields = ["day", "projectHash", "ratedAt", "rating", "saltId", "sessionId", "source"];
 
     private static readonly string[] OutcomeFields =
         ["allowlistVersion", "commandCategory", "day", "failures", "projectHash", "runs", "saltId", "sessionId", "source"];
@@ -42,7 +42,7 @@ public sealed class InsightsContractTests
 
     [Fact]
     public void EffortRating_HoldsTheListedFieldsOnly() =>
-        Names(new EffortRating { Source = "claude", SessionId = "s", ProjectHash = "p", SaltId = "k", Rating = EffortRatingValue.HardGoing, RatedAt = DateTimeOffset.UnixEpoch })
+        Names(new EffortRating { Source = "claude", SessionId = "s", ProjectHash = "p", SaltId = "k", Rating = EffortRatingValue.HardGoing, RatedAt = DateTimeOffset.UnixEpoch, Day = new DateOnly(2026, 12, 1) })
             .ShouldBe(RatingFields);
 
     [Fact]

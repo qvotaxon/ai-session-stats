@@ -8,8 +8,18 @@ namespace SessionInsights.Infrastructure.Insights;
 /// </summary>
 internal static class DatabaseMigrations
 {
+    /// <summary>
+    /// SQLite keeps this text as written in the first page of the file, where it tells a ratings database with a damaged mark from
+    /// another program's file (<see cref="InsightsFiles.CarriesTrace"/>). It is written the way SQLite stores it: keywords in
+    /// capitals, single spaces. A later change of the table keeps this text as a second trace.
+    /// </summary>
+    public const string EffortRatingsTable =
+        "CREATE TABLE effort_ratings (source TEXT NOT NULL, session_id TEXT NOT NULL, day TEXT NOT NULL, "
+        + "rating TEXT NOT NULL CHECK (rating IN ('smooth', 'someFriction', 'hardGoing')), rated_at TEXT NOT NULL, "
+        + "project_hash TEXT NOT NULL, salt_id TEXT NOT NULL, PRIMARY KEY (source, session_id))";
+
     public static readonly IReadOnlyList<string> All =
     [
-        "CREATE TABLE meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)",
+        "CREATE TABLE meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL); " + EffortRatingsTable,
     ];
 }

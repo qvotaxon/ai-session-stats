@@ -26,6 +26,12 @@ internal static partial class OwnInsightsFiles
 
     public const string NoticesFileName = "notices.json";
 
+    /// <summary>
+    /// <c>PRAGMA application_id</c> of our database ("SIns"), which tells it from another program's file of the same name. It is part
+    /// of the file format: every later version writes it and must keep it.
+    /// </summary>
+    public const int DatabaseApplicationId = 0x53496E73;
+
     /// <summary>A month file of per-prompt records, and its temp file.</summary>
     public static readonly OwnSnapshotFiles.Kind PromptMonth = new(lines: true, "promptId");
 

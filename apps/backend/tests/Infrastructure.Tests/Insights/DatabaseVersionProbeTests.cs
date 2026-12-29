@@ -36,6 +36,19 @@ public sealed class DatabaseVersionProbeTests
         Classify(Page(1, pageSize), Wal(magic, pageSize, Frame(1, 1, Page(99, pageSize))))
             .ShouldBe(new DatabaseProbe(DatabaseState.Newer, 99));
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Classify_Mark_IsReadFromThePageThatGaveTheVersion(bool markInMain, bool markInWal)
+    {
+        var main = Page(1);
+        var frame = Page(1);
+        BinaryPrimitives.WriteInt32BigEndian((markInMain ? main : frame).AsSpan(68), OwnInsightsFiles.DatabaseApplicationId);
+
+        Classify(main, wal: null).HasOwnMark.ShouldBe(markInMain);
+        Classify(main, Wal(LittleEndianMagic, 4096, Frame(1, 1, frame))).HasOwnMark.ShouldBe(markInWal);
+    }
+
     [Fact]
     public void Classify_PageOneBeforeTheCommitFrame_Counts() =>
         Classify(Page(1), Wal(LittleEndianMagic, 4096, Frame(1, 0, Page(99)), Frame(2, 2, new byte[4096]))).Version.ShouldBe(99);

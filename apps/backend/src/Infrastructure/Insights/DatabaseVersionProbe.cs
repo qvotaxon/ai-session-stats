@@ -15,8 +15,11 @@ internal enum DatabaseState
     Unreadable,
 }
 
-/// <summary>What the probe read. <paramref name="Version"/> is <c>user_version</c> and is 0 unless a page 1 gave one.</summary>
-internal sealed record DatabaseProbe(DatabaseState State, int Version = 0, string? ErrorType = null);
+/// <summary>
+/// What the probe read. <paramref name="Version"/> is <c>user_version</c> and is 0 unless a page 1 gave one.
+/// <paramref name="HasOwnMark"/> says whether that same page 1 holds our <c>application_id</c>; it never changes the state.
+/// </summary>
+internal sealed record DatabaseProbe(DatabaseState State, int Version = 0, string? ErrorType = null, bool HasOwnMark = false);
 
 /// <summary>
 /// Tells which version a SQLite database is from the bytes of the file and its <c>-wal</c>, without a SQLite open (ADR-0021, amendment
@@ -59,9 +62,9 @@ internal static class DatabaseVersionProbe
             return new(DatabaseState.Empty);
         }
 
-        var version = (wal is null ? null : CommittedVersion(wal)) ?? MainVersion(main);
-        return version is { } v
-            ? new(v > highestVersion ? DatabaseState.Newer : DatabaseState.Current, v)
+        var page = (wal is null ? null : CommittedPage(wal)) ?? MainPage(main);
+        return page is { } p
+            ? new(p.Version > highestVersion ? DatabaseState.Newer : DatabaseState.Current, p.Version, HasOwnMark: p.Marked)
             : new(DatabaseState.Corrupt);
     }
 
@@ -77,13 +80,13 @@ internal static class DatabaseVersionProbe
         }
     }
 
-    private static int? MainVersion(Stream main)
+    private static (int Version, bool Marked)? MainPage(Stream main)
     {
         Span<byte> header = stackalloc byte[DatabaseHeaderLength];
-        return Fill(main, header) ? HeaderVersion(header) : null;
+        return Fill(main, header) ? ReadHeader(header) : null;
     }
 
-    private static int? HeaderVersion(ReadOnlySpan<byte> page)
+    private static (int Version, bool Marked)? ReadHeader(ReadOnlySpan<byte> page)
     {
         if (!page.StartsWith("SQLite format 3\0"u8))
         {
@@ -91,13 +94,16 @@ internal static class DatabaseVersionProbe
         }
 
         int pageSize = BinaryPrimitives.ReadUInt16BigEndian(page[16..]);
-        return IsPageSize(pageSize == 1 ? 65536 : pageSize) ? BinaryPrimitives.ReadInt32BigEndian(page[60..]) : null;
+        return IsPageSize(pageSize == 1 ? 65536 : pageSize)
+            ? (BinaryPrimitives.ReadInt32BigEndian(page[60..]),
+                BinaryPrimitives.ReadInt32BigEndian(page[68..]) == OwnInsightsFiles.DatabaseApplicationId)
+            : null;
     }
 
     private static bool IsPageSize(long size) => size is >= 512 and <= 65536 && BitOperations.IsPow2(size);
 
-    /// <summary>The version on the last page 1 of the committed part, or nothing. Frames are read one at a time.</summary>
-    private static int? CommittedVersion(Stream wal)
+    /// <summary>What the last page 1 of the committed part holds, or nothing. Frames are read one at a time.</summary>
+    private static (int Version, bool Marked)? CommittedPage(Stream wal)
     {
         Span<byte> header = stackalloc byte[WalHeaderLength];
         if (!Fill(wal, header))
@@ -120,8 +126,8 @@ internal static class DatabaseVersionProbe
         }
 
         var frame = new byte[FrameHeaderLength + (int)pageSize];
-        int? last = null;
-        int? committed = null;
+        (int Version, bool Marked)? last = null;
+        (int Version, bool Marked)? committed = null;
         while (Fill(wal, frame))
         {
             var page = BinaryPrimitives.ReadUInt32BigEndian(frame);
@@ -139,7 +145,7 @@ internal static class DatabaseVersionProbe
 
             if (page == 1)
             {
-                last = HeaderVersion(frame.AsSpan(FrameHeaderLength));
+                last = ReadHeader(frame.AsSpan(FrameHeaderLength));
             }
 
             // A commit frame holds the size of the database after the commit; every other frame holds 0.

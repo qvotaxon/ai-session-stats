@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Abstractions;
+using System.Linq;
+using System.Threading;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SessionInsights.Application.Common;
+using SessionInsights.Infrastructure.Snapshots;
+
+namespace SessionInsights.Infrastructure.Insights;
+
+internal enum DatabaseOpenStatus
+{
+    Opened,
+    Missing,
+    Newer,
+    NotOurs,
+    Unreadable,
+    Corrupt,
+    Busy,
+    Failed,
+    CreationRefused,
+}
+
+internal enum OpenFailure
+{
+    Corrupt,
+    Busy,
+    Other,
+}
+
+/// <summary>
+/// What an open gave. <paramref name="Connection"/> is set for <see cref="DatabaseOpenStatus.Opened"/>, and read-only for
+/// <see cref="DatabaseOpenStatus.Newer"/>. <paramref name="ErrorCode"/> is the primary SQLite result code, or 0.
+/// </summary>
+internal sealed record DatabaseOpen(DatabaseOpenStatus Status, SqliteConnection? Connection = null, int ErrorCode = 0) : IDisposable
+{
+    public void Dispose() => Connection?.Dispose();
+}
+
+/// <summary>
+/// The connections to <c>DataRoot\insights\insights.db</c> (ADR-0021, amendment of #619): one per operation, opened lazily, inside an
+/// in-process lock and only after the pools are cleared and <see cref="DatabaseVersionProbe"/> has read the version from the bytes.
+/// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened. Migrations use
+/// <c>user_version</c> and run in one transaction. Nothing is renamed or deleted here.
+/// </summary>
+internal sealed class InsightsDatabase(
+    IFileSystem fs,
+    IOptions<SessionInsightsOptions> options,
+    ISnapshotFolderAccess access,
+    TimeProvider time,
+    ILogger<InsightsDatabase> logger,
+    IReadOnlyList<string>? migrations = null,
+    TimeSpan? timeout = null)
+{
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
+
+    private readonly Lock gate = new();
+    private readonly IReadOnlyList<string> schema = migrations ?? DatabaseMigrations.All;
+    private readonly TimeSpan limit = timeout ?? TimeSpan.FromSeconds(5);
+    private readonly string folder = fs.Path.Combine(options.Value.ResolveDataRoot(), OwnInsightsFiles.SaltFolderName);
+
+    private string DatabasePath => fs.Path.Combine(folder, OwnInsightsFiles.DatabaseFileName);
+
+    /// <summary>
+    /// Runs <paramref name="use"/> on what an open gives, inside the lock. With <paramref name="create"/> a database that is not there
+    /// is made; without it the result is <see cref="DatabaseOpenStatus.Missing"/>. A failed open is a result, never an exception.
+    /// </summary>
+    public T Use<T>(bool create, Func<DatabaseOpen, T> use)
+    {
+        lock (gate)
+        {
+            using var open = OpenWithRetry(create);
+            return use(open);
+        }
+    }
+
+    public static OpenFailure Sort(int primaryResultCode) => primaryResultCode switch
+    {
+        11 or 26 => OpenFailure.Corrupt, // SQLITE_CORRUPT, SQLITE_NOTADB
+        5 or 6 => OpenFailure.Busy, // SQLITE_BUSY, SQLITE_LOCKED
+        _ => OpenFailure.Other,
+    };
+
+    /// <summary>Makes SQLite overwrite what a delete frees with zeros, for this connection.</summary>
+    public static void SetSecureDelete(SqliteConnection connection) => Execute(connection, "PRAGMA secure_delete=ON");
+
+    private DatabaseOpen OpenWithRetry(bool create)
+    {
+        var started = time.GetTimestamp();
+        while (true)
+        {
+            var open = TryOpen(create);
+            if (open.Status is not (DatabaseOpenStatus.Busy or DatabaseOpenStatus.Failed) || time.GetElapsedTime(started) >= limit)
+            {
+                logger.Log(
+                    open.Status is DatabaseOpenStatus.Opened or DatabaseOpenStatus.Missing ? LogLevel.Debug : LogLevel.Warning,
+                    "Open of {File}: {Status}, result code {ResultCode}",
+                    OwnInsightsFiles.DatabaseFileName,
+                    open.Status,
+                    open.ErrorCode);
+                return open;
+            }
+
+            Thread.Sleep(RetryDelay);
+        }
+    }
+
+    private DatabaseOpen TryOpen(bool create)
+    {
+        SqliteConnection.ClearAllPools();
+        var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+        return probe.State switch
+        {
+            DatabaseState.Unreadable => new(DatabaseOpenStatus.Unreadable),
+            DatabaseState.Corrupt => new(DatabaseOpenStatus.Corrupt),
+            DatabaseState.Empty when !create => new(DatabaseOpenStatus.Missing),
+            DatabaseState.Empty => CanCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
+            _ when !probe.HasOwnMark => new(DatabaseOpenStatus.NotOurs),
+            DatabaseState.Newer => ReadOnly(),
+            _ => ReadWrite(isNew: false),
+        };
+    }
+
+    private bool CanCreate()
+    {
+        try
+        {
+            return InsightsFiles.TryCreateRestrictedFolder(fs, access, folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("The insights folder cannot be made ({ExceptionType})", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    private DatabaseOpen ReadWrite(bool isNew)
+    {
+        var connection = Connection(isNew ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite);
+        try
+        {
+            connection.Open();
+            if (isNew)
+            {
+                // First, and before the switch to WAL, so that the mark is in the main file after any later crash.
+                Execute(connection, $"PRAGMA application_id={OwnInsightsFiles.DatabaseApplicationId}");
+            }
+
+            Execute(connection, "PRAGMA journal_mode=WAL");
+            SetSecureDelete(connection);
+            if (Migrate(connection))
+            {
+                return new(DatabaseOpenStatus.Opened, connection);
+            }
+
+            // A newer version wrote between the probe and this open: the next attempt probes again.
+            connection.Dispose();
+            return new(DatabaseOpenStatus.Failed);
+        }
+        catch (SqliteException e)
+        {
+            connection.Dispose();
+            return new(
+                Sort(e.SqliteErrorCode) switch
+                {
+                    OpenFailure.Corrupt => DatabaseOpenStatus.Corrupt,
+                    OpenFailure.Busy => DatabaseOpenStatus.Busy,
+                    _ => DatabaseOpenStatus.Failed,
+                },
+                ErrorCode: e.SqliteErrorCode);
+        }
+    }
+
+    /// <summary>A newer file is only read, and whatever fails here never makes it corrupt.</summary>
+    private DatabaseOpen ReadOnly()
+    {
+        var connection = Connection(SqliteOpenMode.ReadOnly);
+        try
+        {
+            connection.Open();
+            UserVersion(connection);
+            return new(DatabaseOpenStatus.Newer, connection);
+        }
+        catch (SqliteException e)
+        {
+            connection.Dispose();
+            var status = Sort(e.SqliteErrorCode) == OpenFailure.Busy ? DatabaseOpenStatus.Busy : DatabaseOpenStatus.Failed;
+            return new(status, ErrorCode: e.SqliteErrorCode);
+        }
+    }
+
+    private SqliteConnection Connection(SqliteOpenMode mode) => new(new SqliteConnectionStringBuilder
+    {
+        DataSource = DatabasePath,
+        Mode = mode,
+        ForeignKeys = true,
+        // Whole seconds, and never 0, which would wait without end.
+        DefaultTimeout = Math.Max(1, (int)Math.Ceiling(limit.TotalSeconds)),
+    }.ToString());
+
+    /// <summary>Brings the schema to this version in one transaction. False when the file is newer than this version.</summary>
+    private bool Migrate(SqliteConnection connection)
+    {
+        if (UserVersion(connection) == schema.Count)
+        {
+            return true;
+        }
+
+        using var transaction = connection.BeginTransaction();
+        var version = UserVersion(connection, transaction);
+        if (version > schema.Count)
+        {
+            return false;
+        }
+
+        foreach (var statement in schema.Skip((int)version))
+        {
+            Execute(connection, statement, transaction);
+        }
+
+        Execute(connection, $"PRAGMA user_version={schema.Count}", transaction);
+        transaction.Commit();
+        return true;
+    }
+
+    private static long UserVersion(SqliteConnection connection, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "PRAGMA user_version";
+        return (long)command.ExecuteScalar()!;
+    }
+
+    private static void Execute(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+}

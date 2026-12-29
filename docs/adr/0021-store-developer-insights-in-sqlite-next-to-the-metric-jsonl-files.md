@@ -653,3 +653,97 @@ This amendment changes both: under `ai-prompt-analysis`, Session Insights also h
 - A user with a folder that may belong to someone else confirms it once per consent. That is the cost of keeping the consents independent. Owner: whoever builds each consent screen. Trigger: that screen.
 - Every new key file has to be removed by the uninstaller and stay out of the export, like the existing one. Owner: whoever implements the folder confirmation for these kinds. Trigger: that pull request.
 - `repository-setup` and `git-history` stay unusable until an amendment states a purpose. Owner: the repository owner. Trigger: a feature that needs one.
+
+## Amendment 2026-12-29: consent and storage for corrections and three session counts (#621)
+
+This amendment gives a basis for storing the outcome "correction" and three counts: clarifying questions at the start, searches before the first edit and parallel sessions. The decisions marked as the owner's are the owner's answers of 2026-12-29 on #621. They are choices on scope, not legal conclusions, and no human privacy review has taken place. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it, and there this amendment decides.
+
+### The consents (the owner's decisions)
+
+Corrections have two consents: one for AI judging of the user's messages and one for storing the outcome. The counts have two: one for questions and searches before the first edit, and one for parallel sessions.
+
+| Consent | Covers | Name in `consents.json` |
+|---|---|---|
+| AI judging | Labelling the user's messages with the user's own AI tool | `ai-prompt-analysis` (amendment of #872). No second kind is added for judging |
+| Storing corrections | The stored outcome of the judging | New. > TODO: confirm |
+| Questions and searches | The two counts before the first edit, and whether an edit happened | New. > TODO: confirm |
+| Parallel sessions | One number per day | New. > TODO: confirm |
+
+The three new kinds join the catalogue of decision 11 of the amendment of 2026-12-19 (#543). Their lawful basis is therefore consent (Art. 6(1)(a) GDPR), with no legitimate-interest fallback. Whether consent is sufficient stays open. Each is opt-in, off by default, has its own `textVersion` and is withdrawn on its own; withdrawing it deletes only that kind. So a withdrawal of `ai-prompt-analysis` stops the judging and leaves the stored corrections, and a withdrawal of the storage consent deletes the stored corrections and leaves the judging consent. None depends on `usage-history`. This answers, for these records only, decision 2 of the #543 amendment (no kind covers per-session or derived records) and the "Storing" point of the #872 amendment.
+
+### What is judged (the owner's decision)
+
+Only new messages are judged; older ones only when the user presses a button. Which messages are new, also in a session that is still running, is as the #872 amendment states: those sent after the user's latest consent to `ai-prompt-analysis`.
+
+### Stored fields and their ADR-0029 check
+
+Only the fields below, which `docs/metrics.md` lists. ADR-0029 items 2 and 6 hold for every page that shows them: no score, rank, target or comparison with a norm, and wording about the session or the setup.
+
+**Corrections**, one record per judged message, in `insights.db` as a derived record (item 4):
+
+| Field | ADR-0029 check |
+|---|---|
+| `source`, `sessionId`, `promptId` | Identify the message. No content, no time of day, nothing about pace |
+| `projectHash`, `saltId` | Describe the repository (item 3, repository labels) |
+| `correction` | The developer's own figure, compared only with their own history (item 3). Never a score of the person |
+| `labelVersion`, `confidence` | Describe the model's judgement, not the developer |
+
+**Questions and searches**, one record per source, session and day:
+
+| Field | ADR-0029 check |
+|---|---|
+| `source`, `sessionId`, `day`, `projectHash`, `saltId` | Identify the session, its day and its repository. A session's own days are allowed (item 2); no view of working hours is built on them |
+| `questionsBeforeFirstEdit` | A count of the agent's question-tool calls. It describes the session |
+| `searchesBeforeFirstEdit` | A count of the agent's search and read calls. It describes the session and the setup |
+| `hadEdit` | A property of the session, needed to leave out sessions with no edit |
+
+**Parallel sessions**, one number per day (the owner's decision):
+
+| Field | ADR-0029 check |
+|---|---|
+| `day` | Needed to apply retention. See the separate check below |
+| `maxParallelTasks` | The most other sessions of one source that were active at the same time on that day. It is not a duration or a pace |
+
+No other field is stored for this kind: no session, repository, hour or activity window. Whether the one number is kept per source, as "Every figure is per source" in `docs/metrics.md` suggests, or once for both, is not decided. > TODO: confirm
+
+### The ADR-0029 check of the parallel-sessions number
+
+- **What it is for:** to describe how many sessions ran side by side (metric 9(b)).
+- **Why it is not an aggregated view of when or how long the developer works (item 2):** it is one highest count for a day. It holds no time of day, no hours, no duration, no break and nothing about reply or decision time (item 5). Item 2 keeps a session's own activity windows and counts of sessions allowed.
+- **What can still be read from it:** a day with a number is a day with a session, so a list of these records shows which days had sessions. The export shows the records as stored, as the user's own data (item 7). For this reason no calendar, no day-by-day chart and no trend of working days is built on this number (the owner's decision).
+- **Outcome:** with that limit, this amendment finds no conflict with ADR-0029. A feature that shows these records by day, or counts the days that have one, breaks it.
+
+The stored number cannot be cut by session or repository, so the weekly figure of 9(b) in `docs/metrics.md`, the median of the sessions' values, cannot be computed from it. Which weekly figure is shown from the stored numbers, and whether weeks may be set side by side, is not decided. > TODO: confirm (owner: the repository owner; trigger: before the parallel-sessions figure is built)
+
+### Where they are stored
+
+- **Corrections** are derived records in `insights.db` (item 4).
+- **The three counts** get their own store, separate from the usage history (the owner's decision). This changes, for `questionsBeforeFirstEdit`, `searchesBeforeFirstEdit`, `hadEdit` and `maxParallelTasks`, the day contribution rows of `docs/metrics.md`. `interruptions` stays there and gets no basis here. The form of the store (files or database) is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
+- **Knock-on of #619.** Corrections add a second kind to the database. As "Delete mechanics" of the #619 amendment says, a withdrawal of `effort-ratings` then deletes rows instead of the database file, and so does a withdrawal of the corrections consent. The rules of that amendment for a database that cannot be changed row by row (a newer version, a corrupt or renamed-aside file) were written for a database that holds ratings only; how they apply with two kinds is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue). The same holds for counts if their store is the database.
+
+### Retention, delete and export
+
+- **Retention follows the retention setting** (the owner's decision). #879 is to record that setting: a period the user sets, by default 12 months, with never cleaning up as the user's choice. Its amendment is not merged, so this amendment sets no period of its own and no period is in force for these three kinds. What applies if one of them is ready to be built before #879 is merged is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue or the consent screen, whichever comes first)
+- **Corrections are kept after the source conversation is gone** (the owner's decision). This changes item 4, "rebuilt when their sources change and removed with their sources", for stored corrections only: losing the source does not remove them. A correction whose source is gone cannot be rebuilt. The user can delete them at any time, and turning storage off deletes all of them.
+- A correction record has no date among its listed fields, so a period cannot be applied to it once the source is gone. Which date it uses is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
+- **Delete and export** exist per kind (item 6). The export is plain JSON with the stored fields and the user's own consent answers for that kind, never a salt (finding F14 of the #596 amendment). The no-network test covers these stores, their writers and the consent layer (finding F20). "Deleting everything" (item 6) covers them too.
+- **Own sessions only.** Nothing is read for these records from a folder whose flag is raised and not confirmed (finding F3 of the #596 amendment).
+
+### Consent texts
+
+Each new text ships with the feature that uses it, and its kind cannot be given before the reviewed text exists. It gives the three explanations of decision 11 of the #543 amendment and follows its decision 4. The text for storing corrections says that they are kept after the conversation is gone. Each new text gets a separate AI review before release (the owner's decision), the AI-assisted examination of the #543 amendment. It is not a legal check and not a review by a privacy officer or a lawyer.
+
+### Not decided or not covered here
+
+- **Other labels.** The `ai-prompt-analysis` labels for a repeated ask, a clarifying question by the agent and the kind of task of a session get no storage basis here and stay unstored. They are left to #854, whose scope does not name them yet. > TODO: confirm (owner: the repository owner; trigger: the amendment of #854)
+- **The plain-text clarifying question count** of metric 6. Whether it is stored, and under which consent, is not decided; until then it is not stored. > TODO: confirm
+- **Folder confirmation.** Whether each new storage consent asks its own unticked confirmation, as the #872 amendment does for its four kinds, is not decided. > TODO: confirm (owner: the repository owner; trigger: the first consent screen of these kinds)
+- **Earlier labels and sessions.** Whether labels made before the storage consent may be stored later, and whether counts are read from sessions that are older than the consent, is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
+- **Salt, delete watermark and "Delete all insights data".** Which project-hash salt these records use, whether a per-kind delete stays deleted, and whether these kinds join "Delete all insights data" (#619 decisions 2, 4 and 10, written for three other kinds) are not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
+- **The issue that builds the storage** is not named yet. > TODO: confirm (owner: the repository owner)
+
+### Consequences of the amendment
+
+- The four figures have a way out of "not stored yet", once a store and a reviewed consent text exist. Until then nothing changes in the app. Owner: the repository owner. Trigger: the storage issue.
+- Stored corrections can outlive their conversations, so the user relies on delete and on withdrawal to remove them. Owner: whoever builds the corrections store. Trigger: that pull request.
+- A user who wants all four figures stored and judged gives four consents. That is the cost of keeping them independent. Owner: whoever builds each consent screen. Trigger: that screen.

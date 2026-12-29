@@ -48,6 +48,109 @@ public sealed class SessionActivityReaderTests
     private static string Result(int minute, string call, string agent) =>
         $$$"""{"type":"user","timestamp":"{{{Ts(minute)}}}","toolUseResult":{"agentId":"{{{agent}}}"},"message":{"content":[{"type":"tool_result","tool_use_id":"{{{call}}}"}]}}""";
 
+    private static (SessionEventKind, DateTimeOffset) Event(SessionEventKind kind, int minute) => (kind, DateTimeOffset.Parse(Ts(minute)));
+
+    private static (SessionEventKind, DateTimeOffset)[] EventsOf(Session session) => [.. session.Events.Select(e => (e.Kind, e.At))];
+
+    [Fact]
+    public void Parse_Claude_GivesCompactionsInterruptionsAndQuestions()
+    {
+        var session = ParseClaude(
+        [
+            Usr(Ts(0), Marker),
+            $$"""{"type":"system","subtype":"compact_boundary","timestamp":"{{Ts(1)}}","content":"{{Marker}}"}""",
+            Assistant(2, "m1", "tool_use", Use("q1", "AskUserQuestion", $$"""{"question":"{{Marker}}"}""")),
+            Assistant(2, "m1", "tool_use", Use("q1", "AskUserQuestion")),
+            Assistant(3, "m2", "tool_use", Use("p1", "ExitPlanMode")),
+            Usr(Ts(4), "[Request interrupted by user]"),
+            Usr(Ts(5), "[Request interrupted by user for tool use]"),
+        ]);
+
+        EventsOf(session).ShouldBe(
+        [
+            Event(SessionEventKind.Compaction, 1),
+            Event(SessionEventKind.Question, 2),
+            Event(SessionEventKind.Interruption, 4),
+            Event(SessionEventKind.Interruption, 5),
+        ]);
+        JsonSerializer.Serialize(session.Events).ShouldNotContain(Marker);
+    }
+
+    [Fact]
+    public void Parse_Claude_EventsOfASubagentAReportTurnOrASidechain_AreLeftOut()
+    {
+        var compaction = $$"""{"type":"system","subtype":"compact_boundary","timestamp":"{{Ts(3)}}"}""";
+        var session = ParseClaude(
+            [
+                Usr(Ts(0)),
+                $$"""{"type":"system","subtype":"compact_boundary","isSidechain":true,"timestamp":"{{Ts(1)}}"}""",
+                Usr(Ts(2), ReportConstants.Prompt),
+                compaction,
+                Assistant(4, "m1", "tool_use", Use("q1", "AskUserQuestion")),
+                Usr(Ts(5), "[Request interrupted by user]"),
+            ],
+            ("one", [Usr(Ts(1)), compaction, Assistant(1, "s1", "tool_use", Use("q2", "AskUserQuestion")), Usr(Ts(1), "[Request interrupted by user]")]));
+
+        session.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Parse_Claude_ACommandClosesTheWorkingTimeOfThePromptBeforeIt()
+    {
+        var session = ParseClaude(
+        [
+            Usr(Ts(0)),
+            Assistant(2, "m1", "end_turn"),
+            Usr(Ts(3), "<command-name>/x</command-name>"),
+            Assistant(9, "m2", "end_turn"),
+        ]);
+
+        session.Timing.AgentWorkingMs.ShouldBe([Ms(2)]);
+    }
+
+    [Fact]
+    public void Parse_Copilot_GivesAppliedCompactionsAbortsAndQuestions()
+    {
+        var session = ParseCopilot(
+            Json("user.message", Ts(0), $$"""{"content":"{{Marker}}"}"""),
+            Json("session.compaction_complete", Ts(1), $$"""{"success":true,"outcome":"applied","summaryContent":"{{Marker}}"}"""),
+            Json("session.compaction_complete", Ts(2), """{"success":true}"""),
+            Json("session.compaction_complete", Ts(3), """{"success":true,"outcome":"cancelled"}"""),
+            Json("session.compaction_complete", Ts(4), """{"success":false}"""),
+            Json("tool.execution_start", Ts(5), $$"""{"toolCallId":"q1","toolName":"ask_user","arguments":{"question":"{{Marker}}"}}"""),
+            Json("tool.execution_start", Ts(5), """{"toolCallId":"q1","toolName":"ask_user"}"""),
+            Json("tool.execution_start", Ts(6), """{"toolCallId":"p1","toolName":"exit_plan_mode"}"""),
+            Json("abort", Ts(7), """{"reason":"user_initiated"}"""),
+            Json("abort", Ts(8), """{"reason":"user_abort"}"""));
+
+        EventsOf(session).ShouldBe(
+        [
+            Event(SessionEventKind.Compaction, 1),
+            Event(SessionEventKind.Compaction, 2),
+            Event(SessionEventKind.Question, 5),
+            Event(SessionEventKind.Interruption, 7),
+            Event(SessionEventKind.Interruption, 8),
+        ]);
+        JsonSerializer.Serialize(session.Events).ShouldNotContain(Marker);
+    }
+
+    [Fact]
+    public void Parse_Copilot_EventsOfASubagentOrAReportTurn_AreLeftOut()
+    {
+        var session = ParseCopilot(
+            Json("user.message", Ts(0), """{"content":"hello"}"""),
+            Json("session.compaction_complete", Ts(1), """{"success":true}""", "a"),
+            Json("tool.execution_start", Ts(1), """{"toolCallId":"q1","toolName":"ask_user"}""", "a"),
+            Json("tool.execution_start", Ts(1), """{"toolCallId":"q2","toolName":"ask_user","parentToolCallId":"c"}"""),
+            Json("abort", Ts(1), """{"reason":"user_initiated"}""", "a"),
+            Json("user.message", Ts(2), $$"""{"content":"{{ReportConstants.Prompt}}"}"""),
+            Json("session.compaction_complete", Ts(3), """{"success":true}"""),
+            Json("tool.execution_start", Ts(4), """{"toolCallId":"q3","toolName":"ask_user"}"""),
+            Json("abort", Ts(5), """{"reason":"user_initiated"}"""));
+
+        session.Events.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Parse_Claude_TwoSubagentsAtOnce_GivesTimesPerSubagentAndOneSetOfWindows()
     {

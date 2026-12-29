@@ -27,6 +27,9 @@ public enum ActivityKind
 
     /// <summary>A row of a report turn: the gap across it is counted in no part.</summary>
     Left,
+
+    /// <summary>A Claude command or bash-mode row: what follows it belongs to no prompt.</summary>
+    Command,
 }
 
 public enum CallKind
@@ -66,6 +69,12 @@ public sealed record LiveSignal(
 public sealed record SessionTiming(AgentTime Main, IReadOnlyList<SubagentTime> Subagents, IReadOnlyList<ActivityWindow> Windows, LiveSignal Live)
 {
     public static SessionTiming Empty { get; } = new(AgentTime.NotAvailable, [], [], LiveSignal.None);
+
+    /// <summary>
+    /// The agent working time of each prompt of the main agent's activity, in their order (docs/metrics.md, "Agent working
+    /// time per prompt"). A value that is not available is null.
+    /// </summary>
+    public IReadOnlyList<long?> AgentWorkingMs { get; init; } = [];
 }
 
 /// <summary>Divides the time of each agent by what it was doing before each gap between two of its rows.</summary>

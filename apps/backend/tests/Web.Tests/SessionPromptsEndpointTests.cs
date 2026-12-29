@@ -78,7 +78,7 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
         using var body = JsonDocument.Parse(text);
         Keys(body.RootElement).ShouldBe(["sessionId", "source", "transcriptPresent", "prompts"]);
         var prompts = body.RootElement.GetProperty("prompts");
-        Keys(prompts[0]).ShouldBe(["index", "at", "day", "contextTokens", "replyMs"]);
+        Keys(prompts[0]).ShouldBe(["index", "at", "day", "contextTokens", "replyMs", "agentWorkingMs", "events"]);
         prompts[0].GetProperty("replyMs").ValueKind.ShouldBe(JsonValueKind.Null);
         prompts[1].GetProperty("contextTokens").ValueKind.ShouldBe(JsonValueKind.Null);
         prompts[1].GetProperty("replyMs").GetInt64().ShouldBe(60_000);

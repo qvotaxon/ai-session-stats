@@ -18,7 +18,16 @@ public sealed record GetSessionPromptsQuery(string Id) : IQuery<SessionPromptsDt
 public sealed record SessionPromptsDto(string SessionId, string Source, bool TranscriptPresent, IReadOnlyList<SessionPromptDto> Prompts);
 
 /// <summary>One prompt, without its text. A missing value is null, never 0.</summary>
-public sealed record SessionPromptDto(int Index, DateTimeOffset? At, DateOnly? Day, long? ContextTokens, long? ReplyMs);
+public sealed record SessionPromptDto(int Index, DateTimeOffset? At, DateOnly? Day, long? ContextTokens, long? ReplyMs)
+{
+    public long? AgentWorkingMs { get; init; }
+
+    /// <summary>Null when the transcript is gone or the prompt has no time; empty when nothing happened.</summary>
+    public IReadOnlyList<PromptEventDto>? Events { get; init; }
+}
+
+/// <summary>A compaction, interruption or question under a prompt.</summary>
+public sealed record PromptEventDto(string Kind, DateTimeOffset At);
 
 /// <summary>A stored per-prompt record, as far as it is served.</summary>
 public sealed record StoredPrompt(string Source, int Index, DateOnly Day, long? ContextTokens);

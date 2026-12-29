@@ -27,6 +27,44 @@ public sealed class SessionTimeTests
     private static AgentTime Time(double working = 0, double waiting = 0, double user = 0, double other = 0) =>
         new(Ms(working), null, Ms(waiting), Ms(user), Ms(other));
 
+    public static TheoryData<string, ActivityEvent[], double?[]> Prompted() => new()
+    {
+        { "one turn", [E(0, Prompt), E(2, Work), E(2, TurnEnd)], [2] },
+        { "a subagent call", [E(0, Prompt), E(0, CallStart, "a", CallKind.Subagent), E(5, CallEnd, "a", CallKind.Subagent), E(6, Work), E(6, TurnEnd)], [6] },
+        { "an answered question", [E(0, Prompt), E(2, CallStart, "q", CallKind.Question), E(62, CallEnd, "q", CallKind.Question), E(65, Work), E(65, TurnEnd)], [5] },
+        { "a question next to another call", [E(0, Prompt), E(0, CallStart, "q", CallKind.Question), E(0, CallStart, "t"), E(4, CallEnd, "t"), E(10, CallEnd, "q", CallKind.Question), E(11, Work), E(11, TurnEnd)], [5] },
+        { "steps that each end a turn", [E(0, Prompt), E(1, Work), E(1, TurnEnd), E(1.5, Work), E(3, Work), E(3, TurnEnd)], [2.5] },
+        { "a background task starts the agent again", [E(0, Prompt), E(5, Work), E(5, TurnEnd), E(45, Work), E(47, Work), E(47, TurnEnd)], [7] },
+        { "a command after the end of the turn", [E(0, Prompt), E(2, Work), E(2, TurnEnd), E(3, Command), E(4, Work), E(9, Work), E(20, Prompt), E(21, Work), E(21, TurnEnd)], [2, 1] },
+        { "a reply", [E(0, Prompt), E(1, Work), E(1, TurnEnd), E(30, Prompt), E(32, Work), E(32, TurnEnd)], [1, 2] },
+        { "an interrupt", [E(0, Prompt), E(0, CallStart, "t"), E(3, Work), E(3, Abort), E(10, Prompt), E(11, Work), E(11, TurnEnd)], [3, 1] },
+        { "a prompt sent while working", [E(0, Prompt), E(0, CallStart, "t"), E(2, QueuedPrompt), E(3, CallEnd, "t"), E(4, Work), E(4, TurnEnd)], [2, 2] },
+        { "two prompts with nothing between", [E(0, Prompt), E(1, Prompt), E(2, Work), E(2, TurnEnd)], [null, 1] },
+        { "the last turn still runs", [E(0, Prompt), E(2, Work)], [null] },
+        { "a question is still open", [E(0, Prompt), E(1, CallStart, "q", CallKind.Question)], [null] },
+        { "a report turn after the last turn", [E(0, Prompt), E(1, Work), E(1, TurnEnd), E(3, Left), E(30, Left)], [1] },
+        { "a killed CLI", [E(0, Prompt), E(1, Work), E(1, TurnEnd), E(2, CallStart, "t"), E(1440, Prompt), E(1441, Work), E(1441, TurnEnd)], [null, 1] },
+        { "a command typed while the turn runs", [E(0, Prompt), E(1, Work), E(2, Command), E(3, Work), E(3, TurnEnd)], [null] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Prompted))]
+    public void Calculate_EachPrompt_AddsUpTheTimeItsTurnWasRunning(string name, ActivityEvent[] events, double?[] minutes) =>
+        Calculate(events).AgentWorkingMs.ToArray().ShouldBe(minutes.Select(m => m is { } v ? Ms(v) : (long?)null).ToArray(), name);
+
+    [Fact]
+    public void Calculate_ACommand_ChangesNoOtherSum()
+    {
+        var main = new[] { E(0, Prompt), E(2, Work), E(2, TurnEnd), E(4, Work), E(10, Prompt), E(11, Work) };
+
+        // The second command is the last event and more than the activity gap from any row.
+        var with = Calculate([.. main, E(3, Command), E(30, Command)]);
+
+        with.Main.ShouldBe(Calculate(main).Main);
+        with.Windows.ShouldBe(Calculate(main).Windows);
+        with.Live.ShouldBe(Calculate(main).Live);
+    }
+
     public static TheoryData<string, ActivityEvent[], AgentTime> Lines() => new()
     {
         { "the model is answering", [E(0, Prompt), E(2, Work)], Time(working: 2) },

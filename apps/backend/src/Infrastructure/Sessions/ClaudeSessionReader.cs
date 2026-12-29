@@ -269,6 +269,10 @@ internal sealed class ClaudeSessionReader(
                             activity.Main.Add(at, ActivityKind.TurnEnd);
                             break;
 
+                        case "system" when root.Str("subtype") == "compact_boundary" && isMainFile && !inReportTurn && root.Bool("isSidechain") != true:
+                            acc.Event(SessionEventKind.Compaction, at);
+                            break;
+
                         case "attachment" when inReportTurn:
                         case "system" when root.Str("subtype") == "stop_hook_summary" && inReportTurn:
                             break;
@@ -400,6 +404,7 @@ internal sealed class ClaudeSessionReader(
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
             Prompts = prompts,
+            Events = acc.Events,
             Timing = activity.Build(prompts, shutDownAt: null),
             HasSkippedLines = malformedLine,
             UserTurns = humanTurns,
@@ -618,6 +623,7 @@ internal sealed class ClaudeSessionReader(
             if (!inReportTurn)
             {
                 acc.Interruptions++;
+                acc.Event(SessionEventKind.Interruption, at);
                 agent?.Add(at, ActivityKind.Work);
                 agent?.Add(at, ActivityKind.Abort);
             }
@@ -640,6 +646,11 @@ internal sealed class ClaudeSessionReader(
         {
             firstTitleSource ??= TitleSourceOf(text);
             timeline.Cut();
+            if (!inReportTurn)
+            {
+                agent?.Add(at, ActivityKind.Command);
+            }
+
             return;
         }
 
@@ -773,6 +784,11 @@ internal sealed class ClaudeSessionReader(
             if (!toolUses.TryAdd(toolId, (name, at, inReportTurn)) || inReportTurn)
             {
                 continue;
+            }
+
+            if (SessionActivityLog.IsQuestionTool(name) && isMainFile && root.Bool("isSidechain") != true)
+            {
+                acc.Event(SessionEventKind.Question, at);
             }
 
             if (name is "Agent" or "Task")

@@ -33,8 +33,69 @@ public sealed class SessionPromptsTests
         dto.Source.ShouldBe("copilot");
         dto.TranscriptPresent.ShouldBeTrue();
         dto.Prompts.ShouldBe([
-            new SessionPromptDto(0, Start, new DateOnly(2026, 1, 11), 120, null),
-            new SessionPromptDto(1, Start.AddMinutes(5), new DateOnly(2026, 1, 11), null, 60_000)]);
+            new SessionPromptDto(0, Start, new DateOnly(2026, 1, 11), 120, null) { AgentWorkingMs = null, Events = [] },
+            new SessionPromptDto(1, Start.AddMinutes(5), new DateOnly(2026, 1, 11), null, 60_000) { AgentWorkingMs = null, Events = [] }]);
+    }
+
+    [Fact]
+    public void Compose_Events_StandUnderTheLastPromptBeforeThem()
+    {
+        DateTimeOffset M(int minute) => Start.AddMinutes(minute);
+        var session = new Session
+        {
+            Id = Id,
+            Source = SessionSource.Claude,
+            Prompts = [Prompt(0, M(0)), Prompt(1, M(5)), Prompt(2, null), Prompt(3, M(10))],
+            Events =
+            [
+                new(SessionEventKind.Compaction, M(11)),
+                new(SessionEventKind.Compaction, M(-1)),
+                new(SessionEventKind.Interruption, M(0)), // not after the first prompt
+                new(SessionEventKind.Question, M(1)),
+                new(SessionEventKind.Interruption, M(5)), // at a prompt's time: the earlier prompt's
+                new(SessionEventKind.Question, M(6)),
+            ],
+        };
+
+        var events = SessionPromptsComposer.Compose(session, TimeZoneInfo.Utc).Prompts.Select(p => p.Events?.ToArray()).ToArray();
+
+        events[0].ShouldBe([new PromptEventDto("question", M(1)), new PromptEventDto("interruption", M(5))]);
+        events[1].ShouldBe([new PromptEventDto("question", M(6))]);
+        events[2].ShouldBeNull();
+        events[3].ShouldBe([new PromptEventDto("compaction", M(11))]);
+    }
+
+    [Theory]
+    [InlineData(2, 1000L, null)]
+    [InlineData(1, null, null)] // the two lists of prompts do not match
+    [InlineData(3, null, null)]
+    public void Compose_AgentWorkingTime_IsNullWhenItCannotBeTold(int values, long? first, long? second)
+    {
+        var session = new Session
+        {
+            Id = Id,
+            Source = SessionSource.Claude,
+            Prompts = [Prompt(0, Start), Prompt(1, null)], // the second has no time
+            Timing = SessionTiming.Empty with { AgentWorkingMs = [.. Enumerable.Repeat<long?>(1000, values)] },
+        };
+
+        var dto = SessionPromptsComposer.Compose(session, TimeZoneInfo.Utc);
+
+        dto.Prompts.Select(p => p.AgentWorkingMs).ToArray().ShouldBe([first, second]);
+    }
+
+    [Fact]
+    public async Task Handle_ASessionWithoutATranscript_HasNoEventsAndNoWorkingTime()
+    {
+        var stored = Substitute.For<IStoredSessionPrompts>();
+        stored.ReadAsync(Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<StoredPrompt>?>(
+            [new StoredPrompt("claude", 0, new DateOnly(2026, 1, 10), 7)]));
+
+        var dto = await new GetSessionPromptsQueryHandler(Substitute.For<ISessionIndex>(), stored, TimeProvider.System)
+            .Handle(new GetSessionPromptsQuery(Id), TestContext.Current.CancellationToken);
+
+        dto.Prompts.Single().Events.ShouldBeNull();
+        dto.Prompts.Single().AgentWorkingMs.ShouldBeNull();
     }
 
     [Theory]

@@ -776,3 +776,13 @@ This amendment appends to the record above and rewrites none of it. The storage 
 - Per-prompt rows are not stored in the month files; they have their own folder. So the retention and the per-kind rewrite of the month files that the amendment of #248 gives for per-prompt rows do not apply to them.
 - This answers the open point of the amendment of #544 on where the delete of one consent kind stops and another begins.
 - The global "Delete all" of the amendment of #562 stays with the Settings issue. The delete of the developer-insights kinds, "Delete all insights data" included, is not that action.
+
+## Amendment 2026-12-29: the usage history is kept for the period the user sets (#879)
+
+The amendment of #879 in [ADR-0021](0021-store-developer-insights-in-sqlite-next-to-the-metric-jsonl-files.md) records the owner's decision of 2026-12-29: the user sets how long the app keeps data, including never cleaning up. It is one setting, 3, 6, 12 (the default) or 24 months, or never. It is the owner's choice on scope, not a legal or GDPR conclusion, and no human privacy review took place. Nothing of it is built yet (#894). This amendment states what changes for this record; the text above stays as it is.
+
+- **Metric contributions and name rows** are kept for the chosen period, and the name rows follow the metric rows. Under "never" nothing is removed by age.
+- **History stored under the released "no time limit" text** is removed by age only after the user accepts the new consent text.
+- **The period counts from the row's `day`.** The owner did not answer which date counts. > TODO: confirm (owner: the repository owner; trigger: the pull request of this amendment)
+- **Changed passages:** "Retention policy" ("Default: **keep forever.**", "is never auto-pruned" and "No time-based auto-deletion is added"); in the amendment of #248, "holds only for the metric contribution rows, which stay until cleared" and the 12 months for per-prompt rows, which now follow the setting; and every later passage that says the metric rows or the name files are kept until cleared or withdrawn. Clear, withdrawal and delete work as before. Copies of an unreadable consent record that were renamed aside belong to the consent record, which is outside the setting.
+- **Consequence:** the purpose of this store, history that outlives the CLIs' own retention, now reaches as far as the period the user chose.

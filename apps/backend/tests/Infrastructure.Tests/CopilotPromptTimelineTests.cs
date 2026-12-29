@@ -137,6 +137,141 @@ public sealed class CopilotPromptTimelineTests
         with.Timeline.ShouldBe(without.Timeline);
     }
 
+    private const string Person = "human_response";
+
+    private static string Permission(
+        int minute, string requestId, string kind = "approved", string? source = Person, string extra = ",\"toolCallId\":\"c1\"", string? agentId = null)
+    {
+        var id = requestId.Length == 0 ? "" : $"\"requestId\":\"{requestId}\",";
+        var decided = source is null ? "" : $",\"decisionSource\":\"{source}\"";
+        return Event("permission.completed", minute, $$$"""{{{{id}}}"result":{"kind":"{{{kind}}}"}{{{decided}}}{{{extra}}}}""", agentId: agentId);
+    }
+
+    private static int?[] Waits(Session session) => [.. session.Prompts.Select(p => p.PermissionWaits)];
+
+    [Fact]
+    public void Parse_DecisionsByThePerson_CountUnderTheRunningPrompt()
+    {
+        var session = Parse(User(0, "u1"), Permission(1, "r1"), Permission(2, "r2"), User(3, "u2"));
+
+        Waits(session).ShouldBe([2, 0]);
+    }
+
+    [Theory]
+    [InlineData("approved")]
+    [InlineData("approved-for-session")]
+    [InlineData("approved-for-location")]
+    [InlineData("approved-read-only-for-session")]
+    [InlineData("denied-interactively-by-user")]
+    public void Parse_ApprovalOrDenialByThePerson_CountsOnce(string kind)
+    {
+        var session = Parse(User(0, "u1"), Permission(1, "r1", kind));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Theory]
+    [InlineData("approved", "host_policy")]
+    [InlineData("approved", "assisted_approval")]
+    [InlineData("approved", "authorization_carry_forward")]
+    [InlineData("approved", "something_new")]
+    [InlineData("denied-interactively-by-user", "assisted_approval")]
+    [InlineData("denied-interactively-by-user", "unattended_fallback")]
+    [InlineData("cancelled", Person)]
+    public void Parse_NotDecidedByThePerson_CountsNothing(string kind, string source)
+    {
+        var session = Parse(User(0, "u1"), Permission(1, "r1", kind, source));
+
+        Waits(session).ShouldBe([0]);
+    }
+
+    [Fact]
+    public void Parse_CancelledWithoutASource_NextToADecision_CountsOnlyTheDecision()
+    {
+        var session = Parse(User(0, "u1"), Permission(1, "r1"), Permission(2, "r2", "cancelled", source: null));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("approved")]
+    [InlineData("cancelled")]
+    public void Parse_NoCompletionThatNamesASource_HasNoCount(string? kind)
+    {
+        var permission = kind is null ? Event("permission.requested", 1, "{\"requestId\":\"r1\"}") : Permission(1, "r1", kind, source: null);
+
+        var session = Parse(User(0, "u1"), permission, User(2, "u2"));
+
+        Waits(session).ShouldBe([null, null]);
+    }
+
+    [Theory]
+    [InlineData(Person)]
+    [InlineData("host_policy")]
+    public void Parse_SameRequestCompletedTwice_CountsThePersonOnce(string first)
+    {
+        var session = Parse(User(0, "u1"), Permission(1, "r1", source: first), Permission(2, "r1"));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void Parse_DecisionWithoutAToolCallOrFromASubagent_Counts()
+    {
+        var session = Parse(User(0, "u1"), Permission(1, "r1", extra: ""), Permission(2, "r2", agentId: "sub"));
+
+        Waits(session).ShouldBe([2]);
+    }
+
+    [Fact]
+    public void Parse_DecisionAfterAQueuedPrompt_CountsUnderTheQueuedPrompt()
+    {
+        var session = Parse(User(0, "u1"), User(1, "u2", extra: ",\"delivery\":\"queued\""), Permission(2, "r1"));
+
+        Waits(session).ShouldBe([0, 1]);
+    }
+
+    [Fact]
+    public void Parse_DecisionsOnlyInAReportTurn_HaveNoCount()
+    {
+        var session = Parse(User(0, "u1"), User(1, "r", ReportConstants.Prompt), Permission(2, "r1"));
+
+        Waits(session).ShouldBe([null]);
+    }
+
+    [Fact]
+    public void Parse_DecisionInAReportTurn_IsNotCounted()
+    {
+        var session = Parse(User(0, "u1"), User(1, "r", ReportConstants.Prompt), Permission(2, "r1"), User(3, "u2"), Permission(4, "r2"));
+
+        Waits(session).ShouldBe([0, 1]);
+    }
+
+    [Fact]
+    public void Parse_DecisionAfterTheFirstUsageRecord_Counts()
+    {
+        var session = Parse(User(0, "u1"), Usage(1), Permission(2, "r1"));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void Parse_DecisionBeforeTheFirstPrompt_BelongsToNoPrompt()
+    {
+        var session = Parse(Permission(0, "r1"), User(1, "u1"));
+
+        Waits(session).ShouldBe([0]);
+    }
+
+    [Fact]
+    public void Parse_DecisionWithoutARequestId_IsNotCounted()
+    {
+        var session = Parse(User(0, "u1"), Permission(1, ""));
+
+        Waits(session).ShouldBe([0]);
+    }
+
     [Fact]
     public void Parse_MalformedLine_SetsHasSkippedLines()
     {

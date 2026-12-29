@@ -119,6 +119,19 @@ public sealed class PromptRecordPassTests
     }
 
     [Fact]
+    public async Task Run_PermissionWaits_AreStoredAndCorrectARowWithNone()
+    {
+        Add(Make("s1", SessionSource.Copilot, Prompt("e1")));
+        Add(Make("s2", SessionSource.Claude, Prompt("p1")));
+        await Run();
+
+        Add(Make("s1", SessionSource.Copilot, Prompt("e1") with { PermissionWaits = 2 }));
+        await Run();
+
+        Rows().Select(r => (r.SessionId, r.PermissionWaits)).ShouldBe([("s1", 2), ("s2", null)], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task Run_ASessionWithASkippedLine_KeepsItsRowsUntilACleanRead()
     {
         Add(Make("s1", SessionSource.Claude, Prompt("p1", context: 10)));

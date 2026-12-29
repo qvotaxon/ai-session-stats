@@ -304,8 +304,14 @@ internal sealed class InsightsDatabase(
     /// <summary>
     /// A file without the text of our ratings table in its first page is left alone. With it, a file that fails <c>quick_check</c> is
     /// our corrupt database. One that passes and has exactly the schema of migration 1 gets our mark and version 1 back; any other
-    /// schema is left alone. All of it is checked on a read-only connection first, so that a file that is left stays byte for byte,
-    /// and again inside the write transaction. It runs whether or not this process has checked a database before.
+    /// schema is left alone. All of it is checked on a read-only connection first, so that a file that is left keeps its bytes and
+    /// those of its <c>-wal</c>, and again inside the write transaction. It runs whether or not this process has checked a database
+    /// before. The read-only check of a file in WAL mode can leave an empty <c>-wal</c> and a <c>-shm</c> beside a file that is
+    /// left: SQLite makes them to read it, and opening it as immutable, which would not, is unsafe while another process writes.
+    /// The integrity check comes before the schema, so a file that fails it is corrupt also with tables of its own. One kind of
+    /// damage is the exception: SQLite does not check CHECK constraints on a read-only connection, so a file with other tables than
+    /// ours whose only damage is a broken CHECK constraint passes, is left for its schema and never reaches the write connection.
+    /// With exactly our schema the second check, on the write connection, finds it.
     /// </summary>
     private DamagedHeader CheckDamagedHeader()
     {

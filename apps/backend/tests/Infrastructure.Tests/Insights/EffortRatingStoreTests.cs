@@ -281,6 +281,72 @@ public sealed class EffortRatingStoreTests : IDisposable
         logger.Entries.ShouldContain(e => e.Message.Contains("insights.db holds effort ratings", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Purge_AnotherProgramsCorruptDatabase_IsLeftAsItIs()
+    {
+        Directory.CreateDirectory(Folder);
+        Sql("CREATE TABLE mine (x); INSERT INTO mine VALUES (zeroblob(20000))");
+        var bytes = Bytes(Db);
+        bytes.AsSpan(4096).Fill(0xFF);
+        File.WriteAllBytes(Db, bytes);
+        var before = Snapshot();
+
+        await store.PurgeAsync(Ct);
+
+        Snapshot().ShouldBe(before);
+        Directory.GetFiles(Folder, "insights.corrupt-*").ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// As after a crash: a -wal with commits and no open connection, so that a writing check would move them into the file.
+    /// </summary>
+    [Fact]
+    public async Task Purge_ALookalikeWithAWalLeftByACrash_IsLeftAsItIs()
+    {
+        await StoreOldRatingAsync();
+        Sql("PRAGMA application_id=0");
+        Sql("CREATE TABLE mine (x)");
+        byte[] main, wal;
+        using (var connection = Open())
+        {
+            Scalar(connection, "PRAGMA wal_autocheckpoint=0");
+            Scalar(connection, "INSERT INTO mine VALUES (1)");
+            main = Bytes(Db);
+            wal = Bytes(Db + "-wal");
+        }
+
+        SqliteConnection.ClearAllPools();
+        File.WriteAllBytes(Db, main);
+        File.WriteAllBytes(Db + "-wal", wal);
+        File.Delete(Db + "-shm");
+        wal.ShouldNotBeEmpty();
+        var before = Snapshot();
+
+        await store.PurgeAsync(Ct);
+        SqliteConnection.ClearAllPools();
+
+        Snapshot().ShouldBe(before);
+    }
+
+    /// <summary>A damaged file that shows our table is corrupt whatever else it holds: the integrity check comes first.</summary>
+    [Fact]
+    public async Task Purge_ADamagedPageInADatabaseWithOurTableAndAnExtraOne_IsRenamedAside()
+    {
+        await StoreOldRatingAsync();
+        Sql("PRAGMA application_id=0");
+        Sql("CREATE TABLE mine (x); INSERT INTO mine VALUES (zeroblob(20000))");
+        Sql("PRAGMA wal_checkpoint(TRUNCATE)");
+        SqliteConnection.ClearAllPools();
+        var bytes = Bytes(Db);
+        bytes.AsSpan(bytes.Length - 4096).Fill(0xFF);
+        File.WriteAllBytes(Db, bytes);
+
+        await store.PurgeAsync(Ct);
+
+        File.Exists(Db).ShouldBeFalse();
+        Directory.GetFiles(Folder, "insights.corrupt-*.db").ShouldHaveSingleItem();
+    }
+
     /// <summary>The database was already checked by this process, so only the check of the damaged header can find it.</summary>
     [Theory]
     [InlineData("PRAGMA application_id=0")]

@@ -21,5 +21,9 @@
   { "path": "app/TestableIO.System.IO.Abstractions.Wrappers.dll", "maker": "other" },
   { "path": "app/Testably.Abstractions.FileSystem.Interface.dll", "maker": "other" },
   { "path": "app/Mediator.dll", "maker": "other" },
-  { "path": "app/YamlDotNet.dll", "maker": "other" }
+  { "path": "app/YamlDotNet.dll", "maker": "other" },
+  { "path": "app/SQLitePCLRaw.batteries_v2.dll", "maker": "other" },
+  { "path": "app/SQLitePCLRaw.core.dll", "maker": "other" },
+  { "path": "app/SQLitePCLRaw.provider.e_sqlite3.dll", "maker": "other" },
+  { "path": "app/e_sqlite3.dll", "maker": "other" }
 ]

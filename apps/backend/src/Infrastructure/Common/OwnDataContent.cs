@@ -4,9 +4,11 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using SessionInsights.Application.Terminals;
 using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Snapshots;
 
 namespace SessionInsights.Infrastructure.Common;
@@ -25,6 +27,7 @@ internal sealed class OwnDataContent(IFileSystem fs)
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
     private static readonly JsonDocumentOptions NoDuplicateProperties = new() { AllowDuplicateProperties = false };
+    private static readonly JsonDocumentOptions AnyDepth = new() { MaxDepth = int.MaxValue };
 
     private readonly Dictionary<(string Path, string Check), bool> verdicts = [];
     private readonly HashSet<string> inUse = new(StringComparer.OrdinalIgnoreCase);
@@ -106,6 +109,63 @@ internal sealed class OwnDataContent(IFileSystem fs)
         using var bytes = new MemoryStream(fs.File.ReadAllBytes(path));
         return !kind.IsProvablyForeign(bytes);
     });
+
+    /// <summary>A SQLite file with our <c>application_id</c>, of any size. A SQLite header alone is never proof.</summary>
+    public bool IsMarkedDatabase(string path) => Verdict(path, () => DatabaseHeader(path) is { Marked: true });
+
+    /// <summary>
+    /// A renamed-aside database goes by its name, which only the app makes, unless its content may be somebody else's: a SQLite file
+    /// without our mark, or a complete JSON document. A file that is no SQLite file and too large to read as JSON stays.
+    /// </summary>
+    public bool IsRemovableCopy(string path) => Verdict(path, () =>
+        DatabaseHeader(path) is { } header ? header.Marked : Fits(path) && !IsCompleteJson(path));
+
+    /// <summary>
+    /// The notice record with at least one notice as the app writes it: an id, a known event, a recorded time and the name of the
+    /// database or of one of its copies. It proves that the folder is the app's.
+    /// </summary>
+    public bool HasNotice(string path) => IsJson(path, root =>
+        root.ValueKind == JsonValueKind.Object
+        && Has(root, InsightsNotices.ListName, JsonValueKind.Array)
+        && root.GetProperty(InsightsNotices.ListName).EnumerateArray().Any(IsNotice));
+
+    private static bool IsNotice(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && Has(entry, InsightsNotices.IdName, JsonValueKind.String)
+        && Has(entry, InsightsNotices.EventName, JsonValueKind.String)
+        && InsightsNotices.Events.Contains(entry.GetProperty(InsightsNotices.EventName).GetString()!)
+        && Has(entry, InsightsNotices.RecordedName, JsonValueKind.String)
+        && entry.GetProperty(InsightsNotices.RecordedName).TryGetDateTimeOffset(out _)
+        && Has(entry, InsightsNotices.FileName, JsonValueKind.String)
+        && IsDatabaseName(entry.GetProperty(InsightsNotices.FileName).GetString()!);
+
+    private static bool IsDatabaseName(string name) =>
+        string.Equals(name, OwnInsightsFiles.DatabaseFileName, StringComparison.OrdinalIgnoreCase)
+        || OwnInsightsFiles.CorruptCopy().IsMatch(name);
+
+    private (int Version, bool Marked)? DatabaseHeader(string path)
+    {
+        Span<byte> header = stackalloc byte[DatabaseVersionProbe.MarkedHeaderLength];
+        using var file = fs.File.OpenRead(path);
+        return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+            ? DatabaseVersionProbe.ReadHeader(header)
+            : null;
+    }
+
+    /// <summary>As in <see cref="OwnSnapshotFiles.Kind.IsProvablyForeign"/>, a byte order mark decides the encoding.</summary>
+    private bool IsCompleteJson(string path)
+    {
+        try
+        {
+            using var reader = new StreamReader(fs.File.OpenRead(path), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var document = JsonDocument.Parse(reader.ReadToEnd(), AnyDepth);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     public bool HasContributionLine(string path) => Verdict(path, () =>
         Fits(path) && fs.File.ReadLines(path).Any(line => SnapshotJson.TryParse(line, out Application.Snapshots.ContributionRecord? _)));

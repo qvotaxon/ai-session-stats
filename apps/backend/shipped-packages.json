@@ -1,5 +1,7 @@
 {
   "Mediator.Abstractions": "The app sends its requests to their handlers through Mediator.",
+  "Microsoft.Data.Sqlite": "The effort-rating store keeps its data in a SQLite database in the data folder.",
+  "Microsoft.Data.Sqlite.Core": "Dependency of Microsoft.Data.Sqlite that holds the connection and command types.",
   "Microsoft.Extensions.Configuration": "Version the Serilog packages ask for; the server reads its settings with it.",
   "Microsoft.Extensions.Configuration.Abstractions": "Version the Serilog packages ask for; the configuration interfaces the server uses.",
   "Microsoft.Extensions.Configuration.Binder": "Version the Serilog packages ask for; Program.cs binds settings to the options class with it.",
@@ -23,6 +25,10 @@
   "Serilog.Sinks.Console": "Writes the log to the console.",
   "Serilog.Sinks.Debug": "Dependency of Serilog.AspNetCore; the app does not call it itself.",
   "Serilog.Sinks.File": "Writes the log files in the data folder.",
+  "SQLitePCLRaw.bundle_e_sqlite3": "Dependency of Microsoft.Data.Sqlite that loads the bundled SQLite library.",
+  "SQLitePCLRaw.core": "Dependency of Microsoft.Data.Sqlite; the .NET layer over the SQLite library.",
+  "SQLitePCLRaw.lib.e_sqlite3": "The SQLite library itself (e_sqlite3.dll), which reads and writes the database.",
+  "SQLitePCLRaw.provider.e_sqlite3": "Dependency of the SQLitePCLRaw bundle that calls into e_sqlite3.dll.",
   "System.Diagnostics.DiagnosticSource": "Version the newer Microsoft.Extensions packages ask for.",
   "System.IO.Abstractions": "The app reads and writes files through its IFileSystem interface.",
   "System.IO.Pipelines": "Dependency of System.Text.Json.",

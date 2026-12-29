@@ -68,6 +68,9 @@ public static class DependencyInjection
         services.AddSingleton<PromptRecordStore>();
         services.AddSingleton<IPromptRecordStore>(sp => sp.GetRequiredService<PromptRecordStore>());
         services.AddHostedService<InsightsStartup>();
+        services.AddSingleton<InsightsNotices>();
+        services.AddSingleton<InsightsDatabase>();
+        services.AddHostedService<InsightsDatabaseStartup>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();
@@ -110,6 +113,11 @@ public static class DependencyInjection
         services.AddSingleton<HeldSessionTracker>();
         services.AddSingleton<IHeldSessionCount>(sp => sp.GetRequiredService<HeldSessionTracker>());
         services.AddSingleton<IUsageHistoryFiles, UsageHistoryFiles>();
+
+        // The per-prompt records of #254.
+        services.AddSingleton<PromptRecordPass>();
+        services.AddHostedService<PromptRecordWriter>();
+        services.AddSingleton<SessionInsights.Application.Sessions.IStoredSessionPrompts, StoredSessionPrompts>();
         services.AddSingleton<UsageHistoryPass>();
         services.AddHostedService<UsageHistoryWriter>();
 

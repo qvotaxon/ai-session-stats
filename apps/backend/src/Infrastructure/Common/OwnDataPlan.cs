@@ -106,6 +106,21 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
                 var beside = Beside(entry, OwnInsightsFiles.PromptsDeleteMarkerFileName);
                 Candidate(entry, p => content.IsEmpty(p) || content.IsCleared(p) || IsOurs(beside, content.IsCleared));
             }
+            else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName))
+            {
+                Candidate(entry, content.IsWithdrawDone);
+            }
+            else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName + OwnInsightsFiles.TempSuffix))
+            {
+                var beside = Beside(entry, OwnInsightsFiles.PromptsWithdrawDoneFileName);
+                Candidate(entry, p => content.IsEmpty(p) || content.IsWithdrawDone(p) || IsOurs(beside, content.IsWithdrawDone));
+            }
+            else if (Is(name, OwnInsightsFiles.OutcomesLockFileName))
+            {
+                // The app writes no `outcomes` folder yet, so one that is there is not ours to judge (#631 widens this).
+                var outcomes = entries.Any(e => Is(NameOf(e), OwnInsightsFiles.OutcomesFolderName));
+                Candidate(entry, p => !outcomes && content.IsEmpty(p));
+            }
             else if (!Is(name, SnapshotFiles.FolderName)
                 && !Is(name, OwnInsightsFiles.PromptsFolderName)
                 && !Is(name, OwnInsightsFiles.SaltFolderName))

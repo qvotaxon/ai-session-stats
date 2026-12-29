@@ -42,8 +42,12 @@ public sealed class GetSessionPromptsQueryHandler(ISessionIndex index, IStoredSe
             return SessionPromptsComposer.Compose(session, clock.LocalTimeZone);
         }
 
-        var rows = await storedPrompts.ReadAsync(query.Id, cancellationToken)
-            ?? throw new NotFoundException($"Session {query.Id} was not found.");
+        // No rows is nothing to serve, however the reader says it.
+        var rows = await storedPrompts.ReadAsync(query.Id, cancellationToken);
+        if (rows is not { Count: > 0 })
+        {
+            throw new NotFoundException($"Session {query.Id} was not found.");
+        }
 
         // A record keeps no time, so there is none to give and no reply time to work out.
         return new SessionPromptsDto(

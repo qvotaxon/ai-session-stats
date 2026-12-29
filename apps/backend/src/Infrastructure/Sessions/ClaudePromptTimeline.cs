@@ -122,10 +122,11 @@ internal sealed class ClaudePromptTimeline
     /// A row with tool results, seen for the first time (docs/metrics.md, "Blocked time per prompt"). A row of the main file is the
     /// row registered last; a row of a subagent file is added with its time only.
     /// </summary>
-    public void ToolResults(JsonElement? root, IReadOnlyList<string> callIds, bool isMainFile, bool inReportTurn, DateTimeOffset? orderTime)
+    /// <param name="allFailed">Every one of these results is an error.</param>
+    public void ToolResults(JsonElement? root, IReadOnlyList<string> callIds, bool allFailed, bool isMainFile, bool inReportTurn, DateTimeOffset? orderTime)
     {
         var source = root.Get("permissionDecision").Str("source");
-        var waits = WaitsOf(root, source);
+        var waits = WaitsOf(root, source, allFailed);
         var row = current;
         if (!isMainFile)
         {
@@ -142,12 +143,12 @@ internal sealed class ClaudePromptTimeline
     }
 
     // Without a source, only a refusal or a dismissed question (the transcript writes both alike) is known to be a person's.
-    private static int? WaitsOf(JsonElement? root, string? source) => source switch
+    private static int? WaitsOf(JsonElement? root, string? source, bool allFailed) => source switch
     {
         "user_temporary" or "user_permanent" or "user_reject" => 1,
         "config" or "hook" or "invalid_input" or "user_abort" => 0,
         not null => null,
-        null when root.Get("toolDenialKind") is null => 0,
+        null when root.Get("toolDenialKind") is null => allFailed ? 0 : null,
         null => root.Str("toolDenialKind") == "user-rejected" && root.Bool("toolDenialBeforeRun") == true && root.Bool("toolDenialByPerson") == true
             ? 1
             : null,

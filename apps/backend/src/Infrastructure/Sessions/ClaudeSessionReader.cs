@@ -533,6 +533,7 @@ internal sealed class ClaudeSessionReader(
 
         // The calls whose result this row holds for the first time.
         var newResults = new List<string>();
+        var newResultsAllFailed = true;
 
         if (content is { ValueKind: JsonValueKind.Array } blocks)
         {
@@ -557,6 +558,7 @@ internal sealed class ClaudeSessionReader(
                 }
 
                 newResults.Add(id);
+                newResultsAllFailed &= b.Bool("is_error") == true;
                 toolUses.TryGetValue(id, out var use);
                 var name = use.Name ?? "unknown";
                 toolNameForDenial ??= name;
@@ -573,7 +575,7 @@ internal sealed class ClaudeSessionReader(
 
         if (newResults.Count > 0)
         {
-            timeline.ToolResults(root, newResults, isMainFile, inReportTurn, row.Inherited);
+            timeline.ToolResults(root, newResults, newResultsAllFailed, isMainFile, inReportTurn, row.Inherited);
         }
 
         var decision = root.Get("permissionDecision").Str("decision");
@@ -684,7 +686,7 @@ internal sealed class ClaudeSessionReader(
             var entrypoint = root.Str("entrypoint");
             timeline.Prompt(
                 root.Str("promptSource") == "queued",
-                entrypoint == "claude-desktop" || (entrypoint == "cli" && root.Str("promptSource") != "sdk"));
+                entrypoint == "claude-desktop" || (entrypoint == "cli" && root.Str("promptSource") is { } promptSource && promptSource != "sdk"));
             agent?.Add(at, root.Str("promptSource") == "queued" ? ActivityKind.QueuedPrompt : ActivityKind.Prompt);
             collector?.UserTurn(row, isMainFile);
             skillPrompts.Add(new SkillPrompt(text, at));

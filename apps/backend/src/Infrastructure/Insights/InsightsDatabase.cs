@@ -35,8 +35,11 @@ internal enum OpenFailure
 /// <summary>
 /// What an open gave. <paramref name="Connection"/> is set for <see cref="DatabaseOpenStatus.Opened"/>, and read-only for
 /// <see cref="DatabaseOpenStatus.Newer"/>. <paramref name="ErrorCode"/> is the primary SQLite result code, or 0.
+/// <paramref name="RenamedTo"/> is the bare name a <see cref="DatabaseOpenStatus.Corrupt"/> file was renamed to, or nothing when it
+/// could not be renamed.
 /// </summary>
-internal sealed record DatabaseOpen(DatabaseOpenStatus Status, SqliteConnection? Connection = null, int ErrorCode = 0) : IDisposable
+internal sealed record DatabaseOpen(
+    DatabaseOpenStatus Status, SqliteConnection? Connection = null, int ErrorCode = 0, string? RenamedTo = null) : IDisposable
 {
     public void Dispose() => Connection?.Dispose();
 }
@@ -45,17 +48,21 @@ internal sealed record DatabaseOpen(DatabaseOpenStatus Status, SqliteConnection?
 /// The connections to <c>DataRoot\insights\insights.db</c> (ADR-0021, amendment of #619): one per operation, opened lazily, inside an
 /// in-process lock and only after the pools are cleared and <see cref="DatabaseVersionProbe"/> has read the version from the bytes.
 /// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened. Migrations use
-/// <c>user_version</c> and run in one transaction. Nothing is renamed or deleted here.
+/// <c>user_version</c> and run in one transaction. A corrupt file, also one that fails <c>quick_check</c> at the first open, is
+/// renamed aside; no new database is made until the user has acknowledged that. A newer file is never renamed. Nothing is deleted.
 /// </summary>
 internal sealed class InsightsDatabase(
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
     ISnapshotFolderAccess access,
+    InsightsNotices notices,
     TimeProvider time,
     ILogger<InsightsDatabase> logger,
     IReadOnlyList<string>? migrations = null,
     TimeSpan? timeout = null)
 {
+    private bool isChecked;
+    private InsightsCorruptCopies? corruptCopies;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
 
     private readonly Lock gate = new();
@@ -64,6 +71,31 @@ internal sealed class InsightsDatabase(
     private readonly string folder = fs.Path.Combine(options.Value.ResolveDataRoot(), OwnInsightsFiles.SaltFolderName);
 
     private string DatabasePath => fs.Path.Combine(folder, OwnInsightsFiles.DatabaseFileName);
+
+    private InsightsCorruptCopies Copies => corruptCopies ??= new(fs, folder, notices, time, logger);
+
+    /// <summary>The work at start: finishes an interrupted rename and gives a copy without a notice one. It opens no database.</summary>
+    public void Repair()
+    {
+        lock (gate)
+        {
+            if (!fs.Directory.Exists(folder))
+            {
+                return;
+            }
+
+            Copies.FinishInterruptedRename();
+            Copies.NoticeUnnoticedCopies();
+        }
+    }
+
+    public IReadOnlyList<InsightsCopy> ListCopies()
+    {
+        lock (gate)
+        {
+            return Copies.List();
+        }
+    }
 
     /// <summary>
     /// Runs <paramref name="use"/> on what an open gives, inside the lock. With <paramref name="create"/> a database that is not there
@@ -96,12 +128,20 @@ internal sealed class InsightsDatabase(
             var open = TryOpen(create);
             if (open.Status is not (DatabaseOpenStatus.Busy or DatabaseOpenStatus.Failed) || time.GetElapsedTime(started) >= limit)
             {
+                if (open.Status == DatabaseOpenStatus.Corrupt)
+                {
+                    SqliteConnection.ClearAllPools();
+                    open = open with { RenamedTo = Copies.RenameAside() };
+                    isChecked = false;
+                }
+
                 logger.Log(
                     open.Status is DatabaseOpenStatus.Opened or DatabaseOpenStatus.Missing ? LogLevel.Debug : LogLevel.Warning,
-                    "Open of {File}: {Status}, result code {ResultCode}",
+                    "Open of {File}: {Status}, result code {ResultCode}, renamed to {RenamedTo}",
                     OwnInsightsFiles.DatabaseFileName,
                     open.Status,
-                    open.ErrorCode);
+                    open.ErrorCode,
+                    open.RenamedTo);
                 return open;
             }
 
@@ -112,13 +152,14 @@ internal sealed class InsightsDatabase(
     private DatabaseOpen TryOpen(bool create)
     {
         SqliteConnection.ClearAllPools();
+        Copies.FinishInterruptedRename();
         var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
         return probe.State switch
         {
             DatabaseState.Unreadable => new(DatabaseOpenStatus.Unreadable),
             DatabaseState.Corrupt => new(DatabaseOpenStatus.Corrupt),
             DatabaseState.Empty when !create => new(DatabaseOpenStatus.Missing),
-            DatabaseState.Empty => CanCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
+            DatabaseState.Empty => !Copies.AwaitsUser() && CanCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
             _ when !probe.HasOwnMark => new(DatabaseOpenStatus.NotOurs),
             DatabaseState.Newer => ReadOnly(),
             _ => ReadWrite(isNew: false),
@@ -152,6 +193,18 @@ internal sealed class InsightsDatabase(
 
             Execute(connection, "PRAGMA journal_mode=WAL");
             SetSecureDelete(connection);
+            if (!isNew && !isChecked)
+            {
+                // Once per process, and again after a rename; before a migration, which must not build on a broken file.
+                if (!PassesQuickCheck(connection))
+                {
+                    connection.Dispose();
+                    return new(DatabaseOpenStatus.Corrupt);
+                }
+
+                isChecked = true;
+            }
+
             if (Migrate(connection))
             {
                 return new(DatabaseOpenStatus.Opened, connection);
@@ -225,6 +278,13 @@ internal sealed class InsightsDatabase(
         Execute(connection, $"PRAGMA user_version={schema.Count}", transaction);
         transaction.Commit();
         return true;
+    }
+
+    private static bool PassesQuickCheck(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA quick_check";
+        return command.ExecuteScalar() is "ok";
     }
 
     private static long UserVersion(SqliteConnection connection, SqliteTransaction? transaction = null)

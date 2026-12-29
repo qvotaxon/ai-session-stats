@@ -195,14 +195,60 @@ public sealed class InsightsDatabaseTests : IDisposable
     }
 
     [Fact]
-    public void Use_GarbageFile_IsCorruptAndIsNotTouched()
+    public void Use_GarbageFile_IsRenamedAsideWithItsSideFilesAndNoNewDatabaseIsMade()
     {
         Directory.CreateDirectory(Folder);
         File.WriteAllText(Path, new string('x', 5000));
+        File.WriteAllText(Path + "-wal", new string('y', 5000));
+        File.WriteAllText(Path + "-shm", "z");
+        var database = Database();
 
-        Database().Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.Corrupt);
+        var result = database.Use(create: true, open => (open.Status, open.RenamedTo));
+        var again = database.Use(create: true, open => open.Status);
 
-        File.ReadAllText(Path).Length.ShouldBe(5000);
+        result.Status.ShouldBe(DatabaseOpenStatus.Corrupt);
+        var copy = database.ListCopies().ShouldHaveSingleItem();
+        copy.Name.ShouldBe(result.RenamedTo);
+        copy.RenamedAt.ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow);
+        again.ShouldBe(DatabaseOpenStatus.CreationRefused);
+        Names().ShouldBe([copy.Name, copy.Name + "-shm", copy.Name + "-wal", "notices.json"]);
+    }
+
+    [Fact]
+    public void Use_AfterTheRenameIsAcknowledged_ANewDatabaseIsMade()
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(Path, new string('x', 5000));
+        var database = Database();
+        database.Use(create: true, open => open.Status);
+
+        Notices().Acknowledge(Notices().List().ShouldHaveSingleItem().Id);
+
+        database.Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.Opened);
+    }
+
+    [Fact]
+    public void Use_FileThatFailsQuickCheck_IsRenamedAside()
+    {
+        MakeWithABrokenDataPage(version: 1);
+
+        var result = Database().Use(create: false, open => (open.Status, open.RenamedTo));
+
+        result.Status.ShouldBe(DatabaseOpenStatus.Corrupt);
+        result.RenamedTo.ShouldNotBeNull();
+        File.Exists(Path).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Use_NewerFileThatWouldFailQuickCheck_IsNotRenamedAndStaysByteForByte()
+    {
+        MakeWithABrokenDataPage(version: 99);
+        var before = File.ReadAllBytes(Path);
+
+        Database().Use(create: true, open => (open.Status, open.RenamedTo)).ShouldBe((DatabaseOpenStatus.Newer, null));
+
+        SqliteConnection.ClearAllPools();
+        File.ReadAllBytes(Path).ShouldBe(before);
     }
 
     [Fact]
@@ -217,6 +263,8 @@ public sealed class InsightsDatabaseTests : IDisposable
 
         result.Status.ShouldBe(DatabaseOpenStatus.Corrupt);
         result.ErrorCode.ShouldBeOneOf(11, 26);
+        File.Exists(Path).ShouldBeFalse();
+        Database().ListCopies().ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -288,10 +336,34 @@ public sealed class InsightsDatabaseTests : IDisposable
         fs ?? new FileSystem(),
         Options.Create(new SessionInsightsOptions { DataRoot = dataRoot ?? root }),
         access,
+        Notices(fs, dataRoot),
         TimeProvider.System,
         NullLogger<InsightsDatabase>.Instance,
         migrations,
         timeout ?? TimeSpan.FromMilliseconds(200));
+
+    private InsightsNotices Notices(IFileSystem? fs = null, string? dataRoot = null) => new(
+        fs ?? new FileSystem(),
+        Options.Create(new SessionInsightsOptions { DataRoot = dataRoot ?? root }),
+        access,
+        TimeProvider.System,
+        NullLogger<InsightsNotices>.Instance);
+
+    /// <summary>A version-1 database of ours whose last page is broken: an open does not read it, `quick_check` does.</summary>
+    private void MakeWithABrokenDataPage(int version)
+    {
+        Make(version, Mark);
+        using (var connection = Open(Path))
+        {
+            Execute(connection, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<400) INSERT INTO t SELECT randomblob(100) FROM n");
+        }
+
+        var bytes = File.ReadAllBytes(Path);
+        bytes.AsSpan(bytes.Length - 4096).Fill(0xFF);
+        File.WriteAllBytes(Path, bytes);
+    }
+
+    private string[] Names() => [.. Directory.GetFiles(Folder).Select(f => System.IO.Path.GetFileName(f)).Order(StringComparer.Ordinal)];
 
     /// <summary>A closed database in WAL mode with this mark and version, and one table.</summary>
     private void Make(int version, int mark)

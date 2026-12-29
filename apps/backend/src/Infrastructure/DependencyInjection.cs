@@ -66,6 +66,9 @@ public static class DependencyInjection
         services.AddSingleton<PromptRecordStore>();
         services.AddSingleton<IPromptRecordStore>(sp => sp.GetRequiredService<PromptRecordStore>());
         services.AddHostedService<InsightsStartup>();
+        services.AddSingleton<InsightsNotices>();
+        services.AddSingleton<InsightsDatabase>();
+        services.AddHostedService<InsightsDatabaseStartup>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();
         services.AddSingleton<IUsageHistoryClear, UsageHistoryClear>();

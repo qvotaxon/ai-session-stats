@@ -66,6 +66,32 @@ internal sealed class InsightsNotices(
         return notice;
     }
 
+    /// <summary>
+    /// Records, before the move, that the database is renamed aside to <paramref name="file"/>. An unacknowledged rename that never
+    /// happened (no copy, and no notice that one was deleted) takes the new name and time instead, so that retries on a locked file
+    /// do not pile up notices. An acknowledged one is never reused: the user would not be told of the new rename.
+    /// </summary>
+    public InsightsNotice RecordRename(string file)
+    {
+        var root = Read();
+        var entries = Entries(root).OfType<JsonObject>().ToList();
+        var deleted = entries.Where(e => Is(e, InsightsNoticeEvent.Deleted)).Select(e => String(e, FileName)).ToHashSet();
+        var entry = entries.FirstOrDefault(e => Is(e, InsightsNoticeEvent.Renamed)
+            && Time(e, AcknowledgedName) is null
+            && !deleted.Contains(String(e, FileName))
+            && !Exists(String(e, FileName)!));
+        if (entry is null)
+        {
+            return Record(InsightsNoticeEvent.Renamed, file);
+        }
+
+        var at = time.GetUtcNow();
+        entry[FileName] = file;
+        entry[RecordedName] = Text(at);
+        Write(root);
+        return new InsightsNotice(String(entry, IdName)!, InsightsNoticeEvent.Renamed, file, at, AcknowledgedAt: null);
+    }
+
     /// <summary>Marks a notice as seen and keeps its recorded time. False when there is no notice with this id.</summary>
     public bool Acknowledge(string id)
     {
@@ -109,7 +135,7 @@ internal sealed class InsightsNotices(
         var entries = Entries(root);
         var cutoff = InsightsRetention.Cutoff(LocalDay(time.GetUtcNow()));
         var expired = entries.OfType<JsonObject>()
-            .Where(entry => !fs.File.Exists(fs.Path.Combine(folder, fs.Path.GetFileName(String(entry, FileName)!)))
+            .Where(entry => !Exists(String(entry, FileName)!)
                 && (Time(entry, AcknowledgedName) is not null || LocalDay(Time(entry, RecordedName)!.Value) < cutoff))
             .ToList();
         if (expired.Count == 0)
@@ -131,6 +157,10 @@ internal sealed class InsightsNotices(
             Write(root);
         }
     }
+
+    private bool Exists(string file) => fs.File.Exists(fs.Path.Combine(folder, fs.Path.GetFileName(file)));
+
+    private static bool Is(JsonObject entry, InsightsNoticeEvent noticeEvent) => String(entry, EventName) == Events[(int)noticeEvent];
 
     private static JsonArray Entries(JsonObject root) => root[ListName]!.AsArray();
 

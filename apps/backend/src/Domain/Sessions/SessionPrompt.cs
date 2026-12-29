@@ -25,7 +25,7 @@ public sealed record SessionPrompt(
 {
     /// <summary>
     /// The permission requests under this prompt that the user decided (docs/metrics.md, "Blocked time per prompt"), or null
-    /// when the transcript cannot say who decided. Claude Code never sets it.
+    /// when the transcript cannot say who decided or cannot show this prompt's count.
     /// </summary>
     public int? PermissionWaits { get; init; }
 

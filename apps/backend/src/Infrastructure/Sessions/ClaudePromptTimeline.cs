@@ -32,6 +32,20 @@ internal sealed class ClaudePromptTimeline
         public DateTimeOffset? SortAt { get; init; }
 
         public long? ContextTokens { get; set; }
+
+        public bool CanHaveWaits { get; set; }
+
+        public ToolResultRow? Results { get; set; }
+    }
+
+    // A row with tool results. Waits is 1 (a permission wait), 0 (none) or null (cannot be told).
+    private sealed record ToolResultRow(int? Waits, bool NamesDecision, IReadOnlyList<string> CallIds, bool IsMainAgent, bool InReportTurn);
+
+    private sealed class WaitCount
+    {
+        public int Waits { get; set; }
+
+        public bool Unknown { get; set; }
     }
 
     private readonly List<Row> rows = [];
@@ -74,9 +88,12 @@ internal sealed class ClaudePromptTimeline
         }
     }
 
-    public void Prompt(bool sentWhileWorking)
+    /// <param name="sentWhileWorking">The prompt was queued while the agent worked.</param>
+    /// <param name="canHaveWaits">The prompt was typed in an app whose permission waits can be counted (#869).</param>
+    public void Prompt(bool sentWhileWorking, bool canHaveWaits)
     {
         current.Kind = Kind.Prompt;
+        current.CanHaveWaits = canHaveWaits;
         current.Prompt = new PromptEntry(sortAt, uuid, at, sentWhileWorking, isReport: false);
         entries.Add(current.Prompt);
     }
@@ -101,6 +118,42 @@ internal sealed class ClaudePromptTimeline
         current.ContextTokens = ContextOf(usage);
     }
 
+    /// <summary>
+    /// A row with tool results, seen for the first time (docs/metrics.md, "Blocked time per prompt"). A row of the main file is the
+    /// row registered last; a row of a subagent file is added with its time only.
+    /// </summary>
+    /// <param name="allFailed">Every one of these results is an error.</param>
+    public void ToolResults(JsonElement? root, IReadOnlyList<string> callIds, bool allFailed, bool isMainFile, bool inReportTurn, DateTimeOffset? orderTime)
+    {
+        var source = root.Get("permissionDecision").Str("source");
+        var waits = WaitsOf(root, source, allFailed);
+        var row = current;
+        if (!isMainFile)
+        {
+            row = new Row(null) { SortAt = orderTime };
+            rows.Add(row);
+        }
+
+        row.Results = new ToolResultRow(
+            waits,
+            source is not null || waits == 1,
+            callIds,
+            isMainFile && root.Bool("isSidechain") != true,
+            inReportTurn);
+    }
+
+    // Without a source, only a refusal or a dismissed question (the transcript writes both alike) is known to be a person's.
+    private static int? WaitsOf(JsonElement? root, string? source, bool allFailed) => source switch
+    {
+        "user_temporary" or "user_permanent" or "user_reject" => 1,
+        "config" or "hook" or "invalid_input" or "user_abort" => 0,
+        not null => null,
+        null when root.Get("toolDenialKind") is null => allFailed ? 0 : null,
+        null => root.Str("toolDenialKind") == "user-rejected" && root.Bool("toolDenialBeforeRun") == true && root.Bool("toolDenialByPerson") == true
+            ? 1
+            : null,
+    };
+
     // input + cache read + cache write; a part the row does not give, or a sum of nothing, is "not available".
     private static long? ContextOf(JsonElement? usage)
     {
@@ -118,7 +171,8 @@ internal sealed class ClaudePromptTimeline
         return total > 0 ? total : null;
     }
 
-    public IReadOnlyList<SessionPrompt> Build()
+    /// <param name="calls">Every tool call read in the session's files, by id.</param>
+    public IReadOnlyList<SessionPrompt> Build(IReadOnlyDictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> calls)
     {
         var owned = new Dictionary<PromptEntry, Row>();
         var ownerless = new HashSet<Row>();
@@ -143,6 +197,12 @@ internal sealed class ClaudePromptTimeline
         PromptEntry? open = null;
         var fallback = new Dictionary<PromptEntry, Row>();
 
+        // For the permission waits: the last prompt, the command or report row that ended its part, and the count per prompt.
+        Row? last = null;
+        Row? ended = null;
+        var counts = new Dictionary<Row, WaitCount>();
+        var namesDecisions = false;
+
         // By time and then read order, as the prompts are indexed: a transcript can be written out of order.
         foreach (var row in rows.OrderBy(r => r.SortAt ?? DateTimeOffset.MinValue))
         {
@@ -153,6 +213,36 @@ internal sealed class ClaudePromptTimeline
             else if (open is not null && ownerless.Contains(row))
             {
                 fallback.TryAdd(open, row);
+            }
+
+            if (row.Kind == Kind.Prompt)
+            {
+                last = row;
+                ended = null;
+                counts.Add(row, new WaitCount());
+            }
+            else if (row.Kind == Kind.Cut)
+            {
+                ended ??= row;
+            }
+            else if (row.Results is { } results)
+            {
+                // A call belongs to the report turn by the row that made it; an unknown call by its result row.
+                var inReportTurn = results.CallIds.Select(id => calls.TryGetValue(id, out var c) ? c.InReportTurn : (bool?)null)
+                    .FirstOrDefault(f => f is not null) ?? results.InReportTurn;
+                namesDecisions |= results.NamesDecision && !inReportTurn;
+                if (last is not null)
+                {
+                    Count(counts[last], results, calls, last.SortAt, ended);
+                }
+            }
+        }
+
+        if (namesDecisions)
+        {
+            foreach (var (row, count) in counts)
+            {
+                row.Prompt!.PermissionWaits = row.CanHaveWaits && !count.Unknown ? count.Waits : null;
             }
         }
 
@@ -170,6 +260,57 @@ internal sealed class ClaudePromptTimeline
         }
 
         return PromptTimeline.Build(entries, turnEnds);
+    }
+
+    // Adds one result row, at most one wait, to the running prompt. After a command or report row the call must certainly be
+    // of the prompt's own part, else the wait can still belong to the prompt or to what followed it.
+    private static void Count(
+        WaitCount count,
+        ToolResultRow results,
+        IReadOnlyDictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> calls,
+        DateTimeOffset? promptAt,
+        Row? ended)
+    {
+        if (results.Waits == 0)
+        {
+            return;
+        }
+
+        var waits = false;
+        foreach (var id in results.CallIds)
+        {
+            if (!calls.TryGetValue(id, out var call))
+            {
+                // It could be a clarifying question, which is never a wait.
+                count.Unknown = true;
+                continue;
+            }
+
+            if (call.Name is "AskUserQuestion" or "ExitPlanMode" || (results.IsMainAgent && call.InReportTurn))
+            {
+                continue;
+            }
+
+            if (ended is not null && !(call.At > promptAt && call.At < ended.SortAt))
+            {
+                count.Unknown = true;
+                continue;
+            }
+
+            if (results.Waits is null)
+            {
+                count.Unknown = true;
+            }
+            else
+            {
+                waits = true;
+            }
+        }
+
+        if (waits)
+        {
+            count.Waits++;
+        }
     }
 
     // The nearest prompt or command row up the parent chain; null when the chain ends, breaks or runs in a circle before either.

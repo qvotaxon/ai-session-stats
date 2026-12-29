@@ -129,7 +129,7 @@ public sealed class AiCallGateTests
         var gate = Gate();
 
         gate.Check<TestOnlyConsentPurpose>().Allowed.ShouldBeTrue();
-        gate.Check<TestOnlyConsentPurpose>().Reason.ShouldBe(AiCallReasons.ConsentCheckFailed);
+        gate.Check<TestOnlyConsentPurpose>().Allowed.ShouldBeFalse();
     }
 
     [Fact]

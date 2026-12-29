@@ -778,7 +778,7 @@ The retention period is one the user sets, including never cleaning up. It appli
 - There is one setting for all kinds, on the Settings page: 3, 6, 12 (the default) or 24 months, or never (answer 4).
 - When the user shortens the period, the app shows how much will be removed and asks for confirmation before it removes anything.
 - A notice is shown before the first clean-up, also for saved report files (answers 3 and 4).
-- "Never" is a choice the user makes. Whether the screen explains it, as #879 advises, is not answered. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
+- "Never" is a choice the user makes. Whether the screen explains it, as #879 advises, is not answered and belongs to #894. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
 - Where this amendment says "the chosen period", it means this setting. "Past the period" means older than the chosen period, by the local day, as #619 counts its 12 months. Under "never" nothing is past the period.
 
 ### Retention per record kind
@@ -787,7 +787,7 @@ A delete and a withdrawal work as before. This table changes only removal by age
 
 | Record kind | Retention under this amendment | Period counts from |
 |---|---|---|
-| Metric contribution (ADR-0008), with the agent, skill and plugin names stored beside it | The chosen period. For history stored under the released "no time limit" text, removal by age starts only after the user accepts the new text (answer 1). The ADR-0008 amendment of #879 records this | The row's `day`. > TODO: confirm (owner: the repository owner; trigger: the pull request of this amendment) |
+| Metric contribution (ADR-0008), with the agent, skill and plugin names stored beside it | The chosen period. For history stored under the released "no time limit" text, removal by age starts only after the user accepts the new text (answer 1). The ADR-0008 amendment of #879 records this | The row's `day` (see "Settled from earlier decisions and the code") |
 | Per-prompt records (`prompt-records`) | The chosen period | As built under #619 |
 | Per-session records | Follow the contributions. Still not stored: no consent kind covers them | As the contributions |
 | Repository | Follows the setting through its records: it is removed when no record of any kind is left for it, and as before when the user removes it or withdraws consent | It has no date of its own |
@@ -814,21 +814,33 @@ A delete and a withdrawal work as before. This table changes only removal by age
 
 What is stored under the four kinds of #872 follows the setting; those kinds still have no store of their own.
 
-For unreadable or newer-version files under a set period, the #619 rules apply with the chosen period in the place of 12 months: a month file is deleted once the first day of its month is past the period, and in a newer-version month file the expired lines the app can date are removed. That a database whose ratings the app cannot date still counts as past retention under any set period is a reading of #619 that the owner did not answer. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
+For unreadable or newer-version files under a set period, the #619 rules apply with the chosen period in the place of 12 months: a month file is deleted once the first day of its month is past the period, and in a newer-version month file the expired lines the app can date are removed. A database whose ratings the app cannot date is covered below.
+
+### Settled from earlier decisions and the code
+
+The owner did not answer these. The agent that drafted this amendment read the answer from what already exists. They are not the owner's decisions, and he can object before the pull request of this amendment is merged.
+
+- **Usage-history rows count from their `day`.** It is the only date a stored row has: ADR-0008 gives each row a `day`, fixed at its first write, and says that no row carries a write time. `ContributionRecord` in the code has no other date. Name rows follow the metric rows.
+- **A ratings database the app cannot date** still counts as past retention under every set period. Decision 16 of #619 says so without tying it to a number of months. Under "never" nothing is past the period, and answer 5 says that such files are not deleted by age.
+
+No earlier decision or code gives the date that findings and recommendation states count from, so the table keeps that open.
 
 ### Proposed, to be confirmed by the owner
 
-The owner's answers do not say these two things. They are proposals, not decisions, and the owner confirms or changes them before the pull request of this amendment leaves draft.
+The owner's answers do not say these three things. They are proposals, not decisions, and the owner confirms or changes them before the pull request of this amendment leaves draft.
 
-1. **Rating an older session.** A session can be rated as long as the chosen period still covers its `day`. So the rule of #619 that a session older than 12 months cannot be rated follows the setting. Under "never" only the rule that `day` is not later than the local day of `ratedAt` remains. A rating can then be kept longer than 12 months, which changes "Nothing is kept longer than 12 months" in decision 14 of #619.
+1. **Rating an older session.** A session can be rated as long as the chosen period still covers its `day`. So the rule of #619 that a session older than 12 months cannot be rated follows the setting. Under "never" only the rule that `day` is not later than the local day of `ratedAt` remains.
 2. **What "reports" covers.** "For reports the period counts from the end of the covered period" (answer 2) includes the periodic reports of #263 and #854. The chosen period then takes the place of the separate 12-month term that choice 5(b) of #854 recommends for reports; #854 is not decided yet. For a report the user writes at the end of a session, the covered period is that session. Still open in #854: the retention of effect measurements, and whether a time-based purge of a source removes a report or a measurement. "Saved report files" (answer 3) are the session report files the app writes today, which count from creation.
+3. **What a consent text says about retention.** A consent text written from now on does not present one fixed period. It says that the user sets how long data is kept, and names the choices (3, 6, 12 or 24 months, or never) and the default of 12 months.
 
 ### Consent texts
 
-- The released texts of `usage-history` and `agent-names` say that there is no time limit. Changing them is a material change (M4, amendment of #611): a new `textVersion`, a new question and a new AI-assisted review. Until the user accepts the new text, the history stored under the old one is not removed by age.
-- What a user who declines the new text gets, for what is stored and for what would be stored next, is not decided here. > TODO: confirm (owner: the repository owner; trigger: the new consent text)
-- Data stored while no permission is on record keeps the rule of the #654 amendment, decision 4: no period ends it.
-- A consent text written from now on does not state a fixed period. It says that the user sets how long data is kept.
+- No released text states a period (checked in `ConsentTexts.cs`), so no data is stored today under a text that states one. The released texts of `usage-history` and `agent-names` say that there is no time limit. Changing them is a material change (M4, amendment of #611): a new `textVersion`, a new question and a new AI-assisted review. Until the user accepts the new text, the history stored under the old one is not removed by age.
+- A declined new text is handled by the accepted rules: writing pauses, the stored data stays and nothing is deleted automatically (#543, decision 6; the ADR-0008 amendment of #544), trends stay shown and the app shows that the earlier permission still applies, with withdraw in the same place (#596, F6), and that message has to exist before version 2 of either released text ships (#654, decision 5). With answer 1, the history stored under the old text is then not removed by age.
+- Whether a user who declined can still choose a period that removes that history by age is not decided. > TODO: confirm (owner: the repository owner; trigger: the new consent text)
+- Data and names that are stored while no permission is on record keep the rule of the #654 amendment, decision 4: no period ends it. That rule covers the usage history and the names only. For `prompt-records`, `effort-ratings` and `build-test-outcomes` the purge keeps running with the chosen period, also without a consent record (#619, "so retention never stops").
+- What choosing a longer period does is not decided: whether data already stored may then be kept longer without a new question, and whether removed data is read back from transcripts that still exist. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
+- Dismissed items stay outside the setting (answer 2). No store or fields for them exist yet. A recommendation can be about a repository (#262), so a dismissed item may keep which repository it was about. If it keeps a repository name, or keeps the repository record of item 4 in place, that name stays with no end date, which storage limitation speaks against. Whether a dismissed recommendation state counts as a dismissed item here is open too. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
 
 ### What this changes
 
@@ -846,7 +858,7 @@ The owner's answers do not say these two things. They are proposals, not decisio
 - The user decides how long their own history is kept, and can keep it as long as they want.
 - With the default, history older than 12 months that is kept today is removed once the user accepts the new text, after a notice. Trends older than the period are then gone.
 - With "never", data is kept with no end date. That is the user's choice; whether it meets storage limitation was not examined by a person. Owner: the repository owner. Trigger: a review by a privacy officer or lawyer.
-- A purge by age only holds if back-fill does not store again what is past the period, so #894 has to build it that way. Whether choosing a longer period reads removed data back from transcripts that still exist is not decided. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
+- A purge by age only holds if back-fill does not store again what is past the period, so #894 has to build it that way.
 - In the code, notice expiry uses the same 12-month cutoff as the data (`InsightsNotices.RemoveExpired` calls `InsightsRetention.Cutoff`). Notices are outside the setting, so the build must give them their own fixed 12 months. Owner: whoever implements #894. Trigger: that pull request.
 - #894 builds the setting, the confirmation, the notice and the purge of each kind, and brings the hosted purge, the stores still to be built and the consent texts in line. Owner: whoever implements #894. Trigger: the merge of this amendment.
-- The questions of #879 that stay open are the TODOs and the two proposals above. Owner: the repository owner. Trigger: as each names.
+- The questions of #879 that stay open are the TODOs and the three proposals above. Owner: the repository owner. Trigger: as each names.

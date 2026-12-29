@@ -245,6 +245,92 @@ public sealed class PromptRecordWithdrawPendingTests
         w.ShouldHoldNothingOfTheKind();
     }
 
+    [Theory]
+    [InlineData("month file")]
+    [InlineData("copy file")]
+    [InlineData("copy in the consent record")]
+    [InlineData("marker")]
+    [InlineData("damaged marker")]
+    public async Task Start_AfterACompletedWithdrawal_RemovesWhatIsLeft(string left)
+    {
+        await w.GiveAndStoreAsync();
+        w.Answer(ConsentAction.Withdraw, 2);
+        await w.Withdraw();
+        w.DoneText.ShouldBe(DoneFor(2));
+        switch (left)
+        {
+            case "month file":
+                w.F.Add(December, PromptStoreFixture.Row("a", "2026-12-01"));
+                break;
+            case "copy file":
+                w.F.Add(Cleared, Watermark(Time(30)));
+                break;
+            case "copy in the consent record":
+                (await w.F.Answers.SetClearedAtAsync(InsightsConsentKinds.PromptRecords, w.F.Clock.Now, Ct)).ShouldBeTrue();
+                break;
+            case "marker":
+                w.F.Add(Marker, Watermark(Time(30)));
+                break;
+            default:
+                w.F.Add(Marker, "cut off");
+                break;
+        }
+
+        await w.F.Store.StartAsync(Ct);
+
+        w.ShouldHoldNothingOfTheKind();
+    }
+
+    [Fact]
+    public async Task Pending_WithCopiesOlderThanTheWithdrawal_AndALaterGive_BackfillsEverySession()
+    {
+        await w.GiveAndStoreAsync();
+        var older = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        w.F.Add(Cleared, Watermark("2026-12-01T09:00:00.000Z"));
+        (await w.F.Answers.SetClearedAtAsync(InsightsConsentKinds.PromptRecords, older, Ct)).ShouldBeTrue();
+        w.Answer(ConsentAction.Withdraw, 2);
+        w.Answer(ConsentAction.Give, 3);
+
+        await w.F.Store.StartAsync(Ct);
+
+        w.F.Has(Cleared).ShouldBeFalse();
+        w.ClearedInRecord.ShouldBe(ConsentTimeState.None);
+        var reader = new StandInReader("2026-11-20", "2026-12-10");
+        await w.F.Store.BackfillAsync(reader, Ct);
+        reader.Read_.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Pending_WithoutAPromptsFolder_IsRefusedAndNotAnsweredEmpty()
+    {
+        w.Answer(ConsentAction.Give, 1);
+        w.Answer(ConsentAction.Withdraw, 2);
+
+        (await w.F.Store.ExportAsync(Ct)).Refusal.ShouldBe(InsightsRefusal.WithdrawPending);
+        ((bool?)(await w.F.Store.BuildExportAsync(Ct))["deletionPending"]).ShouldBe(true);
+        w.F.Fs.Directory.Exists(w.F.At("prompts")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Pending_WithAConsentRecordThatCannotBeReadAtTheCopies_IsNotRecorded()
+    {
+        await w.GiveAndStoreAsync();
+        w.F.Add(Marker, Watermark(Time(0)));
+        w.Answer(ConsentAction.Withdraw, 2);
+        w.File.BeforeDelete = path =>
+        {
+            if (path.EndsWith("2026-12.jsonl", StringComparison.OrdinalIgnoreCase))
+            {
+                w.F.Fs.File.WriteAllText(w.F.At("consents.json"), "cut off");
+            }
+        };
+
+        await Should.ThrowAsync<IOException>(w.Withdraw);
+
+        w.DoneText.ShouldBeNull();
+        w.F.Has(Marker).ShouldBeTrue();
+    }
+
     private async Task GiveWithdrawAndGiveAsync()
     {
         await w.GiveAndStoreAsync();

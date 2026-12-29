@@ -197,7 +197,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     private string WithdrawDonePath => fs.Path.Combine(root, OwnInsightsFiles.PromptsWithdrawDoneFileName);
 
-    private string ClearedPath =>fs.Path.Combine(files.Folder, OwnInsightsFiles.ClearedFileName);
+    private string ClearedPath => fs.Path.Combine(files.Folder, OwnInsightsFiles.ClearedFileName);
 
     /// <summary>
     /// Why nothing may be read from a transcript or written now because of the consent, the folder flag or a pending withdrawal, or

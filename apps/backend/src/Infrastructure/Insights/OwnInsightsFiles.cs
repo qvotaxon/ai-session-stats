@@ -47,7 +47,7 @@ internal static partial class OwnInsightsFiles
     /// <summary>The withdrawal record of a kind: the time of the latest withdrawal whose delete completed.</summary>
     public static readonly OwnSnapshotFiles.Kind WithdrawDone = new(lines: false, "withdrawnAt");
 
-    public static readonly OwnSnapshotFiles.Kind Salt =new(lines: false, "saltId", "salt");
+    public static readonly OwnSnapshotFiles.Kind Salt = new(lines: false, "saltId", "salt");
 
     /// <summary>The notice record. Its field is not the plain word `notices`, so that another program's file never counts as ours.</summary>
     public static readonly OwnSnapshotFiles.Kind Notices = new(lines: false, "insightsNotices");

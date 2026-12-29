@@ -66,6 +66,20 @@ public sealed class OwnDataRemovalWithdrawalTests
     }
 
     [Fact]
+    public void Run_SomebodyElsesTempFileBesideTheOwnRecord_StaysAndIsNamed()
+    {
+        var f = new OwnDataRemovalFixture();
+        f.Add(Done, Record);
+        f.Add(DoneTemp, """{"mine":1}""");
+
+        var result = f.Run();
+
+        f.Has(Done).ShouldBeFalse();
+        f.Has(DoneTemp).ShouldBeTrue();
+        result.Left.ShouldContain(DoneTemp);
+    }
+
+    [Fact]
     public void Run_OutcomesLockBesideAnOutcomesFolder_Stays()
     {
         var f = new OwnDataRemovalFixture();

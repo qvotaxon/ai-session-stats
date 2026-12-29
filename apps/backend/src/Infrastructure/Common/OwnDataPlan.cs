@@ -113,7 +113,10 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName + OwnInsightsFiles.TempSuffix))
             {
                 var beside = Beside(entry, OwnInsightsFiles.PromptsWithdrawDoneFileName);
-                Candidate(entry, p => content.IsEmpty(p) || content.IsWithdrawDone(p) || IsOurs(beside, content.IsWithdrawDone));
+                // A half-written temp goes beside our record, but never one that is provably somebody else's.
+                Candidate(entry, p => content.IsEmpty(p)
+                    || content.IsWithdrawDone(p)
+                    || (IsOurs(beside, content.IsWithdrawDone) && content.IsNotProvablyForeign(p, OwnInsightsFiles.WithdrawDone)));
             }
             else if (Is(name, OwnInsightsFiles.OutcomesLockFileName))
             {

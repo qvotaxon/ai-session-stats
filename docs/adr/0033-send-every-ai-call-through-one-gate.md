@@ -27,7 +27,7 @@ Options considered:
 
 Every AI call goes through `IAiCallGate`, with a purpose type as its type argument (`IAiCallPurpose`). A purpose states its name and the consent kind it needs, or none. `AiCallPolicy` decides: it reads the consent layer and never starts a process, and it reads nothing for a purpose that needs no consent. `AiCallGate` checks directly before the start, on every call, and starts the process: it names no consent type. A blocked call is a result with a reason code, not an exception. A check that throws blocks the call. A caller that writes something before the start asks the gate first, so that a blocked call leaves no trace.
 
-A reflection test over the four server assemblies pins who may name a process start or the network, who may call the terminal launcher and the gate, and which purpose each caller passes.
+A reflection test over the five server assemblies pins who may name a process start or the network, who may call the terminal launcher and the gate, and which purpose each caller passes.
 
 We will not decide what is an AI call by looking at the command line, and we will not give a caller of the gate a way to pass its own consent.
 
@@ -40,8 +40,9 @@ Positive:
 
 Negative:
 
-- The test proves what the backend names and calls, not the arguments it builds at run time, and it does not see reflection or the separate programs outside the backend. The other users of the process runner are held to fixed commands without standard input by their own tests.
+- The test proves what the backend names and calls, not the arguments it builds at run time, and it does not see reflection, native calls (a process or a connection made through P/Invoke) or the separate programs outside the backend. The other users of the process runner are held to fixed commands without standard input by their own tests.
 - Switching a consent off blocks the next call and does not stop a running one.
+- A consent switched off between a caller's own check and the check directly before the start still blocks the call, but what the caller wrote in between stays: a Copilot run then leaves its excluded session id, for a session that never existed.
 
 Follow-ups:
 

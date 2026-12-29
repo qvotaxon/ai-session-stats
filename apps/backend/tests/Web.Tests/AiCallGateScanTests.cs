@@ -19,9 +19,9 @@ using Scan = SessionInsights.Infrastructure.Tests.NoNetworkScan;
 namespace SessionInsights.Web.Tests;
 
 /// <summary>
-/// Nothing reaches an AI model past the gate (issue #873). Proofs over the metadata and IL of the four assemblies of the server; they
+/// Nothing reaches an AI model past the gate (issue #873). Proofs over the metadata and IL of the five assemblies of the server; they
 /// live here because only this project sees all four. Limit: they prove what the backend names and calls, not the arguments it builds
-/// at run time, and they do not see reflection or the separate programs outside the backend. Every widening of a list below is a new
+/// at run time, and they do not see reflection, native calls or the separate programs outside the backend. Every widening of a list below is a new
 /// way to start something, so look at it as one.
 /// </summary>
 public sealed class AiCallGateScanTests
@@ -30,6 +30,7 @@ public sealed class AiCallGateScanTests
 
     private static readonly Type[] ProductTypes = new[]
         {
+            typeof(Session).Assembly,
             typeof(IConsentGate).Assembly,
             typeof(UsageHistoryPass).Assembly,
             typeof(SessionInsights.ServiceDefaults.Extensions).Assembly,
@@ -79,6 +80,8 @@ public sealed class AiCallGateScanTests
             Infrastructure + "Updates.AppUpdates",
         ]);
         NamersOf(ProductTypes, t => InNamespace(t, "System.Net.Sockets") || InNamespace(t, "System.Net.WebSockets")).ShouldBeEmpty();
+        NamersOf(ProductTypes, IsOlderWebClient).ShouldBeEmpty();
+        IsOlderWebClient(typeof(System.Net.HttpWebRequest)).ShouldBeTrue();
     }
 
     [Theory]
@@ -159,14 +162,20 @@ public sealed class AiCallGateScanTests
     private static bool InNamespace(Type type, string ns) =>
         type.Namespace is { } actual && (actual == ns || actual.StartsWith(ns + ".", StringComparison.Ordinal));
 
+    // System.Net.WebClient, System.Net.WebRequest and its kinds (HttpWebRequest, FtpWebRequest, FileWebRequest).
+    private static bool IsOlderWebClient(Type type) =>
+        type.Namespace == "System.Net"
+        && (type.Name == "WebClient" || type.Name.EndsWith("WebRequest", StringComparison.Ordinal));
+
     private static bool IsSystemProcess(Type type) =>
         type.FullName is { } name && name.StartsWith("System.Diagnostics.Process", StringComparison.Ordinal);
 
     private static bool IsTerminalLaunch(MethodBase method) =>
         method.Name == "Launch" && method.DeclaringType?.Name is "ITerminalLauncher" or "TerminalLauncher";
 
+    // By the interface or by the concrete class of the same name without its "I".
     private static bool IsRunStart(MethodBase called, string declaringType, string method) =>
-        called.Name == method && called.DeclaringType?.Name == declaringType;
+        called.Name == method && called.DeclaringType?.Name is { } name && (name == declaringType || "I" + name == declaringType);
 
     // The type argument of every call to the gate, under the type that wrote the call.
     private static (string Caller, string Purpose)[] GateCalls(IEnumerable<Type> types) =>

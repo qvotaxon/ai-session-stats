@@ -28,4 +28,13 @@ internal static class TestAiCalls
             .Returns(new AiCallDecision(false, AiCallReasons.ConsentRequired, "test-only-kind"));
         return policy;
     }
+
+    /// <summary>A consent switched off between a caller's own check and the check directly before the start.</summary>
+    public static IAiCallPolicy BlockingFromTheSecondCheck()
+    {
+        var policy = Substitute.For<IAiCallPolicy>();
+        policy.Check(Arg.Any<string>(), Arg.Any<string?>())
+            .Returns(new AiCallDecision(true), new AiCallDecision(false, AiCallReasons.ConsentRequired, "test-only-kind"));
+        return policy;
+    }
 }

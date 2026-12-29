@@ -355,6 +355,23 @@ public sealed class ReportCoordinatorTests
         excluded.DidNotReceive().Add(Arg.Any<string>());
     }
 
+    [Fact]
+    public async Task Run_blocked_directly_before_the_start_fails_and_starts_nothing()
+    {
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator(policy: TestAiCalls.BlockingFromTheSecondCheck());
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("The report was not started because the app may not make this AI call.");
+        runner.Calls.ShouldBeEmpty();
+        // The window of ADR-0033: the id was recorded after the first check, and no session exists to remove.
+        excluded.Received(1).Add(Arg.Any<string>());
+        await cleanup.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(SessionSource.Claude)]
     [InlineData(SessionSource.Copilot)]

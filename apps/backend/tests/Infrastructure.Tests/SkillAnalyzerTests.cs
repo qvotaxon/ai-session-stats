@@ -134,6 +134,23 @@ public sealed class SkillAnalyzerTests
         activity.HasActiveAnalysis.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Analysis_blocked_directly_before_the_start_is_a_conflict_and_starts_nothing()
+    {
+        CliInstalled(SessionSource.Copilot);
+        var untouched = Substitute.For<IEvolveSessionCleanup>();
+
+        var thrown = await Should.ThrowAsync<ConflictException>(() => Analyzer(untouched, policy: TestAiCalls.BlockingFromTheSecondCheck())
+            .AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        thrown.Code.ShouldBe(AiCallReasons.ConsentRequired);
+        await processes.DidNotReceive().RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+        // The window of ADR-0033: the id was recorded after the first check, and no session exists to remove.
+        excluded.Received(1).Add(Arg.Any<string>());
+        await untouched.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        activity.HasActiveAnalysis.ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData(SessionSource.Claude)]
     [InlineData(SessionSource.Copilot)]

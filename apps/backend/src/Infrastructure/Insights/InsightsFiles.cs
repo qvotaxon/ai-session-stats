@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
@@ -77,6 +78,59 @@ internal static class InsightsFiles
             return false;
         }
     }
+
+    /// <summary>
+    /// A month file or temp file in <c>prompts</c> or <c>outcomes</c>, the database with its side files, or a renamed-aside copy of
+    /// it. Watermarks, markers, lock files and a leftover salt temp file are not data, and neither is somebody else's file.
+    /// </summary>
+    public static bool HoldsInsightsData(IFileSystem fs, string root)
+    {
+        if (HoldsMonthFiles(fs, fs.Path.Combine(root, OwnInsightsFiles.PromptsFolderName), OwnInsightsFiles.PromptMonth)
+            || HoldsMonthFiles(fs, fs.Path.Combine(root, OwnInsightsFiles.OutcomesFolderName), OwnInsightsFiles.OutcomeMonth))
+        {
+            return true;
+        }
+
+        var saltFolder = fs.Path.Combine(root, OwnInsightsFiles.SaltFolderName);
+        return fs.Directory.Exists(saltFolder)
+            && fs.Directory.GetFiles(saltFolder)
+                .Select(fs.Path.GetFileName)
+                .Any(name => name!.StartsWith(OwnInsightsFiles.DatabaseFileName, StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(OwnInsightsFiles.CorruptCopyPrefix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The temp files of a salt creation in <paramref name="saltFolder"/>, without those that are somebody else's.</summary>
+    public static IEnumerable<string> OwnSaltTemps(IFileSystem fs, string saltFolder) =>
+        fs.Directory.Exists(saltFolder)
+            ? fs.Directory.GetFiles(saltFolder).Where(path =>
+                OwnInsightsFiles.SaltTemp().IsMatch(fs.Path.GetFileName(path)) && !IsForeign(fs, path, OwnInsightsFiles.Salt))
+            : [];
+
+    /// <summary>Deletes <see cref="OwnSaltTemps"/>. True when at least one went.</summary>
+    public static bool DeleteSaltTemps(IFileSystem fs, ILogger logger, string saltFolder)
+    {
+        var deleted = false;
+        foreach (var path in OwnSaltTemps(fs, saltFolder))
+        {
+            try
+            {
+                fs.File.Delete(path);
+                deleted = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("A temp file of the salt could not be deleted ({ExceptionType})", ex.GetType().Name);
+            }
+        }
+
+        return deleted;
+    }
+
+    private static bool HoldsMonthFiles(IFileSystem fs, string folder, OwnSnapshotFiles.Kind kind) =>
+        fs.Directory.Exists(folder)
+        && fs.Directory.GetFiles(folder).Any(path =>
+            (OwnInsightsFiles.IsMonthFile(fs.Path.GetFileName(path)) || OwnInsightsFiles.IsMonthTempFile(fs.Path.GetFileName(path)))
+            && !IsForeign(fs, path, kind));
 
     public static void SetAside(IFileSystem fs, ILogger logger, string path, OwnSnapshotFiles.Kind kind)
     {

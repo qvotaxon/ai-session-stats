@@ -117,7 +117,7 @@ public sealed class SessionActivityReaderTests
             Json("session.compaction_complete", Ts(2), """{"success":true}"""),
             Json("session.compaction_complete", Ts(3), """{"success":true,"outcome":"cancelled"}"""),
             Json("session.compaction_complete", Ts(4), """{"success":false}"""),
-            Json("tool.execution_start", Ts(5), $$"""{"toolCallId":"q1","toolName":"ask_user","arguments":{"question":"{{Marker}}"}}"""),
+            Json("tool.execution_start", Ts(5), $$$"""{"toolCallId":"q1","toolName":"ask_user","arguments":{"question":"{{{Marker}}}"}}"""),
             Json("tool.execution_start", Ts(5), """{"toolCallId":"q1","toolName":"ask_user"}"""),
             Json("tool.execution_start", Ts(6), """{"toolCallId":"p1","toolName":"exit_plan_mode"}"""),
             Json("abort", Ts(7), """{"reason":"user_initiated"}"""),

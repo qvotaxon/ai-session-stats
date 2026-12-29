@@ -16,7 +16,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         // answers of the other middleware (401, 403, 500, 503) carry it too.
         var noStore = context.Request.Path.StartsWithSegments("/api/v1/trends", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.StartsWithSegments("/api/v1/usage-history", StringComparison.OrdinalIgnoreCase)
-            || IsSessionPrompts(context.Request.Path);
+            || IsSessionReadTime(context.Request.Path);
 
         context.Response.OnStarting(static state =>
         {
@@ -37,9 +37,12 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         return next(context);
     }
 
-    // The timeline per prompt holds reply times, which are kept nowhere (#254). Routing ignores a trailing slash, so this does too.
-    private static bool IsSessionPrompts(PathString path) =>
+    // The timeline per prompt holds reply times, and a session's time and live state are worked out at read time: none of them is
+    // kept anywhere (#254, #256). Routing ignores a trailing slash, so this does too.
+    private static bool IsSessionReadTime(PathString path) =>
         path.StartsWithSegments("/api/v1/sessions", StringComparison.OrdinalIgnoreCase, out var rest)
-        && rest.Value is { } tail
-        && tail.TrimEnd('/').EndsWith("/prompts", StringComparison.OrdinalIgnoreCase);
+        && rest.Value?.TrimEnd('/') is { } tail
+        && (tail.EndsWith("/prompts", StringComparison.OrdinalIgnoreCase)
+            || tail.EndsWith("/time", StringComparison.OrdinalIgnoreCase)
+            || tail.Equals("/live", StringComparison.OrdinalIgnoreCase));
 }

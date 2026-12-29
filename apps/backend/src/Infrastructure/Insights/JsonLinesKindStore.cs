@@ -450,6 +450,6 @@ internal sealed class JsonLinesKindStore<TRecord>(
             }
         }
 
-        return new(path, broken ?MonthFileState.Unreadable : MonthFileState.Ok, rows);
+        return new(path, broken ? MonthFileState.Unreadable : MonthFileState.Ok, rows);
     }
 }

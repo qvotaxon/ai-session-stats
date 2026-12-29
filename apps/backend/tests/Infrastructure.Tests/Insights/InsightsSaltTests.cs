@@ -162,8 +162,8 @@ public sealed class InsightsSaltTests
         fs.AllFiles.ShouldBeEmpty();
     }
 
-    private InsightsSalt Salt(ISnapshotFolderAccess? access = null,System.IO.Abstractions.IFileSystem? fileSystem = null) => new(
-        fileSystem ?? fs,Options.Create(new SessionInsightsOptions { DataRoot = @"D:\data" }), access ?? new FakeAccess(), new ListLogger<InsightsSalt>());
+    private InsightsSalt Salt(ISnapshotFolderAccess? access = null, System.IO.Abstractions.IFileSystem? fileSystem = null) => new(
+        fileSystem ?? fs, Options.Create(new SessionInsightsOptions { DataRoot = @"D:\data" }), access ?? new FakeAccess(), new ListLogger<InsightsSalt>());
 
     private sealed class HookAccess(Action hook) : ISnapshotFolderAccess
     {

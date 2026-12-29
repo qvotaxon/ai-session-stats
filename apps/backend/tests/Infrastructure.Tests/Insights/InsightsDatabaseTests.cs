@@ -257,6 +257,22 @@ public sealed class InsightsDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Use_ACopyWithoutANoticeThatCannotBeWritten_NoNewDatabaseIsMade()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A held file cannot be replaced on Windows only.");
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(System.IO.Path.Combine(Folder, "insights.corrupt-20261201T080000Z.db"), "x");
+        var record = System.IO.Path.Combine(Folder, "notices.json");
+        File.WriteAllText(record, "{\"insightsNotices\":[]}");
+        // Readable, so that the record holds no notice, and not replaceable, so that the copy cannot get one.
+        using var held = File.Open(record, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        Database().Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.CreationRefused);
+
+        File.Exists(Path).ShouldBeFalse();
+    }
+
+    [Fact]
     public void Use_AFailureThatIsNotBusy_IsRetriedUntilTheTimeout()
     {
         Make(version: 0, Mark);

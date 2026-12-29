@@ -19,6 +19,8 @@ import {
 } from "../api";
 import {
   COPIES_STAY,
+  EARLIER_PERMISSION_IDS,
+  earlierPermissionText,
   folderNotices,
   heldNamesText,
   historyConfirmation,
@@ -68,8 +70,15 @@ const DELETED: Record<Kind, string> = {
 
 const Loading = () => <Skeleton className="h-20 w-full" role="status" aria-label="Loading usage history" />;
 
-/** The notices of the server that this card shows elsewhere: beside the delete actions and the project key, or on their own. */
-const SHOWN_ELSEWHERE = new Set(["stored-without-record", "not-while-paused", "record-lost", "names-record-lost"]);
+/** The notices of the server that this card shows elsewhere: in the row of a kind, beside the delete actions and the
+ * project key, or on their own. */
+const SHOWN_ELSEWHERE = new Set([
+  "stored-without-record",
+  "not-while-paused",
+  "record-lost",
+  "names-record-lost",
+  ...EARLIER_PERMISSION_IDS,
+]);
 
 /** One warning on the card, with at most one action. It is part of the page, so it is a note and not announced. */
 const Notice = ({ lines, action }: { lines: string[]; action?: ReactNode }) => (
@@ -158,6 +167,9 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
   const historyReason = historyOn ? "" : blockedReason;
   const namesReason = namesOn ? "" : historyOn ? blockedReason : "Switch usage history on first.";
   const namesHeld = !namesOn && usage.data?.summary?.namesHeld === true;
+  // With a new text the permission for names can be taken back on its own, also when no name is stored.
+  const offersDeleteNames =
+    namesHeld || consent.agentNames.state === "new-text-pending" || consent.agentNames.state === "new-text-declined";
   const notices = ownSessions.notices.filter((notice) => !SHOWN_ELSEWHERE.has(notice.id));
   const canResume = notices.some((notice) => notice.id === "resume");
   const folders = folderNotices(usage.data);
@@ -284,7 +296,12 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
       <KindRow
         id={SWITCH_IDS["usage-history"]}
         title="Keep usage history"
-        description={[STATE_WORDS[history], historyOn ? SWITCH_OFF["usage-history"] : SWITCH_ON, historyReason]}
+        description={[
+          STATE_WORDS[history],
+          earlierPermissionText(consent, "usage-history") ?? "",
+          historyOn ? SWITCH_OFF["usage-history"] : SWITCH_ON,
+          historyReason,
+        ]}
         checked={historyOn}
         disabled={isPending || historyReason !== ""}
         onToggle={(control) => toggle("usage-history", historyOn, control)}
@@ -301,6 +318,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         title="Keep names of subagents, skills and plugins"
         description={[
           STATE_WORDS[consent.agentNames.state],
+          earlierPermissionText(consent, "agent-names") ?? "",
           namesOn ? SWITCH_OFF["agent-names"] : SWITCH_ON,
           namesReason,
           namesHeld
@@ -311,7 +329,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         disabled={isPending || namesReason !== ""}
         onToggle={(control) => toggle("agent-names", namesOn, control)}
       >
-        {namesHeld && (
+        {offersDeleteNames && (
           <Button variant="outline" disabled={isPending} onClick={(event) => ask("held-names", event.currentTarget)}>
             Delete names
           </Button>

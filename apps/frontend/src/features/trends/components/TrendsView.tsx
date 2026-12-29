@@ -51,8 +51,11 @@ const notes = (data: TrendsData, search: TrendsSearch, shown: readonly SourceId[
   const day = (text: string) => formatDay(parseDay(text), withYear);
   const sources = data.sources.filter((source) => shown.includes(source.source));
 
-  if (data.usageHistory === "new-text-pending" || data.usageHistory === "new-text-declined") {
+  if (data.usageHistory === "new-text-pending") {
     lines.push("No new history is kept until you answer in Settings.");
+  }
+  if (data.usageHistory === "new-text-declined") {
+    lines.push("You did not accept the changed text, so no new history is kept. Settings has the choices.");
   }
   if (data.usageHistory === "given" && data.heldSessions === undefined) {
     lines.push(

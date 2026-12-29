@@ -74,6 +74,13 @@ const SCENES = {
     "unfinished-clear": { clearPending: true },
     "unreadable-store": { storeUnreadable: true, heldSessions: 2 },
     "missing-key": { projectKey: "missing" },
+    "new-text-pending": {
+        history: "new-text-pending",
+        names: "new-text-pending",
+        asks: ["usage-history", "agent-names"],
+        namesHeld: true,
+    },
+    "new-text-declined": { history: "new-text-declined", names: "new-text-declined", namesHeld: true },
 };
 
 const pick = (name) => ({ ...BASE, ...(SCENES[name] ?? SCENES["not-given"]) });
@@ -110,6 +117,8 @@ const consentView = () => {
             "names-record-lost",
             "NamesRecordLost",
         ],
+        [state.history.startsWith("new-text-"), "history-earlier-permission", "HistoryEarlierPermission"],
+        [state.names.startsWith("new-text-"), "names-earlier-permission", "NamesEarlierPermission"],
     ];
     return {
         usageHistory: kindView("usage-history", state.history),

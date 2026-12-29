@@ -1403,3 +1403,50 @@ describe("UsageHistoryCard, the Clear row", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("UsageHistoryCard, earlier permission after a new text", () => {
+  const HISTORY_EARLIER = "A made-up earlier-permission message about history.";
+  const NAMES_EARLIER = "A made-up earlier-permission message about names.";
+  const earlier: Partial<UsageHistoryConsent["ownSessions"]> = {
+    notices: [
+      { id: "history-earlier-permission", text: HISTORY_EARLIER },
+      { id: "names-earlier-permission", text: NAMES_EARLIER },
+    ],
+  };
+
+  it.each(["new-text-pending", "new-text-declined"] as const)(
+    "EarlierPermission_%s_StandsInTheRowOfItsKindAndNowhereElse",
+    async (state) => {
+      serve(view({ state }, { state }, earlier), nothingHeld);
+      renderWithQuery(<UsageHistoryCard />);
+
+      const history = await toggle(HISTORY);
+      const names = await toggle(NAMES);
+
+      expect(history).toHaveAccessibleDescription(expect.stringContaining(HISTORY_EARLIER));
+      expect(history).not.toHaveAccessibleDescription(expect.stringContaining(NAMES_EARLIER));
+      expect(names).toHaveAccessibleDescription(expect.stringContaining(NAMES_EARLIER));
+      expect(names).not.toHaveAccessibleDescription(expect.stringContaining(HISTORY_EARLIER));
+      expect(screen.queryByRole("note")).not.toBeInTheDocument();
+      expect(button(WITHDRAW)).toBeInTheDocument();
+    },
+  );
+
+  it.each(["new-text-pending", "new-text-declined"] as const)(
+    "DeleteNames_%sWithNoStoredNames_WithdrawsThePermissionForNames",
+    async (state) => {
+      const user = userEvent.setup();
+      serve(view({ state: "given" }, { state }, earlier), nothingHeld);
+      const put = answered();
+      renderWithQuery(<UsageHistoryCard />);
+      await toggle(NAMES);
+
+      await user.click(button("Delete names"));
+      await user.click(button("Yes, delete"));
+
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledExactlyOnceWith({ kind: "agent-names", action: "withdraw", surface: "settings" }),
+      );
+    },
+  );
+});

@@ -146,7 +146,7 @@ public sealed class OwnSessionsTextTests
     {
         var actual = Messages().ToDictionary(message => message.Key, message => ConsentTextGuard.Sha256Hex(message.Value));
 
-        actual.Count.ShouldBe(8);
+        actual.Count.ShouldBe(10);
         var mismatches = actual
             .Where(pair => !ConsentTextPins.Messages.TryGetValue(pair.Key, out var pin) || pin != pair.Value)
             .Select(pair => $"{pair.Key} actual {pair.Value}")

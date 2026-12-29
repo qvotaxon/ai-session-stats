@@ -128,6 +128,19 @@ export const heldNamesText = (usage: UsageHistory | undefined, withdrawn: boolea
   return `${held} ${stay}`;
 };
 
+/** The server notice that the earlier permission of a kind still applies, sent only while its new text is not accepted. */
+const EARLIER_PERMISSION = {
+  "usage-history": "history-earlier-permission",
+  "agent-names": "names-earlier-permission",
+} as const;
+
+export const EARLIER_PERMISSION_IDS: readonly string[] = Object.values(EARLIER_PERMISSION);
+
+export const earlierPermissionText = (
+  view: UsageHistoryConsent | undefined,
+  kind: keyof typeof EARLIER_PERMISSION,
+): string | undefined => view?.ownSessions.notices.find((notice) => notice.id === EARLIER_PERMISSION[kind])?.text;
+
 /** The notices for stored data that the consent record says nothing about (#711), by their server id. */
 const LOST_RECORD = [
   {

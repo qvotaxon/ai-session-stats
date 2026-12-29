@@ -26,7 +26,10 @@ public sealed record PromptRecord
 
     public long? ContextTokens { get; init; }
 
-    /// <summary>Null when the session writes no permission events; 0 when it writes them and this prompt had none.</summary>
+    /// <summary>
+    /// Null when the session writes no permission events or this prompt's count cannot be known; 0 when the session writes them
+    /// and this prompt had none.
+    /// </summary>
     public int? PermissionWaits { get; init; }
 }
 

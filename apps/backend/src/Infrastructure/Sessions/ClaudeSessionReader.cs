@@ -375,7 +375,7 @@ internal sealed class ClaudeSessionReader(
             || (string.Equals(lastHuman, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase)
                 && lastHumanEntrypoint?.StartsWith("sdk", StringComparison.OrdinalIgnoreCase) == true);
 
-        var prompts = timeline.Build();
+        var prompts = timeline.Build(toolUses);
         var session = new Session
         {
             Id = group.SessionId,
@@ -531,6 +531,9 @@ internal sealed class ClaudeSessionReader(
         // call). A result whose start is unknown falls back to the result row.
         bool? toolInReportTurn = null;
 
+        // The calls whose result this row holds for the first time.
+        var newResults = new List<string>();
+
         if (content is { ValueKind: JsonValueKind.Array } blocks)
         {
             foreach (var block in blocks.EnumerateArray())
@@ -553,6 +556,7 @@ internal sealed class ClaudeSessionReader(
                     continue;
                 }
 
+                newResults.Add(id);
                 toolUses.TryGetValue(id, out var use);
                 var name = use.Name ?? "unknown";
                 toolNameForDenial ??= name;
@@ -565,6 +569,11 @@ internal sealed class ClaudeSessionReader(
                     collector?.ToolResult(row, id, b.Bool("is_error") == true, use.At, isMainFile);
                 }
             }
+        }
+
+        if (newResults.Count > 0)
+        {
+            timeline.ToolResults(root, newResults, isMainFile, inReportTurn, row.Inherited);
         }
 
         var decision = root.Get("permissionDecision").Str("decision");
@@ -671,7 +680,11 @@ internal sealed class ClaudeSessionReader(
         {
             reportTurns.Close(at);
             humanTurns++;
-            timeline.Prompt(root.Str("promptSource") == "queued");
+            // The desktop app marks a typed prompt "sdk"; any other app has to say it is the terminal and not a script (#869).
+            var entrypoint = root.Str("entrypoint");
+            timeline.Prompt(
+                root.Str("promptSource") == "queued",
+                entrypoint == "claude-desktop" || (entrypoint == "cli" && root.Str("promptSource") != "sdk"));
             agent?.Add(at, root.Str("promptSource") == "queued" ? ActivityKind.QueuedPrompt : ActivityKind.Prompt);
             collector?.UserTurn(row, isMainFile);
             skillPrompts.Add(new SkillPrompt(text, at));

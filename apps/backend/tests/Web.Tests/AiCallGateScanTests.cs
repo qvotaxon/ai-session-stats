@@ -20,7 +20,7 @@ namespace SessionInsights.Web.Tests;
 
 /// <summary>
 /// Nothing reaches an AI model past the gate (issue #873). Proofs over the metadata and IL of the five assemblies of the server; they
-/// live here because only this project sees all four. Limit: they prove what the backend names and calls, not the arguments it builds
+/// live here because only this project sees all five. Limit: they prove what the backend names and calls, not the arguments it builds
 /// at run time, and they do not see reflection, native calls or the separate programs outside the backend. Every widening of a list below is a new
 /// way to start something, so look at it as one.
 /// </summary>

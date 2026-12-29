@@ -66,9 +66,10 @@ public sealed class AnalysisConsentTests
 
         service.StateOf(kind).ShouldBe(ConsentState.NotAsked);
         new ConsentGate(reader).IsGiven(kind).ShouldBeFalse();
-        (await service.GiveAsync(kind, Ct)).ShouldBe(ConsentChangeResult.UnknownKind);
-        (await service.DeclineAsync(kind, Ct)).ShouldBe(ConsentChangeResult.UnknownKind);
-        (await service.WithdrawAsync(kind, Ct)).ShouldBe(ConsentChangeResult.UnknownKind);
+        // Shown is made by hand: the helper that takes only the kind asks the catalogue for a version, and there is none.
+        (await service.GiveAsync(kind, OwnSessionsFixture.Shown(), Ct)).ShouldBe(ConsentChangeResult.UnknownKind);
+        (await service.DeclineAsync(kind, OwnSessionsFixture.Shown(), Ct)).ShouldBe(ConsentChangeResult.UnknownKind);
+        (await service.WithdrawAsync(kind, ConsentSurface.Prompt, Ct)).ShouldBe(ConsentChangeResult.UnknownKind);
 
         f.AllFiles().ShouldBe(before);
         f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse();

@@ -35,7 +35,8 @@ public sealed record AiCallPurposeInfo(string Name, string? RequiredConsent);
 
 public static class AiCallPurposes
 {
-    public static IReadOnlyList<AiCallPurposeInfo> All { get; } = [Of<SessionReportPurpose>(), Of<SkillAnalysisPurpose>()];
+    public static IReadOnlyList<AiCallPurposeInfo> All { get; } =
+        [Of<SessionReportPurpose>(), Of<SkillAnalysisPurpose>(), Of<SessionClassificationPurpose>()];
 
     private static AiCallPurposeInfo Of<TPurpose>()
         where TPurpose : IAiCallPurpose => new(TPurpose.Name, TPurpose.RequiredConsent);

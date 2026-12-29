@@ -41,6 +41,35 @@ public sealed class InsightsWithdrawalStartupTests
         f.Has(SaltPath).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Delete_AfterARestartRenamedTheRecordAside_RecordsTheTime()
+    {
+        var f = new InsightsWithdrawalFixture();
+        await f.Startup.StartAsync(Ct);
+        await f.GiveAsync(f.Service);
+        await f.Startup.StopAsync(Ct);
+        f.C.Fs.Directory.Exists(f.C.Fs.Path.Combine(f.C.Root, "prompts")).ShouldBeFalse();
+
+        // A restart with a damaged record renames it aside.
+        f.C.Fs.File.WriteAllText(f.C.Fs.Path.Combine(f.C.Root, "consents.json"), "cut off");
+        await f.Service.StartAsync(Ct);
+        var aside = f.C.Fs.Directory.GetFiles(f.C.Root, "consents.unreadable-*.json").ShouldHaveSingleItem();
+        f.Has("consents.json").ShouldBeFalse();
+        await f.Startup.StartAsync(Ct);
+
+        await f.Store.DeleteAsync(Ct);
+
+        f.Text(WithdrawalFixture.Cleared).ShouldContain("clearedAt");
+        f.Has("consents.json").ShouldBeFalse();
+        f.C.Fs.File.ReadAllText(aside).ShouldBe("cut off");
+
+        await f.GiveAsync(f.Service);
+        await f.Startup.Pending;
+        var reader = new StandInReader("2026-12-18", "2026-12-22");
+        (await f.Store.BackfillAsync(reader, Ct)).ShouldBe(InsightsWriteResult.Written);
+        reader.Read_.ShouldBe(["2026-12-22"]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

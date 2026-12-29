@@ -186,6 +186,136 @@ public sealed class PromptRecordFindingsTests
         f.Fs.Directory.Exists(f.At("prompts")).ShouldBeFalse();
     }
 
+    private const string Aside = "consents.unreadable-20261214T000000Z.json";
+
+    private static PromptStoreFixture Unreadable(string record, out string original)
+    {
+        var f = new PromptStoreFixture();
+        Seed(f, Answer("give", 1, 1));
+        original = f.Text(Consents);
+        f.Add(Consents, record);
+        f.Gate.Given.Clear();
+        return f;
+    }
+
+    /// <summary>The original record is back: back-fill reads only what came after the delete.</summary>
+    private static async Task ReadsAgain_AndBackfillBringsNothingBack(PromptStoreFixture f, string original, DateTimeOffset deletedAt)
+    {
+        f.Add(Consents, original);
+        f.Gate.Given.Add(Kind_);
+        f.Clock.Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+        await f.Store.StartAsync(Ct);
+        var reader = new StandInReader("2026-12-01", "2026-12-18");
+
+        (await f.Store.BackfillAsync(reader, Ct)).ShouldBe(InsightsWriteResult.Written);
+
+        reader.Read_.ShouldBe(["2026-12-18"]);
+        f.Answers.ReadClearedAt(Kind_).At.ShouldBe(deletedAt);
+    }
+
+    [Theory]
+    [InlineData("cut off")]
+    [InlineData("{\"schemaVersion\":2,\"kinds\":{}}")]
+    public async Task Delete_ConsentRecordUnreadable_NoFolder_RecordsTheTime_AndBackfillBringsNothingBack(string record)
+    {
+        var f = Unreadable(record, out var original);
+
+        await f.Store.DeleteAsync(Ct);
+
+        f.Text(Cleared).ShouldContain("2026-12-15T12:00:00");
+        f.Has(Marker).ShouldBeFalse();
+        f.Text(Consents).ShouldBe(record);
+        f.Record.AsideFiles().ShouldBeEmpty();
+        await ReadsAgain_AndBackfillBringsNothingBack(f, original, new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Delete_ConsentRecordUnreadable_NoCopyCanBeStored_KeepsTheMarker_AndFails()
+    {
+        var f = Unreadable("cut off", out var original);
+        f.Access.Succeeds = false;
+
+        await Should.ThrowAsync<IOException>(() => f.Store.DeleteAsync(Ct));
+        f.Has(Marker).ShouldBeTrue();
+
+        // The next start repeats it, still without an answer, with the time of the first try.
+        f.Access.Succeeds = true;
+        f.Clock.Now = new(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+        await f.Store.StartAsync(Ct);
+
+        f.Text(Cleared).ShouldContain("2026-12-15T12:00:00");
+        f.Has(Marker).ShouldBeFalse();
+        await ReadsAgain_AndBackfillBringsNothingBack(f, original, new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Delete_ARecordInUseAtAnyRead_StillRecordsTheTime()
+    {
+        var runsWithAFailingRead = 0;
+        for (var first = 1; ; first++)
+        {
+            HookedFile file = null!;
+            var f = new PromptStoreFixture(wrap: mock => new HookedFileSystem(mock, file = new HookedFile(mock), mock.Directory), hookRecord: true);
+            // Consented, and a new text is pending.
+            Seed(f, Answer("give", 1, 1));
+            f.Gate.Given.Clear();
+            var reads = 0;
+            var failed = 0;
+            file.BeforeReadAllText = path =>
+            {
+                // Two in a row: the record is read a second time after a failure.
+                if (path.EndsWith(Consents, StringComparison.Ordinal) && (++reads == first || reads == first + 1))
+                {
+                    failed++;
+                    throw new IOException("in use", unchecked((int)0x80070020));
+                }
+            };
+
+            await f.Store.DeleteAsync(Ct);
+
+            f.Text(Cleared).ShouldContain("2026-12-15T12:00:00", Case.Sensitive, $"the reads from number {first} failed");
+            if (failed == 0)
+            {
+                break;
+            }
+
+            runsWithAFailingRead++;
+        }
+
+        // Without this the test passes when the hook is not wired.
+        runsWithAFailingRead.ShouldBeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Delete_ARecordWithoutAnAnswerForTheKind_RecordsTheTimeOnlyWithACopyRenamedAside(bool renamedAside)
+    {
+        var f = new PromptStoreFixture();
+        f.Add(Consents, "{\"schemaVersion\":1,\"kinds\":{" + Kind("usage-history", Answer("give", 1, 1)) + "}}");
+        f.Gate.Given.Clear();
+        if (renamedAside)
+        {
+            f.Add(Aside, "cut off");
+        }
+
+        var before = f.Fs.AllFiles.ToDictionary(path => path, path => f.Fs.File.ReadAllText(path));
+
+        await f.Store.DeleteAsync(Ct);
+
+        if (renamedAside)
+        {
+            f.Text(Cleared).ShouldContain("2026-12-15T12:00:00");
+            f.Answers.ReadClearedAt(Kind_).At.ShouldBe(f.Clock.Now);
+            f.Record.Load().Answers(Kind_).ShouldBeEmpty();
+        }
+        else
+        {
+            f.Fs.AllFiles.ToDictionary(path => path, path => f.Fs.File.ReadAllText(path)).ShouldBe(before, ignoreOrder: true);
+            f.Fs.Directory.Exists(f.At("prompts")).ShouldBeFalse();
+        }
+    }
+
     [Fact]
     public async Task Delete_NeitherWatermarkCopyCanBeStored_KeepsTheMarker_AndFails()
     {

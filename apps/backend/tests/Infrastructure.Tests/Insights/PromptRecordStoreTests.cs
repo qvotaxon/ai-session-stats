@@ -59,12 +59,14 @@ internal sealed class PromptStoreFixture
 {
     public const string Root = @"D:\data";
 
-    public PromptStoreFixture(MockFileSystem? fs = null, bool realSalt = false, Func<MockFileSystem, IFileSystem>? wrap = null, bool startupFinished = true)
+    public PromptStoreFixture(MockFileSystem? fs = null, bool realSalt = false, Func<MockFileSystem, IFileSystem>? wrap = null, bool startupFinished = true, bool hookRecord = false)
     {
         Fs = fs ?? new(new Dictionary<string, MockFileData>(), @"C:\work");
         Gate.Given.Add(InsightsConsentKinds.PromptRecords);
         var options = Options.Create(new SessionInsightsOptions { DataRoot = Root });
-        Record = new ConsentStore(Fs, options, new FakeFileAccess());
+        var wrapped = wrap?.Invoke(Fs) ?? Fs;
+        // Off by default: tests rely on the consent record passing the hooks.
+        Record = new ConsentStore(hookRecord ? wrapped : Fs, options, new FakeFileAccess());
         var snapshots = new SnapshotStore(Fs, options, Gate, Access, new ContributionIdBuilder(), new ListLogger<SnapshotStore>());
         Answers = new InsightsConsent(Record, snapshots);
         if (startupFinished)
@@ -73,7 +75,7 @@ internal sealed class PromptStoreFixture
         }
 
         Store = new PromptRecordStore(
-            wrap?.Invoke(Fs) ?? Fs,
+            wrapped,
             options,
             Gate,
             Access,

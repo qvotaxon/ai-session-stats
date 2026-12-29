@@ -147,6 +147,12 @@ public static class ConsentViewRules
             !historyLost && inputs.AgentNames.Form == ConsentTextForm.StoredData && !inputs.NamesAnswered && !inputs.HistoryWithdrawn,
             "names-record-lost",
             UsageHistoryMessages.NamesRecordLost);
+
+        // A new text that is not accepted takes nothing back (#883, ADR-0021, amendment of #654, decision 5).
+        Add(IsNewText(inputs.UsageHistory.State), "history-earlier-permission", UsageHistoryMessages.HistoryEarlierPermission);
+        Add(IsNewText(inputs.AgentNames.State), "names-earlier-permission", UsageHistoryMessages.NamesEarlierPermission);
         return notices;
     }
+
+    private static bool IsNewText(ConsentState state) => state is ConsentState.NewTextPending or ConsentState.NewTextDeclined;
 }

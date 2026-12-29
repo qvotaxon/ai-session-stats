@@ -4,7 +4,7 @@
 
 This page is rendered from the code, and shows the code of the same commit as this file: the test `ConsentTextAppendix_EqualsTheCode` fails when the two differ. The consent prompt and the Usage history card in Settings show these texts (#555).
 
-Contents: the 24 consent texts (2 kinds, 6 variants, 2 forms), each with the prompt and the "More information" layer; the own-sessions block; and six status messages.
+Contents: the 24 consent texts (2 kinds, 6 variants, 2 forms), each with the prompt and the "More information" layer; the own-sessions block; and the status messages.
 
 ## `usage-history`, version 1, revision 1
 
@@ -1413,5 +1413,25 @@ Shown when names are stored, no permission or withdrawal for them is on record a
 ---
 
 Names of subagents, skills and plugins are still stored. The file with your answers is missing, cannot be read or holds no permission for them. No new names are stored and the stored ones are kept until you choose.
+
+---
+
+### `HistoryEarlierPermission`
+
+Shown while a new text about usage history is not answered or was declined.
+
+---
+
+Your earlier permission still applies to the usage history that is already stored: it stays, and the Trends page still shows it. No new usage history is stored until you accept the changed text. To take that permission back and delete what is stored, choose "Withdraw and delete" in Settings, under Usage history.
+
+---
+
+### `NamesEarlierPermission`
+
+Shown while a new text about names is not answered or was declined.
+
+---
+
+Your earlier permission still applies to the names that are already stored: they stay, and the Trends page still shows them. No new names are stored until you accept the changed text. To take that permission back and delete the names, choose "Delete names" in Settings, under Usage history.
 
 ---

@@ -656,7 +656,7 @@ This amendment changes both: under `ai-prompt-analysis`, Session Insights also h
 
 ## Amendment 2026-12-29: consent and storage for corrections and three session counts (#621)
 
-This amendment gives a basis for storing the outcome "correction" and three counts: clarifying questions at the start, searches before the first edit and parallel sessions. The decisions marked as the owner's are the owner's answers of 2026-12-29 on #621, among them the four of his [second comment](https://github.com/qvotaxon/ai-session-stats/issues/621#issuecomment-8179969141). They are choices on scope, not legal conclusions, and no human privacy review has taken place. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it, and there this amendment decides.
+This amendment gives a basis for storing the outcome "correction" and three counts: clarifying questions at the start, searches before the first edit and parallel sessions. The decisions marked as the owner's are the owner's answers of 2026-12-29 on #621, among them the four of [this comment](https://github.com/qvotaxon/ai-session-stats/issues/621#issuecomment-8179969141). They are choices on scope, not legal conclusions, and no human privacy review has taken place. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it, and there this amendment decides.
 
 ### The consents (the owner's decisions)
 
@@ -755,3 +755,4 @@ Each new text ships with the feature that uses it, and its kind cannot be given 
 - Stored corrections can outlive their conversations, so the user relies on delete and on withdrawal to remove them. Owner: whoever builds the corrections store. Trigger: that pull request.
 - A user who wants all four figures stored and judged gives four consents. That is the cost of keeping them independent. Owner: whoever builds each consent screen. Trigger: that screen.
 - #373 (point 3: a trend chart and a comparison with the user's median) and #593 (the per-session figure per week over the range) do not fit the stored parallel-sessions figure and need a change before the card is built. Owner: the repository owner. Trigger: before the parallel-sessions card is built.
+- #259 and #256 need a change to their body before either starts. Owner: the repository owner. Trigger: before either starts.

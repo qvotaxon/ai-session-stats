@@ -18,8 +18,9 @@ using SessionInsights.Infrastructure.Sessions;
 namespace SessionInsights.Infrastructure.Insights;
 
 /// <summary>
-/// Serves the stored per-prompt records of a session whose transcript is gone (#254). The store itself never refuses a read, so
-/// the conditions are checked here: the consent state and a pending delete, before and after the read; the exclusions; and that
+/// Serves the stored per-prompt records of a session whose transcript is gone (#254). The store itself refuses a read only while a
+/// withdrawal is pending, which gives no rows and so null here; the other conditions are checked here: the consent state and a
+/// pending delete, before and after the read; the exclusions; and that
 /// discovery no longer finds the transcript. Those last two have limits: a transcript the link guard refuses, also on a read
 /// error, counts as gone, and a session recognised as excluded only by its content (a report fork) is no longer recognised
 /// once its transcript is gone.

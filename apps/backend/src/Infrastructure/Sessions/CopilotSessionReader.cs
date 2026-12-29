@@ -29,8 +29,11 @@ internal sealed class CopilotSessionReader(
     [
         "session.start", "session.shutdown", "user.message", "assistant.turn_start", "tool.execution_start", "tool.execution_complete",
         "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete", "abort",
-        "permission.completed", "assistant.turn_end",
+        "permission.completed", "assistant.turn_end", "assistant.message", "subagent.completed",
     ];
+
+    // Read for the activity of an agent only (#256).
+    private static readonly string[] ActivityOnlyTypes = ["assistant.message", "subagent.completed"];
 
     // The five denial kinds of the Copilot SDK. A permission.completed with any other kind is never attributed.
     private static readonly HashSet<string> PermissionDenialKinds = new(StringComparer.Ordinal)
@@ -149,6 +152,8 @@ internal sealed class CopilotSessionReader(
         var acc = new SessionAccumulator();
         var skillPrompts = new List<SkillPrompt>();
         var timeline = new CopilotPromptTimeline();
+        var activity = new SessionActivityLog();
+        DateTimeOffset? shutDownAt = null;
 
         var shutdown = new ModelAggregate();
         var pending = new ModelAggregate();
@@ -176,7 +181,15 @@ internal sealed class CopilotSessionReader(
         string? cliVersion = null;
 
         using var stream = fs.File.OpenRead(eventsPath);
-        foreach (var doc in JsonLines.Read(stream, WantsLine, () => malformedLines = true))
+        // A skipped line that is read for activity only loses no figure, so it does not mark the session as incomplete.
+        var activityOnly = false;
+        bool Wants(string line)
+        {
+            activityOnly = IsActivityOnly(line);
+            return WantsLine(line);
+        }
+
+        foreach (var doc in JsonLines.Read(stream, Wants, () => malformedLines |= !activityOnly))
         {
             using (doc)
             {
@@ -184,6 +197,19 @@ internal sealed class CopilotSessionReader(
                 var type = root.Str("type");
                 var data = root.Get("data");
                 var at = root.Time("timestamp");
+
+                // A turn with a non-empty string agentId belongs to a subagent, and so does a tool event that names its parent call.
+                var agentKey = root.Str("agentId") is { Length: > 0 } agentId ? agentId
+                    : data.Str("parentToolCallId") is { Length: > 0 } parentCall ? parentCall : null;
+                var agent = agentKey is null ? activity.Main : activity.Subagent(agentKey);
+
+                // Read for the activity of an agent only (#256): they change no other figure.
+                if (ActivityOnlyTypes.Contains(type))
+                {
+                    agent.Add(at, inWindow ? ActivityKind.Left : ActivityKind.Work);
+                    continue;
+                }
+
                 // Neither type is session activity: a permission event and the end of a turn are only read for what they say.
                 if (type is not ("permission.completed" or "assistant.turn_end"))
                 {
@@ -191,6 +217,12 @@ internal sealed class CopilotSessionReader(
                 }
 
                 timeline.Seen(at);
+
+                // Every completion counts for the waits per prompt (#870); the denial split below reads only denials.
+                if (type == "permission.completed" && !inWindow)
+                {
+                    timeline.PermissionCompleted(data.Str("requestId"), data.Get("result").Str("kind"), data.Str("decisionSource"));
+                }
 
                 switch (type)
                 {
@@ -203,6 +235,7 @@ internal sealed class CopilotSessionReader(
                         // A subagent prompt (agentId) or a system-written message (source) is not a prompt the user wrote.
                         if (!string.IsNullOrEmpty(root.Str("agentId")) || !string.IsNullOrEmpty(data.Str("source")))
                         {
+                            agent.Add(at, inWindow ? ActivityKind.Left : ActivityKind.Work);
                             break;
                         }
 
@@ -213,6 +246,7 @@ internal sealed class CopilotSessionReader(
                             inWindow = true;
                             hasReportTurn = true;
                             timeline.Report();
+                            agent.Add(at, ActivityKind.Left);
                         }
                         else
                         {
@@ -220,6 +254,7 @@ internal sealed class CopilotSessionReader(
                             firstUserMessage ??= content;
                             acc.UserTurns++;
                             timeline.Prompt(root.Str("id"), at, data.Str("delivery") is "steering" or "queued");
+                            agent.Add(at, data.Str("delivery") is "steering" or "queued" ? ActivityKind.QueuedPrompt : ActivityKind.Prompt);
                             contributions?.Count(at);
                             if (!string.IsNullOrWhiteSpace(content))
                             {
@@ -234,10 +269,13 @@ internal sealed class CopilotSessionReader(
                     case "abort" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")) && data.Str("reason") is "user_initiated" or "user_abort":
                         acc.Interruptions++;
                         timeline.TurnEnd(at);
+                        agent.Add(at, ActivityKind.Work);
+                        agent.Add(at, ActivityKind.Abort);
                         break;
 
                     case "assistant.turn_end" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")):
                         timeline.TurnEnd(at);
+                        activity.Main.Add(at, ActivityKind.TurnEnd);
                         break;
 
                     case "session.compaction_complete":
@@ -260,6 +298,8 @@ internal sealed class CopilotSessionReader(
                             acc.SubagentAssistantTurns++;
                         }
 
+                        agent.Add(at, ActivityKind.Work);
+
                         // A turn adds no stored counter, but it creates the row of its day.
                         contributions?.Count(at);
 
@@ -267,6 +307,15 @@ internal sealed class CopilotSessionReader(
 
                     case "tool.execution_start" when data.Str("toolCallId") is { } callId:
                         toolStarts[callId] = (data.Str("toolName") ?? "unknown", at, inWindow, data.Str("parentToolCallId") is not null);
+                        if (inWindow)
+                        {
+                            agent.Add(at, ActivityKind.Left);
+                        }
+                        else
+                        {
+                            agent.Add(at, ActivityKind.CallStart, callId, SessionActivityLog.CallKindOf(data.Str("toolName")));
+                        }
+
                         break;
 
                     case "tool.execution_complete" when data.Str("toolCallId") is { } callId:
@@ -274,8 +323,11 @@ internal sealed class CopilotSessionReader(
                         start = start.Name is null ? ("unknown", null, inWindow, false) : start;
                         if (start.InWindow)
                         {
+                            agent.Add(at, ActivityKind.Left);
                             break;
                         }
+
+                        agent.Add(at, ActivityKind.CallEnd, callId);
 
                         var denied = data.Get("error").Str("code") is "denied" or "rejected";
                         var succeeded = data.Bool("success") ?? true;
@@ -341,6 +393,12 @@ internal sealed class CopilotSessionReader(
                         break;
 
                     case "subagent.started" when !inWindow:
+                        agent.Add(at, ActivityKind.Work);
+                        if (data.Str("toolCallId") is { } startCall)
+                        {
+                            activity.SubagentStarted(startCall, data.Str("agentName"));
+                        }
+
                         acc.Subagent(data.Str("agentName") ?? "unknown");
                         contributions?.Count(at, new CopilotCounters { SubagentInvocations = 1 });
                         contributions?.Name(at, NameKinds.Subagent, data.Str("agentName") is { Length: > 0 } subagentName ? subagentName : "unknown");
@@ -400,6 +458,7 @@ internal sealed class CopilotSessionReader(
 
                     case "session.shutdown":
                         shutdownCount++;
+                        shutDownAt = at ?? shutDownAt;
                         // Shutdown totals are CUMULATIVE across resumes (and sometimes repeated verbatim), so keep the maximum, never the sum.
                         premium = Math.Max(premium, data.Dbl("totalPremiumRequests"));
                         nanoAiu = Math.Max(nanoAiu, data.Dbl("totalNanoAiu"));
@@ -468,6 +527,7 @@ internal sealed class CopilotSessionReader(
         }
 
         var title = Session.TruncateTitle(FirstNonEmpty(workspace.Name, workspace.Summary, firstUserMessage));
+        var prompts = timeline.Build();
         var session = new Session
         {
             Id = group.SessionId,
@@ -496,7 +556,8 @@ internal sealed class CopilotSessionReader(
             SubagentTypes = acc.SubagentCounts(),
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
-            Prompts = timeline.Build(),
+            Prompts = prompts,
+            Timing = activity.Build(prompts, shutDownAt),
             HasSkippedLines = malformedLines,
             UserTurns = acc.UserTurns,
             Interruptions = acc.Interruptions,
@@ -545,6 +606,9 @@ internal sealed class CopilotSessionReader(
         var text = summary[(start + open.Length)..end].Trim();
         return text.Length == 0 ? null : text;
     }
+
+    private static bool IsActivityOnly(string line) =>
+        ActivityOnlyTypes.Any(type => line.StartsWith($"{{\"type\":\"{type}\"", StringComparison.Ordinal));
 
     private static bool WantsLine(string line)
     {

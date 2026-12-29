@@ -172,6 +172,7 @@ internal sealed class ClaudeSessionReader(
         var acc = new SessionAccumulator();
         var skillPrompts = new List<SkillPrompt>();
         var timeline = new ClaudePromptTimeline();
+        var activity = new SessionActivityLog();
         var messages = new Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)>(StringComparer.Ordinal);
         var toolUses = new Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)>(StringComparer.Ordinal);
         var seenResults = new HashSet<string>(StringComparer.Ordinal);
@@ -190,6 +191,7 @@ internal sealed class ClaudeSessionReader(
         for (var i = 0; i < order.Count; i++)
         {
             var isMainFile = order[i].IsMain;
+            var agentId = isMainFile ? null : SubagentIdOf(order[i].Path);
             var fileIndex = collector?.AddFile(isMainFile, order[i].Relative) ?? i;
             DateTimeOffset? firstAt = null, fileLastAt = null;
             using var stream = fs.File.OpenRead(order[i].Path);
@@ -213,6 +215,23 @@ internal sealed class ClaudeSessionReader(
                         timeline.Add(root, at, rowAt);
                     }
 
+                    // Old transcripts hold subagent rows in the main file; they say nothing about the main agent.
+                    var agent = agentId is not null ? activity.Subagent(agentId)
+                        : root.Bool("isSidechain") == true ? null : activity.Main;
+                    if (root.Str("type") is "user" or "assistant")
+                    {
+                        if (root.Get("toolUseResult").Str("agentId") is { } startedAgent && ResultCallId(root) is { } startCall)
+                        {
+                            activity.StartedByCall(startedAgent, startCall);
+                        }
+
+                        if (inReportTurn)
+                        {
+                            // The prompt that ends the report turn adds its own event after this mark.
+                            agent?.Add(at, ActivityKind.Left);
+                        }
+                    }
+
                     // Any row other than a SessionStart attachment ends the run of rows that make up one session start.
                     var startsSession = isMainFile && !inReportTurn && root.Str("type") == "attachment"
                         && root.Get("attachment").Str("hookEvent") == "SessionStart";
@@ -229,7 +248,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, seenDenialRows, skillPrompts, reportTurns, inReportTurn, collector, row, timeline, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
+                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, seenDenialRows, skillPrompts, reportTurns, inReportTurn, collector, row, timeline, agent, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
                             break;
 
                         case "assistant":
@@ -239,6 +258,15 @@ internal sealed class ClaudeSessionReader(
                             }
 
                             HandleAssistant(root, at, isMainFile, inReportTurn, acc, messages, toolUses, collector, row, timeline);
+                            if (!inReportTurn && agent is not null)
+                            {
+                                RecordAssistant(root, at, agent, activity);
+                            }
+
+                            break;
+
+                        case "system" when root.Str("subtype") == "turn_duration" && isMainFile && !inReportTurn:
+                            activity.Main.Add(at, ActivityKind.TurnEnd);
                             break;
 
                         case "attachment" when inReportTurn:
@@ -343,6 +371,7 @@ internal sealed class ClaudeSessionReader(
             || (string.Equals(lastHuman, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase)
                 && lastHumanEntrypoint?.StartsWith("sdk", StringComparison.OrdinalIgnoreCase) == true);
 
+        var prompts = timeline.Build();
         var session = new Session
         {
             Id = group.SessionId,
@@ -370,7 +399,8 @@ internal sealed class ClaudeSessionReader(
             SubagentTypes = acc.SubagentCounts(),
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
-            Prompts = timeline.Build(),
+            Prompts = prompts,
+            Timing = activity.Build(prompts, shutDownAt: null),
             HasSkippedLines = malformedLine,
             UserTurns = humanTurns,
             Interruptions = acc.Interruptions,
@@ -480,6 +510,7 @@ internal sealed class ClaudeSessionReader(
         ClaudeContributions? collector,
         ClaudeRow row,
         ClaudePromptTimeline timeline,
+        AgentActivity? agent,
         ref string? firstHuman,
         ref string? firstTitleSource,
         ref string? lastHuman,
@@ -506,6 +537,11 @@ internal sealed class ClaudeSessionReader(
                 }
 
                 hasToolResult = true;
+                if (!(toolUses.TryGetValue(id, out var started) ? started.InReportTurn : inReportTurn))
+                {
+                    agent?.Add(at, ActivityKind.CallEnd, id);
+                }
+
                 if (!seenResults.Add(id))
                 {
                     collector?.ToolResultAgain(row, id);
@@ -535,13 +571,31 @@ internal sealed class ClaudeSessionReader(
             collector?.PermissionDenial(row, isMainFile);
         }
 
-        if (!isMainFile || hasToolResult || root.Bool("isMeta") == true || root.Get("sourceToolUseID") is not null)
+        var injected = root.Bool("isMeta") == true || root.Get("sourceToolUseID") is not null;
+        if (!isMainFile || hasToolResult)
         {
+            // The first row of a subagent is its task.
+            if (!isMainFile && !hasToolResult && !injected && !inReportTurn)
+            {
+                agent?.Add(at, ActivityKind.Work);
+            }
+
             return;
         }
 
         var origin = root.Get("origin").Str("kind");
         if (origin is not null && origin != "human")
+        {
+            // A message from another agent or a finished background task.
+            if (!inReportTurn)
+            {
+                agent?.Add(at, ActivityKind.Work);
+            }
+
+            return;
+        }
+
+        if (injected)
         {
             return;
         }
@@ -564,6 +618,8 @@ internal sealed class ClaudeSessionReader(
             if (!inReportTurn)
             {
                 acc.Interruptions++;
+                agent?.Add(at, ActivityKind.Work);
+                agent?.Add(at, ActivityKind.Abort);
             }
 
             timeline.TurnEnd();
@@ -598,12 +654,14 @@ internal sealed class ClaudeSessionReader(
         {
             reportTurns.Open(at);
             timeline.Report();
+            agent?.Add(at, ActivityKind.Left);
         }
         else
         {
             reportTurns.Close(at);
             humanTurns++;
             timeline.Prompt(root.Str("promptSource") == "queued");
+            agent?.Add(at, root.Str("promptSource") == "queued" ? ActivityKind.QueuedPrompt : ActivityKind.Prompt);
             collector?.UserTurn(row, isMainFile);
             skillPrompts.Add(new SkillPrompt(text, at));
         }
@@ -726,6 +784,66 @@ internal sealed class ClaudeSessionReader(
                 acc.Skill(b.Get("input").Str("skill") ?? "unknown");
             }
         }
+    }
+
+    // One answer is several rows. Only a row whose answer does not ask for a tool ends the turn.
+    private static void RecordAssistant(JsonElement? root, DateTimeOffset? at, AgentActivity agent, SessionActivityLog activity)
+    {
+        var message = root.Get("message");
+        var answerId = message.Str("id");
+        if (answerId is not null)
+        {
+            agent.Continue(answerId);
+        }
+
+        agent.Add(at, ActivityKind.Work);
+        if (message.Get("content") is { ValueKind: JsonValueKind.Array } blocks)
+        {
+            foreach (var block in blocks.EnumerateArray())
+            {
+                JsonElement? b = block;
+                if (b.Str("type") != "tool_use" || b.Str("id") is not { } id)
+                {
+                    continue;
+                }
+
+                var kind = SessionActivityLog.CallKindOf(b.Str("name"));
+                agent.Add(at, ActivityKind.CallStart, id, kind);
+                if (kind == CallKind.Subagent && b.Get("input").Str("subagent_type") is { } type)
+                {
+                    activity.TypeOfCall(id, type);
+                }
+            }
+        }
+
+        if (message.Str("stop_reason") != "tool_use")
+        {
+            agent.Add(at, ActivityKind.TurnEnd, answerId);
+        }
+    }
+
+    private static string? ResultCallId(JsonElement? root)
+    {
+        if (root.Get("message").Get("content") is { ValueKind: JsonValueKind.Array } blocks)
+        {
+            foreach (var block in blocks.EnumerateArray())
+            {
+                JsonElement? b = block;
+                if (b.Str("type") == "tool_result")
+                {
+                    return b.Str("tool_use_id");
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // agent-<id>.jsonl
+    private string SubagentIdOf(string path)
+    {
+        var name = fs.Path.GetFileNameWithoutExtension(path);
+        return name.StartsWith("agent-", StringComparison.Ordinal) ? name["agent-".Length..] : name;
     }
 
     private static void HandleAttachment(JsonElement? attachment, DateTimeOffset? at, SessionAccumulator acc, bool isMainFile, ClaudeContributions? collector, ClaudeRow row)

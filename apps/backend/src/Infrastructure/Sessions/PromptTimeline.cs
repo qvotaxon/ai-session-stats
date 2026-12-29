@@ -22,6 +22,8 @@ internal sealed class PromptEntry(DateTimeOffset? sortAt, string? id, DateTimeOf
     public long? ContextTokens { get; set; }
 
     public bool ContextFromFallback { get; set; }
+
+    public int? PermissionWaits { get; set; }
 }
 
 /// <summary>Orders the prompts of a session and gives each the end of the turn before it, the same for every CLI (#254).</summary>
@@ -46,7 +48,10 @@ internal static class PromptTimeline
             }
 
             var ended = reportSince ? null : LastBetween(ends, previous?.At, entry.At);
-            prompts.Add(new SessionPrompt(entry.Id, prompts.Count, entry.At, entry.ContextTokens, entry.ContextFromFallback, ended, entry.SentWhileWorking));
+            prompts.Add(new SessionPrompt(entry.Id, prompts.Count, entry.At, entry.ContextTokens, entry.ContextFromFallback, ended, entry.SentWhileWorking)
+            {
+                PermissionWaits = entry.PermissionWaits,
+            });
             previous = entry;
             reportSince = false;
         }

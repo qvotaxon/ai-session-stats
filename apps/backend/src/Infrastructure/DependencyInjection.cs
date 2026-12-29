@@ -65,6 +65,7 @@ public static class DependencyInjection
         services.AddSingleton<ISnapshotFolderAccess, UserOnlyFolderAccess>();
         services.AddSingleton<IInsightsFolderConfirmation, NoInsightsFolderConfirmation>();
         services.AddSingleton<IInsightsSalt, InsightsSalt>();
+        services.AddSingleton<InsightsLocks>();
         services.AddSingleton<PromptRecordStore>();
         services.AddSingleton<IPromptRecordStore>(sp => sp.GetRequiredService<PromptRecordStore>());
         services.AddHostedService<InsightsStartup>();

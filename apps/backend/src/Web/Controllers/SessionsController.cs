@@ -27,6 +27,10 @@ public sealed class SessionsController(IMediator mediator) : ControllerBase
         CancellationToken cancellationToken = default) =>
         Ok(await mediator.Send(new ListSessionsQuery(page, pageSize, source, search, sort, direction), cancellationToken));
 
+    [HttpGet("live")]
+    public async Task<ActionResult<LiveSessionsDto>> Live(CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new GetLiveSessionsQuery(), cancellationToken));
+
     [HttpGet("{id}")]
     public async Task<ActionResult<SessionDetailDto>> Get(string id, CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new GetSessionQuery(id), cancellationToken));
@@ -34,6 +38,10 @@ public sealed class SessionsController(IMediator mediator) : ControllerBase
     [HttpGet("{id}/prompts")]
     public async Task<ActionResult<SessionPromptsDto>> Prompts(string id, CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new GetSessionPromptsQuery(id), cancellationToken));
+
+    [HttpGet("{id}/time")]
+    public async Task<ActionResult<SessionTimeDto>> Time(string id, CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new GetSessionTimeQuery(id), cancellationToken));
 
     [HttpPost("{id}/reports")]
     public async Task<IActionResult> StartReport(string id, CancellationToken cancellationToken) =>

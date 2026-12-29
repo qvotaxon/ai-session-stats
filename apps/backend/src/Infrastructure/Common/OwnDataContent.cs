@@ -87,6 +87,12 @@ internal sealed class OwnDataContent(IFileSystem fs)
         && Has(root, "clearedAt", JsonValueKind.String)
         && root.GetProperty("clearedAt").TryGetDateTimeOffset(out _));
 
+    /// <summary>The withdrawal record of a kind (#627). Other fields are allowed, so that a record of a newer version still counts.</summary>
+    public bool IsWithdrawDone(string path) => IsJson(path, root =>
+        root.ValueKind == JsonValueKind.Object
+        && Has(root, "withdrawnAt", JsonValueKind.String)
+        && root.GetProperty("withdrawnAt").TryGetDateTimeOffset(out _));
+
     public bool IsReport(string path, string sessionId, int version) => IsJson(path, root =>
         root.ValueKind == JsonValueKind.Object
         && Has(root, "sessionId", JsonValueKind.String)

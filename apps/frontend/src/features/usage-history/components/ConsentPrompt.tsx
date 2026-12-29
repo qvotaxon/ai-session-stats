@@ -26,9 +26,8 @@ interface ConsentPromptProps {
 export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromptProps) {
   const otherOpen = useDialogOpen();
   const restarting = useUpdateRestartWaiting();
-  const { holding, question, view, ownSessions, sending, problem, askedAgain, answer, dismiss } = useConsentPrompt(
-    blocked || otherOpen || restarting,
-  );
+  const { holding, question, view, earlierPermission, ownSessions, sending, problem, askedAgain, answer, dismiss } =
+    useConsentPrompt(blocked || otherOpen || restarting);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -88,6 +87,7 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
             </div>
             <ConsentQuestionBody ref={bodyRef} view={view} ownSessions={ownSessions} tick={tick} />
             <div className="space-y-3 border-t px-4 py-3">
+              {earlierPermission && <p>{earlierPermission}</p>}
               {problem && (
                 <ConsentPromptProblem
                   problem={problem}

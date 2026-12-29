@@ -309,6 +309,25 @@ The timeline per prompt of one session, read from its transcript. `400` when `id
 ```
 There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `false` when the answer comes from the stored records. `at` and `replyMs` are then `null`, and prompts can be missing: one without an id or a time, one older than the retention period, one not stored yet, one of a session with an unreadable line, or one in a stored month file that cannot be read or has a newer schema version. A gap in `index` stays; prompts are never renumbered. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
 
+### GET /api/v1/sessions/{id}/time
+Where the time of one session went. The figures are in milliseconds, worked out when the transcript is parsed, kept in memory with the session list and never written to disk; only `otherActiveSessions` is worked out at each request. `400` when `id` is not a GUID; `404` when the session is unknown or excluded, or its transcript is gone. Every response, errors included, carries `Cache-Control: no-store`.
+```json
+{
+  "sessionId": "guid", "source": "copilot|claude",
+  "main": { "workingMs":0, "blockedMs":null, "waitingOnSubagentsMs":0, "userTurnMs":0, "otherMs":0 },
+  "subagents": [{ "index":0, "type":"string|null", "workingMs":0, "blockedMs":null, "waitingOnSubagentsMs":0, "otherMs":0 }],
+  "otherActiveSessions": 0
+}
+```
+The parts are defined under [Where a session's time went](metrics.md#where-a-sessions-time-went). `blockedMs` is `null` for both CLIs for now, and `workingMs` includes the time at permission prompts. All values of `main` are `null` when the main agent has no human prompt with a time, for example a session of command rows only. All values of a subagent are `null` when none of its rows is counted, for example when all lie in a report turn; a subagent without a row with a time is not listed. **These figures are for one session at a time: never add up, chart or compare them over sessions** (ADR-0029). `otherActiveSessions` is [Parallel tasks](metrics.md#parallel-tasks) (b): it counts only sessions whose transcript is still there, so an older session can show fewer than there were, also 0, and it is `null` when this session has no activity window.
+
+### GET /api/v1/sessions/live
+The sessions that are live now, the most recently active first. Every response, errors included, carries `Cache-Control: no-store`. There is no time, duration or count.
+```json
+{ "sessions": [{ "id":"guid", "source":"copilot|claude", "title":"string", "project":"string|null", "state":"working|waitingOnUser|userTurn" }] }
+```
+The states are defined under [Where a session's time went](metrics.md#where-a-sessions-time-went). The answer follows the refresh of the session list, so new sessions are missing while a report or analysis runs. Limits: a permission prompt shows as `working` (for Copilot until #560); between two rows of one Claude answer the state can read `userTurn` until the next refresh; and a closed Claude window stays listed for up to an hour.
+
 ### GET /api/v1/overview
 Returns all-history aggregates from **all listable indexed sessions**, not one list page:
 ```json
@@ -670,7 +689,7 @@ The consent questions, the texts to show and what the own sessions need ([ADR-00
 - `ownSessions.flagRaised` and `confirmable` say whether a `give` of the usage history needs a confirmation of the session folders, and whether one can be made. `raised` holds one entry per source (`claude`, `copilot`) and kind (`other-owner`, `owner-unknown`, `not-local`, `not-fully-qualified`), with the `reason` as the screen says it; it is empty when the folders could not be read at all.
 - `block` (`heading`, `warning`, `confirmation`, `consequence`, `record`) is the text of the confirmation, given only while the flag is raised and confirmable.
 - `paused` is `true` while the usage history is `given`, a folder is raised and the latest confirmation does not cover it: nothing new is stored. `banner` (`title`, `context`) is given only then.
-- `notices` is a list of `{ "id", "text" }` in the order to show them: `cannot-switch-on`, `cannot-check`, `paused`, `resume`, `not-while-paused` (shown in the place of the new project key action, only while the key is missing), `stored-without-record` (usage history is stored and no `give` is on record; shown muted beside the delete actions, not as an alert), `record-lost` (usage history is stored and no `give` or unfinished withdrawal of it is on record) and `names-record-lost` (names are stored, no `give` or `withdraw` of `agent-names` is on record, no withdrawal of `usage-history` is unfinished and `record-lost` is not sent). While `record-lost` or `names-record-lost` is sent, the screens show a notice with the choices, the consent question does not open by itself and `record-lost` replaces the muted line.
+- `notices` is a list of `{ "id", "text" }` in the order to show them: `cannot-switch-on`, `cannot-check`, `paused`, `resume`, `not-while-paused` (shown in the place of the new project key action, only while the key is missing), `stored-without-record` (usage history is stored and no `give` is on record; shown muted beside the delete actions, not as an alert), `record-lost` (usage history is stored and no `give` or unfinished withdrawal of it is on record), `names-record-lost` (names are stored, no `give` or `withdraw` of `agent-names` is on record, no withdrawal of `usage-history` is unfinished and `record-lost` is not sent), `history-earlier-permission` (`usage-history` is `new-text-pending` or `new-text-declined`: the earlier permission still applies) and `names-earlier-permission` (the same for `agent-names`). The last two are shown in the row of their kind on the usage history card and in a question that returns because of a new text. While `record-lost` or `names-record-lost` is sent, the screens show a notice with the choices, the consent question does not open by itself and `record-lost` replaces the muted line.
 
 The form is read under the store lock. When the lock cannot be taken (after about 10 seconds), or a file cannot be read, the whole request is a generic `500` that names no file: no form is ever guessed.
 

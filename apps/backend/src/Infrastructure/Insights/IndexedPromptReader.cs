@@ -37,6 +37,7 @@ internal sealed class IndexedPromptReader(IReadOnlyList<Session> sessions, TimeZ
             PromptIndex = p.Index,
             Day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(p.At!.Value, zone).DateTime),
             ContextTokens = p.ContextTokens,
+            PermissionWaits = p.PermissionWaits,
         }),
     ];
 

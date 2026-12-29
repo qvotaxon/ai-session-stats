@@ -736,3 +736,40 @@ describe("ConsentPrompt, closing", () => {
     expect(screen.queryByText(CLOSING)).not.toBeInTheDocument();
   });
 });
+
+describe("ConsentPrompt, a question that returns because of a new text", () => {
+  const HISTORY_EARLIER = "A made-up earlier-permission message about history.";
+  const NAMES_EARLIER = "A made-up earlier-permission message about names.";
+  const notices = [
+    { id: "history-earlier-permission", text: HISTORY_EARLIER },
+    { id: "names-earlier-permission", text: NAMES_EARLIER },
+  ];
+
+  it.each([
+    ["history", view({ state: "new-text-pending" }, {}, { notices }), HISTORY_TITLE, HISTORY_EARLIER, NAMES_EARLIER],
+    [
+      "names",
+      view({ state: "given", asks: false }, { state: "new-text-pending", asks: true }, { notices }),
+      NAMES_TITLE,
+      NAMES_EARLIER,
+      HISTORY_EARLIER,
+    ],
+  ])("ConsentPrompt_NewText_%s_ShowsTheMessageOfThatKindOnly", async (_kind, served, title, own, other) => {
+    consent().mockResolvedValue(served);
+    renderPrompt();
+
+    const prompt = await dialog(title);
+
+    expect(within(prompt).getByText(own)).toBeInTheDocument();
+    expect(within(prompt).queryByText(other)).not.toBeInTheDocument();
+  });
+
+  it.each(["not-asked", "record-missing"] as const)("ConsentPrompt_%s_ShowsNoMessage", async (state) => {
+    consent().mockResolvedValue(view({ state }));
+    renderPrompt();
+
+    const prompt = await dialog(HISTORY_TITLE);
+
+    expect(within(prompt).queryByText(/earlier-permission message/)).not.toBeInTheDocument();
+  });
+});

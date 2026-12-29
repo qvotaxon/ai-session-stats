@@ -349,11 +349,18 @@ internal sealed class EffortRatingStore
                 // Also when no row went: a blocked checkpoint of an earlier erasure is made up here.
                 Checkpoint(connection);
             });
-            if (open.Status == DatabaseOpenStatus.NotOurs && database.CarriesTrace())
+            // A newer file, or one that only looks like ours, is never written: its old ratings stay, and that is reported.
+            if (open.Status is not (DatabaseOpenStatus.Opened or DatabaseOpenStatus.Missing) && database.CarriesTrace())
             {
                 logger.LogWarning(
-                    "{File} holds effort ratings but its mark is damaged, so the purge cannot remove old ones; deleting the effort ratings removes it",
+                    "{File} holds effort ratings that the purge cannot remove; deleting the effort ratings removes it",
                     OwnInsightsFiles.DatabaseFileName);
+            }
+            else if (open.Status == DatabaseOpenStatus.Missing && database.HasOrphanedWal())
+            {
+                logger.LogWarning(
+                    "{File} is left without its database and may hold effort ratings; the purge does not delete it",
+                    OwnInsightsFiles.DatabaseFileName + OwnInsightsFiles.WalSuffix);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

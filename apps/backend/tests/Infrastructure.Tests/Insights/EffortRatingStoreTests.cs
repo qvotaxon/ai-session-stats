@@ -38,6 +38,7 @@ public sealed class EffortRatingStoreTests : IDisposable
     private readonly ISnapshotFolderAccess access = Substitute.For<ISnapshotFolderAccess>();
     private readonly LocalClock clock = new();
     private readonly ListLogger<EffortRatingStore> logger = new();
+    private readonly ListLogger<InsightsDatabase> databaseLogger = new();
     private readonly ConsentFixture consent;
     private readonly InsightsNotices notices;
     private readonly InsightsDatabase database;
@@ -51,7 +52,7 @@ public sealed class EffortRatingStoreTests : IDisposable
         consent = new ConsentFixture(fs, root, folderAccess: access);
         consent.Versions[Kind] = 1;
         notices = new(fs, options, access, clock, NullLogger<InsightsNotices>.Instance);
-        database = new(fs, options, access, notices, clock, NullLogger<InsightsDatabase>.Instance);
+        database = new(fs, options, access, notices, clock, databaseLogger);
         var startup = new ConsentStartupState();
         startup.MarkFinished();
         store = new(
@@ -156,7 +157,7 @@ public sealed class EffortRatingStoreTests : IDisposable
         await GiveAsync();
         File.WriteAllText(Path.Combine(root, "insights.delete-pending"), marker);
 
-        (await SetAsync(Today))?.Reason.ShouldBe(reason);
+        ((await SetAsync(Today))?.Reason).ShouldBe(reason);
     }
 
     [Fact]
@@ -209,32 +210,316 @@ public sealed class EffortRatingStoreTests : IDisposable
         clock.Now = clock.Now.AddDays(-2);
         (await SetAsync(clock.Today.AddMonths(-12))).ShouldBeNull();
         (await SetAsync(clock.Today, session: "made-up-kept")).ShouldBeNull();
+        // On the day of the purge: exactly 12 months back, and 12 months less a day. Both are still kept.
+        (await SetAsync(clock.Today.AddDays(1).AddMonths(-12), session: "made-up-edge")).ShouldBeNull();
+        (await SetAsync(clock.Today.AddDays(1).AddMonths(-12).AddDays(1), session: "made-up-less")).ShouldBeNull();
         clock.Now = clock.Now.AddDays(1);
         // Open beside the purge: the last close of a database would checkpoint by itself and hide a missing one.
         using var other = Open();
-        Scalar(other, "SELECT count(*) FROM effort_ratings").ShouldBe(2);
+        Scalar(other, "SELECT count(*) FROM effort_ratings").ShouldBe(4);
 
         await store.PurgeAsync(Ct);
 
-        (await ReadAllAsync()).Rows.Select(r => r.SessionId).ShouldBe(["made-up-kept"]);
+        (await ReadAllAsync()).Rows.Select(r => r.SessionId).ShouldBe(["made-up-edge", "made-up-less", "made-up-kept"]);
+        Holds(Db, Session).ShouldBeFalse();
+        Holds(Db + "-wal", Session).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("mark", false)]
+    [InlineData("mark", true)]
+    [InlineData("version", false)]
+    [InlineData("version", true)]
+    [InlineData("both", true)]
+    public async Task Purge_OurDatabaseWithADamagedHeader_IsRestoredAndPurged(string damaged, bool walHoldsData)
+    {
+        await StoreOldRatingAsync();
+        if (damaged != "mark")
+        {
+            Sql("PRAGMA user_version=0");
+        }
+
+        if (damaged != "version")
+        {
+            Sql("PRAGMA application_id=0");
+        }
+
+        using var keeper = walHoldsData ? KeepAWal() : null;
+
+        await store.PurgeAsync(Ct);
+        await store.PurgeAsync(Ct);
+
+        (await ReadAllAsync()).Rows.ShouldNotContain(r => r.SessionId == Session);
+        using var connection = Open();
+        Scalar(connection, "PRAGMA application_id").ShouldBe(OwnInsightsFiles.DatabaseApplicationId);
+        Scalar(connection, "PRAGMA user_version").ShouldBe(1);
+        databaseLogger.Entries.Count(e => e.Message.Contains("is restored", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("CREATE TABLE mine (x)")]
+    [InlineData("CREATE INDEX mine ON effort_ratings (day)")]
+    [InlineData("CREATE TRIGGER mine AFTER DELETE ON meta BEGIN SELECT 1; END")]
+    [InlineData("CREATE VIEW mine AS SELECT 1")]
+    [InlineData("DROP TABLE meta")]
+    [InlineData("PRAGMA user_version=99")]
+    [InlineData("PRAGMA user_version=2")]
+    public async Task AFileThatOnlyLooksLikeOurs_StaysByteForByteAndIsReported(string change)
+    {
+        await StoreOldRatingAsync();
+        Sql("PRAGMA application_id=0");
+        Sql(change);
+        Sql("PRAGMA wal_checkpoint(TRUNCATE)");
+        using var keeper = KeepAWal();
+        var before = Snapshot();
+
+        (await ReadAllAsync()).IsRefused.ShouldBeTrue();
+        await store.PurgeAsync(Ct);
+
+        Snapshot().ShouldBe(before);
+        databaseLogger.Entries.ShouldNotContain(e => e.Message.Contains("is restored", StringComparison.Ordinal));
+        logger.Entries.ShouldContain(e => e.Message.Contains("insights.db holds effort ratings", StringComparison.Ordinal));
+    }
+
+    /// <summary>The database was already checked by this process, so only the check of the damaged header can find it.</summary>
+    [Theory]
+    [InlineData("PRAGMA application_id=0")]
+    [InlineData("PRAGMA user_version=0")]
+    public async Task Purge_OurDamagedDatabaseThatFailsTheQuickCheck_IsRenamedAsideAndDeletedAtTheNextRun(string damage)
+    {
+        await StoreOldRatingAsync();
+        (await ReadAllAsync()).IsRefused.ShouldBeFalse();
+        Sql("PRAGMA ignore_check_constraints=1; UPDATE effort_ratings SET rating = 'mine'");
+        Sql(damage);
+        Sql("PRAGMA wal_checkpoint(TRUNCATE)");
+
+        await store.PurgeAsync(Ct);
+        File.Exists(Db).ShouldBeFalse();
+        Directory.GetFiles(Folder, "insights.corrupt-*.db").ShouldHaveSingleItem();
+
+        await store.PurgeAsync(Ct);
+        Directory.GetFiles(Folder, "insights.corrupt-*").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Purge_ACorruptDatabase_IsRenamedAsideSurvivesThatRunAndGoesAtTheNext()
+    {
+        await GiveAsync();
+        await SetAsync(Today);
+        Sql("PRAGMA wal_checkpoint(TRUNCATE)");
+        SqliteConnection.ClearAllPools();
+        var bytes = Bytes(Db);
+        bytes.AsSpan(4096).Fill(0xFF);
+        File.WriteAllBytes(Db, bytes);
+
+        await store.PurgeAsync(Ct);
+        Directory.GetFiles(Folder, "insights.corrupt-*.db").ShouldHaveSingleItem();
+
+        await store.PurgeAsync(Ct);
+        Directory.GetFiles(Folder, "insights.corrupt-*").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AHeldDatabase_IsLeftAndReportedByEveryOperation()
+    {
+        await StoreOldRatingAsync();
+        var before = Snapshot();
+
+        using (new FileStream(Db, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            (await SetAsync(Today)).ShouldBe(InsightsRefusal.DatabaseUnreadable);
+            (await ReadAllAsync()).Refusal.ShouldBe(InsightsRefusal.DatabaseUnreadable);
+            (await store.RemoveAsync("claude", Session, Ct)).ShouldBe(InsightsRefusal.DatabaseUnreadable);
+            await store.PurgeAsync(Ct);
+        }
+
+        Snapshot().ShouldBe(before);
+        databaseLogger.Entries.ShouldContain(e => e.Message.Contains("Unreadable", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Purge_ABlockedCheckpoint_ReturnsAndTheNextRunErasesTheBytes()
+    {
+        await StoreOldRatingAsync();
+        using var other = Open();
+        Scalar(other, "BEGIN; SELECT count(*) FROM effort_ratings");
+
+        await store.PurgeAsync(Ct);
+        logger.Entries.ShouldContain(e => e.Message.Contains("blocked", StringComparison.Ordinal));
+        Scalar(other, "COMMIT");
+
+        await store.PurgeAsync(Ct);
+
         Holds(Db, Session).ShouldBeFalse();
         Holds(Db + "-wal", Session).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task Purge_OurDatabaseWithADamagedMark_IsLeftAndReported()
+    public async Task Purge_OneRun_DeletesATraceCopyAndKeepsWhatMayBeSomebodyElses()
     {
-        await GiveAsync();
-        await SetAsync(Today);
-        Sql("PRAGMA wal_checkpoint(TRUNCATE)");
-        Sql("PRAGMA application_id=0");
+        const string Json = "insights.corrupt-20261202T080000Z.db";
+        const string Foreign = "insights.corrupt-20261203T080000Z.db";
+        await MakeCopyAsync("trace in the first page");
+        File.WriteAllText(In(Json), $$"""{"note":"{{DatabaseMigrations.EffortRatingsTable}}"}""");
+        using (var connection = Open())
+        {
+            Scalar(connection, $"PRAGMA journal_mode=WAL; PRAGMA application_id={OwnInsightsFiles.DatabaseApplicationId}; CREATE TABLE t (x)");
+            File.WriteAllBytes(In(Json + "-wal"), Bytes(Db + "-wal"));
+        }
+
         SqliteConnection.ClearAllPools();
-        var before = Snapshot();
+        File.Delete(Db);
+        Sql("CREATE TABLE mine (x)", In(Foreign));
+        File.WriteAllText(In(Foreign + "-shm"), "x");
+        string[] kept = [Json, Json + "-wal", Foreign, Foreign + "-shm"];
+        var before = kept.Select(name => Convert.ToHexString(Bytes(In(name)))).ToList();
+        foreach (var name in new[] { OldCopy, Json, Foreign })
+        {
+            notices.Record(InsightsNoticeEvent.Renamed, name);
+        }
 
         await store.PurgeAsync(Ct);
 
+        File.Exists(In(OldCopy)).ShouldBeFalse();
+        kept.Select(name => Convert.ToHexString(Bytes(In(name)))).ShouldBe(before);
+        foreach (var name in new[] { Json, Foreign })
+        {
+            databaseLogger.Entries.ShouldContain(e => e.Message.Contains(name, StringComparison.Ordinal)
+                && !e.Message.Contains(root, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public async Task Purge_ACopyAcknowledgedEarly_GoesAfterARestart()
+    {
+        await MakeCopyAsync("marked");
+        var notice = notices.Record(InsightsNoticeEvent.Renamed, OldCopy);
+        notices.Acknowledge(notice.Id).ShouldBeTrue();
+
+        database.Repair();
+        notices.List().ShouldHaveSingleItem().Id.ShouldBe(notice.Id);
+        await store.PurgeAsync(Ct);
+
+        File.Exists(In(OldCopy)).ShouldBeFalse();
+        notices.List().ShouldHaveSingleItem().Event.ShouldBe(InsightsNoticeEvent.Deleted);
+    }
+
+    [Fact]
+    public async Task Use_OurDatabaseWithADamagedMark_DoesNotRestoreIt()
+    {
+        await StoreOldRatingAsync();
+        Sql("PRAGMA application_id=0");
+        var before = Snapshot();
+
+        database.Use(create: false, open => open.Status).ShouldBe(DatabaseOpenStatus.NotOurs);
+
         Snapshot().ShouldBe(before);
-        logger.Entries.ShouldContain(e => e.Message.Contains("insights.db holds effort ratings", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Purge_AWalWithoutItsDatabase_IsLeftAndReported()
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(Db + "-wal", "x");
+
+        await store.PurgeAsync(Ct);
+
+        File.Exists(Db + "-wal").ShouldBeTrue();
+        logger.Entries.ShouldContain(e => e.Message.Contains("insights.db-wal is left", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Purge_AnotherProgramsDatabaseWithOurTableTextOnALaterPage_IsKept()
+    {
+        Directory.CreateDirectory(Folder);
+        var text = DatabaseMigrations.EffortRatingsTable.Replace("'", "''", StringComparison.Ordinal);
+        Sql($"CREATE TABLE mine (x); INSERT INTO mine VALUES (zeroblob(20000)); INSERT INTO mine VALUES ('{text}')", In(OldCopy));
+        Holds(In(OldCopy), DatabaseMigrations.EffortRatingsTable).ShouldBeTrue();
+        notices.Record(InsightsNoticeEvent.Renamed, OldCopy);
+
+        await store.PurgeAsync(Ct);
+
+        File.Exists(In(OldCopy)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Purge_ASideFileInUse_DoesNotStopTheOthers()
+    {
+        const string Later = "insights.corrupt-20261202T080000Z.db";
+        Directory.CreateDirectory(Folder);
+        foreach (var name in new[] { OldCopy, Later })
+        {
+            File.WriteAllText(In(name + "-wal"), "x");
+            notices.Record(InsightsNoticeEvent.Deleted, name);
+        }
+
+        using (new FileStream(In(OldCopy + "-wal"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await store.PurgeAsync(Ct);
+        }
+
+        File.Exists(In(Later + "-wal")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("held")]
+    [InlineData("orphan")]
+    public async Task HoldsInsightsData_AnUnreadableCopyAndAnOrphanedSideFile_Count(string shape)
+    {
+        await MakeCopyAsync("json that quotes the table");
+        InsightsFiles.HoldsInsightsData(new FileSystem(), root).ShouldBeFalse();
+        if (shape == "orphan")
+        {
+            File.Move(In(OldCopy), In(OldCopy + "-wal"));
+        }
+
+        using var held = shape == "held" ? new FileStream(In(OldCopy), FileMode.Open, FileAccess.Read, FileShare.None) : null;
+
+        InsightsFiles.HoldsInsightsData(new FileSystem(), root).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task UnreadableConsentRecord_NothingIsReadWrittenOrRemoved()
+    {
+        await GiveAsync();
+        await SetAsync(Today);
+
+        using var held = new FileStream(Path.Combine(root, ConsentStore.FileName), FileMode.Open, FileAccess.Read, FileShare.None);
+
+        (await ReadAllAsync()).Refusal.ShouldBe(InsightsRefusal.ConsentUnreadable);
+        (await SetAsync(Today)).ShouldBe(InsightsRefusal.ConsentUnreadable);
+        (await store.RemoveAsync("claude", Session, Ct)).ShouldBe(InsightsRefusal.ConsentUnreadable);
+    }
+
+    [Fact]
+    public async Task Read_AfterACompletedWithdrawalWithADatabaseLeft_IsRefused()
+    {
+        await GiveAsync();
+        await SetAsync(Today);
+        (await consent.Service.WithdrawAsync(Kind, ConsentSurface.Settings, Ct)).ShouldBe(ConsentChangeResult.Done);
+        var at = KindWithdrawal.Of(consent.Store.Load(), Kind, null).WithdrawnAt!.Value;
+        File.WriteAllText(Path.Combine(root, "insights.withdraw-done"), $$"""{"withdrawnAt":"{{KindWithdrawal.Text(at)}}"}""");
+
+        (await ReadAllAsync()).Refusal.ShouldBe(InsightsRefusal.WithdrawPending);
+
+        SqliteConnection.ClearAllPools();
+        File.Delete(Db);
+        var read = await ReadAllAsync();
+        read.IsRefused.ShouldBeFalse();
+        read.Rows.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Set_WithAStaleDeleteRow_RemovesIt()
+    {
+        await GiveAsync();
+        await SetAsync(Today);
+        Sql("INSERT INTO meta (key, value) VALUES ('delete_pending:effort-ratings', 'x')");
+
+        await SetAsync(Today, EffortRatingValue.Smooth);
+
+        using var connection = Open();
+        Scalar(connection, "SELECT count(*) FROM meta").ShouldBe(0);
     }
 
     [Theory]
@@ -267,6 +552,8 @@ public sealed class EffortRatingStoreTests : IDisposable
 
         Bytes(In(OldCopy)).ShouldBe(before);
         notices.List().ShouldNotContain(n => n.Event == InsightsNoticeEvent.Deleted);
+        databaseLogger.Entries.ShouldContain(e => e.Message.Contains(OldCopy, StringComparison.Ordinal)
+            && !e.Message.Contains(root, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -283,18 +570,23 @@ public sealed class EffortRatingStoreTests : IDisposable
         File.Exists(In(OldCopy)).ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task Purge_AHeldCopy_IsTriedAgainAndGetsNoDeletedNotice()
+    [Theory]
+    [InlineData("trace in the first page", "")]
+    [InlineData("large, mark in the wal", "-wal")]
+    public async Task Purge_AHeldCopyOrWal_IsKeptWithoutANoticeAndGoesAfterRelease(string shape, string held)
     {
-        await MakeCopyAsync("trace in the first page");
+        await MakeCopyAsync(shape);
         notices.Record(InsightsNoticeEvent.Renamed, OldCopy);
-        using (new FileStream(In(OldCopy), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new FileStream(In(OldCopy + held), FileMode.Open, FileAccess.Read, FileShare.None))
         {
             await store.PurgeAsync(Ct);
+            File.Exists(In(OldCopy)).ShouldBeTrue();
+            notices.List().ShouldNotContain(n => n.Event == InsightsNoticeEvent.Deleted);
         }
 
-        File.Exists(In(OldCopy)).ShouldBeTrue();
-        notices.List().ShouldNotContain(n => n.Event == InsightsNoticeEvent.Deleted);
+        await store.PurgeAsync(Ct);
+
+        Directory.GetFiles(Folder, "insights.corrupt-*").ShouldBeEmpty();
     }
 
     [Fact]
@@ -323,17 +615,35 @@ public sealed class EffortRatingStoreTests : IDisposable
         InsightsFiles.HoldsInsightsData(new FileSystem(), root).ShouldBe(counts);
     }
 
+    /// <summary>
+    /// An older copy of ours must not get the -wal in place of the later foreign one, and our mark in the -wal that is still to be
+    /// moved must not make the foreign copy ours.
+    /// </summary>
     [Fact]
     public async Task Repair_TheLatestNoticedCopyIsSomebodyElses_TheWalIsNotMovedToAnyCopy()
     {
-        await MakeCopyAsync("json that quotes the table");
+        const string Foreign = "insights.corrupt-20261202T080000Z.db";
+        await MakeCopyAsync("marked");
         notices.Record(InsightsNoticeEvent.Renamed, OldCopy);
-        File.WriteAllText(Db + "-wal", "x");
+        Sql("CREATE TABLE mine (x)", In(Foreign));
+        clock.Now = clock.Now.AddHours(1);
+        notices.Record(InsightsNoticeEvent.Renamed, Foreign);
+        byte[] wal;
+        using (var connection = Open())
+        {
+            Scalar(connection, $"PRAGMA journal_mode=WAL; PRAGMA application_id={OwnInsightsFiles.DatabaseApplicationId}; CREATE TABLE t (x)");
+            wal = Bytes(Db + "-wal");
+        }
+
+        File.Delete(Db);
+        File.WriteAllBytes(Db + "-wal", wal);
+        DatabaseVersionProbe.WalHasOwnMark(new MemoryStream(wal)).ShouldBeTrue();
 
         database.Repair();
 
         File.Exists(Db + "-wal").ShouldBeTrue();
         File.Exists(In(OldCopy + "-wal")).ShouldBeFalse();
+        File.Exists(In(Foreign + "-wal")).ShouldBeFalse();
     }
 
     [Fact]
@@ -350,6 +660,26 @@ public sealed class EffortRatingStoreTests : IDisposable
     }
 
     private DateOnly Today => clock.Today;
+
+    /// <summary>A rating that is past retention now, in a database whose table text is in the main file.</summary>
+    private async Task StoreOldRatingAsync()
+    {
+        await GiveAsync();
+        clock.Now = clock.Now.AddDays(-2);
+        (await SetAsync(clock.Today.AddMonths(-12))).ShouldBeNull();
+        clock.Now = clock.Now.AddDays(2);
+        Sql("PRAGMA wal_checkpoint(TRUNCATE)");
+        SqliteConnection.ClearAllPools();
+    }
+
+    /// <summary>A commit that stays in the -wal for as long as the connection is open.</summary>
+    private SqliteConnection KeepAWal()
+    {
+        var connection = Open();
+        Scalar(connection, "UPDATE effort_ratings SET salt_id = salt_id || 'x'");
+        new FileInfo(Db + "-wal").Length.ShouldBeGreaterThan(0);
+        return connection;
+    }
 
     private string In(string name) => Path.Combine(Folder, name);
 

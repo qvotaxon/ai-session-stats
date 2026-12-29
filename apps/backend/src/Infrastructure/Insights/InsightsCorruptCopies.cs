@@ -78,19 +78,33 @@ internal sealed class InsightsCorruptCopies(IFileSystem fs, string folder, Insig
             }
         }
 
-        try
+        foreach (var name in DeletedCopies())
         {
-            foreach (var notice in notices.List().Where(n => n.Event == InsightsNoticeEvent.Deleted && IsCopy(n.File)))
+            // One by one, so that a file that stays in use does not stop the others.
+            try
             {
-                if (!fs.File.Exists(In(notice.File)))
+                if (!fs.File.Exists(In(name)))
                 {
-                    Delete(notice.File);
+                    Delete(name);
                 }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Warn("delete what is left of a renamed database", ex);
+            }
+        }
+    }
+
+    private List<string> DeletedCopies()
+    {
+        try
+        {
+            return [.. notices.List().Where(n => n.Event == InsightsNoticeEvent.Deleted && IsCopy(n.File)).Select(n => n.File)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Warn("delete what is left of a renamed database", ex);
+            Warn("read the notices", ex);
+            return [];
         }
     }
 

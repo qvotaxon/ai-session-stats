@@ -47,7 +47,9 @@ internal sealed record DatabaseOpen(
 /// <summary>
 /// The connections to <c>DataRoot\insights\insights.db</c> (ADR-0021, amendment of #619): one per operation, opened lazily, inside an
 /// in-process lock and only after the pools are cleared and <see cref="DatabaseVersionProbe"/> has read the version from the bytes.
-/// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened. Migrations use
+/// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened, with one
+/// exception on the <see cref="Run"/> path: a file that holds our ratings table in its first page and a version of at most 1 is our
+/// own database with a damaged header (<see cref="CheckDamagedHeader"/>), so that the retention reaches its ratings. Migrations use
 /// <c>user_version</c> and run in one transaction. A corrupt file, also one that fails <c>quick_check</c> at the first open, is
 /// renamed aside; no new database is made until the user has acknowledged that. A newer file is never renamed. Nothing is deleted.
 /// </summary>
@@ -172,15 +174,26 @@ internal sealed class InsightsDatabase(
     }
 
     /// <summary>
-    /// True when <c>insights.db</c> shows our own format (<see cref="InsightsFiles.CarriesTrace"/>). With a damaged mark such a file
-    /// is not opened and not renamed aside, so only a delete by the user removes it.
+    /// True when <c>insights.db</c> is there and shows our own format (<see cref="InsightsFiles.CarriesTrace"/>): when it then does
+    /// not open, its ratings are out of the reach of the purge.
     /// </summary>
     public bool CarriesTrace()
     {
         lock (gate)
         {
             SqliteConnection.ClearAllPools();
-            return InsightsFiles.CarriesTrace(fs, DatabasePath);
+            return fs.File.Exists(DatabasePath) && InsightsFiles.CarriesTrace(fs, DatabasePath);
+        }
+    }
+
+    /// <summary>A <c>-wal</c> without its database, which can hold ratings that no open reads.</summary>
+    public bool HasOrphanedWal()
+    {
+        lock (gate)
+        {
+            var wal = fs.FileInfo.New(DatabasePath + OwnInsightsFiles.WalSuffix);
+            var main = fs.FileInfo.New(DatabasePath);
+            return wal.Exists && wal.Length > 0 && (!main.Exists || main.Length == 0);
         }
     }
 
@@ -262,6 +275,20 @@ internal sealed class InsightsDatabase(
         SqliteConnection.ClearAllPools();
         Copies.FinishInterruptedRename();
         var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+        // Only on the Run path (openNewer false): a mark that is not ours, or no version, beside a version of at most 1.
+        if (!openNewer && probe.State == DatabaseState.Current && probe.Version <= 1 && (!probe.HasOwnMark || probe.Version == 0))
+        {
+            switch (CheckDamagedHeader())
+            {
+                case DamagedHeader.Corrupt:
+                    return new(DatabaseOpenStatus.Corrupt);
+                case DamagedHeader.Restored:
+                    SqliteConnection.ClearAllPools();
+                    probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+                    break;
+            }
+        }
+
         return probe.State switch
         {
             DatabaseState.Unreadable => new(DatabaseOpenStatus.Unreadable),
@@ -272,6 +299,94 @@ internal sealed class InsightsDatabase(
             DatabaseState.Newer => openNewer ? ReadOnly() : new(DatabaseOpenStatus.Newer),
             _ => ReadWrite(isNew: false),
         };
+    }
+
+    /// <summary>
+    /// A file without the text of our ratings table in its first page is left alone. With it, a file that fails <c>quick_check</c> is
+    /// our corrupt database. One that passes and has exactly the schema of migration 1 gets our mark and version 1 back; any other
+    /// schema is left alone. All of it is checked on a read-only connection first, so that a file that is left stays byte for byte,
+    /// and again inside the write transaction. It runs whether or not this process has checked a database before.
+    /// </summary>
+    private DamagedHeader CheckDamagedHeader()
+    {
+        try
+        {
+            if (!InsightsFiles.FirstPageHoldsRatingsTable(fs, DatabasePath))
+            {
+                return DamagedHeader.Leave;
+            }
+
+            using (var check = Connection(SqliteOpenMode.ReadOnly))
+            {
+                check.Open();
+                if (Judge(check, null) is var verdict and not DamagedHeader.Restored)
+                {
+                    return verdict;
+                }
+            }
+
+            SqliteConnection.ClearAllPools();
+            using var connection = Connection(SqliteOpenMode.ReadWrite);
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            var again = Judge(connection, transaction);
+            if (again != DamagedHeader.Restored)
+            {
+                return again;
+            }
+
+            Execute(connection, $"PRAGMA application_id={OwnInsightsFiles.DatabaseApplicationId}", transaction);
+            // Version 1 too: with the tables there and no version, the migration would fail at every run.
+            Execute(connection, "PRAGMA user_version=1", transaction);
+            transaction.Commit();
+            logger.LogWarning("The header of {File}, the app's own database, was damaged and is restored", OwnInsightsFiles.DatabaseFileName);
+            return DamagedHeader.Restored;
+        }
+        catch (SqliteException e) when (Sort(e.SqliteErrorCode) == OpenFailure.Corrupt)
+        {
+            return DamagedHeader.Corrupt;
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("The header of {File} could not be checked ({ExceptionType})", OwnInsightsFiles.DatabaseFileName, ex.GetType().Name);
+            return DamagedHeader.Leave;
+        }
+    }
+
+    /// <summary><see cref="DamagedHeader.Restored"/> here means that the header may be restored.</summary>
+    private static DamagedHeader Judge(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        if (UserVersion(connection, transaction) is not (0 or 1))
+        {
+            return DamagedHeader.Leave;
+        }
+
+        if (!PassesQuickCheck(connection, transaction))
+        {
+            return DamagedHeader.Corrupt;
+        }
+
+        using var expected = new SqliteConnection("Data Source=:memory:;Pooling=False");
+        expected.Open();
+        Execute(expected, DatabaseMigrations.All[0]);
+        return SchemaOf(connection, transaction).SequenceEqual(SchemaOf(expected, null)) ? DamagedHeader.Restored : DamagedHeader.Leave;
+    }
+
+    /// <summary>Every table, index, trigger and view with the text SQLite keeps of it, without SQLite's own objects.</summary>
+    private static List<string> SchemaOf(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT type || '|' || name || '|' || tbl_name || '|' || coalesce(sql, '') FROM sqlite_schema "
+            + "WHERE name NOT LIKE 'sqlite~_%' ESCAPE '~' ORDER BY 1";
+        using var reader = command.ExecuteReader();
+        var entries = new List<string>();
+        while (reader.Read())
+        {
+            entries.Add(reader.GetString(0));
+        }
+
+        return entries;
     }
 
     /// <summary>A copy whose notice was lost gets a new one first, so that the user has something to acknowledge.</summary>
@@ -395,9 +510,17 @@ internal sealed class InsightsDatabase(
         return true;
     }
 
-    private static bool PassesQuickCheck(SqliteConnection connection)
+    private enum DamagedHeader
+    {
+        Leave,
+        Corrupt,
+        Restored,
+    }
+
+    private static bool PassesQuickCheck(SqliteConnection connection, SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "PRAGMA quick_check";
         return command.ExecuteScalar() is "ok";
     }

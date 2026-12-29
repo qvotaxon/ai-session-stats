@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
@@ -86,6 +87,9 @@ internal static class InsightsFiles
 
     private const int LargestPage = 65536;
 
+    /// <summary>SQLite's default, which our database keeps.</summary>
+    private const int OwnPageSize = 4096;
+
     /// <summary>
     /// The content check of a renamed-aside database, shared with the uninstall. It goes by its name, which only the app makes,
     /// unless its content may be somebody else's: a SQLite file without our mark, or a complete JSON document. A file that is no
@@ -103,27 +107,18 @@ internal static class InsightsFiles
     /// </summary>
     public static bool CarriesTrace(IFileSystem fs, string path)
     {
-        var page = new byte[LargestPage];
-        int read;
-        long length;
-        using (var file = fs.File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        {
-            length = file.Length;
-            read = file.ReadAtLeast(page, page.Length, throwOnEndOfStream: false);
-        }
-
-        var content = page.AsSpan(0, read);
-        if (DatabaseVersionProbe.ReadHeader(page) is null)
+        var (content, length, hasHeader) = FirstPage(fs, path);
+        if (!hasHeader)
         {
             // A file too large to parse counts as a document when it starts as one, so that it is kept.
-            var start = content.TrimStart("\u00EF\u00BB\u00BF \t\r\n"u8);
+            var start = content.AsSpan().TrimStart("\u00EF\u00BB\u00BF \t\r\n"u8);
             if (length <= MaxContentBytes ? IsCompleteJson(fs, path) : start.Length > 0 && start[0] is (byte)'{' or (byte)'[')
             {
                 return false;
             }
         }
 
-        if (content.IndexOf(Utf8.GetBytes(DatabaseMigrations.EffortRatingsTable)) >= 0)
+        if (HoldsRatingsTable(content))
         {
             return true;
         }
@@ -136,6 +131,38 @@ internal static class InsightsFiles
 
         using var wal = fs.File.Open(walPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return DatabaseVersionProbe.WalHasOwnMark(wal);
+    }
+
+    /// <summary>True when the first page of <paramref name="path"/> holds the text of our ratings table.</summary>
+    public static bool FirstPageHoldsRatingsTable(IFileSystem fs, string path) => HoldsRatingsTable(FirstPage(fs, path).Content);
+
+    private static bool HoldsRatingsTable(ReadOnlySpan<byte> page) =>
+        page.IndexOf(Utf8.GetBytes(DatabaseMigrations.EffortRatingsTable)) >= 0;
+
+    /// <summary>
+    /// The first page, by the page size a SQLite header gives; without a header by the page size of our own database. A later page
+    /// can hold any program's rows, which must never count.
+    /// </summary>
+    private static (byte[] Content, long Length, bool HasHeader) FirstPage(IFileSystem fs, string path)
+    {
+        var page = new byte[LargestPage];
+        int read;
+        long length;
+        using (var file = fs.File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            length = file.Length;
+            read = file.ReadAtLeast(page, page.Length, throwOnEndOfStream: false);
+        }
+
+        var hasHeader = DatabaseVersionProbe.ReadHeader(page) is not null;
+        var size = OwnPageSize;
+        if (hasHeader)
+        {
+            var declared = BinaryPrimitives.ReadUInt16BigEndian(page.AsSpan(16));
+            size = declared == 1 ? LargestPage : declared;
+        }
+
+        return (page[..Math.Min(read, size)], length, hasHeader);
     }
 
     /// <summary>What a purge, and a delete by the user, may remove under a database name: the content check or the trace.</summary>

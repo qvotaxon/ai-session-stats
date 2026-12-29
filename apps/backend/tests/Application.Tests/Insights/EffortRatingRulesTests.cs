@@ -16,7 +16,7 @@ public sealed class EffortRatingRulesTests
     [InlineData("2025-12-29", null)]
     [InlineData("2025-12-28", "day_past_retention")]
     public void Refusal_Day_IsRefusedOutsideRetentionAndInTheFuture(string day, string? reason) =>
-        EffortRatingRules.Refusal(DateOnly.Parse(day, null), RatedOn, Cutoff)?.Reason.ShouldBe(reason);
+        (EffortRatingRules.Refusal(DateOnly.Parse(day, null), RatedOn, Cutoff)?.Reason).ShouldBe(reason);
 
     [Theory]
     [InlineData("2026-12-25", "2026-12-21")] // a Friday, rated on the Monday after, counts in its own week

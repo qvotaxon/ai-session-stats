@@ -61,9 +61,8 @@ public sealed class SessionPromptsTests
     }
 
     [Fact]
-    public async Task Handle_AnUnknownOrExcludedSession_IsNotFound()
+    public async Task Handle_AnUnknownSession_IsNotFound()
     {
-        // The index leaves excluded sessions out, so both look the same here.
         var handler = new GetSessionPromptsQueryHandler(Substitute.For<ISessionIndex>(), NothingStored(), TimeProvider.System);
 
         await Should.ThrowAsync<NotFoundException>(async () => await handler.Handle(new GetSessionPromptsQuery(Id), TestContext.Current.CancellationToken));

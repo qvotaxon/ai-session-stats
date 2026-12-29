@@ -41,7 +41,7 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
         ],
     }));
 
-    private async Task<(HttpStatusCode Status, bool NoStore, string Body)> GetAsync(string id, bool token = true)
+    private async Task<(HttpStatusCode Status, bool NoStore, string Body, string? MediaType)> GetAsync(string id, bool token = true, string? origin = null)
     {
         using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
@@ -55,8 +55,13 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
             request.Headers.Add("X-Session-Insights-Token", factory.Token);
         }
 
+        if (origin is not null)
+        {
+            request.Headers.Add("Origin", origin);
+        }
+
         using var response = await client.SendAsync(request, Ct);
-        return (response.StatusCode, response.Headers.CacheControl?.NoStore == true, await response.Content.ReadAsStringAsync(Ct));
+        return (response.StatusCode, response.Headers.CacheControl?.NoStore == true, await response.Content.ReadAsStringAsync(Ct), response.Content.Headers.ContentType?.MediaType);
     }
 
     private static string[] Keys(JsonElement element) => [.. element.EnumerateObject().Select(p => p.Name)];
@@ -66,7 +71,7 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
     {
         GiveSession();
 
-        var (status, noStore, text) = await GetAsync(Id);
+        var (status, noStore, text, _) = await GetAsync(Id);
 
         status.ShouldBe(HttpStatusCode.OK);
         noStore.ShouldBeTrue();
@@ -85,7 +90,7 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
         stored.ReadAsync(Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<StoredPrompt>?>(
             [new StoredPrompt("copilot", 0, new DateOnly(2026, 1, 10), 7)]));
 
-        var (status, noStore, text) = await GetAsync(Id);
+        var (status, noStore, text, _) = await GetAsync(Id);
 
         status.ShouldBe(HttpStatusCode.OK);
         noStore.ShouldBeTrue();
@@ -100,28 +105,41 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
     [Fact]
     public async Task Get_WithoutToken_Returns401NotToBeStored()
     {
-        var (status, noStore, _) = await GetAsync(Id, token: false);
+        var (status, noStore, _, _) = await GetAsync(Id, token: false);
 
         status.ShouldBe(HttpStatusCode.Unauthorized);
         noStore.ShouldBeTrue();
     }
 
     [Fact]
+    public async Task Get_ForeignOrigin_Returns403NotToBeStored()
+    {
+        GiveSession();
+
+        var (status, noStore, _, _) = await GetAsync(Id, origin: "https://example.invalid");
+
+        status.ShouldBe(HttpStatusCode.Forbidden);
+        noStore.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Get_AnIdThatIsNotAGuid_Returns400NotToBeStored()
     {
-        var (status, noStore, _) = await GetAsync("not-a-guid");
+        var (status, noStore, _, mediaType) = await GetAsync("not-a-guid");
 
         status.ShouldBe(HttpStatusCode.BadRequest);
         noStore.ShouldBeTrue();
+        mediaType.ShouldBe("application/problem+json");
     }
 
     [Fact]
     public async Task Get_AnUnknownSession_Returns404NotToBeStored()
     {
-        var (status, noStore, _) = await GetAsync(Id);
+        var (status, noStore, _, mediaType) = await GetAsync(Id);
 
         status.ShouldBe(HttpStatusCode.NotFound);
         noStore.ShouldBeTrue();
+        mediaType.ShouldBe("application/problem+json");
     }
 
     [Fact]
@@ -129,9 +147,10 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
     {
         index.FindAsync(Id, Arg.Any<CancellationToken>()).Throws(new InvalidOperationException("broken"));
 
-        var (status, noStore, _) = await GetAsync(Id);
+        var (status, noStore, _, mediaType) = await GetAsync(Id);
 
         status.ShouldBe(HttpStatusCode.InternalServerError);
         noStore.ShouldBeTrue();
+        mediaType.ShouldBe("application/problem+json");
     }
 }

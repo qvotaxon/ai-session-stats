@@ -101,20 +101,40 @@ public sealed class ClaudePromptTimelineTests
         session.Prompts.Select(p => (p.ContextTokens, p.ContextFromFallback)).ShouldBe([(125L, true), (null, false)]);
     }
 
-    [Theory]
-    [InlineData("[Request interrupted by user]")]
-    [InlineData("<command-name>/clear</command-name>")]
-    public void Parse_PromptThenNoRequestOfItsOwn_HasNoContext(string followUp)
+    [Fact]
+    public void Parse_RequestAfterAnInterruptMarker_StillBelongsToThePrompt()
     {
         var session = Parse(
             Prompt(0, "p1"),
-            Prompt(1, "c1", "p1", followUp),
+            Prompt(1, "i1", "p1", "[Request interrupted by user]"),
+            Request(2, "a1", "i1", "m1"),
+            Prompt(3, "p2", "a1"));
+
+        session.Prompts.Select(p => p.ContextTokens).ShouldBe([125L, null]);
+    }
+
+    [Fact]
+    public void Parse_RequestAfterACommand_BelongsToNoPrompt()
+    {
+        var session = Parse(
+            Prompt(0, "p1"),
+            Prompt(1, "c1", "p1", "<command-name>/clear</command-name>"),
             Request(2, "a1", "c1", "m1"),
             Prompt(3, "p2", "a1"));
 
-        // An interrupt marker is not a cut, so what follows it still belongs to the prompt; a command is one.
-        session.Prompts[0].ContextTokens.ShouldBe(followUp.StartsWith('<') ? null : 125);
-        session.Prompts[1].ContextTokens.ShouldBeNull();
+        session.Prompts.Select(p => p.ContextTokens).ShouldBe([null, null]);
+    }
+
+    [Fact]
+    public void Parse_RequestAfterAnInterruptAndACommand_BelongsToNoPrompt()
+    {
+        var session = Parse(
+            Prompt(0, "p1"),
+            Prompt(1, "i1", "p1", "[Request interrupted by user]"),
+            Prompt(2, "c1", "i1", "<command-name>/clear</command-name>"),
+            Request(3, "a1", "c1", "m1"));
+
+        session.Prompts.Single().ContextTokens.ShouldBeNull();
     }
 
     [Fact]

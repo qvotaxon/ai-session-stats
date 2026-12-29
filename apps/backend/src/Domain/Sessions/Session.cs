@@ -39,7 +39,7 @@ public sealed class Session
     public int ToolCallTotal => ToolCallsSucceeded + ToolCallsFailed;
     public IReadOnlyList<ToolStat> Tools { get; init; } = [];
 
-    /// <summary>The timeline per prompt, one entry per user turn (#254). In memory only; no API returns it yet.</summary>
+    /// <summary>The timeline per prompt, one entry per user turn (#254). The timeline API of the session returns it, without the prompts' ids.</summary>
     public IReadOnlyList<SessionPrompt> Prompts { get; init; } = [];
 
     /// <summary>A line of a transcript could not be read, so this session may be missing part of what happened.</summary>

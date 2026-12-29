@@ -587,3 +587,57 @@ This is an AI-assisted reading, not a legal conclusion, and not a review by a pr
 - Each of the three kinds has a place, a retention, a delete, a withdrawal and an export. Nothing of them is stored yet: the store is #252, and a kind can be given only once its consent screen ships. Owner: whoever implements #252, then the consent-screen issue. Trigger: those issues.
 - Every delete, pause and repeat rule above has to be built and tested, which is the cost of keeping three consents independent across files and a database. Owner: whoever implements #252. Trigger: each pull request of #252.
 - The insights project hashes do not match those of the usage history. The repository friction label in `docs/metrics.md` combines, by repository, interruptions (a field on the day contribution rows) with signals from per-prompt, rating, outcome and derived records, so it needs its own decision on how to match them. Owner: the repository owner. Trigger: the amendment that gives derived records a lawful basis.
+
+## Amendment 2026-12-29: four consent kinds for AI analysis and data sources (#872)
+
+This amendment adds four consent kinds to the catalogue of decision 11 of the amendment of 2026-12-19 (#543), for the gate that #258 builds. The decisions marked as the owner's are the owner's decisions of 2026-12-29 (#872). They are choices on scope, not legal conclusions, and no human privacy review has taken place. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are.
+
+### The four kinds
+
+The kind name is the identifier in `consents.json`, and each kind has its own `textVersion` and its own answers (amendments of #543 and #562).
+
+| Kind | Purpose |
+|---|---|
+| `ai-prompt-analysis` | The user's own AI tool labels their messages, only for the analyses the consent text names: correction, repeated ask, clarifying question by the agent, and the kind of task of a session (#259) |
+| `build-folder-sizes` | Show and warn how much disk space `bin`, `obj` and `node_modules` take in worktrees of the user's own sessions, and offer their cleanup (#349, ADR-0032) |
+| `repository-setup` | A name only. No purpose is decided |
+| `git-history` | A name only. No purpose is decided. At most the changes of the user's own sessions (ADR-0029, item 8) |
+
+`repository-setup` and `git-history` cannot be given until a later amendment states a purpose for them. For `git-history`, item 8 of ADR-0029 also applies: it allows such measures only for the AI efficiency of the agent and the setup, never of the developer, with their own issue and definition in `docs/metrics.md`.
+
+`ai-prompt-analysis` is the one consent kind for AI judging of the user's messages. #621 ("let my AI tool judge my messages") uses this kind and adds no second one for that judging.
+
+Where a kind lets the app process personal data, this amendment takes as its basis the one that decision 11 gives its kinds: consent (Art. 6(1)(a) GDPR), with no legitimate-interest fallback. > TODO: confirm (owner: the repository owner; trigger: the confirmation of this wording)
+
+### Rules for every one of the four
+
+- **Each kind stands alone.** It is opt-in, off by default and separately withdrawable. Withdrawing it touches no other consent and nothing that another consent covers. None of the four depends on another kind.
+- **No text, no permission (the owner's decision).** The consent text of a kind ships with the feature that uses it. A kind cannot be given before its reviewed text exists, so until then it cannot be switched on. The text gives the three explanations of decision 11 and gets the AI-assisted examination that the #543 amendment describes before its consent screen ships. That is not a review by a privacy officer or a lawyer.
+- **Withdrawing works on the next call or scan.** After a withdrawal, no AI call and no scan that needs the kind starts.
+- **Reports and Evolve that the user starts need none of the four.** They keep working whatever the answers to these kinds are.
+
+### The folder confirmation is per consent (the owner's decision)
+
+- Each of these consents gets its own unticked confirmation for a session folder that may belong to someone else, at its own give. Each kind keeps the codes of that confirmation under its own key file, so that withdrawing one consent touches no other. The confirmation given for `usage-history`, and `folder-confirmation.key`, do not count for these kinds and stay with `usage-history`.
+- A withdrawal of one of these kinds empties that kind's folder codes and deletes that kind's key, as decision 1 of the amendment of 2026-12-24 (#654) does for `usage-history`.
+- While a folder flag is raised and a kind has no confirmation of its own, nothing is read, measured or sent under that kind (finding F3 of the #596 amendment). Reports and Evolve keep working without the confirmation.
+- This agrees with the amendment of 2026-12-28 (#619), under which the insights kinds read and write nothing while a folder flag is raised and not confirmed, and with what #626 built: the store asks for a confirmation per kind, the one of `usage-history` does not count, and until a consent screen stores one nothing is confirmed.
+
+### AI prompt analysis (the owner's decisions)
+
+- A yes covers only the analyses that its text names. A new analysis asks again: a new `textVersion`, a new question and a new AI-assisted review (amendment of #611).
+- Old messages are judged only when the user presses a button, never by themselves. The button requires the consent to be on. If it is off, the button first asks for the consent, with an explanation.
+- Only messages sent after the user's latest consent are analysed automatically, also in sessions that are still running. Older messages are analysed only through the button.
+
+### Not covered here
+
+- **Storing.** This amendment gives no basis for storing labels, counts or outcomes of the analysis: #621 and #854 give that its basis and its deletion. Decision 2 of the #543 amendment keeps applying until then.
+- Storing folder sizes or scan results, and the basis of the cleanup audit log of ADR-0032, are not decided here. > TODO: confirm (owner: the repository owner; trigger: before #349 stores the first of these)
+- The wording of the consent texts, any screen or API, and a retention for any of the four kinds are not decided here. > TODO: confirm (owner: the repository owner; trigger: the feature that uses each kind, and for retention a later amendment)
+
+### Consequences of the amendment
+
+- The consent layer can learn the four kinds. When this amendment was written the code knew none of them. Owner: whoever implements the parts of #258. Trigger: those issues.
+- A user with a folder that may belong to someone else confirms it once per consent. That is the cost of keeping the consents independent. Owner: whoever builds each consent screen. Trigger: that screen.
+- Every new key file has to be removed by the uninstaller and stay out of the export, like the existing one. Owner: whoever implements the folder confirmation for these kinds. Trigger: that pull request.
+- `repository-setup` and `git-history` stay unusable until an amendment states a purpose. Owner: the repository owner. Trigger: a feature that needs one.

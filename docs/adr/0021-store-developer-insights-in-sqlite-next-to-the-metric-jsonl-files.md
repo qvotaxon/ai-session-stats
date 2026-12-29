@@ -687,6 +687,7 @@ Only the fields below, which `docs/metrics.md` lists. ADR-0029 items 2 and 6 hol
 |---|---|
 | `source`, `sessionId`, `promptId` | Identify the message. No content, no time of day, nothing about pace |
 | `projectHash`, `saltId` | Describe the repository (item 3, repository labels) |
+| `day` | The local calendar day of the judged message, not of the analysis. Needed for retention and for the ISO week. It holds no time of day, duration or pace (items 2 and 5); see the limits below |
 | `correction` | The developer's own figure, compared only with their own history (item 3). Never a score of the person |
 | `labelVersion`, `confidence` | Describe the model's judgement, not the developer |
 
@@ -732,13 +733,14 @@ The per-session figure 9(b) stays available at read time while the transcripts e
 
 - **Retention follows the retention setting** (the owner's decision). #879 is to record that setting: a period the user sets, by default 12 months, with never cleaning up as the user's choice. Its amendment is not merged, so this amendment sets no period of its own and no period is in force for these three kinds. What applies if one of them is ready to be built before #879 is merged is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue or the consent screen, whichever comes first)
 - **Corrections are kept after the source conversation is gone** (the owner's decision). This changes the Derived row of item 4, "rebuilt when its sources change" and "removed with its sources; never outlives them", for stored corrections only: a correction outlives its source, and losing the source does not remove it. Nor does item 5, "After a back-fill, derived records are rebuilt from their sources", remove a correction whose source is gone. A correction whose source is gone cannot be rebuilt. The user can delete them at any time, and turning storage off deletes all of them.
-- A correction record has no date among its listed fields, so once the source is gone a period cannot be applied to it, and it cannot be placed in an ISO week for corrections per 10 prompts, so it would be kept without a use. Which date it uses is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
+- The date of a correction is `day`, the local calendar day of the judged message, not of the analysis. It is set at the first write and kept when the message is labelled again. The retention period counts from `day`, so no correction is kept because its day is unknown. A message whose day is already past the period is not stored, also when judged with the button.
+- These records show on which days the user worked with AI, and how many judged messages a day had. No calendar, no figure or chart per day, and no number of messages or days per day or over several weeks is built on `day`; the weekly figure shows only its own sample of labelled prompts. The owner chose the day over the week, for consistency with the other kinds.
 - **Delete and export** exist per kind (item 6). The export is plain JSON with the stored fields and the user's own consent answers for that kind, never a salt (finding F14 of the #596 amendment). The no-network test covers these stores, their writers and the consent layer (finding F20). "Deleting everything" (item 6) covers them too.
 - **Own sessions only.** Nothing is read for these records from a folder whose flag is raised and not confirmed (finding F3 of the #596 amendment).
 
 ### Consent texts
 
-Each new text ships with the feature that uses it, and its kind cannot be given before the reviewed text exists. It gives the three explanations of decision 11 of the #543 amendment and follows its decision 4. The text for storing corrections says that they are kept after the conversation is gone. The text for parallel sessions says that the records show on which days the user used AI. Each new text gets a separate AI review before release (the owner's decision), the AI-assisted examination of the #543 amendment. It is not a legal check and not a review by a privacy officer or a lawyer.
+Each new text ships with the feature that uses it, and its kind cannot be given before the reviewed text exists. It gives the three explanations of decision 11 of the #543 amendment and follows its decision 4. The text for storing corrections says that they are kept after the conversation is gone. It also says that the records show on which days the user used AI, and how many judged messages each day had. The text for parallel sessions says that the records show on which days the user used AI. Each new text gets a separate AI review before release (the owner's decision), the AI-assisted examination of the #543 amendment. It is not a legal check and not a review by a privacy officer or a lawyer.
 
 ### Not decided or not covered here
 

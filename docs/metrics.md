@@ -883,8 +883,8 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Dimensions:** session, repository, week, task type, harness version. No prompt: the figure is a rate over prompts, so it has no value for one prompt.
 - **Unit:** corrections per 10 prompts.
 - **Minimum:** 30 labelled prompts, per source and week.
-- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `promptId`, `correction`, `labelVersion`, `confidence`.
-- **Store and gate:** derived records (`insights.db`), behind the AI-call gate of #258 and the classification consent (`ai-prompt-analysis`). Storing needs its own consent, and stored corrections are kept after their source is gone, until the retention setting, a delete or a withdrawal removes them (ADR-0021 amendment of #621). Nothing is stored until the store exists and that consent is given; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Stored fields:** `source`, `sessionId`, `projectHash`, `saltId`, `promptId`, `day` (local date of the prompt, not of the classification), `correction`, `labelVersion`, `confidence`.
+- **Store and gate:** derived records (`insights.db`), behind the AI-call gate of #258 and the classification consent (`ai-prompt-analysis`). Storing needs its own consent, and stored corrections are kept after their source is gone, until the retention setting, a delete or a withdrawal removes them (ADR-0021 amendment of #621). The retention period counts from `day`. Nothing is stored until the store exists and that consent is given; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** `classification by your own CLI` (a new source; see the scope rules).
 - **Comparable across Claude and Copilot:** no. A label is a model judgement over each CLI's own prompts.
 - **Own sessions only:** yes. Only the running user's own prompts are classified, with the user's own CLI.
@@ -1035,7 +1035,7 @@ This lists what the metrics above need from the ADR-0008 and ADR-0021 record sch
 | `interruptions` | count | the interruptions signal of the label | that day's interruptions as "Session counts" defines them; sum | missing; add in #252, #254, #255, #256 or #257 |
 | `promptId`, `promptIndex`, `contextTokens`, `permissionWaits` | id, count, number, count | metrics 1 and 3 | per-prompt record | missing; add in #252, #254, #255, #256 or #257 |
 | `agentWorkingMs` | number | Agent working time per prompt | none | not stored (ADR-0021 amendment of #619) |
-| `correction`, `labelVersion`, `confidence` | flag, text, number | Corrections per 10 prompts | derived record per prompt | missing; add in #259 (the correction labels) |
+| `day`, `correction`, `labelVersion`, `confidence` | date, flag, text, number | Corrections per 10 prompts | derived record per prompt | missing; add in #259 (the correction labels) |
 | `rating`, `ratedAt`, `day` | enum, time, local date | Effort rating share | user-entered record per session | missing; add in #252, #254, #255, #256 or #257 |
 | `label`, `mainCause`, `since`, `ruleVersion` | enum, enum, date, text | the repository label | derived record per repository and source | missing; add in #252, #254, #255, #256 or #257 |
 | `source`, `sessionId`, `projectHash`, `saltId` | text, text, opaque id, opaque id | every per-prompt, rating, label and outcome record | carried by the record itself, because the consents are independent and a record must not rely on a join with another kind | missing on these record kinds; add in #252, #254, #255, #256 or #257 |

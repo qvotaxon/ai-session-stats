@@ -72,6 +72,33 @@ public sealed class OwnDataRemovalInsightsTests
         result.Left.Order().ShouldBe([@"insights\notes.txt", @"prompts\notes.txt"]);
     }
 
+    [Fact]
+    public void Run_SomebodyElsesTempFileBesideTheOwnDeleteMarker_StaysAndIsNamed()
+    {
+        f.Add("prompts.delete-pending", OwnDataRemovalFixture.Cleared);
+        f.Add("prompts.delete-pending.tmp", """{"mine":1}""");
+
+        var result = f.Run();
+
+        f.Has("prompts.delete-pending").ShouldBeFalse();
+        f.Has("prompts.delete-pending.tmp").ShouldBeTrue();
+        result.Left.ShouldBe(["prompts.delete-pending.tmp"]);
+        result.Outcome.ShouldBe(OwnDataRemovalOutcome.Incomplete);
+    }
+
+    /// <summary>A temp file that the app left half written has no proof of its own, so it goes with the marker beside it.</summary>
+    [Fact]
+    public void Run_HalfWrittenTempFileBesideTheOwnDeleteMarker_IsRemoved()
+    {
+        f.Add("prompts.delete-pending", OwnDataRemovalFixture.Cleared);
+        f.Add("prompts.delete-pending.tmp", "{\"clear");
+
+        var result = f.Run();
+
+        result.Left.ShouldBeEmpty();
+        f.Files().ShouldBeEmpty();
+    }
+
     /// <summary>Damaged or empty files count as the app's own only in a folder that content of ours proves to be the app's.</summary>
     [Theory]
     [InlineData(@"prompts\cleared.json", "{}")]

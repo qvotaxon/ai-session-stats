@@ -104,7 +104,10 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName + OwnInsightsFiles.TempSuffix))
             {
                 var beside = Beside(entry, OwnInsightsFiles.PromptsDeleteMarkerFileName);
-                Candidate(entry, p => content.IsEmpty(p) || content.IsCleared(p) || IsOurs(beside, content.IsCleared));
+                // A half-written temp goes beside our marker, but never one that is provably somebody else's.
+                Candidate(entry, p => content.IsEmpty(p)
+                    || content.IsCleared(p)
+                    || (IsOurs(beside, content.IsCleared) && content.IsNotProvablyForeign(p, OwnInsightsFiles.Watermark)));
             }
             else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName))
             {

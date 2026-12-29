@@ -35,7 +35,7 @@ internal enum MonthFileState
     Unreadable,
 }
 
-internal sealed record MonthFileRead<TRecord>(string Path, DateOnly FirstDay, MonthFileState State, IReadOnlyList<TRecord> Rows);
+internal sealed record MonthFileRead<TRecord>(string Path, MonthFileState State, IReadOnlyList<TRecord> Rows);
 
 /// <summary>
 /// The shared JSON-lines store of one insights kind (ADR-0021, amendment of #619): month files <c>YYYY-MM.jsonl</c> in the kind's
@@ -118,6 +118,7 @@ internal sealed class JsonLinesKindStore<TRecord>(
     public bool EnsureFolder()
     {
         var existed = fs.Directory.Exists(Folder);
+        InsightsFiles.SetAsideFileAtFolder(fs, logger, Folder);
         fs.Directory.CreateDirectory(Folder);
         if (access.TryRestrictToCurrentUser(Folder))
         {
@@ -145,18 +146,19 @@ internal sealed class JsonLinesKindStore<TRecord>(
             incoming[kind.Key(row)] = row;
         }
 
+        // Keyed by file name, not by date: a name such as 0000-01.jsonl has none.
         var months = stored.ToDictionary(
-            month => month.FirstDay,
-            month => (month.Path, Lines: month.Rows.Select(Serialize).ToList(), Result: month.Rows.ToList()));
-        var additions = incoming.Values.ToLookup(row => FirstOfMonth(kind.Day(row)));
-        foreach (var month in additions.Select(group => group.Key).Except(months.Keys))
+            month => fs.Path.GetFileName(month.Path),
+            month => (month.Path, Lines: month.Rows.Select(Serialize).ToList(), Result: month.Rows.ToList()),
+            StringComparer.OrdinalIgnoreCase);
+        var additions = incoming.Values.ToLookup(row => MonthName(kind.Day(row)), StringComparer.OrdinalIgnoreCase);
+        foreach (var name in additions.Select(group => group.Key).Except(months.Keys, StringComparer.OrdinalIgnoreCase))
         {
-            var name = month.ToString("yyyy-MM", CultureInfo.InvariantCulture) + ".jsonl";
-            months[month] = (fs.Path.Combine(Folder, name), [], []);
+            months[name] = (fs.Path.Combine(Folder, name), [], []);
         }
 
         var changed = new List<(string Path, bool Gains, List<string> Lines, List<string> Removed)>();
-        foreach (var (month, (path, lines, result)) in months.OrderBy(m => m.Key))
+        foreach (var (month, (path, lines, result)) in months.OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase))
         {
             var pending = additions[month].ToDictionary(kind.Key, StringComparer.Ordinal);
             var next = new List<TRecord>();
@@ -278,12 +280,18 @@ internal sealed class JsonLinesKindStore<TRecord>(
         }
     }
 
-    private static DateOnly FirstOfMonth(DateOnly day) => new(day.Year, day.Month, 1);
+    private static string MonthName(DateOnly day) => day.ToString("yyyy-MM", CultureInfo.InvariantCulture) + ".jsonl";
 
+    /// <summary>The first day of the month of a name that is not past: a past one may name no date, such as the year 0.</summary>
     private static DateOnly MonthOf(string fileName) =>
         DateOnly.ParseExact(fileName[..7], "yyyy-MM", CultureInfo.InvariantCulture);
 
-    private static bool IsAllPast(string fileName, DateOnly cutoff) => MonthOf(fileName).AddMonths(1) <= cutoff;
+    /// <summary>
+    /// Every day of the month is before <paramref name="cutoff"/>: the month is before the month of the cut-off. Compared as
+    /// <c>yyyy-MM</c> text, so that no name of the month file pattern, from 0000-01 to 9999-12, can throw.
+    /// </summary>
+    private static bool IsAllPast(string fileName, DateOnly cutoff) =>
+        string.CompareOrdinal(fileName[..7], cutoff.ToString("yyyy-MM", CultureInfo.InvariantCulture)) < 0;
 
     private int PurgeBoundary(string path, string name, DateOnly cutoff, ref int files)
     {
@@ -394,7 +402,7 @@ internal sealed class JsonLinesKindStore<TRecord>(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new(path, MonthOf(fs.Path.GetFileName(path)), MonthFileState.Unreadable, []);
+            return new(path, MonthFileState.Unreadable, []);
         }
 
         return Parse(path, lines);
@@ -414,7 +422,6 @@ internal sealed class JsonLinesKindStore<TRecord>(
 
     private MonthFileRead<TRecord> Parse(string path, IEnumerable<string> lines)
     {
-        var month = MonthOf(fs.Path.GetFileName(path));
         var rows = new List<TRecord>();
         var broken = false;
         foreach (var line in lines.Where(l => !string.IsNullOrWhiteSpace(l)))
@@ -425,7 +432,7 @@ internal sealed class JsonLinesKindStore<TRecord>(
                 var version = (int)row[SchemaVersionName]!;
                 if (version > CurrentSchemaVersion)
                 {
-                    return new(path, month, MonthFileState.Newer, []);
+                    return new(path, MonthFileState.Newer, []);
                 }
 
                 var record = row.Deserialize<TRecord>(SnapshotJson.Options);
@@ -443,6 +450,6 @@ internal sealed class JsonLinesKindStore<TRecord>(
             }
         }
 
-        return new(path, month, broken ? MonthFileState.Unreadable : MonthFileState.Ok, rows);
+        return new(path, broken ?MonthFileState.Unreadable : MonthFileState.Ok, rows);
     }
 }

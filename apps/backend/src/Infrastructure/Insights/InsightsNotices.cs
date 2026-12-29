@@ -271,7 +271,7 @@ internal sealed class InsightsNotices(
 
     private void Write(JsonObject root)
     {
-        if (!InsightsFiles.TryCreateRestrictedFolder(fs, access, folder))
+        if (!InsightsFiles.TryCreateRestrictedFolder(fs, logger, access, folder))
         {
             throw new IOException("The access rule of the insights folder cannot be set, so the notice record is not written.");
         }

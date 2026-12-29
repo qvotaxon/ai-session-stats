@@ -131,7 +131,38 @@ public sealed class InsightsSaltTests
         }
     }
 
-    private InsightsSalt Salt(ISnapshotFolderAccess? access = null, System.IO.Abstractions.IFileSystem? fileSystem = null) => new(
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StartNew_AReadableSalt_IsKept(bool folderCanBeRestricted)
+    {
+        fs.AddFile(SaltPath, new MockFileData(Theirs));
+
+        var started = Salt(new FakeAccess { Succeeds = folderCanBeRestricted }).StartNew();
+
+        started!.SaltId.ShouldBe("winner");
+        fs.File.ReadAllText(SaltPath).ShouldBe(Theirs);
+    }
+
+    [Fact]
+    public void DeleteLeftoverTemps_AFileThatIsSomebodyElses_Stays()
+    {
+        fs.AddFile(Temp, new MockFileData("{\"recipe\":1}"));
+
+        Salt().DeleteLeftoverTemps();
+
+        fs.File.ReadAllText(Temp).ShouldBe("{\"recipe\":1}");
+    }
+
+    [Fact]
+    public void GetOrCreate_AFolderThatCannotBeRestricted_GetsNoSalt()
+    {
+        Salt(new FakeAccess { Succeeds = false }).GetOrCreate().ShouldBeNull();
+
+        fs.AllFiles.ShouldBeEmpty();
+    }
+
+    private InsightsSalt Salt(ISnapshotFolderAccess? access = null,System.IO.Abstractions.IFileSystem? fileSystem = null) => new(
         fileSystem ?? fs,Options.Create(new SessionInsightsOptions { DataRoot = @"D:\data" }), access ?? new FakeAccess(), new ListLogger<InsightsSalt>());
 
     private sealed class HookAccess(Action hook) : ISnapshotFolderAccess

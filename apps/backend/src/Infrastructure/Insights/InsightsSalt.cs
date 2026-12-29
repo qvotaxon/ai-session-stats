@@ -91,7 +91,7 @@ internal sealed class InsightsSalt(
 
     private ProjectHasher? Create()
     {
-        if (!InsightsFiles.TryCreateRestrictedFolder(fs, access, Folder))
+        if (!InsightsFiles.TryCreateRestrictedFolder(fs, logger, access, Folder))
         {
             return null;
         }

@@ -433,14 +433,17 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     /// <summary>
     /// The per-kind delete without withdrawing the consent (#626, Scope 5): marker, both watermark copies, month and temp files,
-    /// marker. What is left undone keeps the marker, and the call throws; the next start or write repeats it. Without consent and
-    /// without a folder there is nothing to delete and nothing is created. A pending withdrawal is completed first; a withdrawn kind
+    /// marker. What is left undone keeps the marker, and the call throws; the next start or write repeats it. Without an answer that
+    /// gives consent and without a folder there is nothing to delete and nothing is created. A pending withdrawal is completed first; a withdrawn kind
     /// then stops there, with no marker and no watermark.
     /// </summary>
     public async Task DeleteAsync(CancellationToken cancellationToken)
     {
+        // A new text that is pending or declined is no withdrawal (HasConsent): the delete time is then recorded also while nothing is
+        // stored, so that back-fill brings nothing back once the text is accepted.
         if (!NeedsCompletion()
-            && (Withdrawal().Withdrawn || (!consent.IsGiven(ConsentKind) && !files.FolderExists && !fs.File.Exists(MarkerPath))))
+            && (Withdrawal().Withdrawn
+                || (!Withdrawal().HasConsent && !consent.IsGiven(ConsentKind) && !files.FolderExists && !fs.File.Exists(MarkerPath))))
         {
             await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
             return;

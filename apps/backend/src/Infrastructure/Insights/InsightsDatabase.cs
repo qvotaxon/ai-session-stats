@@ -177,7 +177,7 @@ internal sealed class InsightsDatabase(
     {
         try
         {
-            return InsightsFiles.TryCreateRestrictedFolder(fs, access, folder);
+            return InsightsFiles.TryCreateRestrictedFolder(fs, logger, access, folder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

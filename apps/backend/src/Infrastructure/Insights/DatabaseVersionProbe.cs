@@ -29,6 +29,9 @@ internal sealed record DatabaseProbe(DatabaseState State, int Version = 0, strin
 /// </summary>
 internal static class DatabaseVersionProbe
 {
+    /// <summary>The bytes of page 1 that <see cref="ReadHeader"/> needs: up to and including <c>application_id</c>.</summary>
+    public const int MarkedHeaderLength = 72;
+
     private const int DatabaseHeaderLength = 100;
     private const int WalHeaderLength = 32;
     private const int FrameHeaderLength = 24;
@@ -86,7 +89,11 @@ internal static class DatabaseVersionProbe
         return Fill(main, header) ? ReadHeader(header) : null;
     }
 
-    private static (int Version, bool Marked)? ReadHeader(ReadOnlySpan<byte> page)
+    /// <summary>
+    /// The version and our mark from the start of page 1, at least <see cref="MarkedHeaderLength"/> bytes, or nothing when it is no
+    /// SQLite header.
+    /// </summary>
+    public static (int Version, bool Marked)? ReadHeader(ReadOnlySpan<byte> page)
     {
         if (!page.StartsWith("SQLite format 3\0"u8))
         {

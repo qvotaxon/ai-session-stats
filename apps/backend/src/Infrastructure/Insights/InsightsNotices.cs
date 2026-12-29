@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
@@ -36,15 +37,15 @@ internal sealed class InsightsNotices(
 {
     private const int CurrentSchemaVersion = 1;
     private const string SchemaVersionName = "schemaVersion";
-    private const string ListName = "insightsNotices";
-    private const string IdName = "id";
-    private const string EventName = "event";
-    private const string FileName = "file";
-    private const string RecordedName = "recordedAt";
+    public const string ListName = "insightsNotices";
+    public const string IdName = "id";
+    public const string EventName = "event";
+    public const string FileName = "file";
+    public const string RecordedName = "recordedAt";
     private const string AcknowledgedName = "acknowledgedAt";
 
-    // In the order of InsightsNoticeEvent.
-    private static readonly string[] Events = ["renamed", "deleted", "newer-noticed", "unreadable-noticed"];
+    /// <summary>In the order of <see cref="InsightsNoticeEvent"/>.</summary>
+    public static readonly ImmutableArray<string> Events =["renamed", "deleted", "newer-noticed", "unreadable-noticed"];
 
     private readonly string folder = fs.Path.Combine(options.Value.ResolveDataRoot(), OwnInsightsFiles.SaltFolderName);
 
@@ -115,7 +116,7 @@ internal sealed class InsightsNotices(
     public IReadOnlyList<InsightsNotice> List() =>
     [
         .. from entry in Entries(Read()).OfType<JsonObject>()
-           let noticeEvent = Array.IndexOf(Events, String(entry, EventName))
+           let noticeEvent = Events.IndexOf(String(entry, EventName)!)
            where noticeEvent >= 0
            select new InsightsNotice(
                String(entry, IdName)!,

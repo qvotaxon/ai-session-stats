@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -17,6 +18,7 @@ using SessionInsights.Application.Terminals;
 using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Common;
 using SessionInsights.Infrastructure.Consent;
+using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Notifications;
 using SessionInsights.Infrastructure.Reports;
 using SessionInsights.Infrastructure.Security;
@@ -246,6 +248,7 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         new NotificationSettingsStore(fs, options, NullLogger<NotificationSettingsStore>.Instance).SetEnabled(true);
         new ExcludedSessionsStore(fs, options, NullLogger<ExcludedSessionsStore>.Instance).Add(SessionId);
         await WriteReportAsync(fs, options);
+        WriteInsightsDatabase(fs, options);
         Directory.GetFileSystemEntries(Root, "*", SearchOption.AllDirectories).Length.ShouldBeGreaterThan(10);
 
         var result = Run();
@@ -253,6 +256,24 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         result.Left.ShouldBeEmpty();
         result.Outcome.ShouldBe(OwnDataRemovalOutcome.Removed);
         Directory.GetFileSystemEntries(Root).ShouldBeEmpty();
+    }
+
+    /// <summary>A damaged database that the real open renames aside, with its notice, and a new database after it.</summary>
+    private void WriteInsightsDatabase(IFileSystem fs, IOptions<SessionInsightsOptions> options)
+    {
+        var folder = Path.Combine(Root, "insights");
+        Write(Path.Combine(folder, "insights.db"), "damaged");
+        var access = new UserOnlyFolderAccess();
+        var notices = new InsightsNotices(fs, options, access, TimeProvider.System, NullLogger<InsightsNotices>.Instance);
+        var database = new InsightsDatabase(fs, options, access, notices, TimeProvider.System, NullLogger<InsightsDatabase>.Instance);
+        database.Use(create: true, open => open.RenamedTo).ShouldNotBeNull();
+        notices.Acknowledge(notices.List().ShouldHaveSingleItem().Id).ShouldBeTrue();
+        database.Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.Opened);
+        SqliteConnection.ClearAllPools();
+
+        File.Exists(Path.Combine(folder, "insights.db")).ShouldBeTrue();
+        File.Exists(Path.Combine(folder, "notices.json")).ShouldBeTrue();
+        Directory.GetFiles(folder, "insights.corrupt-*.db").ShouldHaveSingleItem();
     }
 
     private static async Task WriteReportAsync(IFileSystem fs, IOptions<SessionInsightsOptions> options)

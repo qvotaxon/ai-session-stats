@@ -113,6 +113,22 @@ public sealed class OwnDataRemovalInsightsTests
         result.Left.ShouldContain("prompts.lock");
     }
 
+    /// <summary>A file link, which not every account may create on a real disk: here the link test says so.</summary>
+    [Fact]
+    public void Run_LinkedDatabaseFile_StaysAndProvesNothingForItsSideFiles()
+    {
+        f.Add(@"insights\insights-salt.json", Salt);
+        f.Add(@"insights\insights.db", "");
+        f.Add(@"insights\insights.db-wal", "x");
+        f.Links.LinkFromCall[f.At(@"insights\insights.db")] = 1;
+
+        var result = f.Run();
+
+        f.Has(@"insights\insights.db").ShouldBeTrue();
+        f.Has(@"insights\insights.db-wal").ShouldBeTrue();
+        result.Left.Order().ShouldBe([@"insights\insights.db", @"insights\insights.db-wal"]);
+    }
+
     [Theory]
     [InlineData("prompts")]
     [InlineData("insights")]

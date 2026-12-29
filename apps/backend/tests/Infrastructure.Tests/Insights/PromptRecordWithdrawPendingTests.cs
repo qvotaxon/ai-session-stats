@@ -352,6 +352,60 @@ public sealed class PromptRecordWithdrawPendingTests
         w.F.Has(Cleared).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Pending_ACopyLaterThanTheMarker_KeepsTheLaterTime()
+    {
+        await GiveWithdrawGiveAndMarkerAsync();
+        w.F.Add(Cleared, Watermark("2026-12-13T12:00:00.000Z"));
+
+        await w.F.Store.StartAsync(Ct);
+
+        w.F.Text(Cleared).ShouldBe(Watermark("2026-12-13T12:00:00.000Z"));
+        w.ClearedAtInRecord.ShouldBe(new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero));
+        var reader = new StandInReader("2026-12-13", "2026-12-14");
+        (await w.F.Store.BackfillAsync(reader, Ct)).ShouldBe(InsightsWriteResult.Written);
+        reader.Read_.ShouldBe(["2026-12-14"]);
+    }
+
+    [Fact]
+    public async Task Pending_AMarkerOlderThanTheWithdrawal_DoesNotKeepItPending()
+    {
+        await GiveWithdrawGiveAndMarkerAsync();
+        w.F.Add(Marker, Watermark(Time(0)));
+        // Neither copy can be written, as in Pending_NoCopyCanHoldTheMarkerTime_KeepsTheMarkerAndStaysPending.
+        w.F.Fs.AddFile(w.F.At("consents.json.tmp"), new MockFileData("x") { Attributes = FileAttributes.ReadOnly });
+        w.File.BeforeMove = (_, destination) =>
+        {
+            if (destination.EndsWith("cleared.json", StringComparison.Ordinal))
+            {
+                throw new IOException("held");
+            }
+        };
+
+        await w.F.Store.StartAsync(Ct);
+
+        w.DoneText.ShouldBe(DoneFor(2));
+        w.F.Has(Marker).ShouldBeFalse();
+        w.F.Has(December).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Delete_UnreadableRecordThatWasWithdrawn_LeavesNothingOnceItReadsAgain()
+    {
+        await w.GiveAndStoreAsync();
+        w.Answer(ConsentAction.Withdraw, 2);
+        await w.Withdraw();
+        var original = w.F.Text("consents.json");
+        w.F.Add("consents.json", "cut off");
+
+        await w.F.Store.DeleteAsync(Ct);
+
+        w.F.Has(Cleared).ShouldBeTrue();
+        w.F.Add("consents.json", original);
+        await w.F.Store.StartAsync(Ct);
+        w.ShouldHoldNothingOfTheKind();
+    }
+
     private async Task GiveWithdrawAndGiveAsync()
     {
         await w.GiveAndStoreAsync();

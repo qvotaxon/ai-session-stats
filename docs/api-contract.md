@@ -300,14 +300,14 @@ a verified correlation contract. Missing versions are not filled from a majority
 currently installed plugin.
 
 ### GET /api/v1/sessions/{id}/prompts
-The timeline per prompt of one session, read from its transcript. `400` when `id` is not a GUID; `404` if the session is unknown or excluded. Every response, errors included, carries `Cache-Control: no-store`.
+The timeline per prompt of one session, read from its transcript. `400` when `id` is not a GUID. When the session has a transcript in the session list, the answer is read from it. When it has none, the answer comes from the stored per-prompt records. `404` when there is nothing to serve: the session is unknown or excluded, the prompt-records consent is not given (a pending or declined new text still counts as given), a delete of the records is pending, the transcript is still there but not listed, or it cannot be told that it is gone (the session folder of that CLI is missing, or a folder or a stored file cannot be read). Every response, errors included, carries `Cache-Control: no-store`.
 ```json
 {
   "sessionId": "guid", "source": "copilot|claude", "transcriptPresent": true,
   "prompts": [{ "index":0, "at":"iso|null", "day":"yyyy-mm-dd|null", "contextTokens":0, "replyMs":0 }]
 }
 ```
-There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `true`: this endpoint answers only for a session whose transcript is there. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
+There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `false` when the answer comes from the stored records. `at` and `replyMs` are then `null`, and prompts can be missing: one without an id or a time, one older than the retention period, one not stored yet, one of a session with an unreadable line, or one in a stored month file that cannot be read or has a newer schema version. A gap in `index` stays; prompts are never renumbered. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
 
 ### GET /api/v1/overview
 Returns all-history aggregates from **all listable indexed sessions**, not one list page:

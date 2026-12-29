@@ -42,7 +42,14 @@ public sealed class GetSessionPromptsQueryHandler(ISessionIndex index, IStoredSe
             return SessionPromptsComposer.Compose(session, clock.LocalTimeZone);
         }
 
-        _ = await storedPrompts.ReadAsync(query.Id, cancellationToken);
-        throw new NotFoundException($"Session {query.Id} was not found.");
+        var rows = await storedPrompts.ReadAsync(query.Id, cancellationToken)
+            ?? throw new NotFoundException($"Session {query.Id} was not found.");
+
+        // A record keeps no time, so there is none to give and no reply time to work out.
+        return new SessionPromptsDto(
+            query.Id,
+            rows[0].Source,
+            TranscriptPresent: false,
+            [.. rows.Select(row => new SessionPromptDto(row.Index, null, row.Day, row.ContextTokens, null))]);
     }
 }

@@ -34,11 +34,6 @@ internal sealed class StoredSessionPrompts(
 {
     public async Task<IReadOnlyList<StoredPrompt>?> ReadAsync(string sessionId, CancellationToken cancellationToken)
     {
-        if (logger is not null)
-        {
-            return null;
-        }
-
         try
         {
             if (!MayServe())

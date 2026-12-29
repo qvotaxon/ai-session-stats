@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Abstractions;
+using System.Linq;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using SessionInsights.Infrastructure.Snapshots;
@@ -11,6 +12,26 @@ namespace SessionInsights.Infrastructure.Insights;
 internal static class InsightsFiles
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>
+    /// Makes <paramref name="folder"/> with access for the current user only. False when the rule cannot be set: nothing may then be
+    /// written there, and a folder that is still empty is removed again.
+    /// </summary>
+    public static bool TryCreateRestrictedFolder(IFileSystem fs, ISnapshotFolderAccess access, string folder)
+    {
+        fs.Directory.CreateDirectory(folder);
+        if (access.TryRestrictToCurrentUser(folder))
+        {
+            return true;
+        }
+
+        if (!fs.Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            fs.Directory.Delete(folder);
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Writes <paramref name="path"/> through <c>path.tmp</c>. What the write would destroy and is not the app's own is renamed aside

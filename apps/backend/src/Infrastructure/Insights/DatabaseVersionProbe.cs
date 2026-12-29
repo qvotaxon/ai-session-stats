@@ -43,7 +43,7 @@ internal static class DatabaseVersionProbe
                 return new(DatabaseState.Empty);
             }
 
-            using var wal = OpenRead(fs, path + "-wal");
+            using var wal = OpenRead(fs, path + OwnInsightsFiles.WalSuffix);
             return Classify(main, wal, highestVersion);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

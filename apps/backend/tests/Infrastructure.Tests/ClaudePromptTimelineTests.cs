@@ -371,6 +371,14 @@ public sealed class ClaudePromptTimelineTests
         Waits(session).ShouldBe([0]);
     }
 
+    [Fact]
+    public void Parse_SucceededResultWithoutSourceOrDenialKind_LeavesThatPromptWithoutACount()
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1"), Typed(3, "p2"), Call(4, "t2"), Result(5, "t2", "config"));
+
+        Waits(session).ShouldBe([null, 0]);
+    }
+
     [Theory]
     [InlineData("AskUserQuestion")]
     [InlineData("ExitPlanMode")]
@@ -597,9 +605,10 @@ public sealed class ClaudePromptTimelineTests
     [InlineData("queued", "sdk-cli", null)]
     [InlineData("typed", "something-new", null)]
     [InlineData("typed", null, null)]
-    public void Parse_OnlyPromptsTypedInTheTerminalOrTheDesktopApp_HaveACount(string promptSource, string? entrypoint, int? expected)
+    [InlineData(null, "cli", null)]
+    public void Parse_OnlyPromptsTypedInTheTerminalOrTheDesktopApp_HaveACount(string? promptSource, string? entrypoint, int? expected)
     {
-        var extra = $"\"promptSource\":\"{promptSource}\"," + (entrypoint is null ? "" : $"\"entrypoint\":\"{entrypoint}\",");
+        var extra = (promptSource is null ? "" : $"\"promptSource\":\"{promptSource}\",") + (entrypoint is null ? "" : $"\"entrypoint\":\"{entrypoint}\",");
 
         var session = Parse(Typed(0, "p1", extra: extra), Call(1, "t1"), Result(2, "t1", "user_temporary"));
 

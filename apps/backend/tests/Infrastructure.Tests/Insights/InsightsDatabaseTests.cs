@@ -227,6 +227,78 @@ public sealed class InsightsDatabaseTests : IDisposable
         database.Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.Opened);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("{\"insightsNot")]
+    public void Use_TheNoticeOfACopyIsLost_NoNewDatabaseIsMadeUntilItsNewNoticeIsAcknowledged(string? left)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(Path, new string('x', 5000));
+        var database = Database();
+        var copy = database.Use(create: true, open => open.RenamedTo);
+        var record = System.IO.Path.Combine(Folder, "notices.json");
+        if (left is null)
+        {
+            File.Delete(record);
+        }
+        else
+        {
+            File.WriteAllText(record, left);
+        }
+
+        database.Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.CreationRefused);
+
+        File.Exists(Path).ShouldBeFalse();
+        var notice = Notices().List().ShouldHaveSingleItem();
+        notice.File.ShouldBe(copy);
+        Notices().Acknowledge(notice.Id);
+        database.Use(create: true, open => open.Status).ShouldBe(DatabaseOpenStatus.Opened);
+    }
+
+    [Fact]
+    public void Use_AFailureThatIsNotBusy_IsRetriedUntilTheTimeout()
+    {
+        Make(version: 0, Mark);
+        var started = TimeProvider.System.GetTimestamp();
+
+        var result = Database(["this is no statement"], TimeSpan.FromSeconds(1.5)).Use(create: false, open => (open.Status, open.ErrorCode));
+
+        result.ShouldBe((DatabaseOpenStatus.Failed, 1));
+        TimeProvider.System.GetElapsedTime(started).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1.5));
+    }
+
+    [Fact]
+    public void Use_AfterARename_QuickCheckRunsAgain()
+    {
+        Make(version: 1, Mark);
+        var database = Database();
+        database.Use(create: false, open => open.Status).ShouldBe(DatabaseOpenStatus.Opened);
+        SqliteConnection.ClearAllPools();
+        File.WriteAllText(Path, new string('x', 5000));
+        database.Use(create: false, open => open.RenamedTo).ShouldNotBeNull();
+
+        MakeWithABrokenDataPage(version: 1);
+
+        database.Use(create: false, open => open.Status).ShouldBe(DatabaseOpenStatus.Corrupt);
+    }
+
+    [Fact]
+    public void Use_AnOpenThatOpensNothing_HasStillClosedThePooledConnections()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "An open file cannot be moved on Windows only.");
+        Make(version: 0, mark: 0);
+        using (var pooled = new SqliteConnection($"Data Source={Path}"))
+        {
+            pooled.Open();
+            Scalar(pooled, "PRAGMA user_version");
+        }
+
+        Database().Use(create: false, open => open.Status).ShouldBe(DatabaseOpenStatus.NotOurs);
+
+        Should.NotThrow(() => File.Move(Path, Path + ".moved"));
+    }
+
     [Fact]
     public void Use_FileThatFailsQuickCheck_IsRenamedAside()
     {

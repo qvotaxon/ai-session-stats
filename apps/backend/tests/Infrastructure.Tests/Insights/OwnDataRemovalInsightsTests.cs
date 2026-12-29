@@ -1,5 +1,9 @@
+using System;
+using System.Buffers.Binary;
+using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
 using SessionInsights.Infrastructure.Common;
+using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Tests.Common;
 using Shouldly;
 using Xunit;
@@ -118,7 +122,7 @@ public sealed class OwnDataRemovalInsightsTests
     public void Run_LinkedDatabaseFile_StaysAndProvesNothingForItsSideFiles()
     {
         f.Add(@"insights\insights-salt.json", Salt);
-        f.Add(@"insights\insights.db", "");
+        f.Fs.AddFile(f.At(@"insights\insights.db"), new MockFileData(MarkedHeader()));
         f.Add(@"insights\insights.db-wal", "x");
         f.Links.LinkFromCall[f.At(@"insights\insights.db")] = 1;
 
@@ -127,6 +131,16 @@ public sealed class OwnDataRemovalInsightsTests
         f.Has(@"insights\insights.db").ShouldBeTrue();
         f.Has(@"insights\insights.db-wal").ShouldBeTrue();
         result.Left.Order().ShouldBe([@"insights\insights.db", @"insights\insights.db-wal"]);
+    }
+
+    /// <summary>The start of a SQLite file with our mark: the magic, the page size and <c>application_id</c>.</summary>
+    private static byte[] MarkedHeader()
+    {
+        var header = new byte[100];
+        "SQLite format 3\0"u8.CopyTo(header);
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(16), 4096);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(68), OwnInsightsFiles.DatabaseApplicationId);
+        return header;
     }
 
     [Theory]

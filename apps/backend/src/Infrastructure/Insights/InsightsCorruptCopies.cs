@@ -26,12 +26,17 @@ internal sealed class InsightsCorruptCopies(IFileSystem fs, string folder, Insig
 
     private string DatabasePath => In(OwnInsightsFiles.DatabaseFileName);
 
-    /// <summary>True while the user has not acknowledged a rename, or while that cannot be read: no new database is made then.</summary>
+    /// <summary>
+    /// True while the user has not acknowledged a rename, while a copy on disk has no notice at all, or while either cannot be read:
+    /// no new database is made then.
+    /// </summary>
     public bool AwaitsUser()
     {
         try
         {
-            return notices.List().Any(n => n is { Event: InsightsNoticeEvent.Renamed, AcknowledgedAt: null });
+            var renamed = notices.List().Where(n => n.Event == InsightsNoticeEvent.Renamed).ToList();
+            var named = renamed.Select(n => n.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return renamed.Any(n => n.AcknowledgedAt is null) || List().Any(copy => !named.Contains(copy.Name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

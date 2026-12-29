@@ -159,11 +159,18 @@ internal sealed class InsightsDatabase(
             DatabaseState.Unreadable => new(DatabaseOpenStatus.Unreadable),
             DatabaseState.Corrupt => new(DatabaseOpenStatus.Corrupt),
             DatabaseState.Empty when !create => new(DatabaseOpenStatus.Missing),
-            DatabaseState.Empty => !Copies.AwaitsUser() && CanCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
+            DatabaseState.Empty => MayCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
             _ when !probe.HasOwnMark => new(DatabaseOpenStatus.NotOurs),
             DatabaseState.Newer => ReadOnly(),
             _ => ReadWrite(isNew: false),
         };
+    }
+
+    /// <summary>A copy whose notice was lost gets a new one first, so that the user has something to acknowledge.</summary>
+    private bool MayCreate()
+    {
+        Copies.NoticeUnnoticedCopies();
+        return !Copies.AwaitsUser() && CanCreate();
     }
 
     private bool CanCreate()

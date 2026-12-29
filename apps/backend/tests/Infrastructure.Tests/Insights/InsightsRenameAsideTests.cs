@@ -132,6 +132,34 @@ public sealed class InsightsRenameAsideTests
     }
 
     [Fact]
+    public void Use_CrashAfterTheMainFile_MovesTheSideFilesBeforeItOpens()
+    {
+        Notices().Record(InsightsNoticeEvent.Renamed, NewName);
+        Add(NewName, Garbage);
+        Add("insights.db-wal", "wal");
+
+        Database().Use(create: false, o => o.Status).ShouldBe(DatabaseOpenStatus.Missing);
+
+        fs.File.ReadAllText(Folder + @"\" + NewName + "-wal").ShouldBe("wal");
+        fs.File.Exists(Db + "-wal").ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("""{"insightsNotices":[{"id":"1","event":"renamed","file":"\uD800","recordedAt":"2026-12-01T08:00:00Z"}]}""")]
+    [InlineData("""{"insightsNotices":[],"\uD800":1}""")]
+    [InlineData("""{"insightsNotices":[{"id":"1","event":"renamed","file":"a","recordedAt":"2026-12-01T08:00:00Z","later":{"x":["\uDC00"]}}]}""")]
+    public async Task Start_NoticeRecordWithAnUnpairedSurrogate_IsDamagedAndNeverThrows(string content)
+    {
+        Add(OldName, "x");
+        Add("notices.json", content);
+
+        await new InsightsDatabaseStartup(Database()).StartAsync(CancellationToken.None);
+
+        Notices().List().ShouldHaveSingleItem().File.ShouldBe(OldName);
+        Database().Use(create: false, o => o.Status).ShouldBe(DatabaseOpenStatus.Missing);
+    }
+
+    [Fact]
     public void Start_SideFileWithoutARenameToFinish_IsLeftAlone()
     {
         Add("insights.db-wal", "wal");

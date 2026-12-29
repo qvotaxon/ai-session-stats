@@ -214,7 +214,7 @@ public sealed class DatabaseVersionProbeSqliteTests : IDisposable
     [InlineData(false)]
     public void ApplicationId_WrittenBeforeTheSwitchToWal_IsInTheMainFileOfACrashedCopy(bool beforeWal)
     {
-        // A test value only: whether the database carries a mark is an open question of #628.
+        // Any value shows where SQLite writes it.
         const int Id = 0x0BADF00D;
         var live = NewPath();
         using var writer = Open(live, SqliteOpenMode.ReadWriteCreate);

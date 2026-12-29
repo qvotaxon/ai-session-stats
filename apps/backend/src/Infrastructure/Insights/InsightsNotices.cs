@@ -215,8 +215,14 @@ internal sealed class InsightsNotices(
 
         try
         {
-            var node = JsonNode.Parse(fs.File.ReadAllText(NoticesPath), documentOptions: new() { AllowDuplicateProperties = false });
-            if (node is JsonObject root && root[ListName] is JsonArray)
+            var text = fs.File.ReadAllText(NoticesPath);
+            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
+            using (var document = JsonDocument.Parse(text, options))
+            {
+                Decode(document.RootElement);
+            }
+
+            if (JsonNode.Parse(text, documentOptions: options) is JsonObject root && root[ListName] is JsonArray)
             {
                 return root;
             }
@@ -225,13 +231,42 @@ internal sealed class InsightsNotices(
         {
             return null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            // Cut off or otherwise no JSON: the same answer as a root of the wrong shape, logged below.
+            // Cut off, no JSON or a name or text that is none (an unpaired surrogate): damaged, as a root of the wrong shape is.
         }
 
         logger.LogWarning("The notice record is damaged and starts again empty");
         return null;
+    }
+
+    /// <summary>
+    /// Decodes every name and text once. The parser accepts an unpaired surrogate escape and throws only when it is read, which
+    /// would otherwise happen anywhere later.
+    /// </summary>
+    private static void Decode(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    _ = property.Name;
+                    Decode(property.Value);
+                }
+
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    Decode(item);
+                }
+
+                break;
+            case JsonValueKind.String:
+                _ = element.GetString();
+                break;
+        }
     }
 
     private void Write(JsonObject root)

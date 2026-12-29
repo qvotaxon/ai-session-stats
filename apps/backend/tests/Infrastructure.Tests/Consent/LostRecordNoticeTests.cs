@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Insights;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Application.UsageHistory;
 using SessionInsights.Infrastructure.Common;
@@ -85,6 +86,28 @@ public sealed class LostRecordNoticeTests
         var ids = await NoticeIdsAsync(fx);
         ids.ShouldContain("names-record-lost");
         ids.ShouldNotContain("record-lost");
+    }
+
+    [Theory]
+    [InlineData(AnalysisConsentKinds.AiPromptAnalysis, true)]
+    [InlineData(AnalysisConsentKinds.AiPromptAnalysis, false)]
+    [InlineData(AnalysisConsentKinds.BuildFolderSizes, true)]
+    [InlineData(AnalysisConsentKinds.BuildFolderSizes, false)]
+    [InlineData(AnalysisConsentKinds.RepositorySetup, true)]
+    [InlineData(AnalysisConsentKinds.RepositorySetup, false)]
+    [InlineData(AnalysisConsentKinds.GitHistory, true)]
+    [InlineData(AnalysisConsentKinds.GitHistory, false)]
+    public async Task AnalysisKindAnsweredFirst_TheHistoryQuestionAndItsNoticeStay(string kind, bool give)
+    {
+        var fx = await WithHistoryAndNamesAsync();
+        fx.Versions[kind] = 1;
+        fx.Fs.File.Delete(fx.ConsentsPath);
+
+        var answer = give ? await fx.Service.GiveAsync(kind, Ct) : await fx.Service.DeclineAsync(kind, Ct);
+
+        answer.ShouldBe(ConsentChangeResult.Done);
+        fx.Service.PromptAsks(ConsentKinds.UsageHistory).ShouldBeTrue();
+        (await NoticeIdsAsync(fx)).ShouldContain("record-lost");
     }
 
     [Theory]

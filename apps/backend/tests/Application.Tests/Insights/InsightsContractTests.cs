@@ -37,6 +37,16 @@ public sealed class InsightsContractTests
     }
 
     [Fact]
+    public void AnalysisConsentKinds_AreTheFourNames()
+    {
+        AnalysisConsentKinds.AiPromptAnalysis.ShouldBe("ai-prompt-analysis");
+        AnalysisConsentKinds.BuildFolderSizes.ShouldBe("build-folder-sizes");
+        AnalysisConsentKinds.RepositorySetup.ShouldBe("repository-setup");
+        AnalysisConsentKinds.GitHistory.ShouldBe("git-history");
+        AnalysisConsentKinds.All.ShouldBe(["ai-prompt-analysis", "build-folder-sizes", "repository-setup", "git-history"]);
+    }
+
+    [Fact]
     public void PromptRecord_HoldsTheListedFieldsOnly_EvenWhenMeasuresAreNull() =>
         Names(Prompt).ShouldBe(PromptFields);
 

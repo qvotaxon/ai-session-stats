@@ -14,7 +14,7 @@ using Xunit;
 
 namespace SessionInsights.Infrastructure.Tests;
 
-/// <summary>A purpose that needs a consent: no real one does yet (#873).</summary>
+/// <summary>A purpose that needs a consent of its own, so that the gate is tested apart from the real consent kinds (#873).</summary>
 public sealed class TestOnlyConsentPurpose : IAiCallPurpose
 {
     public const string Kind = "test-only-kind";
@@ -42,6 +42,7 @@ public sealed class AiCallGateTests
         [
             new AiCallPurposeInfo("session-report", null),
             new AiCallPurposeInfo("skill-analysis", null),
+            new AiCallPurposeInfo("session-classification", "ai-prompt-analysis"),
         ]);
         typeof(IAiCallPurpose).Assembly.GetTypes()
             .Count(t => !t.IsInterface && typeof(IAiCallPurpose).IsAssignableFrom(t))
@@ -109,6 +110,19 @@ public sealed class AiCallGateTests
         call.Decision.ShouldBe(new AiCallDecision(false, reason, TestOnlyConsentPurpose.Kind));
         call.Process.ShouldBeNull();
         processes.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    // A raised folder flag closes the analysis kinds also when the usage-history confirmation covers it (#874).
+    [Theory]
+    [InlineData(true, true, AiCallReasons.OwnSessionsNotConfirmed)]
+    [InlineData(true, false, AiCallReasons.OwnSessionsNotConfirmed)]
+    [InlineData(false, false, AiCallReasons.ConsentCheckFailed)]
+    public void Check_AnalysisConsentGivenButClosed_SaysWhy(bool flagRaised, bool covered, string reason)
+    {
+        states.StateOf("ai-prompt-analysis").Returns(ConsentState.Given);
+        ownSessions.Read().Returns(new OwnSessionsStatus(flagRaised, true, covered, []));
+
+        Gate().Check<SessionClassificationPurpose>().ShouldBe(new AiCallDecision(false, reason, "ai-prompt-analysis"));
     }
 
     [Fact]

@@ -136,6 +136,13 @@ public sealed class AiCallGateScanTests
         NamersOf(ProductTypes, t => t == purpose).ShouldBe(["SessionInsights.Application.AiCalls.AiCallPurposes", Infrastructure + caller]);
     }
 
+    // Registered before its caller exists: #259 replaces this with a row of the theory above.
+    [Fact]
+    public void ClassificationPurpose_IsNamedOnlyByTheList()
+    {
+        NamersOf(ProductTypes, t => t == typeof(SessionClassificationPurpose)).ShouldBe(["SessionInsights.Application.AiCalls.AiCallPurposes"]);
+    }
+
     [Fact]
     public void Gate_NamesNoConsentType()
     {

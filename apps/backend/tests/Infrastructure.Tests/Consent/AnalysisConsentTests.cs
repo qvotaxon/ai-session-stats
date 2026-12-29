@@ -36,10 +36,20 @@ public sealed class AnalysisConsentTests
             f.Versions[kind] = 1;
         }
 
+        f.Versions[InsightsConsentKinds.PromptRecords] = 1;
         return f;
     }
 
-    private static string Entry(ConsentFixture f, string kind) => JsonNode.Parse(f.ReadConsents())!["kinds"]![kind]!.ToJsonString();
+    // Every entry of the record except that of the answered kind, so that a change or a new entry of any other kind shows.
+    private static Dictionary<string, string> OtherEntries(ConsentFixture f, string answered) =>
+        JsonNode.Parse(f.ReadConsents())!["kinds"]!.AsObject().Where(entry => entry.Key != answered)
+            .ToDictionary(entry => entry.Key, entry => entry.Value!.ToJsonString());
+
+    // The kinds besides usage-history and agent-names that an answer to one analysis kind must leave alone.
+    private static IEnumerable<string> Neighbours(string answered) =>
+        AnalysisConsentKinds.All.Append(InsightsConsentKinds.PromptRecords)
+            .Where(kind => kind != answered)
+            .Select(kind => Kind(kind, Answer("give", 1, 4)));
 
     private static Dictionary<string, string> Stored(ConsentFixture f) =>
         f.Fs.Directory.GetFiles(f.Folder, "*", SearchOption.AllDirectories).ToDictionary(file => file, f.Fs.File.ReadAllText);
@@ -80,18 +90,20 @@ public sealed class AnalysisConsentTests
     public async Task Give_LeavesOtherKindsStoredFilesAndAnOpenNamesWithdrawal(string kind)
     {
         var f = Fixture();
-        f.Seed(Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)) + "," + Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)));
+        f.Seed(string.Join(
+            ',',
+            new[] { Kind(ConsentKinds.UsageHistory, Answer("give", 1, 1)), Kind(ConsentKinds.AgentNames, Answer("give", 1, 2), Answer("withdraw", 1, 3)) }
+                .Concat(Neighbours(kind))));
         f.WriteFolder(Names, "old name");
         f.WriteFolder(Journal, "not readable");
         // Written before the seeded withdrawal, so that it belongs to the unfinished one.
         f.Fs.File.SetLastWriteTimeUtc(f.Fs.Path.Combine(f.Folder, Journal), new System.DateTime(2026, 12, 1, 9, 0, 0, System.DateTimeKind.Utc));
-        var (history, names, stored) = (Entry(f, ConsentKinds.UsageHistory), Entry(f, ConsentKinds.AgentNames), Stored(f));
+        var (others, stored) = (OtherEntries(f, kind), Stored(f));
 
         (await f.Service.GiveAsync(kind, Ct)).ShouldBe(ConsentChangeResult.Done);
 
         f.Service.StateOf(kind).ShouldBe(ConsentState.Given);
-        Entry(f, ConsentKinds.UsageHistory).ShouldBe(history);
-        Entry(f, ConsentKinds.AgentNames).ShouldBe(names);
+        OtherEntries(f, kind).ShouldBe(others, ignoreOrder: true);
         Stored(f).ShouldBe(stored, ignoreOrder: true);
     }
 
@@ -99,14 +111,13 @@ public sealed class AnalysisConsentTests
     [MemberData(nameof(Kinds))]
     public async Task Decline_LeavesOtherKindsAndStoredFiles(string kind)
     {
-        var f = Seeded();
-        var (history, names, stored) = (Entry(f, ConsentKinds.UsageHistory), Entry(f, ConsentKinds.AgentNames), Stored(f));
+        var f = Seeded([.. Neighbours(kind)]);
+        var (others, stored) = (OtherEntries(f, kind), Stored(f));
 
         (await f.Service.DeclineAsync(kind, Ct)).ShouldBe(ConsentChangeResult.Done);
 
         f.Service.StateOf(kind).ShouldBe(ConsentState.Declined);
-        Entry(f, ConsentKinds.UsageHistory).ShouldBe(history);
-        Entry(f, ConsentKinds.AgentNames).ShouldBe(names);
+        OtherEntries(f, kind).ShouldBe(others, ignoreOrder: true);
         Stored(f).ShouldBe(stored, ignoreOrder: true);
     }
 
@@ -114,14 +125,13 @@ public sealed class AnalysisConsentTests
     [MemberData(nameof(Kinds))]
     public async Task Withdraw_LeavesOtherKindsAndStoredFiles(string kind)
     {
-        var f = Seeded(Kind(kind, Answer("give", 1, 3)));
-        var (history, names, stored) = (Entry(f, ConsentKinds.UsageHistory), Entry(f, ConsentKinds.AgentNames), Stored(f));
+        var f = Seeded([.. Neighbours(kind).Append(Kind(kind, Answer("give", 1, 3)))]);
+        var (others, stored) = (OtherEntries(f, kind), Stored(f));
 
         (await f.Service.WithdrawAsync(kind, Ct)).ShouldBe(ConsentChangeResult.Done);
 
         f.Service.StateOf(kind).ShouldBe(ConsentState.Withdrawn);
-        Entry(f, ConsentKinds.UsageHistory).ShouldBe(history);
-        Entry(f, ConsentKinds.AgentNames).ShouldBe(names);
+        OtherEntries(f, kind).ShouldBe(others, ignoreOrder: true);
         Stored(f).ShouldBe(stored, ignoreOrder: true);
     }
 

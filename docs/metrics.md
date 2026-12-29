@@ -947,14 +947,14 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 
 ### Parallel tasks
 
-- **Formula:** per source. (a) **Per week:** over the week's active hours, the median and the maximum of the number of distinct repositories with activity in that hour. (b) **Per session:** the maximum number of other sessions of the same source that were active during it; over a week, the median of the sessions' values.
+- **Formula:** per source. (a) **Per week:** over the week's active hours, the median and the maximum of the number of distinct repositories with activity in that hour. (b) **Per session:** the maximum number of other sessions of the same source that were active during it; over a week, the median of the sessions' values. (c) **Per week, from the stored numbers:** for the last complete ISO week, the median and maximum of the daily numbers of (b), with "n days" as the sample; earlier weeks are not shown or compared, and the days are never listed, charted or set side by side (ADR-0021 amendment of #621). The form of (c) is a proposal. > TODO: confirm (owner: the repository owner; trigger: before the storage issue or the consent text of this kind, whichever comes first)
 - **Terms:** "active" means an activity window, not an open session (#256): an idle session is not active. A repository is a `projectHash`. Branch names are never stored.
 - **Source:** #256; session timestamps (inventory sections for both CLIs).
-- **Granularity:** week (a), session (b).
-- **Dimensions:** session, repository, week. No prompt: parallel work spans a session, not one prompt. No task type and no harness version: parallel work spans several sessions at once, which can have different task types and versions, so it has no single value for either.
-- **Unit:** repositories (a), other sessions (b).
-- **Minimum:** (a) 5 active hours in the week (an active hour has any activity window of that source); (b) 5 sessions.
-- **Stored fields:** (b) `day` and `maxParallelTasks`, one number per day (the highest of that day, not one per session); (a) none. No calendar and no trend of working days is built on it (ADR-0021 amendment of #621). The weekly figure from the stored numbers is not decided. > TODO: confirm
+- **Granularity:** week (a), session (b), week (c).
+- **Dimensions:** session, repository, week. No prompt: parallel work spans a session, not one prompt. No task type and no harness version: parallel work spans several sessions at once, which can have different task types and versions, so it has no single value for either. (c) has the dimension week only.
+- **Unit:** repositories (a), other sessions (b), other sessions (c).
+- **Minimum:** (a) 5 active hours in the week (an active hour has any activity window of that source); (b) 5 sessions; (c) a number of days that is not decided. > TODO: confirm (owner: the repository owner; trigger: before the storage issue or the consent text of this kind, whichever comes first)
+- **Stored fields:** (b) `day` and `maxParallelTasks`, one number per day, as the Developer insights schema check defines it; (a) none. The weekly figure from the stored numbers is (c). No calendar and no trend of working days is built on them (ADR-0021 amendment of #621).
 - **Store and gate:** (b) a count record under the consent for parallel sessions; (a) computed at read time from the transcripts still present, not stored, because an hourly activity mask would record the user's working hours. (b) is not stored until its store exists and that consent is given (ADR-0021 amendment of #621); lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no.
@@ -987,7 +987,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Unit:** a label ("More friction", "Much more friction", each shown with the basis "vs your median repository") and the signals behind it.
 - **Minimum:** the sample of the label rule (at least 10 sessions, 5 rated sessions and 3 qualifying repositories of the same source), plus each signal's own minimum.
 - **Stored fields:** `source`, `projectHash`, `saltId`, `label`, `mainCause`, `since`, `ruleVersion`.
-- **Store and gate:** derived records (`insights.db`). No consent of the ADR-0021 amendment covers this label, so it is not stored until a later amendment gives them a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Store and gate:** derived records (`insights.db`). No consent of the ADR-0021 amendment covers this label, so it is not stored until a later amendment gives it a lawful basis; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
 - **Privacy source:** depends on its signals: `transcripts`, `your ratings` and `classification by your own CLI`.
 - **Comparable across Claude and Copilot:** no. Each source has its own signals, baselines and label.
 - **Own sessions only:** yes. The baseline is the user's own median, never another person's.
@@ -1028,10 +1028,10 @@ This lists what the metrics above need from the ADR-0008 and ADR-0021 record sch
 
 | Field | Type | Needed by | Carried on, and how it adds up | Status |
 |---|---|---|---|---|
-| `questionsBeforeFirstEdit` | count | Clarifying questions at the start | the count record of the day of the question-tool calls that came before the session's first edit; an earlier day's record is revised when the first edit lands on a later day; a session adds up as a sum | missing; add in #252, #254, #255, #256 or #257 |
-| `searchesBeforeFirstEdit` | count | Searches before the first edit | the same, for search tool calls; sum | missing; add in #252, #254, #255, #256 or #257 |
-| `hadEdit` | flag | metrics 6 and 7 | the count record of a day with an edit tool call; any | missing; add in #252, #254, #255, #256 or #257 |
-| `maxParallelTasks` | count | Parallel tasks (b) | one number per day in its own count record: the most other same-source sessions active at the same time that day | missing; add in #252, #254, #255, #256 or #257 |
+| `questionsBeforeFirstEdit` | count | Clarifying questions at the start | the count record of the day of the question-tool calls that came before the session's first edit; an earlier day's record is revised when the first edit lands on a later day; a session adds up as a sum | missing; the storage issue is not named yet (ADR-0021 amendment of #621) |
+| `searchesBeforeFirstEdit` | count | Searches before the first edit | the same, for search tool calls; sum | missing; the storage issue is not named yet (ADR-0021 amendment of #621) |
+| `hadEdit` | flag | metrics 6 and 7 | the count record of a day with an edit tool call; any | missing; the storage issue is not named yet (ADR-0021 amendment of #621) |
+| `maxParallelTasks` | count | Parallel tasks (b) | one number per day in its own count record: the highest value of metric 9(b) among the sessions active on that day, each counted over that day's part of the session: the most other sessions of the same source that were active during one session. 0 means no other session. It is not the number of sessions active at one moment. > TODO: confirm (the alternative is the most sessions active at one moment; owner: the repository owner; trigger: before the storage issue) | missing; the storage issue is not named yet (ADR-0021 amendment of #621) |
 | `interruptions` | count | the interruptions signal of the label | that day's interruptions as "Session counts" defines them; sum | missing; add in #252, #254, #255, #256 or #257 |
 | `promptId`, `promptIndex`, `contextTokens`, `permissionWaits` | id, count, number, count | metrics 1 and 3 | per-prompt record | missing; add in #252, #254, #255, #256 or #257 |
 | `agentWorkingMs` | number | Agent working time per prompt | none | not stored (ADR-0021 amendment of #619) |
@@ -1044,4 +1044,4 @@ A count record of metrics 6 and 7 exists once per (source, session, day), and th
 
 The **build and test outcomes** record kind is new: `source`, `sessionId`, `day`, `projectHash`, `saltId`, `commandCategory`, `allowlistVersion`, `runs`, `failures`. It is not a contribution row and is not under "keep usage history". Missing; add in #561 (the classifier and the outcomes record, which its acceptance criteria write). It stores a category from a fixed list and never a command, subject to the interpretation of ADR-0021 item 7 under Build and test failure rate by command category.
 
-**Consent-text impact.** This page changes no consent text and decides no consent scope. The questions and searches before the first edit, whether an edit happened, the most parallel sessions and the stored corrections have consents of the ADR-0021 amendment of #621, and their texts say so. `interruptions` is covered by no consent of the ADR-0021 amendment. Only if a later amendment names a consent for it does that consent's text have to say so, with a new `textVersion` and a new question for that kind (decision 6 of the amendment). Build and test categories belong to the `build-test-outcomes` consent's own text, effort ratings to `effort-ratings`, and per-prompt records to `prompt-records`.
+**Consent-text impact.** This page changes no consent text and decides no consent scope. The questions and searches before the first edit, whether an edit happened, the most parallel sessions and the stored corrections have consents of the ADR-0021 amendment of #621, and their texts have to say so. `interruptions` is covered by no consent of the ADR-0021 amendment. Only if a later amendment names a consent for it does that consent's text have to say so, with a new `textVersion` and a new question for that kind (decision 6 of the amendment). Build and test categories belong to the `build-test-outcomes` consent's own text, effort ratings to `effort-ratings`, and per-prompt records to `prompt-records`.

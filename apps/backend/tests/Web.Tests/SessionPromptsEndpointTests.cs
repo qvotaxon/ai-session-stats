@@ -85,6 +85,27 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
     }
 
     [Fact]
+    public async Task Get_AnEvent_HasOnlyItsKindAndTime()
+    {
+        index.FindAsync(Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(new Session
+        {
+            Id = Id,
+            Source = SessionSource.Claude,
+            Prompts = [new SessionPrompt("prompt-id", 0, At, null, false, null, false)],
+            Events = [new SessionEvent(SessionEventKind.Compaction, At.AddMinutes(1))],
+        }));
+
+        var (status, _, text, _) = await GetAsync(Id);
+
+        status.ShouldBe(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(text);
+        var found = body.RootElement.GetProperty("prompts")[0].GetProperty("events")[0];
+        Keys(found).ShouldBe(["kind", "at"]);
+        found.GetProperty("kind").GetString().ShouldBe("compaction");
+        found.GetProperty("at").GetDateTimeOffset().ShouldBe(At.AddMinutes(1));
+    }
+
+    [Fact]
     public async Task Get_ASessionWithoutATranscript_ReturnsTheStoredRows()
     {
         stored.ReadAsync(Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<StoredPrompt>?>(

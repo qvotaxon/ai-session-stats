@@ -56,10 +56,12 @@ public sealed class SessionTimeTests
     {
         var main = new[] { E(0, Prompt), E(2, Work), E(2, TurnEnd), E(4, Work), E(10, Prompt), E(11, Work) };
 
-        var with = Calculate([.. main, E(3, Command)]);
+        // The second command is the last event and more than the activity gap from any row.
+        var with = Calculate([.. main, E(3, Command), E(30, Command)]);
 
         with.Main.ShouldBe(Calculate(main).Main);
         with.Windows.ShouldBe(Calculate(main).Windows);
+        with.Live.ShouldBe(Calculate(main).Live);
     }
 
     public static TheoryData<string, ActivityEvent[], AgentTime> Lines() => new()

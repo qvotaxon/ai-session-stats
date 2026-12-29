@@ -63,6 +63,10 @@ public sealed class Session
 
     public int UserTurns { get; init; }
     public int Interruptions { get; init; }
+
+    /// <summary>Compactions, interruptions and clarifying questions of the main agent, outside report turns (#871). Held in memory only.</summary>
+    public IReadOnlyList<SessionEvent> Events { get; init; } = [];
+
     public int AssistantTurns { get; init; }
     public int SubagentAssistantTurns { get; init; }
 

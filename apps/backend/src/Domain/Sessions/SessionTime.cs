@@ -27,6 +27,9 @@ public enum ActivityKind
 
     /// <summary>A row of a report turn: the gap across it is counted in no part.</summary>
     Left,
+
+    /// <summary>A Claude command or bash-mode row: what follows it belongs to no prompt.</summary>
+    Command,
 }
 
 public enum CallKind
@@ -66,6 +69,12 @@ public sealed record LiveSignal(
 public sealed record SessionTiming(AgentTime Main, IReadOnlyList<SubagentTime> Subagents, IReadOnlyList<ActivityWindow> Windows, LiveSignal Live)
 {
     public static SessionTiming Empty { get; } = new(AgentTime.NotAvailable, [], [], LiveSignal.None);
+
+    /// <summary>
+    /// The agent working time of each prompt of the main agent's activity, in their order (docs/metrics.md, "Agent working
+    /// time per prompt"). A value that is not available is null.
+    /// </summary>
+    public IReadOnlyList<long?> AgentWorkingMs { get; init; } = [];
 }
 
 /// <summary>Divides the time of each agent by what it was doing before each gap between two of its rows.</summary>
@@ -110,10 +119,19 @@ public static class SessionTimeCalculator
             mainWalk.Time,
             [.. agents.Select((a, i) => new SubagentTime(a.Type, walks[i].Time))],
             Windows(times),
-            live);
+            live)
+        {
+            AgentWorkingMs = mainWalk.PromptWorking,
+        };
     }
 
-    private sealed record WalkResult(AgentTime Time, IReadOnlyList<ActivityWindow> CallSpans, DateTimeOffset? LastOpenCallAt, bool QuestionOpen, bool Ended);
+    private sealed record WalkResult(
+        AgentTime Time,
+        IReadOnlyList<ActivityWindow> CallSpans,
+        DateTimeOffset? LastOpenCallAt,
+        bool QuestionOpen,
+        bool Ended,
+        IReadOnlyList<long?> PromptWorking);
 
     private sealed class Sums
     {
@@ -127,7 +145,7 @@ public static class SessionTimeCalculator
     private static List<ActivityEvent> InOrder(IReadOnlyList<ActivityEvent> events) => [.. events.OrderBy(e => e.At)];
 
     private static IEnumerable<DateTimeOffset> TimesOf(IEnumerable<ActivityEvent> events) =>
-        events.Where(e => e.Kind is not (ActivityKind.TurnEnd or ActivityKind.Abort or ActivityKind.Left)).Select(e => e.At);
+        events.Where(e => e.Kind is not (ActivityKind.TurnEnd or ActivityKind.Abort or ActivityKind.Left or ActivityKind.Command)).Select(e => e.At);
 
     private static List<ActivityWindow> Windows(IEnumerable<DateTimeOffset> times)
     {
@@ -199,10 +217,32 @@ public static class SessionTimeCalculator
         var leftOut = false;
         DateTimeOffset? previous = null;
 
+        // Agent working time per prompt (main agent only): the part of the last prompt, while it is open.
+        var promptWorking = new List<long?>();
+        var part = TimeSpan.Zero;
+        var partOpen = false;
+        var partHasRow = false;
+
         void CloseAll(DateTimeOffset at)
         {
             spans.AddRange(open.Values.Select(c => new ActivityWindow(c.At, at)));
             open.Clear();
+        }
+
+        bool Running() => open.Count > 0 || !ended;
+
+        // The one rule for which gaps are working time. Time in which only questions or plan approvals are open is the user's,
+        // not the agent's (owner decision, #871). Next to another open call it counts.
+        bool CountsAsWorkingTime() => open.Count > 0 ? open.Values.Any(c => c.Call != CallKind.Question) : !ended;
+
+        // A turn still running as the part closes has no known end, unless the next prompt was sent while the agent worked.
+        void ClosePart(bool nextSentWhileWorking)
+        {
+            if (partOpen)
+            {
+                promptWorking[^1] = partHasRow && (nextSentWhileWorking || !Running()) ? Ms(part) : null;
+                partOpen = false;
+            }
         }
 
         void Classify(DateTimeOffset from, DateTimeOffset to)
@@ -276,6 +316,9 @@ public static class SessionTimeCalculator
                 case ActivityKind.Left:
                     leftOut = true;
                     continue;
+                case ActivityKind.Command:
+                    ClosePart(nextSentWhileWorking: false);
+                    continue;
             }
 
             // The main agent's time starts at its first prompt, a subagent's at its first row.
@@ -289,6 +332,12 @@ public static class SessionTimeCalculator
             {
                 if (previous is { } from && !leftOut)
                 {
+                    // Judged by the state before the gap. A gap that ends at a prompt not sent while the agent worked is idle.
+                    if (partOpen && e.Kind != ActivityKind.Prompt && CountsAsWorkingTime())
+                    {
+                        part += e.At - from;
+                    }
+
                     Add(from, e.At, isMain && e.Kind == ActivityKind.Prompt);
                 }
 
@@ -296,6 +345,19 @@ public static class SessionTimeCalculator
             }
 
             leftOut = false;
+            if (isMain && e.Kind is ActivityKind.Prompt or ActivityKind.QueuedPrompt)
+            {
+                ClosePart(nextSentWhileWorking: e.Kind == ActivityKind.QueuedPrompt);
+                promptWorking.Add(null);
+                part = TimeSpan.Zero;
+                partOpen = true;
+                partHasRow = false;
+            }
+            else
+            {
+                partHasRow = true;
+            }
+
             switch (e.Kind)
             {
                 case ActivityKind.CallStart when e.CallId is { } id:
@@ -323,6 +385,7 @@ public static class SessionTimeCalculator
 
         DateTimeOffset? lastOpenCallAt = open.Count > 0 ? open.Values.Max(c => c.At) : null;
         var questionOpen = open.Values.Any(c => c.Call == CallKind.Question);
+        ClosePart(nextSentWhileWorking: false);
         if (previous is { } lastRow)
         {
             CloseAll(lastRow);
@@ -331,7 +394,7 @@ public static class SessionTimeCalculator
         var time = !started
             ? AgentTime.NotAvailable
             : new AgentTime(Ms(sums.Working), null, Ms(sums.Waiting), isMain ? Ms(sums.User) : null, Ms(sums.Other));
-        return new WalkResult(time, spans, lastOpenCallAt, questionOpen, ended);
+        return new WalkResult(time, spans, lastOpenCallAt, questionOpen, ended, promptWorking);
     }
 
     private static long Ms(TimeSpan span) => (long)span.TotalMilliseconds;

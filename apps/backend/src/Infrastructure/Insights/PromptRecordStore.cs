@@ -433,14 +433,24 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     /// <summary>
     /// The per-kind delete without withdrawing the consent (#626, Scope 5): marker, both watermark copies, month and temp files,
-    /// marker. What is left undone keeps the marker, and the call throws; the next start or write repeats it. Without consent and
-    /// without a folder there is nothing to delete and nothing is created. A pending withdrawal is completed first; a withdrawn kind
-    /// then stops there, with no marker and no watermark.
+    /// marker. What is left undone keeps the marker, and the call throws; the next start or write repeats it. Without an answer that
+    /// gives consent and without a folder there is nothing to delete and nothing is created, unless the consent record cannot be read
+    /// or a copy of it was renamed aside: the delete time is then recorded (#901). Not covered (#903): once those copies are removed,
+    /// a lost record looks like one that never existed. A pending withdrawal is completed first; a withdrawn kind then stops there,
+    /// with no marker and no watermark.
     /// </summary>
     public async Task DeleteAsync(CancellationToken cancellationToken)
     {
-        if (!NeedsCompletion()
-            && (Withdrawal().Withdrawn || (!consent.IsGiven(ConsentKind) && !files.FolderExists && !fs.File.Exists(MarkerPath))))
+        // One read decides: a second look could find unreadable what the first could read.
+        var consents = record.Load();
+        var withdrawal = KindWithdrawal.Of(consents, ConsentKind, ReadWithdrawDone());
+
+        // A new text that is pending or declined is no withdrawal (HasConsent): the delete time is then recorded also while nothing is
+        // stored, so that back-fill brings nothing back once the text is accepted.
+        if (!NeedsCompletion(withdrawal)
+            && (withdrawal.Withdrawn
+                || (!withdrawal.HasConsent && !AnswerUnknown(consents) && !consent.IsGiven(ConsentKind)
+                    && !files.FolderExists && !fs.File.Exists(MarkerPath))))
         {
             await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
             return;
@@ -587,11 +597,17 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     private KindWithdrawal Withdrawal() => KindWithdrawal.Of(record.Load(), ConsentKind, ReadWithdrawDone());
 
     /// <summary>A look without the lock, so that a user with nothing to delete gets no lock file.</summary>
-    private bool NeedsCompletion()
-    {
-        var withdrawal = Withdrawal();
-        return withdrawal.Pending || (withdrawal.Withdrawn && HoldsLeftovers());
-    }
+    private bool NeedsCompletion() => NeedsCompletion(Withdrawal());
+
+    private bool NeedsCompletion(KindWithdrawal withdrawal) =>
+        withdrawal.Pending || (withdrawal.Withdrawn && HoldsLeftovers());
+
+    /// <summary>
+    /// Unreadable, or lost with a copy renamed aside, whatever record stands there now: whether the kind was given is then unknown.
+    /// The caller has loaded the record before this looks for copies, so a rename in between is seen in one of the two.
+    /// </summary>
+    private bool AnswerUnknown(ConsentRecord consents) =>
+        consents.Health == ConsentFileHealth.Unreadable || record.AsideFiles().Count > 0;
 
     private bool HoldsLeftovers() =>
         files.HoldsOwnFiles()

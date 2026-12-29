@@ -163,6 +163,7 @@ internal sealed class CopilotSessionReader(
         var toolStarts = new Dictionary<string, (string Name, DateTimeOffset? At, bool InWindow, bool Child)>(StringComparer.Ordinal);
         var hookStarts = new Dictionary<string, (DateTimeOffset? At, bool InWindow)>(StringComparer.Ordinal);
         var deniedCallIds = new List<string>();
+        var questionCalls = new HashSet<string>(StringComparer.Ordinal);
         var deciders = new Dictionary<string, Decider>(StringComparer.Ordinal);
 
         var inWindow = false;
@@ -268,6 +269,7 @@ internal sealed class CopilotSessionReader(
                     // An interruption by the user: the main agent only, and never inside a report turn.
                     case "abort" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")) && data.Str("reason") is "user_initiated" or "user_abort":
                         acc.Interruptions++;
+                        acc.Event(SessionEventKind.Interruption, at);
                         timeline.TurnEnd(at);
                         agent.Add(at, ActivityKind.Work);
                         agent.Add(at, ActivityKind.Abort);
@@ -283,6 +285,12 @@ internal sealed class CopilotSessionReader(
                         {
                             recap = overview;
                             recapAt = at;
+                        }
+
+                        // A timeline marker (#871): the main agent only, and only a compaction that was applied.
+                        if (!inWindow && string.IsNullOrEmpty(root.Str("agentId")) && data.Bool("success") != false && data.Str("outcome") is null or "applied")
+                        {
+                            acc.Event(SessionEventKind.Compaction, at);
                         }
 
                         break;
@@ -314,6 +322,10 @@ internal sealed class CopilotSessionReader(
                         else
                         {
                             agent.Add(at, ActivityKind.CallStart, callId, SessionActivityLog.CallKindOf(data.Str("toolName")));
+                            if (agentKey is null && SessionActivityLog.IsQuestionTool(data.Str("toolName")) && questionCalls.Add(callId))
+                            {
+                                acc.Event(SessionEventKind.Question, at);
+                            }
                         }
 
                         break;
@@ -557,6 +569,7 @@ internal sealed class CopilotSessionReader(
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
             Prompts = prompts,
+            Events = acc.Events,
             Timing = activity.Build(prompts, shutDownAt),
             HasSkippedLines = malformedLines,
             UserTurns = acc.UserTurns,

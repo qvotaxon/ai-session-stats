@@ -56,11 +56,14 @@ internal sealed class SessionActivityLog
         return activity;
     }
 
+    /// <summary>A clarifying question of the agent; a plan approval is not one.</summary>
+    public static bool IsQuestionTool(string? toolName) => toolName is "AskUserQuestion" or "ask_user";
+
     public static CallKind CallKindOf(string? toolName) => toolName switch
     {
         "Agent" or "Task" or "task" => CallKind.Subagent,
-        "AskUserQuestion" or "ExitPlanMode" or "ask_user" or "exit_plan_mode" => CallKind.Question,
-        _ => CallKind.Tool,
+        "ExitPlanMode" or "exit_plan_mode" => CallKind.Question,
+        _ => IsQuestionTool(toolName) ? CallKind.Question : CallKind.Tool,
     };
 
     /// <summary>Claude: the tool call that started a subagent names its type, and the call's result names the subagent.</summary>

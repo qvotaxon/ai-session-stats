@@ -31,7 +31,8 @@ public sealed class SessionTimeTests
     {
         { "one turn", [E(0, Prompt), E(2, Work), E(2, TurnEnd)], [2] },
         { "a subagent call", [E(0, Prompt), E(0, CallStart, "a", CallKind.Subagent), E(5, CallEnd, "a", CallKind.Subagent), E(6, Work), E(6, TurnEnd)], [6] },
-        { "an answered question", [E(0, Prompt), E(2, CallStart, "q", CallKind.Question), E(62, CallEnd, "q", CallKind.Question), E(65, Work), E(65, TurnEnd)], [65] },
+        { "an answered question", [E(0, Prompt), E(2, CallStart, "q", CallKind.Question), E(62, CallEnd, "q", CallKind.Question), E(65, Work), E(65, TurnEnd)], [5] },
+        { "a question next to another call", [E(0, Prompt), E(0, CallStart, "q", CallKind.Question), E(0, CallStart, "t"), E(4, CallEnd, "t"), E(10, CallEnd, "q", CallKind.Question), E(11, Work), E(11, TurnEnd)], [5] },
         { "steps that each end a turn", [E(0, Prompt), E(1, Work), E(1, TurnEnd), E(1.5, Work), E(3, Work), E(3, TurnEnd)], [2.5] },
         { "a background task starts the agent again", [E(0, Prompt), E(5, Work), E(5, TurnEnd), E(45, Work), E(47, Work), E(47, TurnEnd)], [7] },
         { "a command after the end of the turn", [E(0, Prompt), E(2, Work), E(2, TurnEnd), E(3, Command), E(4, Work), E(9, Work), E(20, Prompt), E(21, Work), E(21, TurnEnd)], [2, 1] },

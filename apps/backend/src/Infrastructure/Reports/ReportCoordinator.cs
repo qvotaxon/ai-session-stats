@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Domain.Sessions;
@@ -36,7 +37,7 @@ internal sealed class ReportActivityTracker : IReportActivity
 
 /// <summary>
 /// Owns report runs: one active run per session (409 otherwise), a single worker executes them in order through
-/// <see cref="IProcessRunner"/>. Runs and markdown are persisted under DataRoot\reports\&lt;sessionId&gt;\v&lt;n&gt;.*.
+/// <see cref="IAiCallGate"/>. Runs and markdown are persisted under DataRoot\reports\&lt;sessionId&gt;\v&lt;n&gt;.*.
 /// </summary>
 internal sealed class ReportCoordinator : IReportCoordinator
 {
@@ -57,7 +58,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
     private readonly IFileSystem fs;
     private readonly ISessionIndex index;
     private readonly IExcludedSessions excluded;
-    private readonly IProcessRunner processes;
+    private readonly IAiCallGate aiCalls;
     private readonly IExecutableLocator locator;
     private readonly ReportActivityTracker tracker;
     private readonly IEvolveSessionCleanup cleanup;
@@ -74,7 +75,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
         IFileSystem fs,
         ISessionIndex index,
         IExcludedSessions excluded,
-        IProcessRunner processes,
+        IAiCallGate aiCalls,
         IExecutableLocator locator,
         ReportActivityTracker tracker,
         IEvolveSessionCleanup cleanup,
@@ -86,7 +87,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
         this.fs = fs;
         this.index = index;
         this.excluded = excluded;
-        this.processes = processes;
+        this.aiCalls = aiCalls;
         this.locator = locator;
         this.tracker = tracker;
         this.cleanup = cleanup;
@@ -232,6 +233,12 @@ internal sealed class ReportCoordinator : IReportCoordinator
             var exe = locator.Locate(cliName) ?? throw new ReportFailure($"CLI '{CliDisplayName.For(cliName)}' was not found.");
             logger.LogInformation("Report run {RunId} using {Cli} resolved to {ExecutableName}", runId, run.Cli, fs.Path.GetFileName(exe));
 
+            // Before the spec is built, which records a Copilot session id: a blocked call leaves no trace.
+            if (!aiCalls.Check<SessionReportPurpose>().Allowed)
+            {
+                throw Blocked();
+            }
+
             ProcessSpec spec;
             string? copilotSessionId = null;
             if (run.Cli == SessionSource.Claude)
@@ -250,7 +257,9 @@ internal sealed class ReportCoordinator : IReportCoordinator
                 spec = BuildCopilotSpec(exe, run, session, copilotSessionId);
             }
 
-            var result = await processes.RunAsync(spec, linked.Token);
+            var call = await aiCalls.RunAsync<SessionReportPurpose>(spec, linked.Token);
+            // The gate checks again directly before the start; a block there started nothing.
+            var result = call.Process ?? throw Blocked();
 
             // Reached only after a normal return, never on cancel, timeout or an I/O failure while the process may still
             // run (ADR-0011). Before the run is marked finished, so SessionIndex keeps holding the new folder back while
@@ -536,6 +545,8 @@ internal sealed class ReportCoordinator : IReportCoordinator
             }
         }
     }
+
+    private static ReportFailure Blocked() => new("The report was not started because the app may not make this AI call.");
 
     private sealed class ReportFailure(string message) : Exception(message);
 }

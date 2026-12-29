@@ -666,6 +666,19 @@ public sealed partial class EffortRatingStoreTests
         (await SetAsync(Today)).ShouldBeNull();
     }
 
+    /// <summary>Only a plain SQL error means another layout. A trigger gives another code, as busy, full and I/O errors do.</summary>
+    [Fact]
+    public async Task Delete_TheWorkFailsWithAnotherCode_ThrowsAndKeepsFileAndMarker()
+    {
+        await StoreOldRatingAsync();
+        Sql("CREATE TRIGGER stop BEFORE DELETE ON effort_ratings BEGIN SELECT RAISE(ABORT, 'made up'); END");
+
+        await Should.ThrowAsync<IOException>(() => store.DeleteAsync(Ct));
+
+        File.Exists(Db).ShouldBeTrue();
+        File.Exists(Marker).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Start_WithADeleteMarkerAndAnUnreadableConsentRecord_ReplaysTheDelete()
     {

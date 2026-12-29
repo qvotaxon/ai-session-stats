@@ -188,7 +188,7 @@ The working-style series cards use the same closed table (`FiguresTable`), with 
 - Their chart has no legend: the dashed median line is labelled on the line.
 - The week in progress is not plotted, but it is also named in a "This week so far" line under the chart.
 
-The charts on the Usage tab of a session (#683) use the same idea for breakdowns and rankings too. No Recharts chart there is a keyboard stop (`accessibilityLayer={false}`, and `rootTabIndex={-1}` on a `Pie`, which has its own stop). Each card keeps its `ChartCard` summary and has, outside the `role="img"` wrapper, a closed Collapsible "Figures" (named "Figures for" plus the card title) with every figure of the chart (`ChartFigures`). The reason: the stops had no name and no focus ring, and their values were only in tooltips.
+The charts on the Usage tab of a session (#683) use the same idea for breakdowns and rankings too. No Recharts chart there is a keyboard stop (`accessibilityLayer={false}`, and `rootTabIndex={-1}` on a `Pie`, which has its own stop). Each card keeps its `ChartCard` summary and has, outside the `role="img"` wrapper, a closed Collapsible "Figures" (named "Figures for" plus the card title) with every figure of the chart (`ChartFigures`). The table of names in the Guards card does not scroll either, because a scroll box is a keyboard stop without a name: long names wrap. The reason: the stops had no name and no focus ring, and their values were only in tooltips.
 
 ## Keyboard
 

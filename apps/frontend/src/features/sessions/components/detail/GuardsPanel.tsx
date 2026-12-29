@@ -111,7 +111,8 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
         )
       }
     >
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* The names table never scrolls: a scroll box is a keyboard stop without a name. So it has the full width. */}
+      <div className="space-y-4">
         <ChartContainer config={config} className="aspect-auto h-60 w-full">
           <PieChart accessibilityLayer={false}>
             <ChartTooltip content={<ChartTooltipContent nameKey="kind" hideLabel />} />
@@ -131,7 +132,7 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
             <ChartLegend content={<ChartLegendContent nameKey="kind" />} />
           </PieChart>
         </ChartContainer>
-        <div className="max-h-60 overflow-auto rounded-md border">
+        <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -146,7 +147,7 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
                   <TableCell>
                     <Badge variant="outline">{config[item.kind].label}</Badge>
                   </TableCell>
-                  <TableCell className="max-w-[10rem] truncate">{item.name}</TableCell>
+                  <TableCell className="wrap-anywhere whitespace-normal">{item.name}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatInteger(item.count)}</TableCell>
                 </TableRow>
               ))}

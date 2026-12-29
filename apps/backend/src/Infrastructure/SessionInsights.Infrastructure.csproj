@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="System.IO.Abstractions" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>

@@ -204,6 +204,12 @@ $fromArchive = & $matchedNames (Get-Content -LiteralPath $updaterPath -Raw) '(?i
 Assert-That ($fromArchive.Count -ge 3) "Found $($fromArchive.Count) scripts that the updater takes from the archive, expected at least 3 (the pattern used here is out of date)."
 Assert-That ((& $notShipped $fromArchive).Count -eq 0) "The updater takes from the archive's scripts folder what the archive does not carry: $((& $notShipped $fromArchive) -join ', ')."
 
+# --- The release package carries the SQLite library (#628) -----------------------------------------------------------
+# check-package-signatures.ps1 fails a release when a listed file is missing from the package, so this line on the list
+# is what keeps every preview and release proving that e_sqlite3.dll is in it.
+$unsigned = ConvertFrom-Json -InputObject (Get-Content -LiteralPath (Join-Path $root 'tools/signing/unsigned-files.json') -Raw)
+Assert-That (@($unsigned | Where-Object { $_.path -ceq 'app/e_sqlite3.dll' }).Count -eq 1) 'tools/signing/unsigned-files.json no longer lists app/e_sqlite3.dll, so no release check proves that the package holds it.'
+
 # --- The updater's completeness check names the launcher executable -------------------------------------------------
 $tokens = $null
 $errors = $null

@@ -163,7 +163,10 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             || ((OwnInsightsFiles.IsMonthFile(name) || OwnInsightsFiles.IsMonthTempFile(name)) && IsOurs(entry, content.HasPromptLine));
     }
 
-    /// <summary><c>insights</c> is an ordinary word too: the folder is ours only through a salt of ours.</summary>
+    /// <summary>
+    /// <c>insights</c> is an ordinary word too: the folder is ours only through a salt, a database with our mark or a notice of ours.
+    /// Each file in it then answers for itself.
+    /// </summary>
     private void DecideSaltFolder(string folder)
     {
         if (List(folder) is not { } entries || entries.Count == 0)
@@ -171,8 +174,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             return;
         }
 
-        bool IsSaltName(string name) => Is(name, OwnInsightsFiles.SaltFileName) || OwnInsightsFiles.SaltTemp().IsMatch(name);
-        if (!entries.Any(entry => IsSaltName(NameOf(entry)) && IsOurs(entry, content.IsSalt)))
+        if (!entries.Any(IsInsightsProof))
         {
             Leave(folder);
             return;
@@ -180,15 +182,68 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
 
         foreach (var entry in entries)
         {
-            if (IsSaltName(NameOf(entry)))
+            DecideInsightsFile(entry, NameOf(entry));
+        }
+    }
+
+    private bool IsInsightsProof(string entry)
+    {
+        var name = NameOf(entry);
+        return (IsSaltName(name) && IsOurs(entry, content.IsSalt))
+            || (Is(name, OwnInsightsFiles.DatabaseFileName) && IsOurs(entry, content.IsMarkedDatabase))
+            || (Is(name, OwnInsightsFiles.NoticesFileName) && IsOurs(entry, content.HasNotice));
+    }
+
+    private static bool IsSaltName(string name) =>
+        Is(name, OwnInsightsFiles.SaltFileName) || OwnInsightsFiles.SaltTemp().IsMatch(name);
+
+    private void DecideInsightsFile(string path, string name)
+    {
+        if (IsSaltName(name))
+        {
+            Candidate(path, p => content.IsNotProvablyForeign(p, OwnInsightsFiles.Salt));
+        }
+        else if (Is(name, OwnInsightsFiles.NoticesFileName) || Is(name, OwnInsightsFiles.NoticesFileName + OwnInsightsFiles.TempSuffix))
+        {
+            Candidate(path, p => content.IsNotProvablyForeign(p, OwnInsightsFiles.Notices));
+        }
+        else if (Is(name, OwnInsightsFiles.DatabaseFileName))
+        {
+            Candidate(path, p => content.IsEmpty(p) || content.IsMarkedDatabase(p));
+        }
+        else if (WithoutSideSuffix(name) is { } main)
+        {
+            // A side file has no content to tell it by: it goes only when the file it belongs to is there and is ours.
+            var beside = Beside(path, main);
+            if (Is(main, OwnInsightsFiles.DatabaseFileName))
             {
-                Candidate(entry, p => content.IsNotProvablyForeign(p, OwnInsightsFiles.Salt));
+                Candidate(path, _ => IsOurs(beside, content.IsMarkedDatabase));
+            }
+            else if (OwnInsightsFiles.CorruptCopy().IsMatch(main))
+            {
+                Candidate(path, _ => IsOurs(beside, content.IsRemovableCopy));
             }
             else
             {
-                Leave(entry);
+                Leave(path);
             }
         }
+        else if (OwnInsightsFiles.CorruptCopy().IsMatch(name))
+        {
+            Candidate(path, content.IsRemovableCopy);
+        }
+        else
+        {
+            Leave(path);
+        }
+    }
+
+    /// <summary>The name of the file a SQLite side file belongs to, or nothing when the name is not of a side file.</summary>
+    private static string? WithoutSideSuffix(string name)
+    {
+        string[] suffixes = [OwnInsightsFiles.WalSuffix, OwnInsightsFiles.ShmSuffix, OwnInsightsFiles.JournalSuffix];
+        var suffix = suffixes.FirstOrDefault(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase));
+        return suffix is null ? null : name[..^suffix.Length];
     }
 
     private void DecideRootFile(string path, string name, bool snapshotsAreForeign)

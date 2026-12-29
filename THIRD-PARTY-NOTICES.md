@@ -91,10 +91,12 @@ Some third-party libraries in the application folder arrive without a code signa
   .Hosting.Abstractions, .Logging, .Logging.Abstractions, .Options and .Primitives, all 11.0.0
 - System.Diagnostics.DiagnosticSource 11.0.0, System.IO.Pipelines 11.0.1, System.Text.Encodings.Web 11.0.1,
   System.Text.Json 11.0.1
+- Microsoft.Data.Sqlite 10.0.16, Microsoft.Data.Sqlite.Core 10.0.16
 - Copyright: © Microsoft Corporation. All rights reserved.
 - Licence: MIT; the text is the one under ".NET runtime and ASP.NET Core shared framework" above (the LICENSE.TXT of
   the `dotnet/dotnet` repository at the commit named in the 10.0.16 nuspecs is identical to it).
-- These packages carry a `THIRD-PARTY-NOTICES.TXT` of their own, which this release does not ship.
+- Except for the two Microsoft.Data.Sqlite packages, these packages carry a `THIRD-PARTY-NOTICES.TXT` of their own,
+  which this release does not ship.
 
 ### Mediator.Abstractions 3.0.2 (MIT)
 
@@ -416,6 +418,72 @@ third-party archives.
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+### SQLitePCLRaw packages (Apache-2.0)
+
+- SQLitePCLRaw.bundle_e_sqlite3, SQLitePCLRaw.core, SQLitePCLRaw.lib.e_sqlite3 and SQLitePCLRaw.provider.e_sqlite3,
+  all 2.1.14
+- Source: https://github.com/ericsink/SQLitePCL.raw
+- Copyright: Copyright 2014-2024 SourceGear, LLC (nuspec)
+- Licence: Apache License, Version 2.0 (nuspec); the text is the one under "Serilog packages (Apache-2.0)" above.
+- Modified files: Session Insights adds an Authenticode signature to the SQLitePCLRaw assemblies it ships. The code is
+  unchanged.
+
+The packages carry no licence or notice file of their own, and their nuspecs name no commit. The text below is the
+`NOTICE.TXT` of the `main` branch of the repository, at the commit of 2025-08-04 that last changed it:
+
+```text
+----------------------------------------------------------------
+Copyright on SQLitePCLRaw
+----------------------------------------------------------------
+
+Version prior to 2.0 were labeled with the copyright owned by
+Zumero.  In 2.0, this changed to SourceGear.  There is no legal
+distinction, as Zumero is simply a dba name for SourceGear.
+
+And in either case, the open source license remains the same,
+Apache v2.
+
+----------------------------------------------------------------
+License for SQLite
+----------------------------------------------------------------
+
+** The author disclaims copyright to this source code.  In place of
+** a legal notice, here is a blessing:
+**
+**    May you do good and not evil.
+**    May you find forgiveness for yourself and forgive others.
+**    May you share freely, never taking more than you give.
+**
+
+
+----------------------------------------------------------------
+License for MS Open Tech
+----------------------------------------------------------------
+
+// Copyright © Microsoft Open Technologies, Inc.
+// All Rights Reserved
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not
+// use this file except in compliance with the License. You may obtain a copy
+// of the License at 
+// http://www.apache.org/licenses/LICENSE-2.0
+// 
+// THIS CODE IS PROVIDED ON AN *AS IS* BASIS, WITHOUT WARRANTIES OR CONDITIONS
+// OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING WITHOUT LIMITATION ANY
+// IMPLIED WARRANTIES OR CONDITIONS OF TITLE, FITNESS FOR A PARTICULAR PURPOSE,
+// MERCHANTABLITY OR NON-INFRINGEMENT.
+// 
+// See the Apache 2 License for the specific language governing permissions and
+// limitations under the License.
+```
+
+### SQLite (public domain)
+
+- Component: the SQLite library, shipped as `e_sqlite3.dll` in the SQLitePCLRaw.lib.e_sqlite3 2.1.14 package. The
+  library reports version 3.54.0.
+- Source: https://sqlite.org
+- Licence: none; SQLite is dedicated to the public domain (https://sqlite.org/copyright.html).
+- Modified files: Session Insights adds an Authenticode signature to `e_sqlite3.dll`. The code is unchanged.
 
 ## Inno Setup (installer)
 

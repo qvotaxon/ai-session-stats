@@ -24,7 +24,6 @@ internal sealed class InsightsSalt(
 {
     private const int CurrentSchemaVersion = 1;
     private const string OutcomesFolderName = "outcomes";
-    private const string DatabaseFileName = "insights.db";
 
     private readonly string root = options.Value.ResolveDataRoot();
 
@@ -114,14 +113,8 @@ internal sealed class InsightsSalt(
 
     private ProjectHasher? Create()
     {
-        fs.Directory.CreateDirectory(Folder);
-        if (!access.TryRestrictToCurrentUser(Folder))
+        if (!InsightsFiles.TryCreateRestrictedFolder(fs, access, Folder))
         {
-            if (!fs.Directory.EnumerateFileSystemEntries(Folder).Any())
-            {
-                fs.Directory.Delete(Folder);
-            }
-
             return null;
         }
 
@@ -192,8 +185,8 @@ internal sealed class InsightsSalt(
         return fs.Directory.Exists(Folder)
             && fs.Directory.GetFiles(Folder)
                 .Select(fs.Path.GetFileName)
-                .Any(name => name!.StartsWith(DatabaseFileName, StringComparison.OrdinalIgnoreCase)
-                    || name.StartsWith("insights.corrupt-", StringComparison.OrdinalIgnoreCase));
+                .Any(name => name!.StartsWith(OwnInsightsFiles.DatabaseFileName, StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(OwnInsightsFiles.CorruptCopyPrefix, StringComparison.OrdinalIgnoreCase));
     }
 
     private bool HoldsMonthFiles(string folderName, OwnSnapshotFiles.Kind kind)

@@ -16,6 +16,21 @@ internal static partial class OwnInsightsFiles
     public const string SaltFolderName = "insights";
     public const string SaltFileName = "insights-salt.json";
     public const string TempSuffix = ".tmp";
+    public const string DatabaseFileName = "insights.db";
+    public const string WalSuffix = "-wal";
+    public const string ShmSuffix = "-shm";
+    public const string JournalSuffix = "-journal";
+
+    /// <summary>The start of the name of a database that was renamed aside as corrupt.</summary>
+    public const string CorruptCopyPrefix = "insights.corrupt-";
+
+    public const string NoticesFileName = "notices.json";
+
+    /// <summary>
+    /// <c>PRAGMA application_id</c> of our database ("SIns"), which tells it from another program's file of the same name. It is part
+    /// of the file format: every later version writes it and must keep it.
+    /// </summary>
+    public const int DatabaseApplicationId = 0x53496E73;
 
     /// <summary>A month file of per-prompt records, and its temp file.</summary>
     public static readonly OwnSnapshotFiles.Kind PromptMonth = new(lines: true, "promptId");
@@ -28,6 +43,9 @@ internal static partial class OwnInsightsFiles
 
     public static readonly OwnSnapshotFiles.Kind Salt = new(lines: false, "saltId", "salt");
 
+    /// <summary>The notice record. Its field is not the plain word `notices`, so that another program's file never counts as ours.</summary>
+    public static readonly OwnSnapshotFiles.Kind Notices = new(lines: false, "insightsNotices");
+
     /// <summary>True for the whole name of a month file, ignoring case; never for its temp file.</summary>
     public static bool IsMonthFile(string fileName) => OwnSnapshotFiles.IsMonthFile(fileName);
 
@@ -37,4 +55,11 @@ internal static partial class OwnInsightsFiles
     /// <summary>A temp file of the salt: its name is unique, because two kinds can create the salt under different locks.</summary>
     [GeneratedRegex(@"\Ainsights-salt\.json\.[0-9a-f]{32}\.tmp\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex SaltTemp();
+
+    /// <summary>
+    /// The whole name of a renamed-aside database, `insights.corrupt-&lt;UTC time&gt;.db`, with a number when two were renamed in one
+    /// second, or of one of its side files.
+    /// </summary>
+    [GeneratedRegex(@"\Ainsights\.corrupt-[0-9]{8}T[0-9]{6}Z(-[0-9]+)?\.db(-wal|-shm|-journal)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    public static partial Regex CorruptCopy();
 }

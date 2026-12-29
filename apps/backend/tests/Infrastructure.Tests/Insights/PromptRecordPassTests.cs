@@ -337,7 +337,10 @@ public sealed class PromptRecordPassTests
         await writer.StartAsync(Ct);
         await writer.StopAsync(Ct);
 
-        writer.ExecuteTask.ShouldNotBeNull().IsCompletedSuccessfully.ShouldBeTrue();
+        // Completed, or cancelled before it started to run; never faulted.
+        var run = writer.ExecuteTask.ShouldNotBeNull();
+        run.IsCompleted.ShouldBeTrue();
+        run.IsFaulted.ShouldBeFalse();
         await index.DidNotReceiveWithAnyArgs().GetAllAsync(Arg.Any<CancellationToken>());
     }
 

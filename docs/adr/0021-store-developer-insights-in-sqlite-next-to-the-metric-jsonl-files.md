@@ -656,7 +656,7 @@ This amendment changes both: under `ai-prompt-analysis`, Session Insights also h
 
 ## Amendment 2026-12-29: consent and storage for corrections and three session counts (#621)
 
-This amendment gives a basis for storing the outcome "correction" and three counts: clarifying questions at the start, searches before the first edit and parallel sessions. The decisions marked as the owner's are the owner's answers of 2026-12-29 on #621. They are choices on scope, not legal conclusions, and no human privacy review has taken place. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it, and there this amendment decides.
+This amendment gives a basis for storing the outcome "correction" and three counts: clarifying questions at the start, searches before the first edit and parallel sessions. The decisions marked as the owner's are the owner's answers of 2026-12-29 on #621, among them the four of his [second comment](https://github.com/qvotaxon/ai-session-stats/issues/621#issuecomment-8179969141). They are choices on scope, not legal conclusions, and no human privacy review has taken place. Nothing here says that consent is a sufficient basis or that the app is compliant or lawful. The original text, status and decisions above, and the earlier amendments, stay as they are; where this amendment changes a passage, it names it, and there this amendment decides.
 
 ### The consents (the owner's decisions)
 
@@ -665,11 +665,11 @@ Corrections have two consents: one for AI judging of the user's messages and one
 | Consent | Covers | Name in `consents.json` |
 |---|---|---|
 | AI judging | Labelling the user's messages with the user's own AI tool | `ai-prompt-analysis` (amendment of #872). No second kind is added for judging |
-| Storing corrections | The stored outcome of the judging | New, not named |
-| Questions and searches | The two counts before the first edit, and whether an edit happened | New, not named |
-| Parallel sessions | One number per day | New, not named |
+| Storing corrections | The stored outcome of the judging | `correction-labels` |
+| Questions and searches | The two counts before the first edit, and whether an edit happened | `start-of-session-counts` |
+| Parallel sessions | One number per source and day | `parallel-sessions` |
 
-The names of the three new kinds are not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue or the first consent screen of these kinds, whichever comes first)
+The names of the three new kinds are the owner's decision.
 
 The three new kinds join the catalogue of decision 11 of the amendment of 2026-12-19 (#543). Their lawful basis is therefore consent (Art. 6(1)(a) GDPR), with no legitimate-interest fallback. Whether consent is sufficient stays open. Each is opt-in, off by default, has its own `textVersion` and is withdrawn on its own; withdrawing it deletes only that kind. So a withdrawal of `ai-prompt-analysis` stops the judging and leaves the stored corrections, and a withdrawal of the storage consent deletes the stored corrections and leaves the judging consent. None depends on `usage-history`. This answers, for these records only, decision 2 of the #543 amendment (no kind covers per-session or derived records) and the "Storing" point of the #872 amendment.
 
@@ -699,27 +699,28 @@ Only the fields below, which `docs/metrics.md` lists. ADR-0029 items 2 and 6 hol
 | `searchesBeforeFirstEdit` | A count of the agent's search and read calls. It describes the session and the setup |
 | `hadEdit` | A property of the session, needed to leave out sessions with no edit |
 
-**Parallel sessions**, one number per day (the owner's decision):
+**Parallel sessions**, one number per source and day, Claude and Copilot separately (the owner's decision):
 
 | Field | ADR-0029 check |
 |---|---|
+| `source` | Keeps Claude and Copilot apart, as "Every figure is per source" in `docs/metrics.md` says |
 | `day` | Needed to apply retention. See the separate check below |
 | `maxParallelTasks` | The highest value of metric 9(b) among the sessions active on that day, each counted over that day's part of the session: the most other sessions of the same source that were active during one session. 0 means no other session. It is not the number of sessions active at one moment. It is not a duration or a pace |
 
-> TODO: confirm (the alternative is the most sessions active at one moment; owner: the repository owner; trigger: before the storage issue)
+The definition of `maxParallelTasks` is the owner's decision.
 
-No other field is stored for this kind: no session, repository, hour or activity window. Whether the one number is kept per source, as "Every figure is per source" in `docs/metrics.md` suggests, or once for both, is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
+No other field is stored for this kind: no session, repository, hour or activity window.
 
 ### The ADR-0029 check of the parallel-sessions number
 
 - **What it is for:** to describe how many sessions ran side by side (metric 9(b)).
-- **Why it is not an aggregated view of when or how long the developer works (item 2):** it is one highest count for a day. It holds no time of day, no hours, no duration, no break and nothing about reply or decision time (item 5). Item 2 keeps a session's own activity windows and counts of sessions allowed.
+- **Why it is not an aggregated view of when or how long the developer works (item 2):** it is one highest count for a source and day. It holds no time of day, no hours, no duration, no break and nothing about reply or decision time (item 5). Item 2 keeps a session's own activity windows and counts of sessions allowed.
 - **What can still be read from it:** a day with a number is a day with a session, so a list of these records shows which days had sessions. The export shows the records as stored, as the user's own data (item 7).
 - **Row #256 of item 10** is about parallel work per hour, metric 9(a), which stays computed at read time and not stored. It does not decide 9(b). Items 2, 3 and 5 do apply, and are checked here.
 - **What the owner accepts, and the limits:** the owner accepts that these records show on which days AI was used ([the comment on #621](https://github.com/qvotaxon/ai-session-stats/issues/621#issuecomment-8179756568), in Dutch), and his limits are no calendar and no trend. This amendment reads that acceptance as also allowing a week's figure to show the number of days it rests on. Its limits: no calendar, no trend, no view of time of day or hours; the number of days is shown only as the sample of one week's figure, never which days, never for several weeks side by side, never compared or charted.
 - **Outcome:** with those limits, this amendment finds no conflict with ADR-0029. That a number of days may be shown as a sample is a reading of item 2, which does not name it. A view of the days, or of the number of days over several weeks, breaks the rule and needs a new ADR that supersedes ADR-0029.
 
-The per-session figure 9(b) stays available at read time while the transcripts exist. It cannot be computed from the stored numbers, so a different figure is made from them: for the last complete ISO week, the median and maximum of the daily numbers, with "n days" as the sample. Earlier weeks are not shown or compared. The form of this figure and its minimum number of days are the author's proposal, not the owner's decision. > TODO: confirm (owner: the repository owner; trigger: before the storage issue or the consent text of this kind, whichever comes first)
+The per-session figure 9(b) stays available at read time while the transcripts exist. It cannot be computed from the stored numbers, so a different figure is made from them: for the last complete ISO week, per source, the median and maximum of the daily numbers, with "n days" as the sample and a minimum of 3 days. Earlier weeks are not shown or compared. That it is the last complete ISO week only, with a minimum of 3 days, is the owner's decision.
 
 ### Where they are stored
 
@@ -746,7 +747,7 @@ Each new text ships with the feature that uses it, and its kind cannot be given 
 - **Folder confirmation.** Whether each new storage consent asks its own unticked confirmation, as the #872 amendment does for its four kinds, is not decided. > TODO: confirm (owner: the repository owner; trigger: the first consent screen of these kinds)
 - **Earlier labels and sessions.** Whether labels made before the storage consent may be stored later, and whether counts are read from sessions that are older than the consent, is not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
 - **Salt, delete watermark and "Delete all insights data".** Which project-hash salt these records use, whether a per-kind delete stays deleted, and whether these kinds join "Delete all insights data" (#619 decisions 2, 4 and 10, written for three other kinds) are not decided. > TODO: confirm (owner: the repository owner; trigger: the storage issue)
-- **The issue that builds the storage** is not named yet. > TODO: confirm (owner: the repository owner)
+- **The issues that build the storage** (the owner's decision): #259 for the corrections and #884 for the three counts.
 
 ### Consequences of the amendment
 

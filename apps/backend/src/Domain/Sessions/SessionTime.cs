@@ -231,9 +231,9 @@ public static class SessionTimeCalculator
 
         bool Running() => open.Count > 0 || !ended;
 
-        // The one rule for which gaps are working time. Open owner question (#871): the time that only a question or a plan
-        // approval is open counts for now.
-        bool CountsAsWorkingTime() => Running();
+        // The one rule for which gaps are working time. Time in which only questions or plan approvals are open is the user's,
+        // not the agent's (owner decision, #871). Next to another open call it counts.
+        bool CountsAsWorkingTime() => open.Count > 0 ? open.Values.Any(c => c.Call != CallKind.Question) : !ended;
 
         // A turn still running as the part closes has no known end, unless the next prompt was sent while the agent worked.
         void ClosePart(bool nextSentWhileWorking)

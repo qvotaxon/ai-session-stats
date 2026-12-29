@@ -45,14 +45,14 @@ public sealed partial class EffortRatingStoreTests : IDisposable
     private readonly EffortRatingStore store;
 
     /// <summary>Another store over the same files, with a consent record of its own.</summary>
-    private EffortRatingStore StoreWith(ConsentStore record)
+    private EffortRatingStore StoreWith(ConsentStore record, IConsentGate? gate = null)
     {
         var fs = new FileSystem();
         var options = Options.Create(new SessionInsightsOptions { DataRoot = root });
         var startup = new ConsentStartupState();
         startup.MarkFinished();
         return new(
-            fs, options, consent.Gate, new InsightsSalt(fs, options, access, new ListLogger<InsightsSalt>()), record, startup, database,
+            fs, options, gate ?? consent.Gate, new InsightsSalt(fs, options, access, new ListLogger<InsightsSalt>()), record, startup, database,
             new InsightsLocks(fs, options, NullLogger<InsightsLocks>.Instance), clock, logger);
     }
 

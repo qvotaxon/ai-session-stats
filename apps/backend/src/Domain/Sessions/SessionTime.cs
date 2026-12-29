@@ -145,7 +145,7 @@ public static class SessionTimeCalculator
     private static List<ActivityEvent> InOrder(IReadOnlyList<ActivityEvent> events) => [.. events.OrderBy(e => e.At)];
 
     private static IEnumerable<DateTimeOffset> TimesOf(IEnumerable<ActivityEvent> events) =>
-        events.Where(e => e.Kind is not (ActivityKind.TurnEnd or ActivityKind.Abort or ActivityKind.Left)).Select(e => e.At);
+        events.Where(e => e.Kind is not (ActivityKind.TurnEnd or ActivityKind.Abort or ActivityKind.Left or ActivityKind.Command)).Select(e => e.At);
 
     private static List<ActivityWindow> Windows(IEnumerable<DateTimeOffset> times)
     {

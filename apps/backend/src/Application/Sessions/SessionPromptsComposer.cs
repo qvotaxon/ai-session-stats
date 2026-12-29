@@ -11,20 +11,8 @@ public static class SessionPromptsComposer
         session.Id,
         session.Source.ToWire(),
         TranscriptPresent: true,
-        [.. session.Prompts.Select(p => new SessionPromptDto(p.Index, p.At, DayOf(p.At, zone), p.ContextTokens, ReplyMsOf(p)))]);
+        [.. session.Prompts.Select(p => new SessionPromptDto(p.Index, p.At, DayOf(p.At, zone), p.ContextTokens, p.ReplyMs()))]);
 
     private static DateOnly? DayOf(DateTimeOffset? at, TimeZoneInfo zone) =>
         at is { } t ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(t, zone).DateTime) : null;
-
-    // The first prompt answers nothing, and a prompt typed while the agent worked did not wait for the end of its turn.
-    private static long? ReplyMsOf(SessionPrompt prompt)
-    {
-        if (prompt.Index == 0 || prompt.SentWhileWorking || prompt.At is not { } at || prompt.PrecedingTurnEndedAt is not { } ended)
-        {
-            return null;
-        }
-
-        var reply = (long)(at - ended).TotalMilliseconds;
-        return reply < 0 ? null : reply;
-    }
 }

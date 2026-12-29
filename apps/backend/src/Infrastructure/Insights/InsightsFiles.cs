@@ -166,7 +166,9 @@ internal static class InsightsFiles
     }
 
     /// <summary>What a purge, and a delete by the user, may remove under a database name: the content check or the trace.</summary>
-    public static bool IsOwnCopy(IFileSystem fs, string path) => IsRemovableCopy(fs, path) || CarriesTrace(fs, path);
+    public static bool IsOwnCopy(IFileSystem fs, string path) =>
+        // The trace first: it reads beside a connection that has our own database open, the content check does not.
+        CarriesTrace(fs, path) || IsRemovableCopy(fs, path);
 
     public static (int Version, bool Marked)? DatabaseHeader(IFileSystem fs, string path)
     {

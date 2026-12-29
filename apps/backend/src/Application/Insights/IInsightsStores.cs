@@ -42,6 +42,15 @@ public sealed record InsightsRefusal(string Reason)
 }
 
 /// <summary>
+/// What a completed delete left: the bare names of files under the app's own names in the <c>insights</c> folder that were kept
+/// because they may be somebody else's. While there is one, not everything is gone.
+/// </summary>
+public sealed record InsightsDeletion(IReadOnlyList<string> KeptFiles)
+{
+    public static InsightsDeletion Complete { get; } = new([]);
+}
+
+/// <summary>
 /// The result of a read: the rows, or a refusal. A refusal is never an empty result, so a caller can tell "nothing stored" from
 /// "not read". The weekly read API maps <see cref="InsightsRefusal.WithdrawPending"/> to its reason <c>consentOff</c>, so a kind
 /// that is refused never shows 0 or a sample of 0.
@@ -77,11 +86,14 @@ public interface IInsightsKindStore<TRecord>
     /// </summary>
     Task<InsightsRead<TRecord>> ReadAsync(string source, InsightsDayRange days, CancellationToken cancellationToken);
 
-    /// <summary>Deletes this kind's stored data at the user's request, and nothing of any other kind.</summary>
-    Task DeleteAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Deletes this kind's stored data at the user's request, and nothing of any other kind. It throws when the delete did not
+    /// complete; the result names the files that were kept.
+    /// </summary>
+    Task<InsightsDeletion> DeleteAsync(CancellationToken cancellationToken);
 
-    /// <summary>Deletes this kind's stored data because its consent was withdrawn, and nothing of any other kind.</summary>
-    Task WithdrawDeleteAsync(CancellationToken cancellationToken);
+    /// <summary>As <see cref="DeleteAsync"/>, because the consent for this kind was withdrawn.</summary>
+    Task<InsightsDeletion> WithdrawDeleteAsync(CancellationToken cancellationToken);
 
     /// <summary>Every stored row of this kind, for the user's export. A kind that is withdraw pending is refused, like a read.</summary>
     Task<InsightsRead<TRecord>> ExportAsync(CancellationToken cancellationToken);
@@ -102,6 +114,12 @@ public interface IEffortRatingStore : IInsightsKindStore<EffortRating>
 
     /// <summary>Clears the rating of one session. It needs no consent and creates nothing.</summary>
     Task<InsightsRefusal?> RemoveAsync(string source, string sessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The files a delete or withdrawal keeps, worked out from the disk at each call, because a withdrawal runs in the background
+    /// and a delete can finish at the next start.
+    /// </summary>
+    Task<IReadOnlyList<string>> KeptFilesAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Kind <c>build-test-outcomes</c>. The day range is the local day of each outcome row.</summary>

@@ -95,6 +95,75 @@ internal sealed class InsightsCorruptCopies(IFileSystem fs, string folder, Insig
         }
     }
 
+    /// <summary>
+    /// The delete by the user: every copy that is the app's own, with its side files, and the side files of a copy whose main file is
+    /// gone. The open renames are then acknowledged, so that a new database can be made. A file that cannot be read or deleted does
+    /// not stop the others, and fails the delete at the end.
+    /// </summary>
+    public void DeleteAll()
+    {
+        if (!fs.Directory.Exists(folder))
+        {
+            return;
+        }
+
+        var names = fs.Directory.GetFiles(folder)
+            .Select(path => fs.Path.GetFileName(path))
+            .Select(name => OwnInsightsFiles.WithoutSideSuffix(name) ?? name)
+            .Where(IsCopy)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var failed = false;
+        foreach (var name in names)
+        {
+            try
+            {
+                if (fs.File.Exists(In(name)) && !InsightsFiles.IsOwnCopy(fs, In(name)))
+                {
+                    continue;
+                }
+
+                if (!notices.List().Any(n => n.Event == InsightsNoticeEvent.Deleted
+                    && string.Equals(n.File, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    notices.Record(InsightsNoticeEvent.Deleted, name);
+                }
+
+                Delete(name);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("A renamed-aside database {File} could not be deleted ({ExceptionType})", name, ex.GetType().Name);
+                failed = true;
+            }
+        }
+
+        NoticeUnnoticedCopies();
+        notices.AcknowledgeRenames();
+        if (failed)
+        {
+            throw new IOException("A renamed-aside database could not be deleted.");
+        }
+    }
+
+    /// <summary>The bare names of the database and the copies that are on disk and are not the app's own.</summary>
+    public IReadOnlyList<string> Kept()
+    {
+        if (!fs.Directory.Exists(folder))
+        {
+            return [];
+        }
+
+        return
+        [
+            .. fs.Directory.GetFiles(folder)
+                .Select(path => fs.Path.GetFileName(path))
+                .Where(name => string.Equals(name, OwnInsightsFiles.DatabaseFileName, StringComparison.OrdinalIgnoreCase) || IsCopy(name))
+                .Where(name => !InsightsFiles.IsOwnCopy(fs, In(name)))
+                .Order(StringComparer.Ordinal),
+        ];
+    }
+
     private List<string> DeletedCopies()
     {
         try

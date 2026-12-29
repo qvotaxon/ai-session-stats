@@ -197,6 +197,75 @@ internal sealed class InsightsDatabase(
         }
     }
 
+    /// <summary>
+    /// True when <c>insights.db</c> must not be opened, changed or deleted (#629, Scope 9): a version of ours that is newer, or a
+    /// file that cannot be read.
+    /// </summary>
+    public bool IsOutOfReach()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+            return probe.State == DatabaseState.Unreadable
+                || (probe.State == DatabaseState.Newer && InsightsFiles.IsOwnCopy(fs, DatabasePath));
+        }
+    }
+
+    /// <summary>
+    /// Deletes <c>insights.db</c> with its side files, without opening it, when it is the app's own, empty or missing. False when
+    /// it is out of reach (<see cref="IsOutOfReach"/>): nothing is changed then. Another program's file stays with its side files.
+    /// </summary>
+    public bool DeleteFiles()
+    {
+        lock (gate)
+        {
+            if (!fs.Directory.Exists(folder))
+            {
+                return true;
+            }
+
+            if (IsOutOfReach())
+            {
+                return false;
+            }
+
+            var main = fs.FileInfo.New(DatabasePath);
+            if (main.Exists && main.Length > 0 && !InsightsFiles.IsOwnCopy(fs, DatabasePath))
+            {
+                return true;
+            }
+
+            isChecked = false;
+            foreach (var suffix in OwnInsightsFiles.SideSuffixes.Prepend(string.Empty))
+            {
+                fs.File.Delete(DatabasePath + suffix);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>The copy part of a delete by the user; see <see cref="InsightsCorruptCopies.DeleteAll"/>.</summary>
+    public void DeleteCopies()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            Copies.DeleteAll();
+        }
+    }
+
+    /// <summary>See <see cref="InsightsCorruptCopies.Kept"/>. A file that cannot be read throws.</summary>
+    public IReadOnlyList<string> KeptFiles()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            return Copies.Kept();
+        }
+    }
+
     /// <summary>The copies on disk that have a <c>renamed</c> notice now: what a purge run that begins now may delete.</summary>
     public IReadOnlySet<string> NoticedCopies()
     {

@@ -10,6 +10,7 @@ import {
 import { formatCompact, formatInteger } from "@/lib/format";
 import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
+import { ChartFigures } from "./ChartFigures";
 
 const config = {
   input: { label: "Input", color: "var(--chart-1)" },
@@ -30,9 +31,23 @@ export const TokensByModelChart = ({ models }: { models: SessionDetail["tokensBy
       )
       .join("; ")}
     empty={models.length === 0}
+    figures={
+      <ChartFigures
+        title="Tokens by model"
+        columns={["Model", "Requests", ...Object.values(config).map((c) => c.label)]}
+        rows={models.map((m) => ({
+          key: m.model,
+          name: m.model,
+          cells: [
+            formatInteger(m.requests),
+            ...(Object.keys(config) as Array<keyof typeof config>).map((key) => formatCompact(m[key])),
+          ],
+        }))}
+      />
+    }
   >
     <ChartContainer config={config} className="aspect-auto w-full" style={{ height: models.length * 44 + 80 }}>
-      <BarChart data={models} layout="vertical" margin={{ left: 8 }}>
+      <BarChart accessibilityLayer={false} data={models} layout="vertical" margin={{ left: 8 }}>
         <CartesianGrid horizontal={false} />
         <YAxis dataKey="model" type="category" width={110} tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
         <XAxis type="number" tickFormatter={formatCompact} />

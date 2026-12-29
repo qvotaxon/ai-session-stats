@@ -10,6 +10,7 @@ import {
 import { formatDurationMs, formatInteger } from "@/lib/format";
 import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
+import { ChartFigures } from "./ChartFigures";
 
 const config = {
   notFailed: { label: "Not failed", color: "var(--chart-1)" },
@@ -36,9 +37,20 @@ export const HooksChart = ({ hooks }: { hooks: SessionDetail["hooks"] }) => {
         .join("; ")}
       empty={data.length === 0}
       emptyMessage="No hooks ran in this session."
+      figures={
+        <ChartFigures
+          title="Hooks by type"
+          columns={["Hook type", config.notFailed.label, config.failed.label, "Avg duration"]}
+          rows={data.map((d) => ({
+            key: d.type,
+            name: d.type,
+            cells: [formatInteger(d.notFailed), formatInteger(d.failed), formatDurationMs(d.avgDurationMs)],
+          }))}
+        />
+      }
     >
       <ChartContainer config={config} className="aspect-auto w-full" style={{ height: data.length * 44 + 80 }}>
-        <BarChart data={data} layout="vertical" margin={{ left: 8 }}>
+        <BarChart accessibilityLayer={false} data={data} layout="vertical" margin={{ left: 8 }}>
           <CartesianGrid horizontal={false} />
           <YAxis dataKey="type" type="category" width={110} tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
           <XAxis type="number" allowDecimals={false} />

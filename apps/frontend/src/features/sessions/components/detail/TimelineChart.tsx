@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCompact, formatDateTime, formatInteger, formatTime } from "@/lib/format";
 import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
+import { ChartFigures } from "./ChartFigures";
 
 const activityConfig = {
   toolCalls: { label: "Tool calls", color: "var(--chart-1)" },
@@ -38,6 +39,22 @@ export const TimelineChart = ({ timeline }: { timeline: SessionDetail["timeline"
       empty={timeline.length === 0}
       emptyMessage="No timeline available."
       className="lg:col-span-2"
+      figures={
+        <ChartFigures
+          title="Activity timeline"
+          columns={["Time", ...Object.values(activityConfig).map((c) => c.label), tokensConfig.tokens.label]}
+          rows={timeline.map((b) => ({
+            key: b.bucketStart,
+            name: formatDateTime(b.bucketStart),
+            cells: [
+              formatInteger(b.toolCalls),
+              formatInteger(b.hooks),
+              formatInteger(b.guards),
+              formatCompact(b.tokens),
+            ],
+          }))}
+        />
+      }
     >
       <Tabs defaultValue="activity">
         <TabsList>
@@ -46,7 +63,7 @@ export const TimelineChart = ({ timeline }: { timeline: SessionDetail["timeline"
         </TabsList>
         <TabsContent value="activity">
           <ChartContainer config={activityConfig} className="aspect-auto h-72 w-full">
-            <AreaChart data={timeline}>
+            <AreaChart accessibilityLayer={false} data={timeline}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="bucketStart" tickFormatter={formatTime} minTickGap={32} tickLine={false} />
               <YAxis allowDecimals={false} width={32} />
@@ -70,7 +87,7 @@ export const TimelineChart = ({ timeline }: { timeline: SessionDetail["timeline"
         </TabsContent>
         <TabsContent value="tokens">
           <ChartContainer config={tokensConfig} className="aspect-auto h-72 w-full">
-            <AreaChart data={timeline}>
+            <AreaChart accessibilityLayer={false} data={timeline}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="bucketStart" tickFormatter={formatTime} minTickGap={32} tickLine={false} />
               <YAxis tickFormatter={formatCompact} width={44} />

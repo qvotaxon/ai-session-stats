@@ -9,6 +9,8 @@ interface ChartCardProps {
   empty: boolean;
   emptyMessage?: string;
   children: ReactNode;
+  /** Content with its own semantics, such as a figures table; kept outside the image, which hides what it holds. */
+  figures?: ReactNode;
   className?: string;
 }
 
@@ -19,6 +21,7 @@ export const ChartCard = ({
   empty,
   emptyMessage = "No data recorded for this session.",
   children,
+  figures,
   className,
 }: ChartCardProps) => (
   <Card className={className}>
@@ -30,9 +33,12 @@ export const ChartCard = ({
       {empty ? (
         <p className="py-10 text-center text-sm text-muted-foreground">{emptyMessage}</p>
       ) : (
-        <div role="img" aria-label={`${title}. ${summary}`}>
-          {children}
-        </div>
+        <>
+          <div role="img" aria-label={`${title}. ${summary}`}>
+            {children}
+          </div>
+          {figures}
+        </>
       )}
     </CardContent>
   </Card>

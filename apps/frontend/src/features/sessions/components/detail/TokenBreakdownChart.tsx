@@ -10,6 +10,7 @@ import {
 import { formatCompact, formatInteger } from "@/lib/format";
 import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
+import { ChartFigures } from "./ChartFigures";
 
 const config = {
   input: { label: "Input", color: "var(--chart-1)" },
@@ -35,13 +36,32 @@ export const TokenBreakdownChart = ({ tokens }: { tokens: SessionDetail["tokens"
             `. Total ${formatInteger(tokens.total)}.`
       }
       empty={data.length === 0}
+      figures={
+        <ChartFigures
+          title="Token breakdown"
+          columns={["Token type", "Tokens"]}
+          rows={[...data, { key: "total", label: "Total", value: tokens.total }].map((d) => ({
+            key: d.key,
+            name: d.label,
+            cells: [formatCompact(d.value)],
+          }))}
+        />
+      }
     >
       <ChartContainer config={config} className="aspect-auto h-72 w-full">
-        <PieChart>
+        <PieChart accessibilityLayer={false}>
           <ChartTooltip
             content={<ChartTooltipContent nameKey="key" hideLabel formatter={(v) => formatCompact(Number(v))} />}
           />
-          <Pie data={data} dataKey="value" nameKey="key" innerRadius="55%" outerRadius="80%" paddingAngle={2}>
+          <Pie
+            data={data}
+            dataKey="value"
+            nameKey="key"
+            innerRadius="55%"
+            outerRadius="80%"
+            paddingAngle={2}
+            rootTabIndex={-1}
+          >
             {data.map((entry) => (
               <Cell key={entry.key} fill={`var(--color-${entry.key})`} />
             ))}

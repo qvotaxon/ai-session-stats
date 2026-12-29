@@ -42,6 +42,8 @@ public sealed class AnalysisConsentGateTests
     {
         var (gate, o, _) = Arrange();
         await GiveAsync(o, kind);
+        // agent-names can only be given after usage-history.
+        await GiveAsync(o, History);
         await GiveAsync(o, Names);
         gate.IsGiven(kind).ShouldBeTrue();
 

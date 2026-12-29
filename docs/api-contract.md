@@ -304,10 +304,13 @@ The timeline per prompt of one session, read from its transcript. `400` when `id
 ```json
 {
   "sessionId": "guid", "source": "copilot|claude", "transcriptPresent": true,
-  "prompts": [{ "index":0, "at":"iso|null", "day":"yyyy-mm-dd|null", "contextTokens":0, "replyMs":0 }]
+  "prompts": [{ "index":0, "at":"iso|null", "day":"yyyy-mm-dd|null", "contextTokens":0, "replyMs":0, "agentWorkingMs":0,
+    "events": [{ "kind":"compaction|interruption|question", "at":"iso" }] }]
 }
 ```
 There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `false` when the answer comes from the stored records. `at` and `replyMs` are then `null`, and prompts can be missing: one without an id or a time, one older than the retention period, one not stored yet, one of a session with an unreadable line, or one in a stored month file that cannot be read or has a newer schema version. A gap in `index` stays; prompts are never renumbered. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
+
+`agentWorkingMs` is [Agent working time per prompt](metrics.md#agent-working-time-per-prompt), and `events` are [Events in the prompt timeline](metrics.md#events-in-the-prompt-timeline). Both come from the transcript only and are stored nowhere. `agentWorkingMs` is `null` when it is not available. `events` is `[]` when nothing happened and `null` when the transcript is gone or the prompt has no time. **These are for one session at a time: never add up, chart or compare them over sessions** (ADR-0029).
 
 ### GET /api/v1/sessions/{id}/time
 Where the time of one session went. The figures are in milliseconds, worked out when the transcript is parsed, kept in memory with the session list and never written to disk; only `otherActiveSessions` is worked out at each request. `400` when `id` is not a GUID; `404` when the session is unknown or excluded, or its transcript is gone. Every response, errors included, carries `Cache-Control: no-store`.

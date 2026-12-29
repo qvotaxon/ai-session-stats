@@ -35,6 +35,17 @@ internal sealed class SessionAccumulator
     public int SubagentAssistantTurns { get; set; }
     public int SubagentCount { get; set; }
 
+    public List<SessionEvent> Events { get; } = [];
+
+    /// <summary>An event without a time cannot stand under a prompt, so it is not kept.</summary>
+    public void Event(SessionEventKind kind, DateTimeOffset? at)
+    {
+        if (at is { } t)
+        {
+            Events.Add(new SessionEvent(kind, t));
+        }
+    }
+
     public void Seen(DateTimeOffset? t)
     {
         if (t is null)

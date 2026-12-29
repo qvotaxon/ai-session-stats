@@ -240,7 +240,7 @@ These counts are produced by the Claude and Copilot session readers from the run
 - **Copilot:** an `abort` event with the reason `user_initiated` or `user_abort`, from the main agent (no agent id), outside a report turn. An abort carries a timestamp that counts as session activity, like every other recorded event except a permission event (see Permission denials).
 - **Right after a refusal:** an interruption directly after a refused tool call counts both as an interruption and as a permission denial; the two are not merged. "Right after" means, for Claude, that the marker row directly follows the denial row; for Copilot, that the last tool result before the abort (with no user message in between) ended with `denied` or `rejected`. Observed in the owner's own history: 12 Claude markers and 3 Copilot aborts.
 - **Limit:** interruptions are recognised by each CLI's fixed marker text and abort reasons. If a CLI changes that text or those reasons, the count reads 0 for that version without any signal. The two CLIs record interruptions differently, so compare interruptions within one CLI only.
-- **Availability:** API only (`turns.interruptions`). No screen shows it.
+- **Availability:** API only (`turns.interruptions`, and as an event in `/sessions/{id}/prompts`). No screen shows it.
 
 ### Permission denials
 
@@ -790,7 +790,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
   - **Build and test outcomes**, its own record kind under its own consent, independent of history (JSON-lines in `outcomes/`, 12 months), for metric 8.
   - **Derived records** (labels, `insights.db`, removed with their sources), for metric 5 and the label of metric 11. Stored corrections (metric 5) are the exception: they are kept after their source is gone (ADR-0021 amendment of #621).
   - **User-entered records** (ratings, `insights/insights.db`, 12 months after the rating's `day`), for metric 10.
-  - Metrics 4 and 9(a) are not stored: they are computed at read time from the transcripts still present (metric 4 for one session at a time). Where a session's time went is not stored either: it is worked out when the transcript is parsed, kept in memory with the session list, never written to disk, and shown for one session at a time.
+  - Metrics 4 and 9(a) are not stored: they are computed at read time from the transcripts still present (metric 4 for one session at a time). Where a session's time went is not stored either: it is worked out when the transcript is parsed, kept in memory with the session list, never written to disk, and shown for one session at a time. The same holds for Events in the prompt timeline.
 
 | Metric | Unit | Granularity | Store kind | Comparable across Claude and Copilot |
 |---|---|---|---|---|
@@ -804,6 +804,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 | [Build and test failure rate by command category](#build-and-test-failure-rate-by-command-category) | % and counts | session, per period | build and test outcomes | no |
 | [Parallel tasks](#parallel-tasks) | repositories, other sessions | week, session | count record (stored part) | no |
 | [Where a session's time went](#where-a-sessions-time-went) | milliseconds | session and subagent, within one session | not stored (read time) | no |
+| [Events in the prompt timeline](#events-in-the-prompt-timeline) | events | prompt, within one session | not stored (read time) | no |
 | [Effort rating share](#effort-rating-share) | % of rated sessions | session | user-entered | no |
 | [Repository friction signals and label](#repository-friction-signals-and-label) | label and signals | repository, week | derived | no |
 
@@ -826,18 +827,19 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 
 ### Agent working time per prompt
 
-- **Formula:** from the prompt to the end of the main agent's turn: Copilot `assistant.turn_end`; Claude per the end-of-turn rule under "User reply time per prompt". Over many prompts: the median per period.
-- **Source:** Claude transcript and Copilot session state; the prompt-level signals investigation, Q4 and the Copilot section; #254.
+- **Formula:** the sum of the gaps between two activity rows of the main agent in which its turn was running, from the prompt until its part closes: at the next prompt, at a Claude command, its output or a bash-mode row, or at the last row. A turn is running while it has not ended or a call is open (tool, subagent, question or plan approval). Idle time between two turns does not count, also when a background task starts the agent again later; that later work does count. A gap across a report turn and a gap that ends at a prompt that was not sent while the agent worked never count. Work belongs to the prompt delivered last by time, also when that prompt was sent while the agent worked. Work after a Claude command belongs to no prompt until the next prompt. Over many prompts: the median per period.
+- **Terms:** activity rows and the end of a turn are those of [Where a session's time went](#where-a-sessions-time-went). The value is not available, never a part of the time, when the prompt has no time, when no agent row follows it before its part closes, when the turn was still running as its part closed (unless the next prompt was sent while the agent worked: so also for the last prompt of a running session, after a killed CLI, and for a command typed during the turn), or when the prompts of the activity and of the timeline do not match in number.
+- **Source:** Claude transcript and Copilot session state; the prompt-level signals investigation, Q4 and the Copilot section; #254; #871.
 - **Granularity:** prompt.
 - **Dimensions:** prompt, session, repository, week, task type, harness version.
 - **Unit:** seconds.
 - **Minimum:** 20 prompts with a value, per source and week.
 - **Stored fields:** none. `agentWorkingMs` is not stored (ADR-0021 amendment of #619, decision 8).
-- **Store and gate:** not stored, until a separate decision brings it back; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later).
+- **Store and gate:** not stored, until a separate decision brings it back; lawful basis: per the ADR-0021 amendment that gives this kind a basis (#543 or later). Worked out from the transcript, kept in memory, never stored, and returned for one session at a time.
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no. The two CLIs mark the end of a turn differently.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
-- **Caveats:** it includes tool execution and, for Claude, permission waits, which are not separable. Long tasks run long. It runs from the prompt to the end of the turn, so it also holds waiting on subagents and open questions; the sum over a session is therefore not the working time of [Where a session's time went](#where-a-sessions-time-went).
+- **Caveats:** it includes tool execution, waiting on subagents, the time at permission prompts (for both CLIs, Copilot until #560) and the time a question or plan approval is open, so the sum over a session is not the working time of [Where a session's time went](#where-a-sessions-time-went). It leaves out the short gaps around Copilot's `assistant.turn_end` and Claude's stop hooks after the last answer. Long tasks run long. Because it holds the user's own time, it is shown inside one session only and is never cut by repository or week (ADR-0029, item 5), although the Dimensions line names them.
 - **Anti-gaming:** it describes the session, not the user's productivity. It is never a target, and never a measure of how hard anyone worked.
 
 ### Blocked time per prompt
@@ -992,6 +994,23 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
 - **Caveats:** blocked time is "not available", and working includes the time at permission prompts: for Claude always, for Copilot until #560. Nights and breaks inside a session fall under user's turn. A computer that sleeps during a tool call counts as working. A closed Claude window stays live for up to an hour, because Claude writes no end of a session.
 - **Anti-gaming:** it describes the session, not the user's responsiveness. It is not time tracking and never a target. It is never added up, charted, trended or compared over sessions.
+
+### Events in the prompt timeline
+
+- **Formula:** per prompt of one session, the compactions, interruptions and clarifying questions of the main agent that happened after it: an event stands under the last prompt written before it, and at the same time as a prompt under the earlier one. That says when it happened, not that the prompt caused it: a compaction by `/compact` stands under the prompt before the command. Events of a subagent or in a report turn are left out, and so is an event without a time or not after the first prompt with a time.
+- **Terms:** compaction: a Claude `system` row with subtype `compact_boundary`; a Copilot `session.compaction_complete`, unless `success` is `false` or `outcome` is present and not `applied`. Interruption: as under [Interruptions](#interruptions). Question: one per call of `AskUserQuestion` or `ask_user`, also when it was cancelled; a plan approval is not one. A question marker is not the count of [Clarifying questions at the start](#clarifying-questions-at-the-start). An event holds a kind and a time, no text, id or tool argument. No event is an empty list; the list is not available when the transcript is gone or the prompt has no time.
+- **Source:** Claude transcript and Copilot session state; #254; #871.
+- **Granularity:** prompt.
+- **Dimensions:** session and prompt, within one session.
+- **Unit:** events, each with its time.
+- **Minimum:** none.
+- **Stored fields:** none.
+- **Store and gate:** not stored; worked out from the transcript, kept in memory, never written to disk, and returned for one session at a time.
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs record these events differently.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** the events are recognised by each CLI's own markers. If a CLI renames one, the events are missing without any signal.
+- **Anti-gaming:** an event describes the session, not the user's behaviour. It is never counted over sessions, charted or a target.
 
 ### Effort rating share
 

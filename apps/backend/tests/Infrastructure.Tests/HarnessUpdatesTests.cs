@@ -54,6 +54,10 @@ public sealed class HarnessUpdatesTests
 
         updates.Get().Single(s => s.Source == "copilot").Status.ShouldBe(commandFails ? "error" : "checked");
         fs.Directory.Exists(cache.ShouldNotBeNull()).ShouldBeFalse();
+        // Not an AI call (#873): plugin commands only, with nothing on standard input.
+        var specs = processes.ReceivedCalls().Select(call => (ProcessSpec)call.GetArguments()[0]!).ToList();
+        specs.ShouldNotBeEmpty();
+        specs.ShouldAllBe(spec => spec.StandardInput == null && spec.Arguments[0] == "plugin");
         logger.Entries.ShouldNotContain(e => e.Message.Contains("Could not remove", StringComparison.Ordinal));
     }
 

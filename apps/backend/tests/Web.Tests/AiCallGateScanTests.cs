@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using SessionInsights.Application.AiCalls;
+using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Infrastructure.Snapshots;
 using Shouldly;
@@ -87,6 +91,52 @@ public sealed class AiCallGateScanTests
     }
 
     [Fact]
+    public void Gate_IsNamedOnlyByTheTwoAiCallers()
+    {
+        NamersOf(ProductTypes, t => t == typeof(IAiCallGate)).ShouldBe(
+        [
+            Infrastructure + "AiCalls.AiCallGate",
+            Infrastructure + "DependencyInjection",
+            Infrastructure + "Reports.ReportCoordinator",
+            Infrastructure + "Sessions.SkillAnalyzer",
+        ]);
+    }
+
+    [Fact]
+    public void Gate_IsCalledOnlyWithTheCallersOwnPurpose()
+    {
+        GateCalls(ProductTypes).ShouldBe(
+        [
+            (Infrastructure + "Reports.ReportCoordinator", nameof(SessionReportPurpose)),
+            (Infrastructure + "Sessions.SkillAnalyzer", nameof(SkillAnalysisPurpose)),
+        ]);
+    }
+
+    [Theory]
+    [InlineData(typeof(SessionReportPurpose), "Reports.ReportCoordinator")]
+    [InlineData(typeof(SkillAnalysisPurpose), "Sessions.SkillAnalyzer")]
+    public void Purpose_IsNamedOnlyByItsCallerAndTheList(Type purpose, string caller)
+    {
+        NamersOf(ProductTypes, t => t == purpose).ShouldBe(["SessionInsights.Application.AiCalls.AiCallPurposes", Infrastructure + caller]);
+    }
+
+    [Fact]
+    public void Gate_NamesNoConsentType()
+    {
+        string[] consentNamespaces = [Scan.SnapshotsApplication, Scan.SnapshotsInfrastructure, Scan.ConsentInfrastructure, Scan.UsageHistoryApplication];
+
+        NamersOf(ProductTypes, t => consentNamespaces.Contains(t.Namespace))
+            .ShouldNotContain(Infrastructure + "AiCalls.AiCallGate");
+    }
+
+    [Fact]
+    public void Scan_FindsAForeignPurpose_AlsoFromAnAsyncMethodAndATypeParameter()
+    {
+        GateCalls(WithNested(typeof(UsesAForeignPurpose))).ShouldBe([(typeof(UsesAForeignPurpose).FullName!, nameof(SessionReportPurpose))]);
+        GateCalls(WithNested(typeof(PassesItsOwnTypeParameter))).ShouldBe([(typeof(PassesItsOwnTypeParameter).FullName!, "TPurpose")]);
+    }
+
+    [Fact]
     public void Scan_FindsANewRunnerAndALaunch_InControlTypes()
     {
         NamersOf(WithNested(typeof(StartsItsOwnRunner)), Scan.IsProcessStart).ShouldBe([typeof(StartsItsOwnRunner).FullName!]);
@@ -101,6 +151,17 @@ public sealed class AiCallGateScanTests
 
     private static bool IsTerminalLaunch(MethodBase method) =>
         method.Name == "Launch" && method.DeclaringType?.Name is "ITerminalLauncher" or "TerminalLauncher";
+
+    // The type argument of every call to the gate, under the type that wrote the call.
+    private static (string Caller, string Purpose)[] GateCalls(IEnumerable<Type> types) =>
+        types
+            .SelectMany(t => Scan.CalledMethods(t)
+                .Where(m => m.IsGenericMethod && m.DeclaringType?.Name is nameof(IAiCallGate) or "AiCallGate")
+                .Select(m => (Caller: Scan.Outermost(t).FullName!, Purpose: m.GetGenericArguments()[0].Name)))
+            .Distinct()
+            .OrderBy(call => call.Caller, StringComparer.Ordinal)
+            .ThenBy(call => call.Purpose, StringComparer.Ordinal)
+            .ToArray();
 
     private static IEnumerable<Type> WithNested(Type type) =>
         type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic).SelectMany(WithNested).Prepend(type);
@@ -120,8 +181,23 @@ public sealed class AiCallGateScanTests
         public static object Make() => new SessionInsights.Infrastructure.Reports.ProcessRunner();
     }
 
+    private sealed class UsesAForeignPurpose
+    {
+        public static async Task<AiCallResult> RunAsync(IAiCallGate gate, ProcessSpec spec)
+        {
+            await Task.Yield();
+            return await gate.RunAsync<SessionReportPurpose>(spec, CancellationToken.None);
+        }
+    }
+
+    private sealed class PassesItsOwnTypeParameter
+    {
+        public static AiCallDecision Check<TPurpose>(IAiCallGate gate)
+            where TPurpose : IAiCallPurpose => gate.Check<TPurpose>();
+    }
+
     private sealed class LaunchesATerminal
     {
-        public static void Launch(SessionInsights.Application.Common.ITerminalLauncher launcher) => launcher.Launch("", "", "", []);
+        public static void Launch(ITerminalLauncher launcher) => launcher.Launch("", "", "", []);
     }
 }

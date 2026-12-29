@@ -12,7 +12,9 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Shouldly;
+using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
+using SessionInsights.Infrastructure.Tests.Consent;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Domain.Sessions;
 using SessionInsights.Infrastructure.Reports;
@@ -246,8 +248,8 @@ public sealed class ReportCoordinatorTests
         locator.Locate(Arg.Any<string>()).Returns(ci => @"C:\bin\" + ci.Arg<string>() + ".exe");
     }
 
-    private ReportCoordinator Coordinator(TimeSpan? timeout = null, IFileSystem? system = null, ILogger<ReportCoordinator>? logger = null) =>
-        new(system ?? fs, index, excluded, runner, locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, logger ?? NullLogger<ReportCoordinator>.Instance);
+    private ReportCoordinator Coordinator(TimeSpan? timeout = null, IFileSystem? system = null, ILogger<ReportCoordinator>? logger = null, IAiCallPolicy? policy = null) =>
+        new(system ?? fs, index, excluded, TestAiCalls.Gate(runner, policy), locator, tracker, cleanup, digest, Options(timeout), TimeProvider.System, logger ?? NullLogger<ReportCoordinator>.Instance);
 
     private Session Given(SessionSource source, string title = SessionTitle, string? project = null, string recap = SessionRecap, IReadOnlyList<SkillPrompt>? prompts = null)
     {
@@ -331,9 +333,42 @@ public sealed class ReportCoordinatorTests
 
     private async Task RunAsync(IOptions<SessionInsightsOptions> options, Session session)
     {
-        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, cleanup, digest, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
+        var coordinator = new ReportCoordinator(fs, index, excluded, TestAiCalls.Gate(runner), locator, tracker, cleanup, digest, options, TimeProvider.System, NullLogger<ReportCoordinator>.Instance);
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task Blocked_run_fails_and_leaves_no_trace(SessionSource source)
+    {
+        var session = Given(source);
+        var coordinator = Coordinator(policy: TestAiCalls.Blocking());
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.Error.ShouldBe("The report was not started because the app may not make this AI call.");
+        runner.Calls.ShouldBeEmpty();
+        excluded.DidNotReceive().Add(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task Run_starts_when_the_consent_file_cannot_be_read(SessionSource source)
+    {
+        var session = Given(source);
+        var consent = new ConsentFixture();
+        consent.WriteRoot("consents.json", "{not json");
+        var coordinator = Coordinator(policy: TestAiCalls.Policy(consent.Gate, consent.Service));
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        runner.Calls.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -762,7 +797,7 @@ public sealed class ReportCoordinatorTests
         var options = Options();
         options.Value.ClaudeCliPath = configured;
         var logger = new ListLogger<ReportCoordinator>();
-        var coordinator = new ReportCoordinator(fs, index, excluded, runner, locator, tracker, cleanup, digest, options, TimeProvider.System, logger);
+        var coordinator = new ReportCoordinator(fs, index, excluded, TestAiCalls.Gate(runner), locator, tracker, cleanup, digest, options, TimeProvider.System, logger);
         var session = Given(SessionSource.Claude);
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 

@@ -40,6 +40,8 @@ public sealed class HarnessInventoryTests
         result[1].Installations.Single().Enabled.ShouldBe(false);
         await processes.Received(2).RunAsync(Arg.Is<ProcessSpec>(p =>
             p.Arguments.SequenceEqual(new[] { "plugin", "list", "--json" })), Arg.Any<CancellationToken>());
+        // Not an AI call (#873): nothing goes in on standard input.
+        await processes.DidNotReceive().RunAsync(Arg.Is<ProcessSpec>(p => p.StandardInput != null), Arg.Any<CancellationToken>());
     }
 
     [Fact]

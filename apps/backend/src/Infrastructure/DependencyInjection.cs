@@ -22,6 +22,8 @@ using SessionInsights.Application.Insights;
 using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Terminals;
 using SessionInsights.Infrastructure.Updates;
+using SessionInsights.Application.AiCalls;
+using SessionInsights.Infrastructure.AiCalls;
 
 namespace SessionInsights.Infrastructure;
 
@@ -129,6 +131,10 @@ public static class DependencyInjection
         services.AddSingleton<INotificationSettings>(sp => sp.GetRequiredService<NotificationSettingsStore>());
         services.AddSingleton<INotificationSettingsWriter>(sp => sp.GetRequiredService<NotificationSettingsStore>());
         services.AddSingleton<IWindowsNotificationStateReader, WindowsNotificationStateFileReader>();
+
+        // The one way to an AI model (ADR-0033).
+        services.AddSingleton<IAiCallPolicy, AiCallPolicy>();
+        services.AddSingleton<IAiCallGate, AiCallGate>();
         return services;
     }
 }

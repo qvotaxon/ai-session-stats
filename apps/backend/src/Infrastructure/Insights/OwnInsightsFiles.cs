@@ -1,0 +1,40 @@
+using System.Text.RegularExpressions;
+using SessionInsights.Infrastructure.Snapshots;
+
+namespace SessionInsights.Infrastructure.Insights;
+
+/// <summary>
+/// The one list of the names the insights stores write (issue #626), and what the content of each must hold to be the app's own
+/// under the rule of issue #695. The stores and the uninstaller use it; a new file is added here.
+/// </summary>
+internal static partial class OwnInsightsFiles
+{
+    public const string PromptsFolderName = "prompts";
+    public const string PromptsLockFileName = "prompts.lock";
+    public const string PromptsDeleteMarkerFileName = "prompts.delete-pending";
+    public const string ClearedFileName = "cleared.json";
+    public const string SaltFolderName = "insights";
+    public const string SaltFileName = "insights-salt.json";
+    public const string TempSuffix = ".tmp";
+
+    /// <summary>A month file of per-prompt records, and its temp file.</summary>
+    public static readonly OwnSnapshotFiles.Kind PromptMonth = new(lines: true, "promptId");
+
+    /// <summary>A month file of build and test outcomes, which its store writes later (#631).</summary>
+    public static readonly OwnSnapshotFiles.Kind OutcomeMonth = new(lines: true, "commandCategory");
+
+    /// <summary>The delete watermark of a kind folder, and the delete marker beside the folder.</summary>
+    public static readonly OwnSnapshotFiles.Kind Watermark = new(lines: false, "clearedAt");
+
+    public static readonly OwnSnapshotFiles.Kind Salt = new(lines: false, "saltId", "salt");
+
+    /// <summary>True for the whole name of a month file, ignoring case; never for its temp file.</summary>
+    public static bool IsMonthFile(string fileName) => OwnSnapshotFiles.IsMonthFile(fileName);
+
+    public static bool IsMonthTempFile(string fileName) =>
+        fileName.EndsWith(TempSuffix, System.StringComparison.OrdinalIgnoreCase) && IsMonthFile(fileName[..^TempSuffix.Length]);
+
+    /// <summary>A temp file of the salt: its name is unique, because two kinds can create the salt under different locks.</summary>
+    [GeneratedRegex(@"\Ainsights-salt\.json\.[0-9a-f]{32}\.tmp\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    public static partial Regex SaltTemp();
+}

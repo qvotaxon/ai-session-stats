@@ -309,6 +309,25 @@ The timeline per prompt of one session, read from its transcript. `400` when `id
 ```
 There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `false` when the answer comes from the stored records. `at` and `replyMs` are then `null`, and prompts can be missing: one without an id or a time, one older than the retention period, one not stored yet, one of a session with an unreadable line, or one in a stored month file that cannot be read or has a newer schema version. A gap in `index` stays; prompts are never renumbered. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
 
+### GET /api/v1/sessions/{id}/time
+Where the time of one session went, worked out from its transcript at each request and stored nowhere. `400` when `id` is not a GUID; `404` when the session is unknown or excluded, or its transcript is gone. Every response, errors included, carries `Cache-Control: no-store`.
+```json
+{
+  "sessionId": "guid", "source": "copilot|claude",
+  "main": { "workingMs":0, "blockedMs":null, "waitingOnSubagentsMs":0, "userTurnMs":0, "otherMs":0 },
+  "subagents": [{ "index":0, "type":"string|null", "workingMs":0, "blockedMs":null, "waitingOnSubagentsMs":0, "otherMs":0 }],
+  "otherActiveSessions": 0
+}
+```
+The parts are defined under [Where a session's time went](metrics.md#where-a-sessions-time-went). `blockedMs` is `null` for both CLIs for now, and `workingMs` includes the time at permission prompts. The values of an agent without a row with a time are `null`. **These figures are for one session at a time: never add up, chart or compare them over sessions** (ADR-0029). `otherActiveSessions` is [Parallel tasks](metrics.md#parallel-tasks) (b): it counts only sessions whose transcript is still there, so an older session can show fewer than there were, also 0, and it is `null` when this session has no activity window.
+
+### GET /api/v1/sessions/live
+The sessions that are live now, the most recently active first. Every response, errors included, carries `Cache-Control: no-store`. There is no time, duration or count.
+```json
+{ "sessions": [{ "id":"guid", "source":"copilot|claude", "title":"string", "project":"string|null", "state":"working|waitingOnUser|userTurn" }] }
+```
+The states are defined under [Where a session's time went](metrics.md#where-a-sessions-time-went). The answer follows the refresh of the session list, so new sessions are missing while a report or analysis runs. Limits: a permission prompt shows as `working` (for Copilot until #560); between two rows of one Claude answer the state can read `userTurn` until the next refresh; and a closed Claude window stays listed for up to an hour.
+
 ### GET /api/v1/overview
 Returns all-history aggregates from **all listable indexed sessions**, not one list page:
 ```json

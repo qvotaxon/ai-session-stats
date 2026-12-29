@@ -790,7 +790,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
   - **Build and test outcomes**, its own record kind under its own consent, independent of history (JSON-lines in `outcomes/`, 12 months), for metric 8.
   - **Derived records** (labels, `insights.db`, removed with their sources), for metric 5 and the label of metric 11. Stored corrections (metric 5) are the exception: they are kept after their source is gone (ADR-0021 amendment of #621).
   - **User-entered records** (ratings, `insights/insights.db`, 12 months after the rating's `day`), for metric 10.
-  - Metrics 4 and 9(a) are not stored: they are computed at read time from the transcripts still present (metric 4 for one session at a time).
+  - Metrics 4 and 9(a) are not stored: they are computed at read time from the transcripts still present (metric 4 for one session at a time). Where a session's time went is not stored either, and is computed for one session at a time.
 
 | Metric | Unit | Granularity | Store kind | Comparable across Claude and Copilot |
 |---|---|---|---|---|
@@ -803,6 +803,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 | [Searches before the first edit](#searches-before-the-first-edit) | tool calls | session | count records | no |
 | [Build and test failure rate by command category](#build-and-test-failure-rate-by-command-category) | % and counts | session, per period | build and test outcomes | no |
 | [Parallel tasks](#parallel-tasks) | repositories, other sessions | week, session | count record (stored part) | no |
+| [Where a session's time went](#where-a-sessions-time-went) | seconds | session and subagent, within one session | not stored (read time) | no |
 | [Effort rating share](#effort-rating-share) | % of rated sessions | session | user-entered | no |
 | [Repository friction signals and label](#repository-friction-signals-and-label) | label and signals | repository, week | derived | no |
 
@@ -836,7 +837,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no. The two CLIs mark the end of a turn differently.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
-- **Caveats:** it includes tool execution and, for Claude, permission waits, which are not separable. Long tasks run long.
+- **Caveats:** it includes tool execution and, for Claude, permission waits, which are not separable. Long tasks run long. It runs from the prompt to the end of the turn, so it also holds waiting on subagents and open questions; the sum over a session is therefore not the working time of [Where a session's time went](#where-a-sessions-time-went).
 - **Anti-gaming:** it describes the session, not the user's productivity. It is never a target, and never a measure of how hard anyone worked.
 
 ### Blocked time per prompt
@@ -948,7 +949,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 ### Parallel tasks
 
 - **Formula:** per source. (a) **Per week:** over the week's active hours, the median and the maximum of the number of distinct repositories with activity in that hour. (b) **Per session:** the maximum number of other sessions of the same source that were active during it; over a week, the median of the sessions' values. (c) **Per week, from the stored numbers:** for the last complete ISO week, per source, the median and maximum of the daily numbers of (b), with "n days" as the sample; earlier weeks are not shown or compared, and the days are never listed, charted or set side by side (ADR-0021 amendment of #621).
-- **Terms:** "active" means an activity window, not an open session (#256): an idle session is not active. A repository is a `projectHash`. Branch names are never stored.
+- **Terms:** "active" means an activity window, not an open session (#256): an idle session is not active. An activity window is a run of activity rows of one session, its main agent and its subagents together, that are at most 5 minutes apart (see [Where a session's time went](#where-a-sessions-time-went)). "Active during one session" is read as during that session's activity windows: (b) is the number of different other sessions of the same source with an activity window that overlaps one of this session's windows, and windows that touch count. A repository is a `projectHash`. Branch names are never stored. (a) is not built yet: it is built when a screen needs it (owner decision of 2026-12-29, #256).
 - **Source:** #256; session timestamps (inventory sections for both CLIs).
 - **Granularity:** week (a), session (b), week (c).
 - **Dimensions:** session, repository, week. No prompt: parallel work spans a session, not one prompt. No task type and no harness version: parallel work spans several sessions at once, which can have different task types and versions, so it has no single value for either. (c) has the dimension week only.
@@ -959,8 +960,38 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 - **Privacy source:** `transcripts`.
 - **Comparable across Claude and Copilot:** no.
 - **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
-- **Caveats:** long idle sessions do not count as active. It is counted per CLI, so working in Claude and Copilot at the same time is not counted as parallel work.
+- **Caveats:** long idle sessions do not count as active. It is counted per CLI, so working in Claude and Copilot at the same time is not counted as parallel work. Only sessions whose transcript is still there are counted, so an older session can show fewer than there were, also 0. A resumed or forked session holds a copy of earlier rows and can overlap the session it came from. A tool call that writes no row for more than 5 minutes splits a window, so two long builds side by side can be missed.
 - **Anti-gaming:** more parallel work is not better or worse. It is a description.
+
+### Where a session's time went
+
+- **Formula:** for each agent of one session, the gaps between its activity rows in time order, each counted as one of five parts by what the agent was doing before the gap. The main agent's span runs from the first prompt to its last row, a subagent's from its first row to its last. For each gap the first line that fits decides (the table under Terms). The five parts add up to the span. A subagent has no user's turn.
+- **Terms:** activity rows are a human prompt, an assistant row or event, a tool call and its result, a message from another agent or a finished background task, and the same rows of a subagent. Hook and other attachments, `system` rows, titles and Copilot's `session.*`, `hook.*`, `permission.*` and `assistant.turn_end` events are not activity. A row without a time takes that of the row before it. A gap across a report turn is in no part and not in the span. A turn has ended after Copilot's `assistant.turn_end` or `abort` of the main agent, and after a Claude `turn_duration` row, an interrupt marker, or an assistant row with no open call whose `stop_reason` is not `tool_use`. An open call closes with its result, at an abort or interrupt, and at a prompt that was not sent while the agent worked.
+
+  | Line | What was going on before the gap | Part |
+  |---|---|---|
+  | 1 | Between the end of a turn and a prompt that has a reply time (see "User reply time per prompt") | user's turn |
+  | 2 | The gap ends at a prompt that was not sent while the agent worked and has no reply time | other |
+  | 3 | Only a question or a plan approval is open (`AskUserQuestion`, `ExitPlanMode`, `ask_user`, `exit_plan_mode`) | user's turn |
+  | 4 | A recorded permission wait (not read yet, #560) | blocked |
+  | 5 | Only subagent calls are open | waiting on subagents |
+  | 6 | Another tool call is open, or the model is answering | working |
+  | 7 | The turn had ended and a subagent had an activity window or an open call | waiting on subagents, the rest of the gap is line 8 |
+  | 8 | Anything else, for example a background command | other |
+
+  **Activity window:** activity rows at most 5 minutes apart. **Live state** of a session, judged with the clock; the first line that fits decides: not listed when the last activity row is more than 60 minutes ago or a Copilot `session.shutdown` follows it; "waiting on the user" when a question or plan approval is open in the main agent; "working" when the main agent has another open call or is answering; "working" when its turn ended and a subagent has an open call or had a row in the last 5 minutes; else "user's turn". The state says who is waited for, never for how long. "Blocked" is the word for permission waits only, so an open question is "waiting on the user" live and user's turn in the parts.
+- **Source:** Claude transcript and Copilot session state; #254; #256.
+- **Granularity:** session and subagent.
+- **Dimensions:** session. No repository, week, task type or harness version, for the reason of User reply time per prompt: the parts hold the user's own time, so a cut across sessions would describe the user, not a session.
+- **Unit:** seconds.
+- **Minimum:** none, it is a sum within one session.
+- **Stored fields:** none.
+- **Store and gate:** not stored; computed at read time from the session's transcript while it exists, and shown for one session at a time.
+- **Privacy source:** `transcripts`.
+- **Comparable across Claude and Copilot:** no. The two CLIs mark turns differently.
+- **Own sessions only:** yes. It is computed from the running user's own sessions on this machine (ADR-0017).
+- **Caveats:** blocked time is "not available", and working includes the time at permission prompts: for Claude always, for Copilot until #560. Nights and breaks inside a session fall under user's turn. A computer that sleeps during a tool call counts as working. A closed Claude window stays live for up to an hour, because Claude writes no end of a session.
+- **Anti-gaming:** it describes the session, not the user's responsiveness. It is not time tracking and never a target. It is never added up, charted, trended or compared over sessions.
 
 ### Effort rating share
 

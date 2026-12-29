@@ -75,5 +75,260 @@ public static class SessionTimeCalculator
         IReadOnlyList<ActivityEvent> main,
         IReadOnlyList<SubagentActivity> subagents,
         IReadOnlyList<SessionPrompt> prompts,
-        DateTimeOffset? shutDownAt) => SessionTiming.Empty;
+        DateTimeOffset? shutDownAt)
+    {
+        var mainEvents = InOrder(main);
+        var agents = subagents.Select(s => (s.Type, Events: InOrder(s.Events))).ToList();
+        var replies = prompts
+            .Where(p => p.ReplyMs() is not null)
+            .Select(p => new ActivityWindow(p.PrecedingTurnEndedAt!.Value, p.At!.Value))
+            .OrderBy(r => r.Start)
+            .ToList();
+
+        var walks = agents.Select(a => Walk(a.Events, isMain: false, [], [])).ToList();
+        var subagentsBusy = Union(agents.SelectMany((a, i) => Windows(TimesOf(a.Events)).Concat(walks[i].CallSpans)));
+        var mainWalk = Walk(mainEvents, isMain: true, replies, subagentsBusy);
+
+        var mainTimes = TimesOf(mainEvents).ToList();
+        var subagentTimes = agents.SelectMany(a => TimesOf(a.Events)).ToList();
+        var times = mainTimes.Concat(subagentTimes).ToList();
+        DateTimeOffset? lastActivity = times.Count > 0 ? times.Max() : null;
+
+        var live = new LiveSignal(
+            lastActivity,
+            mainWalk.QuestionOpen,
+            mainTimes.Count > 0 && (mainWalk.CallOpen || !mainWalk.Ended),
+            walks.Exists(w => w.CallOpen),
+            subagentTimes.Count > 0 ? subagentTimes.Max() : null,
+            shutDownAt is { } down && lastActivity is { } last && down >= last);
+
+        return new SessionTiming(
+            mainWalk.Time,
+            [.. agents.Select((a, i) => new SubagentTime(a.Type, walks[i].Time))],
+            Windows(times),
+            live);
+    }
+
+    private sealed record WalkResult(AgentTime Time, IReadOnlyList<ActivityWindow> CallSpans, bool CallOpen, bool QuestionOpen, bool Ended);
+
+    private sealed class Sums
+    {
+        public TimeSpan Working;
+        public TimeSpan Waiting;
+        public TimeSpan User;
+        public TimeSpan Other;
+    }
+
+    // OrderBy is stable, so events of the same time keep their read order.
+    private static List<ActivityEvent> InOrder(IReadOnlyList<ActivityEvent> events) => [.. events.OrderBy(e => e.At)];
+
+    private static IEnumerable<DateTimeOffset> TimesOf(IEnumerable<ActivityEvent> events) =>
+        events.Where(e => e.Kind is not (ActivityKind.TurnEnd or ActivityKind.Abort or ActivityKind.Left)).Select(e => e.At);
+
+    private static List<ActivityWindow> Windows(IEnumerable<DateTimeOffset> times)
+    {
+        var windows = new List<ActivityWindow>();
+        foreach (var time in times.Order())
+        {
+            if (windows.Count > 0 && time - windows[^1].End <= ActivityLimits.Gap)
+            {
+                windows[^1] = windows[^1] with { End = time };
+            }
+            else
+            {
+                windows.Add(new ActivityWindow(time, time));
+            }
+        }
+
+        return windows;
+    }
+
+    private static List<ActivityWindow> Union(IEnumerable<ActivityWindow> spans)
+    {
+        var union = new List<ActivityWindow>();
+        foreach (var span in spans.OrderBy(s => s.Start))
+        {
+            if (union.Count > 0 && span.Start <= union[^1].End)
+            {
+                if (span.End > union[^1].End)
+                {
+                    union[^1] = union[^1] with { End = span.End };
+                }
+            }
+            else
+            {
+                union.Add(span);
+            }
+        }
+
+        return union;
+    }
+
+    private static TimeSpan Covered(IReadOnlyList<ActivityWindow> spans, DateTimeOffset from, DateTimeOffset to)
+    {
+        var covered = TimeSpan.Zero;
+        foreach (var span in spans)
+        {
+            var start = span.Start > from ? span.Start : from;
+            var end = span.End < to ? span.End : to;
+            if (end > start)
+            {
+                covered += end - start;
+            }
+        }
+
+        return covered;
+    }
+
+    // replies and subagentsBusy do not overlap among themselves, and are sorted by start.
+    private static WalkResult Walk(
+        IReadOnlyList<ActivityEvent> events,
+        bool isMain,
+        IReadOnlyList<ActivityWindow> replies,
+        IReadOnlyList<ActivityWindow> subagentsBusy)
+    {
+        var open = new Dictionary<string, (CallKind Call, DateTimeOffset At)>(StringComparer.Ordinal);
+        var spans = new List<ActivityWindow>();
+        var sums = new Sums();
+        var ended = false;
+        var started = false;
+        var leftOut = false;
+        DateTimeOffset? previous = null;
+
+        void CloseAll(DateTimeOffset at)
+        {
+            spans.AddRange(open.Values.Select(c => new ActivityWindow(c.At, at)));
+            open.Clear();
+        }
+
+        void Classify(DateTimeOffset from, DateTimeOffset to)
+        {
+            var length = to - from;
+            if (isMain && open.Count > 0 && open.Values.All(c => c.Call == CallKind.Question))
+            {
+                sums.User += length;
+            }
+            else if (open.Count > 0 && open.Values.All(c => c.Call == CallKind.Subagent))
+            {
+                sums.Waiting += length;
+            }
+            else if (open.Count > 0 || !ended)
+            {
+                sums.Working += length;
+            }
+            else
+            {
+                var waiting = Covered(subagentsBusy, from, to);
+                sums.Waiting += waiting;
+                sums.Other += length - waiting;
+            }
+        }
+
+        void Add(DateTimeOffset from, DateTimeOffset to, bool endsAtPrompt)
+        {
+            // A prompt that waited for nobody, such as after a killed CLI was resumed.
+            if (endsAtPrompt && !replies.Any(r => r.End == to))
+            {
+                sums.Other += to - from;
+                return;
+            }
+
+            var at = from;
+            foreach (var reply in replies)
+            {
+                var start = reply.Start > at ? reply.Start : at;
+                var end = reply.End < to ? reply.End : to;
+                if (end <= start)
+                {
+                    continue;
+                }
+
+                if (start > at)
+                {
+                    Classify(at, start);
+                }
+
+                sums.User += end - start;
+                at = end;
+            }
+
+            if (to > at)
+            {
+                Classify(at, to);
+            }
+        }
+
+        foreach (var e in events)
+        {
+            switch (e.Kind)
+            {
+                case ActivityKind.TurnEnd:
+                    ended = true;
+                    continue;
+                case ActivityKind.Abort:
+                    CloseAll(e.At);
+                    ended = true;
+                    continue;
+                case ActivityKind.Left:
+                    leftOut = true;
+                    continue;
+            }
+
+            // The main agent's time starts at its first prompt, a subagent's at its first row.
+            if (!started && (!isMain || e.Kind is ActivityKind.Prompt or ActivityKind.QueuedPrompt))
+            {
+                started = true;
+                previous = null;
+            }
+
+            if (started)
+            {
+                if (previous is { } from && !leftOut)
+                {
+                    Add(from, e.At, isMain && e.Kind == ActivityKind.Prompt);
+                }
+
+                previous = e.At;
+            }
+
+            leftOut = false;
+            switch (e.Kind)
+            {
+                case ActivityKind.CallStart when e.CallId is { } id:
+                    open[id] = (e.Call, e.At);
+                    ended = false;
+                    break;
+                case ActivityKind.CallEnd:
+                    // The result of a call that an abort closed starts no work.
+                    if (e.CallId is { } done && open.Remove(done, out var call))
+                    {
+                        spans.Add(new ActivityWindow(call.At, e.At));
+                        ended = false;
+                    }
+
+                    break;
+                case ActivityKind.Prompt:
+                    CloseAll(e.At);
+                    ended = false;
+                    break;
+                default:
+                    ended = false;
+                    break;
+            }
+        }
+
+        var callOpen = open.Count > 0;
+        var questionOpen = open.Values.Any(c => c.Call == CallKind.Question);
+        if (previous is { } lastRow)
+        {
+            CloseAll(lastRow);
+        }
+
+        var time = !started
+            ? AgentTime.NotAvailable
+            : new AgentTime(Ms(sums.Working), null, Ms(sums.Waiting), isMain ? Ms(sums.User) : null, Ms(sums.Other));
+        return new WalkResult(time, spans, callOpen, questionOpen, ended);
+    }
+
+    private static long Ms(TimeSpan span) => (long)span.TotalMilliseconds;
 }

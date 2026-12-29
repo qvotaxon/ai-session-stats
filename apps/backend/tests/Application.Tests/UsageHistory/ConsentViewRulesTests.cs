@@ -75,7 +75,26 @@ public sealed class ConsentViewRulesTests
             expected.Add("not-while-paused");
         }
 
+        if (history is ConsentState.NewTextPending or ConsentState.NewTextDeclined)
+        {
+            expected.Add("history-earlier-permission");
+        }
+
+        if (names is ConsentState.NewTextPending or ConsentState.NewTextDeclined)
+        {
+            expected.Add("names-earlier-permission");
+        }
+
         view.OwnSessions.Notices.Select(notice => notice.Id).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Compose_NewText_SendsThePinnedMessageOfEachKind()
+    {
+        var view = Compose(ConsentState.NewTextPending, ConsentState.NewTextDeclined, new OwnSessionsStatus(false, true, false, []));
+
+        view.OwnSessions.Notices.Select(notice => notice.Text)
+            .ShouldBe([UsageHistoryMessages.HistoryEarlierPermission, UsageHistoryMessages.NamesEarlierPermission]);
     }
 
     [Theory]

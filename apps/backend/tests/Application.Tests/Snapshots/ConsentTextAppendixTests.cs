@@ -44,7 +44,7 @@ public sealed class ConsentTextAppendixTests
         Add("This page is rendered from the code, and shows the code of the same commit as this file: the test "
             + "`ConsentTextAppendix_EqualsTheCode` fails when the two differ. The consent prompt and the Usage history card in Settings show these texts (#555).");
         Add("Contents: the 24 consent texts (2 kinds, 6 variants, 2 forms), each with the prompt and the \"More information\" layer; "
-            + "the own-sessions block; and six status messages.");
+            + "the own-sessions block; and the status messages.");
 
         foreach (var entry in ConsentTexts.History)
         {
@@ -84,6 +84,8 @@ public sealed class ConsentTextAppendixTests
         Message("StoredWithoutRecord", "when usage history is stored, a withdrawal of it did not finish and no permission for it is on record", UsageHistoryMessages.StoredWithoutRecord);
         Message("RecordLost", "when usage history is stored and no permission or withdrawal for it is on record", UsageHistoryMessages.RecordLost);
         Message("NamesRecordLost", "when names are stored, no permission or withdrawal for them is on record and the `RecordLost` message does not show", UsageHistoryMessages.NamesRecordLost);
+        Message("HistoryEarlierPermission", "while a new text about usage history is not answered or was declined", UsageHistoryMessages.HistoryEarlierPermission);
+        Message("NamesEarlierPermission", "while a new text about names is not answered or was declined", UsageHistoryMessages.NamesEarlierPermission);
 
         return page.ToString().TrimEnd('\n') + "\n";
 

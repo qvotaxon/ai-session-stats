@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { answeredInSettingsKey, useUsageHistoryConsent, type ConsentAnswer, type UsageHistoryConsent } from "./api";
-import { lostRecordNotice } from "./cardRules";
+import { earlierPermissionText, lostRecordNotice } from "./cardRules";
 import { readRefusal, type ConsentProblem, type ConsentTextAction as Action } from "./consentProblem";
 import { useAnswerConsent } from "./useUsageHistoryActions";
 
@@ -126,6 +126,8 @@ export const useConsentPrompt = (blocked: boolean) => {
     holding: question !== null || (step === "waiting" && (isPending || due !== null)),
     question,
     view: question && data ? data[FIELD[question]] : null,
+    // Only there when the question returns because of a new text.
+    earlierPermission: question ? earlierPermissionText(data, question) : undefined,
     // The session folders are confirmed with the history, never with the names.
     ownSessions: question === "usage-history" && data?.ownSessions.block ? data.ownSessions : null,
     sending,

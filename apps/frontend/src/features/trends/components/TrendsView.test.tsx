@@ -117,6 +117,11 @@ describe("TrendsView figures", () => {
 
   it.each([
     ["new-text-pending", undefined, "No new history is kept until you answer in Settings."],
+    [
+      "new-text-declined",
+      undefined,
+      "You did not accept the changed text, so no new history is kept. Settings has the choices.",
+    ],
     ["given", undefined, /has not finished reading your sessions/],
     ["given", 1, /^1 session is no longer updated/],
     ["given", 2, /^2 sessions are no longer updated/],

@@ -46,4 +46,16 @@ public static class UsageHistoryMessages
         "Names of subagents, skills and plugins are still stored. "
         + "The file with your answers is missing, cannot be read or holds no permission for them. "
         + "No new names are stored and the stored ones are kept until you choose.";
+
+    /// <summary>The text about usage history got a new version, and it is not answered or was declined (issue #883).</summary>
+    public const string HistoryEarlierPermission =
+        "Your earlier permission still applies to the usage history that is already stored: it stays, and the Trends page still shows it. "
+        + "No new usage history is stored until you accept the changed text. "
+        + "To take that permission back and delete what is stored, choose \"Withdraw and delete\" in Settings, under Usage history.";
+
+    /// <summary>The same as <see cref="HistoryEarlierPermission"/>, for the text about names.</summary>
+    public const string NamesEarlierPermission =
+        "Your earlier permission still applies to the names that are already stored: they stay, and the Trends page still shows them. "
+        + "No new names are stored until you accept the changed text. "
+        + "To take that permission back and delete the names, choose \"Delete names\" in Settings, under Usage history.";
 }

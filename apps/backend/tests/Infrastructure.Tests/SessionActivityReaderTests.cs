@@ -113,7 +113,7 @@ public sealed class SessionActivityReaderTests
     {
         var session = ParseCopilot(
             Json("user.message", Ts(0), """{"content":"hello"}"""),
-            Json("tool.execution_start", Ts(1), $$"""{"toolCallId":"q","toolName":"ask_user","arguments":{"question":"{{Marker}}"}}"""),
+            Json("tool.execution_start", Ts(1), "{\"toolCallId\":\"q\",\"toolName\":\"ask_user\",\"arguments\":{\"question\":\"" + Marker + "\"}}"),
             Json("session.shutdown", Ts(2), "{}"));
 
         session.Timing.Live.ShouldSatisfyAllConditions(l => l.QuestionOpen.ShouldBeTrue(), l => l.ShutDown.ShouldBeTrue());

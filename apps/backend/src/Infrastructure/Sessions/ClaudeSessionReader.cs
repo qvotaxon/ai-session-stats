@@ -790,6 +790,12 @@ internal sealed class ClaudeSessionReader(
     private static void RecordAssistant(JsonElement? root, DateTimeOffset? at, AgentActivity agent, SessionActivityLog activity)
     {
         var message = root.Get("message");
+        var answerId = message.Str("id");
+        if (answerId is not null)
+        {
+            agent.Continue(answerId);
+        }
+
         agent.Add(at, ActivityKind.Work);
         if (message.Get("content") is { ValueKind: JsonValueKind.Array } blocks)
         {
@@ -812,7 +818,7 @@ internal sealed class ClaudeSessionReader(
 
         if (message.Str("stop_reason") != "tool_use")
         {
-            agent.Add(at, ActivityKind.TurnEnd);
+            agent.Add(at, ActivityKind.TurnEnd, answerId);
         }
     }
 

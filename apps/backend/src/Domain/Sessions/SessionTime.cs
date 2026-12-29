@@ -36,7 +36,7 @@ public enum CallKind
     Question,
 }
 
-/// <summary>A time, a kind and a call id: no text and no tool arguments.</summary>
+/// <summary>A time, a kind and an id (of the call, or of the answer that ended a turn): no text and no tool arguments.</summary>
 public sealed record ActivityEvent(DateTimeOffset At, ActivityKind Kind, string? CallId = null, CallKind Call = CallKind.Tool);
 
 public sealed record SubagentActivity(string? Type, IReadOnlyList<ActivityEvent> Events);
@@ -94,11 +94,15 @@ public static class SessionTimeCalculator
         var times = mainTimes.Concat(subagentTimes).ToList();
         DateTimeOffset? lastActivity = times.Count > 0 ? times.Max() : null;
 
+        // A call of a subagent that never got a result and was open at an abort or at a prompt not sent while the agent worked was
+        // stopped there. One with a result survived, for example in a background subagent, and is closed by that result.
+        DateTimeOffset? lastStop = mainEvents.LastOrDefault(e => e.Kind is ActivityKind.Abort or ActivityKind.Prompt)?.At;
+
         var live = new LiveSignal(
             lastActivity,
             mainWalk.QuestionOpen,
-            mainTimes.Count > 0 && (mainWalk.CallOpen || !mainWalk.Ended),
-            walks.Exists(w => w.CallOpen),
+            mainTimes.Count > 0 && (mainWalk.LastOpenCallAt is not null || !mainWalk.Ended),
+            walks.Exists(w => w.LastOpenCallAt is { } opened && !(opened <= lastStop)),
             subagentTimes.Count > 0 ? subagentTimes.Max() : null,
             shutDownAt is { } down && lastActivity is { } last && down >= last);
 
@@ -109,7 +113,7 @@ public static class SessionTimeCalculator
             live);
     }
 
-    private sealed record WalkResult(AgentTime Time, IReadOnlyList<ActivityWindow> CallSpans, bool CallOpen, bool QuestionOpen, bool Ended);
+    private sealed record WalkResult(AgentTime Time, IReadOnlyList<ActivityWindow> CallSpans, DateTimeOffset? LastOpenCallAt, bool QuestionOpen, bool Ended);
 
     private sealed class Sums
     {
@@ -317,7 +321,7 @@ public static class SessionTimeCalculator
             }
         }
 
-        var callOpen = open.Count > 0;
+        DateTimeOffset? lastOpenCallAt = open.Count > 0 ? open.Values.Max(c => c.At) : null;
         var questionOpen = open.Values.Any(c => c.Call == CallKind.Question);
         if (previous is { } lastRow)
         {
@@ -327,7 +331,7 @@ public static class SessionTimeCalculator
         var time = !started
             ? AgentTime.NotAvailable
             : new AgentTime(Ms(sums.Working), null, Ms(sums.Waiting), isMain ? Ms(sums.User) : null, Ms(sums.Other));
-        return new WalkResult(time, spans, callOpen, questionOpen, ended);
+        return new WalkResult(time, spans, lastOpenCallAt, questionOpen, ended);
     }
 
     private static long Ms(TimeSpan span) => (long)span.TotalMilliseconds;

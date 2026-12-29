@@ -32,6 +32,9 @@ internal sealed class CopilotSessionReader(
         "permission.completed", "assistant.turn_end", "assistant.message", "subagent.completed",
     ];
 
+    // Read for the activity of an agent only (#256).
+    private static readonly string[] ActivityOnlyTypes = ["assistant.message", "subagent.completed"];
+
     // The five denial kinds of the Copilot SDK. A permission.completed with any other kind is never attributed.
     private static readonly HashSet<string> PermissionDenialKinds = new(StringComparer.Ordinal)
     {
@@ -178,7 +181,15 @@ internal sealed class CopilotSessionReader(
         string? cliVersion = null;
 
         using var stream = fs.File.OpenRead(eventsPath);
-        foreach (var doc in JsonLines.Read(stream, WantsLine, () => malformedLines = true))
+        // A skipped line that is read for activity only loses no figure, so it does not mark the session as incomplete.
+        var activityOnly = false;
+        bool Wants(string line)
+        {
+            activityOnly = IsActivityOnly(line);
+            return WantsLine(line);
+        }
+
+        foreach (var doc in JsonLines.Read(stream, Wants, () => malformedLines |= !activityOnly))
         {
             using (doc)
             {
@@ -193,7 +204,7 @@ internal sealed class CopilotSessionReader(
                 var agent = agentKey is null ? activity.Main : activity.Subagent(agentKey);
 
                 // Read for the activity of an agent only (#256): they change no other figure.
-                if (type is "assistant.message" or "subagent.completed")
+                if (ActivityOnlyTypes.Contains(type))
                 {
                     agent.Add(at, inWindow ? ActivityKind.Left : ActivityKind.Work);
                     continue;
@@ -589,6 +600,9 @@ internal sealed class CopilotSessionReader(
         var text = summary[(start + open.Length)..end].Trim();
         return text.Length == 0 ? null : text;
     }
+
+    private static bool IsActivityOnly(string line) =>
+        ActivityOnlyTypes.Any(type => line.StartsWith($"{{\"type\":\"{type}\"", StringComparison.Ordinal));
 
     private static bool WantsLine(string line)
     {

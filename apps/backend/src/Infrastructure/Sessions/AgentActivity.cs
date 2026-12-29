@@ -13,6 +13,16 @@ internal sealed class AgentActivity
 
     public IReadOnlyList<ActivityEvent> Events => events;
 
+    /// <summary>Claude: one answer is several rows. A next row of the same answer takes back the end of the turn the row before gave.</summary>
+    public void Continue(string answerId)
+    {
+        var end = events.FindLastIndex(e => e.Kind == ActivityKind.TurnEnd);
+        if (end >= 0 && events[end].CallId == answerId)
+        {
+            events.RemoveAt(end);
+        }
+    }
+
     public void Add(DateTimeOffset? at, ActivityKind kind, string? callId = null, CallKind call = CallKind.Tool)
     {
         // A row without a time takes that of the row before it; one before any time is dropped.

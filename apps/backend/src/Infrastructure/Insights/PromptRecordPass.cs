@@ -54,11 +54,6 @@ internal sealed class PromptRecordPass
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        if (store is not null)
-        {
-            return;
-        }
-
         if (Interlocked.Exchange(ref consentChanged, 0) == 1)
         {
             written.Clear();

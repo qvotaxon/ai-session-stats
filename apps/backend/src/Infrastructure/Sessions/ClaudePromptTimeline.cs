@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using SessionInsights.Domain.Sessions;
 
@@ -141,7 +142,9 @@ internal sealed class ClaudePromptTimeline
 
         PromptEntry? open = null;
         var fallback = new Dictionary<PromptEntry, Row>();
-        foreach (var row in rows)
+
+        // By time and then read order, as the prompts are indexed: a transcript can be written out of order.
+        foreach (var row in rows.OrderBy(r => r.SortAt ?? DateTimeOffset.MinValue))
         {
             if (row.Kind is Kind.Prompt or Kind.Cut)
             {

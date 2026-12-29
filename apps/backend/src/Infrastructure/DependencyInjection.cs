@@ -108,6 +108,10 @@ public static class DependencyInjection
         services.AddSingleton<HeldSessionTracker>();
         services.AddSingleton<IHeldSessionCount>(sp => sp.GetRequiredService<HeldSessionTracker>());
         services.AddSingleton<IUsageHistoryFiles, UsageHistoryFiles>();
+
+        // The per-prompt records of #254.
+        services.AddSingleton<PromptRecordPass>();
+        services.AddHostedService<PromptRecordWriter>();
         services.AddSingleton<UsageHistoryPass>();
         services.AddHostedService<UsageHistoryWriter>();
 

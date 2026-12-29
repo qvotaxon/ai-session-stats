@@ -90,6 +90,17 @@ public sealed class ClaudePromptTimelineTests
         session.Prompts.Select(p => (p.ContextTokens, p.ContextFromFallback)).ShouldBe([(125L, true), (null, false), (null, false)]);
     }
 
+    [Fact]
+    public void Parse_BrokenChainWrittenOutOfOrder_FallsBackByTime()
+    {
+        var session = Parse(
+            Prompt(0, "p1"),
+            Prompt(4, "p2"),
+            Request(1, "a1", "gone", "m1"));
+
+        session.Prompts.Select(p => (p.ContextTokens, p.ContextFromFallback)).ShouldBe([(125L, true), (null, false)]);
+    }
+
     [Theory]
     [InlineData("[Request interrupted by user]")]
     [InlineData("<command-name>/clear</command-name>")]

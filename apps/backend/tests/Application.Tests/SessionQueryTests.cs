@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using NSubstitute;
@@ -32,6 +33,16 @@ public sealed class SessionQueryTests
     {
         index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>(sessions));
         return new ListSessionsQueryHandler(index, reports);
+    }
+
+    [Fact]
+    public void ToDto_SessionWithAWorkingFolder_DoesNotReturnIt()
+    {
+        var session = new Session { Id = "x", Source = SessionSource.Claude, Cwd = @"C:\marker-folder\demo" };
+
+        var json = JsonSerializer.Serialize<object[]>([session.ToSummaryDto(null), session.ToDetailDto(null)]);
+
+        json.ShouldNotContain("marker-folder");
     }
 
     [Fact]

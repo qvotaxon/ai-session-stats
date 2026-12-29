@@ -51,7 +51,8 @@ internal sealed record DatabaseOpen(
 /// exception on the <see cref="Run"/> path: a file that holds our ratings table in its first page and a version of at most 1 is our
 /// own database with a damaged header (<see cref="CheckDamagedHeader"/>), so that the retention reaches its ratings. Migrations use
 /// <c>user_version</c> and run in one transaction. A corrupt file, also one that fails <c>quick_check</c> at the first open, is
-/// renamed aside; no new database is made until the user has acknowledged that. A newer file is never renamed. Nothing is deleted.
+/// renamed aside; no new database is made until the user has acknowledged that. A newer file is never renamed. An open deletes
+/// nothing; <see cref="DeleteFiles"/>, <see cref="DeleteCopies"/> and <see cref="PurgeCopies"/> remove only what is the app's own.
 /// </summary>
 internal sealed class InsightsDatabase(
     IFileSystem fs,

@@ -30,6 +30,9 @@ internal sealed class EffortRatingStore : IEffortRatingStore
     private const string ConsentKind = InsightsConsentKinds.EffortRatings;
     private const string PendingRowKey = "delete_pending:" + ConsentKind;
     private const int SchemaVersion = 1;
+
+    /// <summary>SQLITE_ERROR, for instance a table or column that is not there.</summary>
+    private const int SqlError = 1;
     private const string DayFormat = "yyyy-MM-dd";
     private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss.fffzzz";
 
@@ -440,6 +443,10 @@ internal sealed class EffortRatingStore : IEffortRatingStore
             // Without the database: an orphaned side file, or a damaged one of ours, which goes by the trace of its format.
             case DatabaseOpenStatus.Missing or DatabaseOpenStatus.NotOurs when database.DeleteFiles():
                 break;
+            // Our own file with another layout: a plain SQL error, which every retry would meet again. The file goes whole. Busy,
+            // full and I/O errors have other codes and keep throwing.
+            case DatabaseOpenStatus.Failed when open.ErrorCode == SqlError && database.DeleteFiles():
+                break;
             // Only a corrupt file that was renamed: it is a copy now. One that could not be moved may still hold ratings.
             case DatabaseOpenStatus.Corrupt when open.RenamedTo is not null:
                 break;
@@ -675,7 +682,9 @@ internal sealed class EffortRatingStore : IEffortRatingStore
             if (open.Status is not (DatabaseOpenStatus.Opened or DatabaseOpenStatus.Missing) && database.CarriesTrace())
             {
                 logger.LogWarning(
-                    "{File} holds effort ratings that the purge cannot remove; deleting the effort ratings removes it",
+                    database.IsOutOfReach()
+                        ? "{File} holds effort ratings of a newer version; this version can neither purge nor delete it"
+                        : "{File} holds effort ratings that the purge cannot remove; deleting the effort ratings removes it",
                     OwnInsightsFiles.DatabaseFileName);
             }
             else if (open.Status == DatabaseOpenStatus.Missing && database.HasOrphanedWal())

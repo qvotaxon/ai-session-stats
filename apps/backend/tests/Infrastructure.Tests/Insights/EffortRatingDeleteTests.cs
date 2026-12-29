@@ -271,6 +271,8 @@ public sealed partial class EffortRatingStoreTests
         }
 
         File.Exists(WithdrawDone).ShouldBeFalse();
+        // The marker stays until the copies are gone, so that a start or a daily run repeats the delete.
+        File.Exists(Marker).ShouldBe(!withdraw);
         (withdraw ? await store.WithdrawDeleteAsync(Ct) : await store.DeleteAsync(Ct)).KeptFiles.ShouldBeEmpty();
         File.Exists(In(OldCopy)).ShouldBeFalse();
     }
@@ -306,9 +308,9 @@ public sealed partial class EffortRatingStoreTests
         var bytes = Bytes(Db);
         bytes.AsSpan(4096).Fill(0xFF);
         File.WriteAllBytes(Db, bytes);
-        File.WriteAllText(In("notices.json"), """{"schemaVersion":1,"insightsNotices":[]}""");
 
-        using (new FileStream(In("notices.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        // Readable, but it cannot be moved.
+        using (new FileStream(Db, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
             await Should.ThrowAsync<IOException>(() => store.DeleteAsync(Ct));
         }
@@ -645,6 +647,111 @@ public sealed partial class EffortRatingStoreTests
 
     /// <summary>The folder goes with the salt when the last data is deleted.</summary>
     private string[] Files(string pattern) => Directory.Exists(Folder) ? Directory.GetFiles(Folder, pattern) : [];
+
+    [Theory]
+    [InlineData("DROP TABLE meta")]
+    [InlineData("CREATE TABLE extra (x); PRAGMA user_version=0")]
+    [InlineData("ALTER TABLE effort_ratings RENAME TO effort_ratings_old")]
+    [InlineData("DROP TABLE meta; PRAGMA user_version=0")]
+    public async Task Delete_OurDatabaseWithAnotherLayout_DeletesTheWholeFile(string change)
+    {
+        await StoreOldRatingAsync();
+        Sql(change);
+        SqliteConnection.ClearAllPools();
+
+        (await store.DeleteAsync(Ct)).KeptFiles.ShouldBeEmpty();
+
+        Files("insights.db*").ShouldBeEmpty();
+        File.Exists(Marker).ShouldBeFalse();
+        (await SetAsync(Today)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Start_WithADeleteMarkerAndAnUnreadableConsentRecord_ReplaysTheDelete()
+    {
+        await StoreOldRatingAsync();
+        File.WriteAllText(Marker, """{"clearedAt":"2026-12-29T09:00:00.000Z","schemaVersion":1}""");
+
+        using (new FileStream(ConsentFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await store.StartAsync(Ct);
+        }
+
+        File.Exists(Marker).ShouldBeFalse();
+        using var connection = Open();
+        Scalar(connection, "SELECT count(*) FROM effort_ratings").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Startup_TheNextStartCompletesAWithdrawal()
+    {
+        await StoreOldRatingAsync();
+        await WithdrawAsync();
+
+        await StartServiceAsync();
+
+        Files("insights.db*").ShouldBeEmpty();
+        File.Exists(WithdrawDone).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Startup_PurgesACopyOfAnEarlierProcessAndAnOldRating()
+    {
+        await StoreOldRatingAsync();
+        File.WriteAllText(In(OldCopy), "damaged");
+        notices.Record(InsightsNoticeEvent.Renamed, OldCopy);
+
+        await StartServiceAsync();
+
+        File.Exists(In(OldCopy)).ShouldBeFalse();
+        using var connection = Open();
+        Scalar(connection, "SELECT count(*) FROM effort_ratings").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Set_ThatFailsHalfway_StoresNothing()
+    {
+        await GiveAsync();
+        await SetAsync(Today);
+        // The write removes the stale row of an earlier delete after it stored the rating.
+        Sql("INSERT INTO meta (key, value) VALUES ('delete_pending:effort-ratings', 'x')");
+        Sql("CREATE TRIGGER stop BEFORE DELETE ON meta BEGIN SELECT RAISE(ABORT, 'made up'); END");
+
+        (await SetAsync(Today, session: "made-up-second")).ShouldBe(InsightsRefusal.DatabaseFailed);
+
+        (await ReadAllAsync()).Rows.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Remove_ThatFails_LeavesTheRating()
+    {
+        await GiveAsync();
+        await SetAsync(Today);
+        Sql("CREATE TRIGGER stop AFTER DELETE ON effort_ratings BEGIN SELECT RAISE(ABORT, 'made up'); END");
+
+        (await store.RemoveAsync("claude", Session, Ct)).ShouldBe(InsightsRefusal.DatabaseFailed);
+
+        (await ReadAllAsync()).Rows.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Purge_ANewerDatabase_DoesNotSayThatADeleteRemovesIt()
+    {
+        await StoreOldRatingAsync();
+        Sql("PRAGMA user_version=99");
+
+        await store.PurgeAsync(Ct);
+
+        logger.Entries.ShouldContain(e => e.Message.Contains("neither purge nor delete", StringComparison.Ordinal));
+        logger.Entries.ShouldNotContain(e => e.Message.Contains("deleting the effort ratings removes it", StringComparison.Ordinal));
+    }
+
+    private async Task StartServiceAsync()
+    {
+        var startup = new EffortRatingStartup(store, database, Substitute.For<IInsightsConsent>(), NullLogger<EffortRatingStartup>.Instance);
+        await startup.StartAsync(Ct);
+        await startup.StopAsync(Ct);
+    }
 
     private async Task WithdrawAsync() =>
         (await consent.Service.WithdrawAsync(Kind, ConsentSurface.Settings, Ct)).ShouldBe(ConsentChangeResult.Done);

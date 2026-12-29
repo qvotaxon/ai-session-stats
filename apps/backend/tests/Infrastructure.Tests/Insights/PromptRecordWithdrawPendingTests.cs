@@ -331,6 +331,27 @@ public sealed class PromptRecordWithdrawPendingTests
         w.F.Has(Marker).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Start_PendingWithdrawalThatCannotComplete_DoesNotRepairTheMissingCopy(bool givenAgain)
+    {
+        await w.GiveAndStoreAsync();
+        (await w.F.Answers.SetClearedAtAsync(InsightsConsentKinds.PromptRecords, w.F.Clock.Now, Ct)).ShouldBeTrue();
+        w.Answer(ConsentAction.Withdraw, 2);
+        if (givenAgain)
+        {
+            w.Answer(ConsentAction.Give, 3);
+        }
+
+        w.FailDeleteOf("2026-12.jsonl");
+
+        await w.F.Store.StartAsync(Ct);
+
+        w.F.Has(December).ShouldBeTrue();
+        w.F.Has(Cleared).ShouldBeFalse();
+    }
+
     private async Task GiveWithdrawAndGiveAsync()
     {
         await w.GiveAndStoreAsync();

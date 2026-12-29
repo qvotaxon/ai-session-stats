@@ -156,6 +156,58 @@ public sealed class InsightsWithdrawalStartupTests
     }
 
     [Fact]
+    public async Task Start_GivenKindWithAMarker_ReplaysItBeforeThePurge()
+    {
+        var w = new WithdrawalFixture();
+        await w.GiveAndStoreAsync();
+        w.F.Add(OldMonth, PromptStoreFixture.Row("expired", "2025-01-01") + "\n");
+        w.F.Add(WithdrawalFixture.Marker, WithdrawalFixture.Watermark(WithdrawalFixture.Time(2)));
+        var steps = new List<string>();
+        w.File.BeforeMove = (_, to) => Note(to);
+        w.File.BeforeDelete = Note;
+
+        await Startup(w.F).StartAsync(Ct);
+
+        w.F.Has(WithdrawalFixture.Marker).ShouldBeFalse();
+        w.F.Has(OldMonth).ShouldBeFalse();
+
+        // The replay writes the watermark file first, so the old month goes by the delete and not by the purge.
+        steps.IndexOf("cleared.json").ShouldBeGreaterThanOrEqualTo(0);
+        steps.IndexOf("2025-01.jsonl").ShouldBeGreaterThan(steps.IndexOf("cleared.json"));
+
+        void Note(string path) => steps.Add(path[(path.LastIndexOf('\\') + 1)..]);
+    }
+
+    [Fact]
+    public async Task Start_WaitsForThePurge()
+    {
+        var fs = new MockFileSystem(new Dictionary<string, MockFileData>(), @"C:\work");
+        var old = fs.Path.Combine(PromptStoreFixture.Root, OldMonth);
+        fs.AddFile(old, new MockFileData(PromptStoreFixture.Row("expired", "2020-01-01") + "\n"));
+        await using var provider = Services(fs).BuildServiceProvider();
+        var release = new TaskCompletionSource();
+        var held = provider.GetRequiredService<InsightsLocks>().Prompts.RunAsync(
+            async () =>
+            {
+                await release.Task;
+                return true;
+            },
+            Ct);
+
+        var start = ActivatorUtilities.CreateInstance<InsightsStartup>(provider).StartAsync(Ct);
+
+        // A bounded wait: a start that does not wait for the purge would be done long before it ends.
+        var first = await Task.WhenAny(start, Task.Delay(TimeSpan.FromSeconds(1), Ct));
+        var stillThere = fs.File.Exists(old);
+        release.SetResult();
+        await held;
+        await start;
+        first.ShouldNotBe(start);
+        stillThere.ShouldBeTrue();
+        fs.File.Exists(old).ShouldBeFalse();
+    }
+
+    [Fact]
     public void Container_StartsTheStoreBeforeTheBackfill()
     {
         var services = Services(new MockFileSystem(new Dictionary<string, MockFileData>(), @"C:\work"));

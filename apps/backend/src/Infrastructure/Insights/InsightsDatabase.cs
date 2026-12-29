@@ -47,6 +47,7 @@ internal sealed record DatabaseOpen(
 /// <summary>
 /// The connections to <c>DataRoot\insights\insights.db</c> (ADR-0021, amendment of #619): one per operation, opened lazily, inside an
 /// in-process lock and only after the pools are cleared and <see cref="DatabaseVersionProbe"/> has read the version from the bytes.
+/// A main file that is another program's by its own bytes is never opened, whatever its <c>-wal</c> holds.
 /// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened, with one
 /// exception on the <see cref="Run"/> path: a file that holds our ratings table in its first page and a version of at most 1 is our
 /// own database with a damaged header (<see cref="CheckDamagedHeader"/>), so that the retention reaches its ratings. Migrations use
@@ -345,6 +346,22 @@ internal sealed class InsightsDatabase(
         SqliteConnection.ClearAllPools();
         Copies.FinishInterruptedRename();
         var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+        // Before any SQLite open: the probe takes page 1 from the -wal, which says nothing about whose the main file is.
+        if (probe.State is DatabaseState.Current or DatabaseState.Newer)
+        {
+            try
+            {
+                if (!InsightsFiles.MainFileMayBeOpened(fs, DatabasePath))
+                {
+                    return new(DatabaseOpenStatus.NotOurs);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new(DatabaseOpenStatus.Unreadable);
+            }
+        }
+
         // Only on the Run path (openNewer false): a mark that is not ours, or no version, beside a version of at most 1.
         if (!openNewer && probe.State == DatabaseState.Current && probe.Version <= 1 && (!probe.HasOwnMark || probe.Version == 0))
         {
@@ -446,6 +463,19 @@ internal sealed class InsightsDatabase(
         expected.Open();
         Execute(expected, DatabaseMigrations.All[0]);
         return SchemaOf(connection, transaction).SequenceEqual(SchemaOf(expected, null)) ? DamagedHeader.Restored : DamagedHeader.Leave;
+    }
+
+    /// <summary>True when the file has exactly the tables, indexes, triggers and views that the migrations make.</summary>
+    public bool HasOwnSchema(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var expected = new SqliteConnection("Data Source=:memory:;Pooling=False");
+        expected.Open();
+        foreach (var statement in schema)
+        {
+            Execute(expected, statement);
+        }
+
+        return SchemaOf(connection, transaction).SequenceEqual(SchemaOf(expected, null));
     }
 
     /// <summary>Every table, index, trigger and view with the text SQLite keeps of it, without SQLite's own objects.</summary>

@@ -666,6 +666,92 @@ public sealed partial class EffortRatingStoreTests
         (await SetAsync(Today)).ShouldBeNull();
     }
 
+    /// <summary>Ratings that the row delete does not reach: the file then goes whole, at the delete and at its replay.</summary>
+    [Theory]
+    [InlineData("CREATE TABLE extra AS SELECT * FROM effort_ratings", false)]
+    [InlineData("CREATE TABLE extra AS SELECT * FROM effort_ratings", true)]
+    [InlineData("CREATE TRIGGER keep BEFORE DELETE ON effort_ratings BEGIN SELECT RAISE(IGNORE); END", false)]
+    [InlineData("CREATE TRIGGER keep BEFORE DELETE ON effort_ratings BEGIN SELECT RAISE(IGNORE); END", true)]
+    [InlineData("ALTER TABLE effort_ratings RENAME COLUMN day TO made_up", false)]
+    public async Task Delete_RatingsThatTheRowDeleteDoesNotReach_TheWholeFileGoes(string change, bool atStart)
+    {
+        await StoreOldRatingAsync();
+        Sql(change);
+        SqliteConnection.ClearAllPools();
+
+        if (atStart)
+        {
+            File.WriteAllText(Marker, """{"clearedAt":"2026-12-29T09:00:00.000Z","schemaVersion":1}""");
+            await store.StartAsync(Ct);
+        }
+        else
+        {
+            (await store.DeleteAsync(Ct)).KeptFiles.ShouldBeEmpty();
+        }
+
+        Files("insights.db*").ShouldBeEmpty();
+        File.Exists(Marker).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The main file and the -wal are each judged by their own bytes: our mark in the -wal never makes a JSON document or another
+    /// program's database ours, which SQLite would overwrite from that -wal.
+    /// </summary>
+    [Theory]
+    [InlineData("json", "purge")]
+    [InlineData("json", "delete")]
+    [InlineData("json", "withdraw")]
+    [InlineData("foreign", "purge")]
+    [InlineData("foreign", "delete")]
+    [InlineData("foreign", "withdraw")]
+    public async Task AnotherProgramsInsightsDbBesideOurWal_StaysByteForByte(string shape, string operation)
+    {
+        await GiveAsync();
+        Directory.CreateDirectory(Folder);
+        byte[] wal;
+        using (var connection = Open())
+        {
+            Scalar(connection, $"PRAGMA journal_mode=WAL; PRAGMA application_id={OwnInsightsFiles.DatabaseApplicationId}; CREATE TABLE t (x)");
+            wal = Bytes(Db + "-wal");
+        }
+
+        SqliteConnection.ClearAllPools();
+        File.Delete(Db);
+        if (shape == "json")
+        {
+            File.WriteAllText(Db, """{"note":"made up"}""");
+        }
+        else
+        {
+            Sql("CREATE TABLE mine (x); INSERT INTO mine VALUES (1)");
+            SqliteConnection.ClearAllPools();
+        }
+
+        File.WriteAllBytes(Db + "-wal", wal);
+        var main = Bytes(Db);
+
+        switch (operation)
+        {
+            case "purge":
+                await store.DailyAsync(Ct);
+                clock.Now = clock.Now.AddDays(1);
+                await store.DailyAsync(Ct);
+                break;
+            case "delete":
+                (await store.DeleteAsync(Ct)).KeptFiles.ShouldBe(["insights.db"]);
+                break;
+            default:
+                await WithdrawAsync();
+                (await store.WithdrawDeleteAsync(Ct)).KeptFiles.ShouldBe(["insights.db"]);
+                break;
+        }
+
+        SqliteConnection.ClearAllPools();
+        Bytes(Db).ShouldBe(main);
+        Bytes(Db + "-wal").ShouldBe(wal);
+        Files("insights.corrupt-*").ShouldBeEmpty();
+    }
+
     /// <summary>Only a plain SQL error means another layout. A trigger gives another code, as busy, full and I/O errors do.</summary>
     [Fact]
     public async Task Delete_TheWorkFailsWithAnotherCode_ThrowsAndKeepsFileAndMarker()

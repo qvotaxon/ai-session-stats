@@ -123,6 +123,12 @@ internal static class InsightsFiles
             return true;
         }
 
+        // Another program's database stays theirs, whatever its -wal holds.
+        if (hasHeader && DatabaseVersionProbe.ReadHeader(content) is not { Marked: true })
+        {
+            return false;
+        }
+
         var walPath = path + OwnInsightsFiles.WalSuffix;
         if (!fs.File.Exists(walPath))
         {
@@ -131,6 +137,19 @@ internal static class InsightsFiles
 
         using var wal = fs.File.Open(walPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return DatabaseVersionProbe.WalHasOwnMark(wal);
+    }
+
+    /// <summary>
+    /// Whether <c>insights.db</c> may be opened, judged by the bytes of the main file alone: our mark or our table text in a SQLite
+    /// file, and without a SQLite header anything the content check calls ours. SQLite writes a <c>-wal</c> into whatever lies
+    /// beside it, so the <c>-wal</c> never counts here. A file that cannot be read throws.
+    /// </summary>
+    public static bool MainFileMayBeOpened(IFileSystem fs, string path)
+    {
+        var (content, length, hasHeader) = FirstPage(fs, path);
+        return hasHeader
+            ? DatabaseVersionProbe.ReadHeader(content) is { Marked: true } || HoldsRatingsTable(content)
+            : length <= MaxContentBytes && !IsCompleteJson(fs, path);
     }
 
     /// <summary>True when the first page of <paramref name="path"/> holds the text of our ratings table.</summary>

@@ -26,8 +26,10 @@ public sealed partial class EffortRatingStoreTests
     {
         ConsentTexts.History.ShouldNotContain(entry => entry.Kind == Kind);
         ConsentCatalogue.Default.Knows(Kind).ShouldBeFalse();
-        var command = new AnswerConsentCommand(Kind, "give", 1, 1, "defaultFolder", "normal", "settings", null);
-        Should.Throw<RequestValidationException>(() => ConsentAnswerRules.Parse(command, ConsentCatalogue.Default));
+        // Every other label is one the route knows, so that only the kind can be what it refuses.
+        var command = new AnswerConsentCommand(Kind, "give", 1, 1, "default-folder", "normal", "settings", null);
+        Should.Throw<RequestValidationException>(() => ConsentAnswerRules.Parse(command, ConsentCatalogue.Default))
+            .Message.ShouldStartWith("kind ");
         var fs = new FileSystem();
         var service = new ConsentService(
             consent.Store, new ConsentStateReader(consent.Store, fs, ConsentCatalogue.Default), consent.Snapshots, ConsentCatalogue.Default,

@@ -412,14 +412,29 @@ internal sealed class EffortRatingStore : IEffortRatingStore
         }
 
         var blocked = false;
+        var whole = false;
         var open = database.Run(create: false, connection =>
         {
             using (var transaction = connection.BeginTransaction())
             {
                 using var row = Command(connection, "SELECT 1 FROM meta WHERE key = $key", ("$key", PendingRowKey));
-                if (!replay || row.ExecuteScalar() is null)
+                var deleteRows = !replay || row.ExecuteScalar() is null;
+                if (deleteRows)
                 {
                     Execute(connection, "DELETE FROM effort_ratings");
+                }
+
+                // Ratings in a table of another layout, or kept by a trigger, would stay: the file then goes whole. Nothing is
+                // committed, so that a replay finds the same.
+                using var left = Command(connection, "SELECT 1 FROM effort_ratings LIMIT 1");
+                whole = !database.HasOwnSchema(connection, transaction) || (deleteRows && left.ExecuteScalar() is not null);
+                if (whole)
+                {
+                    return;
+                }
+
+                if (deleteRows)
+                {
                     Execute(
                         connection,
                         "INSERT OR REPLACE INTO meta (key, value) VALUES ($key, $value)",
@@ -438,7 +453,10 @@ internal sealed class EffortRatingStore : IEffortRatingStore
         });
         switch (open.Status)
         {
-            case DatabaseOpenStatus.Opened when !blocked:
+            case DatabaseOpenStatus.Opened when !whole && !blocked:
+                break;
+            // Only a file that the ownership rule of DeleteFiles calls ours goes.
+            case DatabaseOpenStatus.Opened when whole && database.DeleteFiles():
                 break;
             // Without the database: an orphaned side file, or a damaged one of ours, which goes by the trace of its format.
             case DatabaseOpenStatus.Missing or DatabaseOpenStatus.NotOurs when database.DeleteFiles():
@@ -455,7 +473,7 @@ internal sealed class EffortRatingStore : IEffortRatingStore
         }
 
         database.DeleteCopies();
-        if (open.Status == DatabaseOpenStatus.Opened
+        if (!whole && open.Status == DatabaseOpenStatus.Opened
             && database.Run(create: false, c => Execute(c, "DELETE FROM meta WHERE key = $key", ("$key", PendingRowKey))).Status
                 != DatabaseOpenStatus.Opened)
         {

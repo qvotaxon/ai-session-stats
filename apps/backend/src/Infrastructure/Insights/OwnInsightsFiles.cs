@@ -12,6 +12,7 @@ internal static partial class OwnInsightsFiles
     public const string PromptsFolderName = "prompts";
     public const string PromptsLockFileName = "prompts.lock";
     public const string PromptsDeleteMarkerFileName = "prompts.delete-pending";
+    public const string PromptsWithdrawDoneFileName = "prompts.withdraw-done";
     public const string OutcomesLockFileName = "outcomes.lock";
     public const string ClearedFileName = "cleared.json";
     public const string SaltFolderName = "insights";
@@ -42,7 +43,10 @@ internal static partial class OwnInsightsFiles
     /// <summary>The delete watermark of a kind folder, and the delete marker beside the folder.</summary>
     public static readonly OwnSnapshotFiles.Kind Watermark = new(lines: false, "clearedAt");
 
-    public static readonly OwnSnapshotFiles.Kind Salt = new(lines: false, "saltId", "salt");
+    /// <summary>The withdrawal record of a kind: the time of the latest withdrawal whose delete completed.</summary>
+    public static readonly OwnSnapshotFiles.Kind WithdrawDone = new(lines: false, "withdrawnAt");
+
+    public static readonly OwnSnapshotFiles.Kind Salt =new(lines: false, "saltId", "salt");
 
     /// <summary>The notice record. Its field is not the plain word `notices`, so that another program's file never counts as ours.</summary>
     public static readonly OwnSnapshotFiles.Kind Notices = new(lines: false, "insightsNotices");

@@ -186,7 +186,9 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     private string MarkerPath => fs.Path.Combine(root, OwnInsightsFiles.PromptsDeleteMarkerFileName);
 
-    private string ClearedPath => fs.Path.Combine(files.Folder, OwnInsightsFiles.ClearedFileName);
+    private string WithdrawDonePath => fs.Path.Combine(root, OwnInsightsFiles.PromptsWithdrawDoneFileName);
+
+    private string ClearedPath =>fs.Path.Combine(files.Folder, OwnInsightsFiles.ClearedFileName);
 
     /// <summary>
     /// Why nothing may be read from a transcript or written now because of the consent or the folder flag, or null. Without consent
@@ -430,7 +432,41 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         return await files.LockedAsync(() => Export(files.Scan()), cancellationToken).ConfigureAwait(false);
     }
 
-    private static string Key(PromptRecord row) => string.Join('\u001f', row.Source, row.SessionId, row.PromptId);
+    /// <summary>
+    /// The time in <c>prompts.withdraw-done</c>, or null when there is no readable record: missing, damaged, in use or provably
+    /// somebody else's. Other fields are ignored, so that a record of a newer version still counts.
+    /// </summary>
+    internal DateTimeOffset? ReadWithdrawDone()
+    {
+        if (!fs.File.Exists(WithdrawDonePath) || InsightsFiles.IsForeign(fs, WithdrawDonePath, OwnInsightsFiles.WithdrawDone))
+        {
+            return null;
+        }
+
+        try
+        {
+            // A repeated property would otherwise throw only at the first access, past the catch below.
+            var node = JsonNode.Parse(fs.File.ReadAllText(WithdrawDonePath), documentOptions: new() { AllowDuplicateProperties = false })!;
+            return DateTimeOffset.TryParse(
+                (string?)node.AsObject()["withdrawnAt"], CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
+                    ? at
+                    : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or NullReferenceException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes the time of a completed withdrawal, and nothing else.</summary>
+    internal void WriteWithdrawDone(DateTimeOffset withdrawnAt)
+    {
+        var text = new JsonObject { ["withdrawnAt"] = KindWithdrawal.Text(withdrawnAt) }.ToJsonString();
+        InsightsFiles.WriteAtomic(fs, logger, WithdrawDonePath, text, OwnInsightsFiles.WithdrawDone);
+    }
+
+    private static string Key(PromptRecord row) =>string.Join('\u001f', row.Source, row.SessionId, row.PromptId);
 
     private static bool IsAfter(DateTimeOffset started, DateTimeOffset? watermark) => watermark is null || started > watermark;
 

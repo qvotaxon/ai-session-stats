@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Insights;
@@ -142,7 +143,8 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         ConsentStore record,
         ConsentStartupState startup,
         TimeProvider time,
-        ILogger<PromptRecordStore> logger)
+        ILogger<PromptRecordStore> logger,
+        InsightsLocks? locks = null)
     {
         this.startup = startup;
         this.fs = fs;
@@ -155,17 +157,20 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         this.time = time;
         this.logger = logger;
         root = options.Value.ResolveDataRoot();
+
+        // The container gives every store the one instance. Without it the store is the only one, as in a test of this kind alone.
+        locks ??= new InsightsLocks(fs, options, NullLogger<InsightsLocks>.Instance);
         files = new(
             fs,
             access,
             root,
             new JsonLinesKind<PromptRecord>(
                 OwnInsightsFiles.PromptsFolderName,
-                OwnInsightsFiles.PromptsLockFileName,
                 OwnInsightsFiles.PromptMonth,
                 Key,
                 row => row.Day,
                 row => row is { Source.Length: > 0, SessionId.Length: > 0, PromptId.Length: > 0, SaltId.Length: > 0 }),
+            locks.Prompts,
             logger);
     }
 

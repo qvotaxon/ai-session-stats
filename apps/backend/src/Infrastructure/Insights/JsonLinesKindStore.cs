@@ -14,10 +14,9 @@ using SessionInsights.Infrastructure.Snapshots;
 
 namespace SessionInsights.Infrastructure.Insights;
 
-/// <summary>What one JSON-lines kind is: its folder, its lock file beside the folder, and how a row is recognised, keyed and dated.</summary>
+/// <summary>What one JSON-lines kind is: its folder, and how a row is recognised, keyed and dated.</summary>
 internal sealed record JsonLinesKind<TRecord>(
     string FolderName,
-    string LockFileName,
     OwnSnapshotFiles.Kind MonthFiles,
     Func<TRecord, string> Key,
     Func<TRecord, DateOnly> Day,
@@ -39,58 +38,30 @@ internal sealed record MonthFileRead<TRecord>(string Path, DateOnly FirstDay, Mo
 
 /// <summary>
 /// The shared JSON-lines store of one insights kind (ADR-0021, amendment of #619): month files <c>YYYY-MM.jsonl</c> in the kind's
-/// folder, written by temp file, flush and replace, with a lock file beside the folder and the user-only access rule on the folder.
+/// folder, written by temp file, flush and replace, under the kind's lock and with the user-only access rule on the folder.
 /// It knows no consent: the store of the kind applies its gates. Every member but <see cref="LockedAsync{T}"/> expects the caller to
 /// hold the lock. The constructor touches no file.
 /// </summary>
 internal sealed class JsonLinesKindStore<TRecord>(
-    IFileSystem fs, ISnapshotFolderAccess access, string root, JsonLinesKind<TRecord> kind, ILogger logger)
+    IFileSystem fs, ISnapshotFolderAccess access, string root, JsonLinesKind<TRecord> kind, InsightsKindLock kindLock, ILogger logger)
     where TRecord : class
 {
     private const int CurrentSchemaVersion = 1;
-    private const int LockAttempts = 100;
     private const int SharingViolation = unchecked((int)0x80070020);
     private const int LockViolation = unchecked((int)0x80070021);
     private const string SchemaVersionName = "schemaVersion";
-    private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(100);
-
-    private readonly SemaphoreSlim gate = new(1, 1);
 
     public string Folder => fs.Path.Combine(root, kind.FolderName);
 
     public bool FolderExists => fs.Directory.Exists(Folder);
 
-    private string LockPath => fs.Path.Combine(root, kind.LockFileName);
-
     /// <summary>Runs <paramref name="action"/> inside the kind's lock, which creates the data root and the lock file.</summary>
-    public async Task<T> LockedAsync<T>(Func<T> action, CancellationToken cancellationToken)
-    {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
-            return action();
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
+    public Task<T> LockedAsync<T>(Func<T> action, CancellationToken cancellationToken) =>
+        kindLock.RunAsync(action, cancellationToken);
 
     /// <summary>The same as <see cref="LockedAsync{T}(Func{T}, CancellationToken)"/> for an action that awaits, such as one on the consent record.</summary>
-    public async Task<T> LockedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)
-    {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            using var fileLock = await AcquireFileLockAsync(cancellationToken).ConfigureAwait(false);
-            return await action().ConfigureAwait(false);
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
+    public Task<T> LockedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
+        kindLock.RunAsync(action, cancellationToken);
 
     /// <summary>Deletes the app's own month files, readable or not and also newer ones, and their temp files.</summary>
     public void DeleteMonthFiles()
@@ -453,26 +424,5 @@ internal sealed class JsonLinesKindStore<TRecord>(
         }
 
         return new(path, month, broken ? MonthFileState.Unreadable : MonthFileState.Ok, rows);
-    }
-
-    private async Task<Stream> AcquireFileLockAsync(CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                fs.Directory.CreateDirectory(root);
-                return fs.FileStream.New(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Delete);
-            }
-            catch (DirectoryNotFoundException) when (attempt < LockAttempts)
-            {
-                logger.LogDebug("The data folder was removed while taking a lock; trying again");
-            }
-            catch (IOException) when (attempt < LockAttempts)
-            {
-                logger.LogDebug("The lock is held elsewhere; trying again");
-                await Task.Delay(LockRetryDelay, cancellationToken).ConfigureAwait(false);
-            }
-        }
     }
 }

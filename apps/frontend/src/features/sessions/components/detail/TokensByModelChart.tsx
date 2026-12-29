@@ -34,15 +34,17 @@ export const TokensByModelChart = ({ models }: { models: SessionDetail["tokensBy
     figures={
       <ChartFigures
         title="Tokens by model"
-        columns={["Model", "Requests", ...Object.values(config).map((c) => c.label)]}
-        rows={models.map((m) => ({
-          key: m.model,
-          name: m.model,
-          cells: [
-            formatInteger(m.requests),
-            ...(Object.keys(config) as Array<keyof typeof config>).map((key) => formatCompact(m[key])),
-          ],
-        }))}
+        // One row per figure: a column per token type does not fit a narrow card, and a scroll box is a keyboard stop.
+        columns={["Model", "Figure", "Value"]}
+        textColumns={2}
+        rows={models.flatMap((m) => [
+          { key: `${m.model}:requests`, name: m.model, cells: ["Requests", formatInteger(m.requests)] },
+          ...(Object.keys(config) as Array<keyof typeof config>).map((key) => ({
+            key: `${m.model}:${key}`,
+            name: m.model,
+            cells: [config[key].label, formatCompact(m[key])],
+          })),
+        ])}
       />
     }
   >

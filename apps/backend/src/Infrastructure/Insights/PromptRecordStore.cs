@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Insights;
@@ -63,6 +64,9 @@ internal enum InsightsWriteResult
     /// <summary>A per-kind delete did not finish: nothing is written until it has.</summary>
     DeletePending,
 
+    /// <summary>The delete of a withdrawal did not complete: nothing of the kind is read or written until it has.</summary>
+    WithdrawPending,
+
     /// <summary>A copy of the delete watermark cannot be read or rewritten: nothing is re-added.</summary>
     WatermarkUnreadable,
 }
@@ -116,6 +120,8 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     private const string ConsentKind = InsightsConsentKinds.PromptRecords;
     private const int CurrentSchemaVersion = 1;
     private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
 
     private readonly IFileSystem fs;
     private readonly string root;
@@ -129,6 +135,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     private readonly ILogger<PromptRecordStore> logger;
     private readonly ConsentStartupState startup;
     private readonly JsonLinesKindStore<PromptRecord> files;
+    private readonly InsightsSaltRemoval saltRemoval;
 
     public PromptRecordStore(
         IFileSystem fs,
@@ -142,7 +149,8 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         ConsentStore record,
         ConsentStartupState startup,
         TimeProvider time,
-        ILogger<PromptRecordStore> logger)
+        ILogger<PromptRecordStore> logger,
+        InsightsLocks? locks = null)
     {
         this.startup = startup;
         this.fs = fs;
@@ -155,18 +163,24 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         this.time = time;
         this.logger = logger;
         root = options.Value.ResolveDataRoot();
+
+        // The container gives every store the one instance. Without it the store is the only one, as in a test of this kind alone.
+        locks ??= new InsightsLocks(fs, options, NullLogger<InsightsLocks>.Instance);
         files = new(
             fs,
             access,
             root,
             new JsonLinesKind<PromptRecord>(
                 OwnInsightsFiles.PromptsFolderName,
-                OwnInsightsFiles.PromptsLockFileName,
                 OwnInsightsFiles.PromptMonth,
                 Key,
                 row => row.Day,
                 row => row is { Source.Length: > 0, SessionId.Length: > 0, PromptId.Length: > 0, SaltId.Length: > 0 }),
+            locks.Prompts,
             logger);
+
+        // Made here, so that the removal can never run on other locks than this store.
+        saltRemoval = new(fs, root, consent, record, locks, logger);
     }
 
     private enum TimeState
@@ -181,11 +195,13 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
     private string MarkerPath => fs.Path.Combine(root, OwnInsightsFiles.PromptsDeleteMarkerFileName);
 
+    private string WithdrawDonePath => fs.Path.Combine(root, OwnInsightsFiles.PromptsWithdrawDoneFileName);
+
     private string ClearedPath => fs.Path.Combine(files.Folder, OwnInsightsFiles.ClearedFileName);
 
     /// <summary>
-    /// Why nothing may be read from a transcript or written now because of the consent or the folder flag, or null. Without consent
-    /// no file is touched.
+    /// Why nothing may be read from a transcript or written now because of the consent, the folder flag or a pending withdrawal, or
+    /// null. Without consent no file is touched.
     /// </summary>
     public InsightsWriteResult? Gate()
     {
@@ -200,9 +216,12 @@ internal sealed class PromptRecordStore : IPromptRecordStore
             return InsightsWriteResult.StartupUnfinished;
         }
 
-        return folders.ReadSources().Flags.NeedsOwnSessionsConfirmation && !confirmation.IsConfirmed(ConsentKind)
-            ? InsightsWriteResult.FolderNotConfirmed
-            : null;
+        if (folders.ReadSources().Flags.NeedsOwnSessionsConfirmation && !confirmation.IsConfirmed(ConsentKind))
+        {
+            return InsightsWriteResult.FolderNotConfirmed;
+        }
+
+        return Withdrawal().Pending ? InsightsWriteResult.WithdrawPending : null;
     }
 
     /// <summary>
@@ -274,12 +293,25 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     }
 
     /// <summary>
-    /// At start: an interrupted delete is repeated, whatever the consent state. While the kind is given, the watermark copies are
-    /// then made equal, the temp files of a crashed salt creation go and the salt is created when it may be. Only start cleans those
-    /// temp files, because another kind creates the salt under its own lock.
+    /// At start: first an unfinished withdrawal is completed, also when the consent start-up did not finish. Then, for a kind that is
+    /// neither withdrawn nor pending, an interrupted delete is repeated, whatever the consent state. While the kind is given, the
+    /// watermark copies are then made equal, the temp files of a crashed salt creation go and the salt is created when it may be.
+    /// Only start cleans those temp files, because another kind creates the salt under its own lock.
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        var temp = WithdrawDonePath + OwnInsightsFiles.TempSuffix;
+        if ((fs.File.Exists(temp) || NeedsCompletion()) && !await files.LockedAsync(
+            async () =>
+            {
+                DeleteLeftover(temp);
+                return await CompleteWithdrawalAsync(cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
         if (!startup.Finished || (!consent.IsGiven(ConsentKind) && !fs.File.Exists(MarkerPath)))
         {
             return;
@@ -288,6 +320,13 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         await files.LockedAsync(
             async () =>
             {
+                // Again, because a withdrawal may have been recorded since: its marker is never replayed.
+                var withdrawal = Withdrawal();
+                if (withdrawal.Withdrawn || withdrawal.Pending)
+                {
+                    return true;
+                }
+
                 await FinishDeleteAsync(cancellationToken).ConfigureAwait(false);
                 if (consent.IsGiven(ConsentKind))
                 {
@@ -304,10 +343,13 @@ internal sealed class PromptRecordStore : IPromptRecordStore
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>At a grant of this kind: the same without the temp files. It reads no transcript, so a folder flag does not stop it.</summary>
+    /// <summary>
+    /// At a grant of this kind: an unfinished withdrawal is completed, and only then the same as at start, without the temp files. It
+    /// reads no transcript, so a folder flag does not stop it.
+    /// </summary>
     public async Task GrantAsync(CancellationToken cancellationToken)
     {
-        if (!startup.Finished || !consent.IsGiven(ConsentKind))
+        if (!NeedsCompletion() && (!startup.Finished || !consent.IsGiven(ConsentKind)))
         {
             return;
         }
@@ -315,13 +357,12 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         await files.LockedAsync(
             async () =>
             {
-                if (consent.IsGiven(ConsentKind) && await FinishDeleteAsync(cancellationToken).ConfigureAwait(false))
+                if (await CompleteWithdrawalAsync(cancellationToken).ConfigureAwait(false)
+                    && startup.Finished
+                    && consent.IsGiven(ConsentKind)
+                    && await FinishDeleteAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    await ReconcileAsync(cancellationToken).ConfigureAwait(false);
-                    if (consent.IsGiven(ConsentKind))
-                    {
-                        salt.GetOrCreate();
-                    }
+                    await PrepareGrantAsync(cancellationToken).ConfigureAwait(false);
                 }
 
                 return true;
@@ -332,47 +373,92 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// <summary>The user's action "start a new salt", only while the kind is given. False when nothing was done.</summary>
     public async Task<bool> StartNewSaltAsync(CancellationToken cancellationToken)
     {
-        if (!startup.Finished || !consent.IsGiven(ConsentKind))
+        if (!startup.Finished || !consent.IsGiven(ConsentKind) || Withdrawal().Pending)
         {
             return false;
         }
 
-        return await files.LockedAsync(() => consent.IsGiven(ConsentKind) && salt.StartNew() is not null, cancellationToken)
-            .ConfigureAwait(false);
+        return await files.LockedAsync(
+            () => consent.IsGiven(ConsentKind) && !Withdrawal().Pending && salt.StartNew() is not null,
+            cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The purge of rows older than 12 months. It runs without consent and in every pause, and creates nothing.</summary>
-    public async Task PurgeAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// The daily run, hosted by a later issue: a pending withdrawal is completed, with the grant work when the kind is given again,
+    /// and then the purge. It never replays the marker of a per-kind delete.
+    /// </summary>
+    public async Task DailyAsync(CancellationToken cancellationToken)
     {
-        if (!files.FolderExists)
+        if (NeedsCompletion())
         {
-            return;
+            await files.LockedAsync(
+                async () =>
+                {
+                    var pending = Withdrawal().Pending;
+                    if (await CompleteWithdrawalAsync(cancellationToken).ConfigureAwait(false)
+                        && pending
+                        && startup.Finished
+                        && consent.IsGiven(ConsentKind))
+                    {
+                        await PrepareGrantAsync(cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
         }
 
-        await files.LockedAsync(
-            () =>
-            {
-                files.Purge(Cutoff);
-                return true;
-            },
-            cancellationToken).ConfigureAwait(false);
+        await PurgeAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The purge of rows older than 12 months. It runs without consent and in every pause, and creates nothing when there is nothing
+    /// to remove. It ends with the salt rule, because the purge can remove the last data.
+    /// </summary>
+    public async Task PurgeAsync(CancellationToken cancellationToken)
+    {
+        if (files.FolderExists)
+        {
+            await files.LockedAsync(
+                () =>
+                {
+                    files.Purge(Cutoff);
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The per-kind delete without withdrawing the consent (#626, Scope 5): marker, both watermark copies, month and temp files,
     /// marker. What is left undone keeps the marker, and the call throws; the next start or write repeats it. Without consent and
-    /// without a folder there is nothing to delete and nothing is created.
+    /// without a folder there is nothing to delete and nothing is created. A pending withdrawal is completed first; a withdrawn kind
+    /// then stops there, with no marker and no watermark.
     /// </summary>
     public async Task DeleteAsync(CancellationToken cancellationToken)
     {
-        if (!consent.IsGiven(ConsentKind) && !files.FolderExists && !fs.File.Exists(MarkerPath))
+        if (!NeedsCompletion()
+            && (Withdrawal().Withdrawn || (!consent.IsGiven(ConsentKind) && !files.FolderExists && !fs.File.Exists(MarkerPath))))
         {
+            await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
         var done = await files.LockedAsync(
             async () =>
             {
+                if (!await CompleteWithdrawalAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                if (Withdrawal().Withdrawn)
+                {
+                    return true;
+                }
+
                 var at = ClearInstant.CeilToMillisecond(time.GetUtcNow());
                 if (ReadTime(MarkerPath, out var pending) == TimeState.Ok && pending > at)
                 {
@@ -385,44 +471,292 @@ internal sealed class PromptRecordStore : IPromptRecordStore
             cancellationToken).ConfigureAwait(false);
         if (!done)
         {
-            throw new IOException("The delete is not complete: its time could not be stored.");
+            throw new IOException("The delete is not complete: its data or its time could not be handled.");
         }
+
+        // The lock of this kind is released: the salt rule takes all three.
+        await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The withdrawal of the kind is built in #627. It has other watermark rules than <see cref="DeleteAsync"/>.</summary>
-    public Task WithdrawDeleteAsync(CancellationToken cancellationToken) =>
-        throw new NotSupportedException("The withdrawal of prompt-records is not built yet (#627).");
+    /// <summary>
+    /// The delete of a withdrawal (#627), in every pause. It takes no lock when there is nothing to do, and throws when the delete
+    /// did not complete: the kind then stays pending.
+    /// </summary>
+    public async Task WithdrawDeleteAsync(CancellationToken cancellationToken)
+    {
+        if (NeedsCompletion()
+            && !await files.LockedAsync(() => CompleteWithdrawalAsync(cancellationToken), cancellationToken).ConfigureAwait(false))
+        {
+            throw new IOException("The delete of the withdrawal is not complete.");
+        }
+
+        // The lock of this kind is released: the salt rule takes all three.
+        await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<InsightsRead<PromptRecord>> ReadAsync(string source, InsightsDayRange days, CancellationToken cancellationToken)
     {
         var all = await ExportAsync(cancellationToken).ConfigureAwait(false);
-        return InsightsRead<PromptRecord>.Of(
-            [.. all.Rows.Where(r => r.Source == source && r.Day >= days.From && r.Day <= days.To)]);
+        return all.IsRefused
+            ? all
+            : InsightsRead<PromptRecord>.Of([.. all.Rows.Where(r => r.Source == source && r.Day >= days.From && r.Day <= days.To)]);
     }
 
-    /// <summary>Every row that can be read, once each. It runs in every pause.</summary>
+    /// <summary>Every row that can be read, once each. It runs in every pause, but refuses while a withdrawal is pending.</summary>
     public async Task<InsightsRead<PromptRecord>> ExportAsync(CancellationToken cancellationToken)
     {
+        // Before the folder shortcut: a pending kind is never answered with an empty list.
+        if (Withdrawal().Pending)
+        {
+            return InsightsRead<PromptRecord>.Refused(InsightsRefusal.WithdrawPending);
+        }
+
         if (!files.FolderExists)
         {
             return InsightsRead<PromptRecord>.Of([]);
         }
 
-        return await files.LockedAsync(() => InsightsRead<PromptRecord>.Of(Rows(files.Scan())), cancellationToken).ConfigureAwait(false);
+        return await files.LockedAsync(
+            () => Withdrawal().Pending
+                ? InsightsRead<PromptRecord>.Refused(InsightsRefusal.WithdrawPending)
+                : InsightsRead<PromptRecord>.Of(Rows(files.Scan())),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The user's export as one JSON document (#626, Scope 9): the stored fields, the user's own answers for this kind and, as text,
-    /// the month files that could not be read as rows. No summary, and never the salt.
+    /// the month files that could not be read as rows. No summary, and never the salt. While a withdrawal is pending it names the
+    /// data as pending deletion and reads none of it.
     /// </summary>
     public async Task<JsonObject> BuildExportAsync(CancellationToken cancellationToken)
     {
+        if (Withdrawal().Pending)
+        {
+            return PendingExport();
+        }
+
         if (!files.FolderExists)
         {
             return Export([]);
         }
 
-        return await files.LockedAsync(() => Export(files.Scan()), cancellationToken).ConfigureAwait(false);
+        return await files.LockedAsync(() => Withdrawal().Pending ? PendingExport() : Export(files.Scan()), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The time in <c>prompts.withdraw-done</c>, or null when there is no readable record: missing, damaged, in use or provably
+    /// somebody else's. Other fields are ignored, so that a record of a newer version still counts.
+    /// </summary>
+    internal DateTimeOffset? ReadWithdrawDone() => ReadWithdrawDone(out _);
+
+    private DateTimeOffset? ReadWithdrawDone(out bool inUse)
+    {
+        inUse = false;
+        if (!fs.File.Exists(WithdrawDonePath) || InsightsFiles.IsForeign(fs, WithdrawDonePath, OwnInsightsFiles.WithdrawDone))
+        {
+            return null;
+        }
+
+        try
+        {
+            // A repeated property would otherwise throw only at the first access, past the catch below.
+            var node = JsonNode.Parse(fs.File.ReadAllText(WithdrawDonePath), documentOptions: new() { AllowDuplicateProperties = false })!;
+            return DateTimeOffset.TryParse(
+                (string?)node.AsObject()["withdrawnAt"], CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
+                    ? at
+                    : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or NullReferenceException)
+        {
+            inUse = IsInUse(ex);
+            return null;
+        }
+    }
+
+    /// <summary>Writes the time of a completed withdrawal, and nothing else.</summary>
+    internal void WriteWithdrawDone(DateTimeOffset withdrawnAt)
+    {
+        var text = new JsonObject { ["withdrawnAt"] = KindWithdrawal.Text(withdrawnAt) }.ToJsonString();
+        InsightsFiles.WriteAtomic(fs, logger, WithdrawDonePath, text, OwnInsightsFiles.WithdrawDone);
+    }
+
+    private static bool IsInUse(Exception ex) => ex is IOException { HResult: SharingViolation or LockViolation };
+
+    private KindWithdrawal Withdrawal() => KindWithdrawal.Of(record.Load(), ConsentKind, ReadWithdrawDone());
+
+    /// <summary>A look without the lock, so that a user with nothing to delete gets no lock file.</summary>
+    private bool NeedsCompletion()
+    {
+        var withdrawal = Withdrawal();
+        return withdrawal.Pending || (withdrawal.Withdrawn && HoldsLeftovers());
+    }
+
+    private bool HoldsLeftovers() =>
+        files.HoldsOwnFiles()
+        || IsOwnWatermarkFile(MarkerPath)
+        || IsOwnWatermarkFile(MarkerPath + OwnInsightsFiles.TempSuffix)
+        || IsOwnWatermarkFile(ClearedPath)
+        || IsOwnWatermarkFile(ClearedPath + OwnInsightsFiles.TempSuffix)
+        || record.Load().ReadClearedAt(ConsentKind).State != ConsentTimeState.None;
+
+    private bool IsOwnWatermarkFile(string path) => fs.File.Exists(path) && !InsightsFiles.IsForeign(fs, path, OwnInsightsFiles.Watermark);
+
+    private void DeleteOwnWatermarkFile(string path)
+    {
+        if (IsOwnWatermarkFile(path))
+        {
+            fs.File.Delete(path);
+        }
+    }
+
+    private void DeleteLeftover(string temp)
+    {
+        try
+        {
+            if (fs.File.Exists(temp) && !InsightsFiles.IsForeign(fs, temp, OwnInsightsFiles.WithdrawDone))
+            {
+                fs.File.Delete(temp);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("A leftover temp file could not be deleted ({ExceptionType})", ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Completes a pending withdrawal, or deletes what is left of a withdrawn kind; the caller holds the lock of the kind. False when
+    /// it did not finish: the record is then not written, so the kind stays pending. Without a give after the withdrawal nothing may
+    /// delay the delete; with one, the time of a later per-kind delete is kept, and a file that is in use postpones everything.
+    /// </summary>
+    private async Task<bool> CompleteWithdrawalAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            // One read decides: a second look could find free what the first could not read.
+            var done = ReadWithdrawDone(out var doneInUse);
+            var withdrawal = KindWithdrawal.Of(record.Load(), ConsentKind, done);
+            if (withdrawal.WithdrawnAt is not { } withdrawnAt || !(withdrawal.Pending || (withdrawal.Withdrawn && HoldsLeftovers())))
+            {
+                return true;
+            }
+
+            var keepLater = withdrawal.GiveFollows;
+            var timeNotMoved = false;
+            if (keepLater)
+            {
+                var marker = ReadTime(MarkerPath, out var markerAt, out var markerInUse);
+                ReadTime(ClearedPath, out _, out var clearedInUse);
+                if (doneInUse || markerInUse || clearedInUse)
+                {
+                    logger.LogWarning("The delete of a withdrawal waits: a file is in use");
+                    return false;
+                }
+
+                timeNotMoved = marker == TimeState.Ok && markerAt > withdrawnAt
+                    && !await MoveTimeToCopiesAsync(markerAt, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Before the exit below: withdrawn rows go, whatever happens to the times.
+            files.DeleteMonthFiles();
+            if (timeNotMoved)
+            {
+                logger.LogWarning("The delete of a withdrawal is not complete: the delete time could not be stored");
+                return false;
+            }
+
+            // A copy stays only when a give follows and its time is later: it then comes from a per-kind delete after that give.
+            var consents = record.Load();
+            if (consents.Health == ConsentFileHealth.Unreadable)
+            {
+                return false;
+            }
+
+            var copy = consents.ReadClearedAt(ConsentKind);
+            if (copy.State != ConsentTimeState.None
+                && !(keepLater && copy.At > withdrawnAt)
+                && !await answers.RemoveClearedAtAsync(ConsentKind, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            var local = ReadTime(ClearedPath, out var localAt, out var localInUse);
+            if (keepLater && localInUse)
+            {
+                return false;
+            }
+
+            if (local != TimeState.Missing && !(keepLater && local == TimeState.Ok && localAt > withdrawnAt))
+            {
+                fs.File.Delete(ClearedPath);
+            }
+
+            DeleteOwnWatermarkFile(ClearedPath + OwnInsightsFiles.TempSuffix);
+            DeleteOwnWatermarkFile(MarkerPath);
+            DeleteOwnWatermarkFile(MarkerPath + OwnInsightsFiles.TempSuffix);
+            files.TryDeleteEmptyFolder();
+
+            // Last, and the time as the consent record holds it, never one of a clock.
+            WriteWithdrawDone(withdrawnAt);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("The delete of a withdrawal is not complete ({ExceptionType})", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>Writes a delete time to both watermark copies. True when at least one holds it.</summary>
+    private async Task<bool> MoveTimeToCopiesAsync(DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        var held = false;
+        try
+        {
+            held = await answers.SetClearedAtAsync(ConsentKind, at, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("A copy of the delete time could not be written ({ExceptionType})", ex.GetType().Name);
+        }
+
+        try
+        {
+            if (files.EnsureFolder())
+            {
+                if (!(ReadTime(ClearedPath, out var stored) == TimeState.Ok && stored > at))
+                {
+                    WriteTime(ClearedPath, at);
+                }
+
+                held = true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("A copy of the delete time could not be written ({ExceptionType})", ex.GetType().Name);
+        }
+
+        return held;
+    }
+
+    /// <summary>What a grant does for a given kind, after its delete marker: the watermark copies are made equal and the salt made.</summary>
+    private async Task PrepareGrantAsync(CancellationToken cancellationToken)
+    {
+        await ReconcileAsync(cancellationToken).ConfigureAwait(false);
+        if (consent.IsGiven(ConsentKind))
+        {
+            salt.GetOrCreate();
+        }
+    }
+
+    private JsonObject PendingExport()
+    {
+        var document = Export([]);
+        document["deletionPending"] = true;
+        return document;
     }
 
     private static string Key(PromptRecord row) => string.Join('\u001f', row.Source, row.SessionId, row.PromptId);
@@ -622,8 +956,11 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     }
 
     /// <summary>The time of the marker or of <c>cleared.json</c>. A file that is provably somebody else's counts as missing.</summary>
-    private TimeState ReadTime(string path, out DateTimeOffset at)
+    private TimeState ReadTime(string path, out DateTimeOffset at) => ReadTime(path, out at, out _);
+
+    private TimeState ReadTime(string path, out DateTimeOffset at, out bool inUse)
     {
+        inUse = false;
         at = default;
         if (!fs.File.Exists(path) || InsightsFiles.IsForeign(fs, path, OwnInsightsFiles.Watermark))
         {
@@ -642,6 +979,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException or NullReferenceException)
         {
+            inUse = IsInUse(ex);
             return TimeState.Unreadable;
         }
     }

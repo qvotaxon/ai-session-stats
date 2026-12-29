@@ -820,18 +820,18 @@ For unreadable or newer-version files under a set period, the #619 rules apply w
 
 The owner did not answer these. The agent that drafted this amendment read the answer from what already exists. They are not the owner's decisions, and he can object before the pull request of this amendment is merged.
 
-- **Usage-history rows count from their `day`.** It is the only date a stored row has: ADR-0008 gives each row a `day`, fixed at its first write, and says that no row carries a write time. `ContributionRecord` in the code has no other date. Name rows follow the metric rows.
+- **Usage-history rows count from their `day`.** It is the only date a stored row has: ADR-0008 gives each row a `day` and says that no row carries a write time. `ContributionRecord` in the code has no other date. Name rows follow the metric rows.
 - **A ratings database the app cannot date** still counts as past retention under every set period. Decision 16 of #619 says so without tying it to a number of months. Under "never" nothing is past the period, and answer 5 says that such files are not deleted by age.
+- **What a consent text says about retention.** A consent text written from now on does not present one fixed period. It says that the user sets how long data is kept, and names the choices (3, 6, 12 or 24 months, or never) and the default of 12 months. Answer 4 gives those choices and that default, and decision 4 of #543 requires every claim in a consent text to be true, so a text cannot state one period as the only one.
 
 No earlier decision or code gives the date that findings and recommendation states count from, so the table keeps that open.
 
 ### Proposed, to be confirmed by the owner
 
-The owner's answers do not say these three things. They are proposals, not decisions, and the owner confirms or changes them before the pull request of this amendment leaves draft.
+The owner's answers do not say these two things. They are proposals, not decisions, and the owner confirms or changes them before the pull request of this amendment leaves draft.
 
 1. **Rating an older session.** A session can be rated as long as the chosen period still covers its `day`. So the rule of #619 that a session older than 12 months cannot be rated follows the setting. Under "never" only the rule that `day` is not later than the local day of `ratedAt` remains.
 2. **What "reports" covers.** "For reports the period counts from the end of the covered period" (answer 2) includes the periodic reports of #263 and #854. The chosen period then takes the place of the separate 12-month term that choice 5(b) of #854 recommends for reports; #854 is not decided yet. For a report the user writes at the end of a session, the covered period is that session. Still open in #854: the retention of effect measurements, and whether a time-based purge of a source removes a report or a measurement. "Saved report files" (answer 3) are the session report files the app writes today, which count from creation.
-3. **What a consent text says about retention.** A consent text written from now on does not present one fixed period. It says that the user sets how long data is kept, and names the choices (3, 6, 12 or 24 months, or never) and the default of 12 months.
 
 ### Consent texts
 
@@ -840,7 +840,7 @@ The owner's answers do not say these three things. They are proposals, not decis
 - Whether a user who declined can still choose a period that removes that history by age is not decided. > TODO: confirm (owner: the repository owner; trigger: the new consent text)
 - Data and names that are stored while no permission is on record keep the rule of the #654 amendment, decision 4: no period ends it. That rule covers the usage history and the names only. For `prompt-records`, `effort-ratings` and `build-test-outcomes` the purge keeps running with the chosen period, also without a consent record (#619, "so retention never stops").
 - What choosing a longer period does is not decided: whether data already stored may then be kept longer without a new question, and whether removed data is read back from transcripts that still exist. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
-- Dismissed items stay outside the setting (answer 2). No store or fields for them exist yet. A recommendation can be about a repository (#262), so a dismissed item may keep which repository it was about. If it keeps a repository name, or keeps the repository record of item 4 in place, that name stays with no end date, which storage limitation speaks against. Whether a dismissed recommendation state counts as a dismissed item here is open too. > TODO: confirm (owner: the repository owner; trigger: the build issue #894)
+- Dismissed items stay outside the setting (answer 2). No store or fields for them exist yet. A recommendation can be about a repository (#262), so a dismissed item may keep which repository it was about. If it keeps a repository name, or keeps the repository record of item 4 in place, that name stays with no end date, which storage limitation speaks against. Whether a dismissed recommendation state counts as a dismissed item here is open too. > TODO: confirm (owner: the repository owner; trigger: the build issue #894, or #262, the issue that first stores dismissed items, whichever comes first)
 
 ### What this changes
 
@@ -861,4 +861,4 @@ The owner's answers do not say these three things. They are proposals, not decis
 - A purge by age only holds if back-fill does not store again what is past the period, so #894 has to build it that way.
 - In the code, notice expiry uses the same 12-month cutoff as the data (`InsightsNotices.RemoveExpired` calls `InsightsRetention.Cutoff`). Notices are outside the setting, so the build must give them their own fixed 12 months. Owner: whoever implements #894. Trigger: that pull request.
 - #894 builds the setting, the confirmation, the notice and the purge of each kind, and brings the hosted purge, the stores still to be built and the consent texts in line. Owner: whoever implements #894. Trigger: the merge of this amendment.
-- The questions of #879 that stay open are the TODOs and the three proposals above. Owner: the repository owner. Trigger: as each names.
+- The questions of #879 that stay open are the TODOs and the two proposals above. Owner: the repository owner. Trigger: as each names.

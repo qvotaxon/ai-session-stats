@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -63,7 +64,13 @@ internal sealed class JsonLinesKindStore<TRecord>(
     public Task<T> LockedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
         kindLock.RunAsync(action, cancellationToken);
 
-    /// <summary>Deletes the app's own month files, readable or not and also newer ones, and their temp files.</summary>
+    /// <summary>True when a month file or temp file of the app's own is there.</summary>
+    public bool HoldsOwnFiles() => FolderExists && OwnFiles().Any();
+
+    /// <summary>
+    /// Deletes the app's own month files, readable or not and also newer ones, and their temp files. A file that cannot be deleted
+    /// does not keep the others: every file is tried, and the first failure is thrown at the end.
+    /// </summary>
     public void DeleteMonthFiles()
     {
         if (!FolderExists)
@@ -71,16 +78,29 @@ internal sealed class JsonLinesKindStore<TRecord>(
             return;
         }
 
-        foreach (var path in fs.Directory.GetFiles(Folder))
+        ExceptionDispatchInfo? failure = null;
+        foreach (var path in OwnFiles())
         {
-            var name = fs.Path.GetFileName(path);
-            if ((OwnInsightsFiles.IsMonthFile(name) || OwnInsightsFiles.IsMonthTempFile(name))
-                && !InsightsFiles.IsForeign(fs, path, kind.MonthFiles))
+            try
             {
                 fs.File.Delete(path);
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(ex);
+            }
         }
+
+        failure?.Throw();
     }
+
+    private IEnumerable<string> OwnFiles() =>
+        fs.Directory.GetFiles(Folder).Where(path =>
+        {
+            var name = fs.Path.GetFileName(path);
+            return (OwnInsightsFiles.IsMonthFile(name) || OwnInsightsFiles.IsMonthTempFile(name))
+                && !InsightsFiles.IsForeign(fs, path, kind.MonthFiles);
+        });
 
     /// <summary>The month files of the kind, without those that are provably somebody else's.</summary>
     public IReadOnlyList<MonthFileRead<TRecord>> Scan() =>

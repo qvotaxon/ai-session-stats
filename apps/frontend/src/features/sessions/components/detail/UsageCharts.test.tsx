@@ -41,9 +41,15 @@ const charts = [
     title: "Tokens by model",
     element: <TokensByModelChart models={detail.tokensByModel} />,
     rows: [
-      ["Model", "Requests", "Input", "Output", "Cache read", "Cache write", "Reasoning"],
-      ["gpt-5", "10", "600K", "100K", "500K", "20K", "0"],
+      ["Model", "Figure", "Value"],
+      ["gpt-5", "Requests", "10"],
+      ["gpt-5", "Input", "600K"],
+      ["gpt-5", "Output", "100K"],
+      ["gpt-5", "Cache read", "500K"],
+      ["gpt-5", "Cache write", "20K"],
+      ["gpt-5", "Reasoning", "0"],
     ],
+    textColumns: 2,
   },
   {
     title: "Tool calls by tool",
@@ -95,11 +101,23 @@ const expectNoChartStop = (container: HTMLElement) => {
   expect(drawing?.querySelectorAll('[role="application"]')).toHaveLength(0);
 };
 
-describe.each(charts)("Usage tab chart: $title", ({ title, element, rows }) => {
+describe.each(charts)("Usage tab chart: $title", ({ title, element, rows, textColumns = 1 }) => {
   it("is no keyboard stop", () => {
     const { container } = render(element);
 
     expectNoChartStop(container);
+  });
+
+  it("aligns the figures and their headers to the right, and text to the left", () => {
+    render(element);
+
+    fireEvent.click(screen.getByRole("button", { name: `Figures for ${title}` }));
+
+    for (const row of within(screen.getByRole("table", { name: `${title}: figures` })).getAllByRole("row")) {
+      Array.from(row.children).forEach((cell, index) => {
+        expect(cell.classList.contains("text-right")).toBe(index >= textColumns);
+      });
+    }
   });
 
   it("has every figure in a table behind a named button, outside the image", () => {

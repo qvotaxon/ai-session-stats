@@ -642,7 +642,7 @@ This amendment changes both: under `ai-prompt-analysis`, Session Insights also h
 
 ### Not covered here
 
-- **Other people's data in messages.** A message can name other people or hold customer information. As item 8 of the original decision says for free text, and the #654 amendment for names, the user's consent does not cover those people. How this is handled for messages that are sent for analysis is not settled. > TODO: confirm (owner: the repository owner; trigger: the consent text of #259)
+- **Other people's data in messages.** A message can name other people or hold customer information. As item 8 of the original decision says for free text, the user's consent does not cover those people; for names, the #654 amendment leaves that open. How this is handled for messages that are sent for analysis is not settled. > TODO: confirm (owner: the repository owner; trigger: the consent text of #259)
 - **Storing.** This amendment gives no basis for storing labels, counts or outcomes of the analysis: #621 and #854 give that its basis and its deletion. Decision 2 of the #543 amendment keeps applying until then.
 - Storing folder sizes or scan results, and the basis of the cleanup audit log of ADR-0032, are not decided here. > TODO: confirm (owner: the repository owner; trigger: before #349 stores the first of these)
 - The wording of the consent texts, any screen or API, and a retention for any of the four kinds are not decided here. > TODO: confirm (owner: the repository owner; trigger: the feature that uses each kind, and for retention a later amendment)

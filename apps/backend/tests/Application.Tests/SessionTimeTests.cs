@@ -100,6 +100,27 @@ public sealed class SessionTimeTests
         timing.Windows.ShouldBe([new ActivityWindow(M(0), M(12))]);
     }
 
+    [Theory]
+    [InlineData(Abort, LiveState.UserTurn)]
+    [InlineData(Prompt, LiveState.UserTurn)]
+    [InlineData(QueuedPrompt, LiveState.Working)]
+    public void Calculate_ASubagentCallWithoutAResult_IsNotOpenAfterAStop(ActivityKind kind, LiveState expected)
+    {
+        var main = new[] { E(0, Prompt), E(0, CallStart, "a", CallKind.Subagent), E(2, kind), E(3, Work), E(3, TurnEnd) };
+
+        var live = Calculate(main, subagents: new SubagentActivity(null, [E(1, Work), E(1, CallStart, "t")])).Live;
+
+        LiveStates.Of(live, M(20)).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void Calculate_ASubagentCallStartedAfterTheLastStop_IsOpen()
+    {
+        var main = new[] { E(0, Prompt), E(2, Work), E(2, TurnEnd) };
+
+        Calculate(main, subagents: new SubagentActivity(null, [E(3, CallStart, "t")])).Live.SubagentCallOpen.ShouldBeTrue();
+    }
+
     [Fact]
     public void Calculate_NoRowWithATime_GivesNoValue()
     {

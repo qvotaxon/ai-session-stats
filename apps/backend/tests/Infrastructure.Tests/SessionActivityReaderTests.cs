@@ -109,6 +109,39 @@ public sealed class SessionActivityReaderTests
     }
 
     [Fact]
+    public void Parse_Copilot_AnAbortDuringASubagentsCall_LeavesNoCallOpen()
+    {
+        var session = ParseCopilot(
+            Json("user.message", Ts(0), """{"content":"hello"}"""),
+            Json("tool.execution_start", Ts(1), """{"toolCallId":"c1","toolName":"task"}"""),
+            Json("tool.execution_start", Ts(1), """{"toolCallId":"t","toolName":"bash"}""", "c1"),
+            Json("abort", Ts(2), """{"reason":"user_initiated"}"""));
+
+        session.Timing.Live.ShouldSatisfyAllConditions(l => l.MainWorking.ShouldBeFalse(), l => l.SubagentCallOpen.ShouldBeFalse());
+    }
+
+    [Theory]
+    [InlineData("assistant.message")]
+    [InlineData("subagent.completed")]
+    public void Parse_Copilot_AMalformedLineReadForActivityOnly_IsNotASkippedLine(string type)
+    {
+        var session = ParseCopilot(
+            Json("user.message", Ts(0), """{"content":"hello"}"""),
+            "{\"type\":\"" + type + "\",\"data\":{");
+
+        session.HasSkippedLines.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Parse_Claude_TheRowsOfOneAnswer_KeepTheTurnOpenBetweenThem()
+    {
+        var session = ParseClaude([Usr(Ts(0)), Assistant(1, "m1", "end_turn"), Assistant(3, "m1", "end_turn")]);
+
+        session.Timing.Main.ShouldBe(new AgentTime(Ms(3), null, 0, 0, 0));
+        session.Timing.Live.MainWorking.ShouldBeFalse();
+    }
+
+    [Fact]
     public void Parse_Copilot_AnOpenQuestionThenShutdown_IsSignalled()
     {
         var session = ParseCopilot(

@@ -1,0 +1,112 @@
+using System;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
+using SessionInsights.Application.Common;
+using SessionInsights.Domain.Sessions;
+using Shouldly;
+using Xunit;
+
+namespace SessionInsights.Web.Tests;
+
+/// <summary><c>GET /api/v1/sessions/{id}/prompts</c> (#254).</summary>
+[Collection("Security")]
+public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
+{
+    private static readonly string Id = Guid.NewGuid().ToString("D");
+    private static readonly DateTimeOffset At = new(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
+    private readonly ISessionIndex index = Substitute.For<ISessionIndex>();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private void GiveSession() => index.FindAsync(Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(new Session
+    {
+        Id = Id,
+        Source = SessionSource.Claude,
+        Title = "a-title-that-stays-out",
+        Prompts =
+        [
+            new SessionPrompt("prompt-id", 0, At, 125, false, null, false),
+            new SessionPrompt(null, 1, At.AddMinutes(2), null, false, At.AddMinutes(1), false),
+        ],
+    }));
+
+    private async Task<(HttpStatusCode Status, bool NoStore, string Body)> GetAsync(string id, bool token = true)
+    {
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton(index)));
+        using var client = await app.CreateReadyClientAsync(Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/sessions/{id}/prompts");
+        if (token)
+        {
+            request.Headers.Add("X-Session-Insights-Token", factory.Token);
+        }
+
+        using var response = await client.SendAsync(request, Ct);
+        return (response.StatusCode, response.Headers.CacheControl?.NoStore == true, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static string[] Keys(JsonElement element) => [.. element.EnumerateObject().Select(p => p.Name)];
+
+    [Fact]
+    public async Task Get_AKnownSession_ReturnsExactlyTheFieldsOfTheContract()
+    {
+        GiveSession();
+
+        var (status, noStore, text) = await GetAsync(Id);
+
+        status.ShouldBe(HttpStatusCode.OK);
+        noStore.ShouldBeTrue();
+        using var body = JsonDocument.Parse(text);
+        Keys(body.RootElement).ShouldBe(["sessionId", "source", "transcriptPresent", "prompts"]);
+        var prompts = body.RootElement.GetProperty("prompts");
+        Keys(prompts[0]).ShouldBe(["index", "at", "day", "contextTokens", "replyMs"]);
+        prompts[0].GetProperty("replyMs").ValueKind.ShouldBe(JsonValueKind.Null);
+        prompts[1].GetProperty("contextTokens").ValueKind.ShouldBe(JsonValueKind.Null);
+        prompts[1].GetProperty("replyMs").GetInt64().ShouldBe(60_000);
+    }
+
+    [Fact]
+    public async Task Get_WithoutToken_Returns401NotToBeStored()
+    {
+        var (status, noStore, _) = await GetAsync(Id, token: false);
+
+        status.ShouldBe(HttpStatusCode.Unauthorized);
+        noStore.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Get_AnIdThatIsNotAGuid_Returns400NotToBeStored()
+    {
+        var (status, noStore, _) = await GetAsync("not-a-guid");
+
+        status.ShouldBe(HttpStatusCode.BadRequest);
+        noStore.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Get_AnUnknownSession_Returns404NotToBeStored()
+    {
+        var (status, noStore, _) = await GetAsync(Id);
+
+        status.ShouldBe(HttpStatusCode.NotFound);
+        noStore.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Get_AFailureOfTheIndex_Returns500NotToBeStored()
+    {
+        index.FindAsync(Id, Arg.Any<CancellationToken>()).Throws(new InvalidOperationException("broken"));
+
+        var (status, noStore, _) = await GetAsync(Id);
+
+        status.ShouldBe(HttpStatusCode.InternalServerError);
+        noStore.ShouldBeTrue();
+    }
+}

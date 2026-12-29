@@ -10,6 +10,7 @@ import {
 import { formatDurationMs, formatInteger } from "@/lib/format";
 import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
+import { ChartFigures } from "./ChartFigures";
 
 const TOP = 15;
 
@@ -36,9 +37,20 @@ export const ToolCallsChart = ({ tools }: { tools: SessionDetail["toolCalls"]["b
         .map((d) => `${d.name}: ${formatInteger(d.succeeded + d.failed)} calls, ${formatInteger(d.failed)} failed`)
         .join("; ")}
       empty={data.length === 0}
+      figures={
+        <ChartFigures
+          title="Tool calls by tool"
+          columns={["Tool", countConfig.succeeded.label, countConfig.failed.label]}
+          rows={data.map((d) => ({
+            key: d.name,
+            name: d.name,
+            cells: [formatInteger(d.succeeded), formatInteger(d.failed)],
+          }))}
+        />
+      }
     >
       <ChartContainer config={countConfig} className="aspect-auto w-full" style={{ height: height(data.length) }}>
-        <BarChart data={data} layout="vertical" margin={{ left: 8 }}>
+        <BarChart accessibilityLayer={false} data={data} layout="vertical" margin={{ left: 8 }}>
           <CartesianGrid horizontal={false} />
           <YAxis dataKey="name" type="category" width={110} tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
           <XAxis type="number" allowDecimals={false} />
@@ -65,9 +77,16 @@ export const ToolDurationChart = ({ tools }: { tools: SessionDetail["toolCalls"]
       description={`Slowest ${TOP} tools`}
       summary={data.map((d) => `${d.name}: ${formatDurationMs(d.avgDurationMs)}`).join("; ")}
       empty={data.length === 0}
+      figures={
+        <ChartFigures
+          title="Average duration by tool"
+          columns={["Tool", durationConfig.avgDurationMs.label]}
+          rows={data.map((d) => ({ key: d.name, name: d.name, cells: [formatDurationMs(d.avgDurationMs)] }))}
+        />
+      }
     >
       <ChartContainer config={durationConfig} className="aspect-auto w-full" style={{ height: height(data.length) }}>
-        <BarChart data={data} layout="vertical" margin={{ left: 8 }}>
+        <BarChart accessibilityLayer={false} data={data} layout="vertical" margin={{ left: 8 }}>
           <CartesianGrid horizontal={false} />
           <YAxis dataKey="name" type="category" width={110} tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
           <XAxis type="number" tickFormatter={formatDurationMs} />

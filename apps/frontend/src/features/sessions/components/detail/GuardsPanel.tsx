@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatInteger } from "@/lib/format";
 import type { SessionDetail } from "../../schemas";
 import { ChartCard } from "./ChartCard";
+import { ChartFigures } from "./ChartFigures";
 
 const config = {
   blockedHook: { label: "Blocked by hook", color: "var(--chart-3)" },
@@ -100,12 +101,30 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
         .join(". ")}
       empty={guards.total === 0 && items.length === 0}
       emptyMessage="No guards triggered in this session."
+      figures={
+        data.length > 0 && (
+          <ChartFigures
+            title="Guards"
+            columns={["Kind", "Count"]}
+            rows={data.map((d) => ({ key: d.kind, name: config[d.kind].label, cells: [formatInteger(d.value)] }))}
+          />
+        )
+      }
     >
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* The names table never scrolls: a scroll box is a keyboard stop without a name. So it has the full width. */}
+      <div className="space-y-4">
         <ChartContainer config={config} className="aspect-auto h-60 w-full">
-          <PieChart>
+          <PieChart accessibilityLayer={false}>
             <ChartTooltip content={<ChartTooltipContent nameKey="kind" hideLabel />} />
-            <Pie data={data} dataKey="value" nameKey="kind" innerRadius="50%" outerRadius="80%" paddingAngle={2}>
+            <Pie
+              data={data}
+              dataKey="value"
+              nameKey="kind"
+              innerRadius="50%"
+              outerRadius="80%"
+              paddingAngle={2}
+              rootTabIndex={-1}
+            >
               {data.map((entry) => (
                 <Cell key={entry.kind} fill={`var(--color-${entry.kind})`} />
               ))}
@@ -113,7 +132,7 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
             <ChartLegend content={<ChartLegendContent nameKey="kind" />} />
           </PieChart>
         </ChartContainer>
-        <div className="max-h-60 overflow-auto rounded-md border">
+        <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -128,7 +147,7 @@ export const GuardsPanel = ({ guards }: { guards: SessionDetail["guards"] }) => 
                   <TableCell>
                     <Badge variant="outline">{config[item.kind].label}</Badge>
                   </TableCell>
-                  <TableCell className="max-w-[10rem] truncate">{item.name}</TableCell>
+                  <TableCell className="wrap-anywhere whitespace-normal">{item.name}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatInteger(item.count)}</TableCell>
                 </TableRow>
               ))}

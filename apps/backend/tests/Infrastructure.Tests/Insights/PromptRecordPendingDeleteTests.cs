@@ -10,7 +10,7 @@ using static SessionInsights.Infrastructure.Tests.Consent.ConsentFixture;
 
 namespace SessionInsights.Infrastructure.Tests.Insights;
 
-/// <summary>A delete during a pending withdrawal while the consent record is in use (#906). Made-up data only.</summary>
+/// <summary>A delete of a pending or completed withdrawal while the consent record is in use (#906). Made-up data only.</summary>
 public sealed class PromptRecordPendingDeleteTests
 {
     private const string December = @"prompts\2026-12.jsonl";
@@ -20,23 +20,30 @@ public sealed class PromptRecordPendingDeleteTests
 
     /// <summary>
     /// Every read of the record can be the first one that fails, the one inside the completion among them. It stays in use for one
-    /// read with its retry, for two such reads, or until the delete has ended.
+    /// read with its retry, for two such reads, or until the delete has ended. A completed withdrawal has its record in
+    /// <c>prompts.withdraw-done</c> and a month file that was left.
     /// </summary>
     [Theory]
-    [InlineData(false, false, 2)]
-    [InlineData(false, false, 4)]
-    [InlineData(false, false, int.MaxValue)]
-    [InlineData(false, true, 2)]
-    [InlineData(false, true, 4)]
-    [InlineData(false, true, int.MaxValue)]
-    [InlineData(true, false, 2)]
-    [InlineData(true, false, 4)]
-    [InlineData(true, false, int.MaxValue)]
-    [InlineData(true, true, 2)]
-    [InlineData(true, true, 4)]
-    [InlineData(true, true, int.MaxValue)]
-    public async Task Delete_PendingWithdrawal_RecordInUse_NeverSucceedsWhileMonthFilesRemain(
-        bool withdrawDelete, bool givenAgain, int failingReads)
+    [InlineData(false, false, false, 2)]
+    [InlineData(false, false, false, 4)]
+    [InlineData(false, false, false, int.MaxValue)]
+    [InlineData(false, true, false, 2)]
+    [InlineData(false, true, false, 4)]
+    [InlineData(false, true, false, int.MaxValue)]
+    [InlineData(false, false, true, 2)]
+    [InlineData(false, false, true, 4)]
+    [InlineData(false, false, true, int.MaxValue)]
+    [InlineData(true, false, false, 2)]
+    [InlineData(true, false, false, 4)]
+    [InlineData(true, false, false, int.MaxValue)]
+    [InlineData(true, true, false, 2)]
+    [InlineData(true, true, false, 4)]
+    [InlineData(true, true, false, int.MaxValue)]
+    [InlineData(true, false, true, 2)]
+    [InlineData(true, false, true, 4)]
+    [InlineData(true, false, true, int.MaxValue)]
+    public async Task Delete_Withdrawal_RecordInUse_NeverSucceedsWhileMonthFilesRemain(
+        bool withdrawDelete, bool givenAgain, bool completed, int failingReads)
     {
         var runsWithAFailingRead = 0;
         for (var first = 1; ; first++)
@@ -48,6 +55,11 @@ public sealed class PromptRecordPendingDeleteTests
                 : [Answer("give", 1, 1), Answer("withdraw", 1, 2)];
             f.Add(Consents, "{\"schemaVersion\":1,\"kinds\":{" + Kind(InsightsConsentKinds.PromptRecords, answers) + "}}");
             f.Add(December, PromptStoreFixture.Row("old", "2026-12-01") + "\n");
+            if (completed)
+            {
+                f.Add("prompts.withdraw-done", "{\"withdrawnAt\":\"2026-12-01T10:02:00.000Z\"}");
+            }
+
             if (!givenAgain)
             {
                 f.Gate.Given.Clear();

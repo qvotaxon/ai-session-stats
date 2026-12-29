@@ -464,14 +464,13 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                     return false;
                 }
 
-                // The completion also returns true for a record it could not read, so month files of a pending withdrawal can remain.
-                var after = Withdrawal();
-                if (after.Withdrawn)
+                // The completion also returns true for a record it could not read, so month files of a withdrawn kind can remain.
+                if (Withdrawal().Withdrawn)
                 {
-                    return !(after.Pending && files.HoldsOwnFiles());
+                    return !files.HoldsOwnFiles();
                 }
 
-                var at =ClearInstant.CeilToMillisecond(time.GetUtcNow());
+                var at = ClearInstant.CeilToMillisecond(time.GetUtcNow());
                 if (ReadTime(MarkerPath, out var pending) == TimeState.Ok && pending > at)
                 {
                     at = pending;
@@ -493,7 +492,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// <summary>
     /// The delete of a withdrawal (#627), in every pause. It takes no lock when there is nothing to do, and throws when the delete
     /// did not complete: the kind then stays pending. It also throws while month files remain and the consent record cannot be read
-    /// or still holds the withdrawal as pending: a record that is in use looks like one without a withdrawal.
+    /// or shows the kind as withdrawn or its delete as pending: a record that is in use looks like one without a withdrawal.
     /// </summary>
     public async Task WithdrawDeleteAsync(CancellationToken cancellationToken)
     {
@@ -606,7 +605,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     private bool NeedsCompletion(KindWithdrawal withdrawal) =>
         withdrawal.Pending || (withdrawal.Withdrawn && HoldsLeftovers());
 
-    /// <summary>Month files remain, and the consent record does not show that no withdrawal of them is pending.</summary>
+    /// <summary>Month files remain, and the consent record cannot be read or shows the kind as withdrawn or its delete as pending.</summary>
     private bool MayHoldWithdrawnFiles()
     {
         if (!files.HoldsOwnFiles())
@@ -615,8 +614,8 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         }
 
         var consents = record.Load();
-        return consents.Health == ConsentFileHealth.Unreadable
-            || KindWithdrawal.Of(consents, ConsentKind, ReadWithdrawDone()).Pending;
+        var withdrawal = KindWithdrawal.Of(consents, ConsentKind, ReadWithdrawDone());
+        return consents.Health == ConsentFileHealth.Unreadable || withdrawal.Withdrawn || withdrawal.Pending;
     }
 
     /// <summary>

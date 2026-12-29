@@ -310,7 +310,7 @@ The timeline per prompt of one session, read from its transcript. `400` when `id
 There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `false` when the answer comes from the stored records. `at` and `replyMs` are then `null`, and prompts can be missing: one without an id or a time, one older than the retention period, one not stored yet, one of a session with an unreadable line, or one in a stored month file that cannot be read or has a newer schema version. A gap in `index` stays; prompts are never renumbered. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
 
 ### GET /api/v1/sessions/{id}/time
-Where the time of one session went, worked out from its transcript at each request and stored nowhere. `400` when `id` is not a GUID; `404` when the session is unknown or excluded, or its transcript is gone. Every response, errors included, carries `Cache-Control: no-store`.
+Where the time of one session went. The figures are in milliseconds, worked out when the transcript is parsed, kept in memory with the session list and never written to disk; only `otherActiveSessions` is worked out at each request. `400` when `id` is not a GUID; `404` when the session is unknown or excluded, or its transcript is gone. Every response, errors included, carries `Cache-Control: no-store`.
 ```json
 {
   "sessionId": "guid", "source": "copilot|claude",

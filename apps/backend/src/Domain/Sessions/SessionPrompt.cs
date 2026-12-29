@@ -24,6 +24,12 @@ public sealed record SessionPrompt(
     bool SentWhileWorking)
 {
     /// <summary>
+    /// The permission requests under this prompt that the user decided (docs/metrics.md, "Blocked time per prompt"), or null
+    /// when the transcript cannot say who decided. Claude Code never sets it.
+    /// </summary>
+    public int? PermissionWaits { get; init; }
+
+    /// <summary>
     /// The user's reply time (docs/metrics.md, "User reply time per prompt"), or null. The first prompt answers nothing, and a
     /// prompt typed while the agent worked did not wait for the end of its turn.
     /// </summary>

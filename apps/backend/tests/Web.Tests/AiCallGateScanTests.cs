@@ -6,7 +6,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Sessions;
 using SessionInsights.Application.Snapshots;
+using SessionInsights.Domain.Sessions;
+using SessionInsights.Infrastructure.Reports;
+using SessionInsights.Infrastructure.Sessions;
 using SessionInsights.Infrastructure.Snapshots;
 using Shouldly;
 using Xunit;
@@ -85,9 +89,18 @@ public sealed class AiCallGateScanTests
     public void AnAiRun_IsStartedOnlyByTheUsersRequest(string declaringType, string method, string onlyCaller)
     {
         // A record also calls its own constructor to copy itself; that is not a new request.
-        CallersOf(ProductTypes, m => m.Name == method && m.DeclaringType?.Name == declaringType)
+        CallersOf(ProductTypes, m => IsRunStart(m, declaringType, method))
             .Where(caller => !caller.EndsWith("." + declaringType, StringComparison.Ordinal))
             .ShouldBe([onlyCaller]);
+    }
+
+    [Theory]
+    [InlineData("IReportCoordinator", "StartAsync")]
+    [InlineData("ISkillAnalyzer", "AnalyzeAsync")]
+    public void Scan_FindsARunStartedOnTheConcreteType(string contract, string method)
+    {
+        CallersOf(WithNested(typeof(StartsARunOnTheConcreteTypes)), m => IsRunStart(m, contract, method))
+            .ShouldBe([typeof(StartsARunOnTheConcreteTypes).FullName!]);
     }
 
     [Fact]
@@ -152,6 +165,9 @@ public sealed class AiCallGateScanTests
     private static bool IsTerminalLaunch(MethodBase method) =>
         method.Name == "Launch" && method.DeclaringType?.Name is "ITerminalLauncher" or "TerminalLauncher";
 
+    private static bool IsRunStart(MethodBase called, string declaringType, string method) =>
+        called.Name == method && called.DeclaringType?.Name == declaringType;
+
     // The type argument of every call to the gate, under the type that wrote the call.
     private static (string Caller, string Purpose)[] GateCalls(IEnumerable<Type> types) =>
         types
@@ -194,6 +210,15 @@ public sealed class AiCallGateScanTests
     {
         public static AiCallDecision Check<TPurpose>(IAiCallGate gate)
             where TPurpose : IAiCallPurpose => gate.Check<TPurpose>();
+    }
+
+    private sealed class StartsARunOnTheConcreteTypes
+    {
+        public static async Task StartAsync(ReportCoordinator coordinator, SkillAnalyzer analyzer)
+        {
+            await coordinator.StartAsync("", CancellationToken.None);
+            await analyzer.AnalyzeAsync([], null, null, SessionSource.Claude, SkillAnalysisScope.Session, CancellationToken.None);
+        }
     }
 
     private sealed class LaunchesATerminal

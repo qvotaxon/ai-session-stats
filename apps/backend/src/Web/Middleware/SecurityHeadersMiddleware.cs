@@ -15,7 +15,8 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         // Usage history figures must not stay in the browser's cache after a withdrawal or a Clear (#550, #554). Set here so that the
         // answers of the other middleware (401, 403, 500, 503) carry it too.
         var noStore = context.Request.Path.StartsWithSegments("/api/v1/trends", StringComparison.OrdinalIgnoreCase)
-            || context.Request.Path.StartsWithSegments("/api/v1/usage-history", StringComparison.OrdinalIgnoreCase);
+            || context.Request.Path.StartsWithSegments("/api/v1/usage-history", StringComparison.OrdinalIgnoreCase)
+            || IsSessionPrompts(context.Request.Path);
 
         context.Response.OnStarting(static state =>
         {
@@ -35,4 +36,10 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
         return next(context);
     }
+
+    // The timeline per prompt holds reply times, which are kept nowhere (#254). Routing ignores a trailing slash, so this does too.
+    private static bool IsSessionPrompts(PathString path) =>
+        path.StartsWithSegments("/api/v1/sessions", StringComparison.OrdinalIgnoreCase, out var rest)
+        && rest.Value is { } tail
+        && tail.TrimEnd('/').EndsWith("/prompts", StringComparison.OrdinalIgnoreCase);
 }

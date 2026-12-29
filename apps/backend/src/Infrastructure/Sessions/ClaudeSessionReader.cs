@@ -171,6 +171,7 @@ internal sealed class ClaudeSessionReader(
         var order = ReadOrder(group);
         var acc = new SessionAccumulator();
         var skillPrompts = new List<SkillPrompt>();
+        var timeline = new ClaudePromptTimeline();
         var messages = new Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)>(StringComparer.Ordinal);
         var toolUses = new Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)>(StringComparer.Ordinal);
         var seenResults = new HashSet<string>(StringComparer.Ordinal);
@@ -207,6 +208,10 @@ internal sealed class ClaudeSessionReader(
                     fileLastAt = rowAt;
                     var row = new ClaudeRow(fileIndex, at, rowAt);
                     var inReportTurn = reportTurns.Contains(isMainFile, rowAt);
+                    if (isMainFile)
+                    {
+                        timeline.Add(root, at, rowAt);
+                    }
 
                     // Any row other than a SessionStart attachment ends the run of rows that make up one session start.
                     var startsSession = isMainFile && !inReportTurn && root.Str("type") == "attachment"
@@ -224,7 +229,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, seenDenialRows, skillPrompts, reportTurns, inReportTurn, collector, row, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
+                            HandleUser(root, at, isMainFile, acc, toolUses, seenResults, seenDenialRows, skillPrompts, reportTurns, inReportTurn, collector, row, timeline, ref firstHuman, ref firstTitleSource, ref lastHuman, ref lastHumanEntrypoint, ref humanTurns);
                             break;
 
                         case "assistant":
@@ -233,7 +238,7 @@ internal sealed class ClaudeSessionReader(
                                 cwd ??= root.Str("cwd");
                             }
 
-                            HandleAssistant(root, at, isMainFile, inReportTurn, acc, messages, toolUses, collector, row);
+                            HandleAssistant(root, at, isMainFile, inReportTurn, acc, messages, toolUses, collector, row, timeline);
                             break;
 
                         case "attachment" when inReportTurn:
@@ -365,6 +370,8 @@ internal sealed class ClaudeSessionReader(
             SubagentTypes = acc.SubagentCounts(),
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
+            Prompts = timeline.Build(),
+            HasSkippedLines = malformedLine,
             UserTurns = humanTurns,
             Interruptions = acc.Interruptions,
             AssistantTurns = messages.Values.Count(m => m.Main),
@@ -472,6 +479,7 @@ internal sealed class ClaudeSessionReader(
         bool inReportTurn,
         ClaudeContributions? collector,
         ClaudeRow row,
+        ClaudePromptTimeline timeline,
         ref string? firstHuman,
         ref string? firstTitleSource,
         ref string? lastHuman,
@@ -558,6 +566,7 @@ internal sealed class ClaudeSessionReader(
                 acc.Interruptions++;
             }
 
+            timeline.TurnEnd();
             return;
         }
 
@@ -574,6 +583,7 @@ internal sealed class ClaudeSessionReader(
             || text.StartsWith("<bash-", StringComparison.Ordinal))
         {
             firstTitleSource ??= TitleSourceOf(text);
+            timeline.Cut();
             return;
         }
 
@@ -587,11 +597,13 @@ internal sealed class ClaudeSessionReader(
         if (string.Equals(text, ReportConstants.Prompt, StringComparison.OrdinalIgnoreCase))
         {
             reportTurns.Open(at);
+            timeline.Report();
         }
         else
         {
             reportTurns.Close(at);
             humanTurns++;
+            timeline.Prompt(root.Str("promptSource") == "queued");
             collector?.UserTurn(row, isMainFile);
             skillPrompts.Add(new SkillPrompt(text, at));
         }
@@ -652,7 +664,8 @@ internal sealed class ClaudeSessionReader(
         Dictionary<string, (string Model, TokenUsage Tokens, DateTimeOffset? At, bool Main)> messages,
         Dictionary<string, (string Name, DateTimeOffset? At, bool InReportTurn)> toolUses,
         ClaudeContributions? collector,
-        ClaudeRow row)
+        ClaudeRow row,
+        ClaudePromptTimeline timeline)
     {
         var message = root.Get("message");
         var model = message.Str("model");
@@ -670,6 +683,11 @@ internal sealed class ClaudeSessionReader(
             if (!messages.TryGetValue(id, out var existing) || existing.Tokens.Total <= tokens.Total)
             {
                 messages[id] = (model, tokens, at, isMainFile);
+            }
+
+            if (isMainFile)
+            {
+                timeline.Request(root, usage);
             }
 
             // Reasoning is stored only where the row carries the detail; an absent field reads as 0 in the live figures.

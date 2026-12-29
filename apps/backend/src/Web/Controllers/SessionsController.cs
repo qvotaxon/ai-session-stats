@@ -31,6 +31,10 @@ public sealed class SessionsController(IMediator mediator) : ControllerBase
     public async Task<ActionResult<SessionDetailDto>> Get(string id, CancellationToken cancellationToken) =>
         Ok(await mediator.Send(new GetSessionQuery(id), cancellationToken));
 
+    [HttpGet("{id}/prompts")]
+    public async Task<ActionResult<SessionPromptsDto>> Prompts(string id, CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new GetSessionPromptsQuery(id), cancellationToken));
+
     [HttpPost("{id}/reports")]
     public async Task<IActionResult> StartReport(string id, CancellationToken cancellationToken) =>
         Accepted(await mediator.Send(new StartReportCommand(id), cancellationToken));

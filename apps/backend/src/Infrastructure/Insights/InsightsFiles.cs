@@ -18,8 +18,9 @@ internal static class InsightsFiles
     /// Makes <paramref name="folder"/> with access for the current user only. False when the rule cannot be set: nothing may then be
     /// written there, and a folder that is still empty is removed again.
     /// </summary>
-    public static bool TryCreateRestrictedFolder(IFileSystem fs, ISnapshotFolderAccess access, string folder)
+    public static bool TryCreateRestrictedFolder(IFileSystem fs, ILogger logger, ISnapshotFolderAccess access, string folder)
     {
+        SetAsideFileAtFolder(fs, logger, folder);
         fs.Directory.CreateDirectory(folder);
         if (access.TryRestrictToCurrentUser(folder))
         {
@@ -134,11 +135,26 @@ internal static class InsightsFiles
 
     public static void SetAside(IFileSystem fs, ILogger logger, string path, OwnSnapshotFiles.Kind kind)
     {
-        if (!IsForeign(fs, path, kind))
+        if (IsForeign(fs, path, kind))
         {
-            return;
+            RenameAside(fs, logger, path);
         }
+    }
 
+    /// <summary>
+    /// A file under the name of a folder of the app is renamed aside, whatever it holds: the app never writes such a file. A file
+    /// that cannot be renamed stays, and the move throws.
+    /// </summary>
+    public static void SetAsideFileAtFolder(IFileSystem fs, ILogger logger, string folder)
+    {
+        if (fs.File.Exists(folder))
+        {
+            RenameAside(fs, logger, folder);
+        }
+    }
+
+    private static void RenameAside(IFileSystem fs, ILogger logger, string path)
+    {
         var folder = fs.Path.GetDirectoryName(path)!;
         var name = fs.Path.GetFileName(path);
         var attempt = 1;

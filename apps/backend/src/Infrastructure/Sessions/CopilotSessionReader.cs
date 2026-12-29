@@ -29,7 +29,7 @@ internal sealed class CopilotSessionReader(
     [
         "session.start", "session.shutdown", "user.message", "assistant.turn_start", "tool.execution_start", "tool.execution_complete",
         "hook.start", "hook.end", "subagent.started", "skill.invoked", "skill.invoked_ref", "session.usage_record", "session.usage_checkpoint", "session.compaction_complete", "abort",
-        "permission.completed",
+        "permission.completed", "assistant.turn_end",
     ];
 
     // The five denial kinds of the Copilot SDK. A permission.completed with any other kind is never attributed.
@@ -148,6 +148,7 @@ internal sealed class CopilotSessionReader(
         var workspace = ReadWorkspace(group.Files.Skip(1).FirstOrDefault());
         var acc = new SessionAccumulator();
         var skillPrompts = new List<SkillPrompt>();
+        var timeline = new CopilotPromptTimeline();
 
         var shutdown = new ModelAggregate();
         var pending = new ModelAggregate();
@@ -183,10 +184,13 @@ internal sealed class CopilotSessionReader(
                 var type = root.Str("type");
                 var data = root.Get("data");
                 var at = root.Time("timestamp");
-                if (type != "permission.completed")
+                // Neither type is session activity: a permission event and the end of a turn are only read for what they say.
+                if (type is not ("permission.completed" or "assistant.turn_end"))
                 {
                     acc.Seen(at);
                 }
+
+                timeline.Seen(at);
 
                 switch (type)
                 {
@@ -208,12 +212,14 @@ internal sealed class CopilotSessionReader(
                         {
                             inWindow = true;
                             hasReportTurn = true;
+                            timeline.Report();
                         }
                         else
                         {
                             inWindow = false;
                             firstUserMessage ??= content;
                             acc.UserTurns++;
+                            timeline.Prompt(root.Str("id"), at, data.Str("delivery") is "steering" or "queued");
                             contributions?.Count(at);
                             if (!string.IsNullOrWhiteSpace(content))
                             {
@@ -227,6 +233,11 @@ internal sealed class CopilotSessionReader(
                     // An interruption by the user: the main agent only, and never inside a report turn.
                     case "abort" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")) && data.Str("reason") is "user_initiated" or "user_abort":
                         acc.Interruptions++;
+                        timeline.TurnEnd(at);
+                        break;
+
+                    case "assistant.turn_end" when !inWindow && string.IsNullOrEmpty(root.Str("agentId")):
+                        timeline.TurnEnd(at);
                         break;
 
                     case "session.compaction_complete":
@@ -359,6 +370,12 @@ internal sealed class CopilotSessionReader(
                         var usage = data.Get("usage");
                         var model = usage.Str("model") ?? "unknown";
                         var tokens = ToTokens(usage);
+                        if (string.IsNullOrEmpty(root.Str("agentId")) && string.IsNullOrEmpty(data.Str("agentId"))
+                            && string.IsNullOrEmpty(data.Str("parentToolCallId")))
+                        {
+                            timeline.Usage(usage);
+                        }
+
                         models.Add(model);
                         if (inWindow)
                         {
@@ -479,6 +496,8 @@ internal sealed class CopilotSessionReader(
             SubagentTypes = acc.SubagentCounts(),
             Skills = acc.SkillCounts(),
             SkillPrompts = skillPrompts,
+            Prompts = timeline.Build(),
+            HasSkippedLines = malformedLines,
             UserTurns = acc.UserTurns,
             Interruptions = acc.Interruptions,
             AssistantTurns = acc.AssistantTurns,

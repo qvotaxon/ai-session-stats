@@ -119,6 +119,19 @@ describe.each(charts)("Usage tab chart: $title", ({ title, element, rows }) => {
   });
 });
 
+describe("Usage tab: Guards names table", () => {
+  // A box that scrolls is a keyboard stop without a name. jsdom has no layout, so this pins what lets it scroll.
+  it("has no scroll box and wraps a long name instead of clipping it", () => {
+    const name = "a-made-up-hook-with-a-very-long-name-that-does-not-fit-on-one-line";
+    render(<GuardsPanel guards={{ ...detail.guards, items: [{ kind: "blockedHook", name, count: 1 }] }} />);
+
+    const cell = screen.getByRole("cell", { name });
+    expect(cell).toHaveClass("whitespace-normal", "wrap-anywhere");
+    expect(cell).not.toHaveClass("truncate");
+    expect(cell.closest('[class*="max-h-"], [class*="overflow-auto"], [class*="overflow-y-"]')).toBeNull();
+  });
+});
+
 describe("Usage tab chart: Activity timeline, tokens view", () => {
   it("is no keyboard stop either", () => {
     const { container } = render(<TimelineChart timeline={detail.timeline} />);

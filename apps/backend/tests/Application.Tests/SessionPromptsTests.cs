@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -63,7 +64,7 @@ public sealed class SessionPromptsTests
     public async Task Handle_AnUnknownOrExcludedSession_IsNotFound()
     {
         // The index leaves excluded sessions out, so both look the same here.
-        var handler = new GetSessionPromptsQueryHandler(Substitute.For<ISessionIndex>(), TimeProvider.System);
+        var handler = new GetSessionPromptsQueryHandler(Substitute.For<ISessionIndex>(), NothingStored(), TimeProvider.System);
 
         await Should.ThrowAsync<NotFoundException>(async () => await handler.Handle(new GetSessionPromptsQuery(Id), TestContext.Current.CancellationToken));
     }
@@ -74,10 +75,33 @@ public sealed class SessionPromptsTests
         var index = Substitute.For<ISessionIndex>();
         index.FindAsync(Id, Arg.Any<CancellationToken>()).Returns(new ValueTask<Session?>(Make(Prompt(0, Start))));
 
-        var dto = await new GetSessionPromptsQueryHandler(index, TimeProvider.System)
+        var dto = await new GetSessionPromptsQueryHandler(index, NothingStored(), TimeProvider.System)
             .Handle(new GetSessionPromptsQuery(Id), TestContext.Current.CancellationToken);
 
         dto.Prompts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_ASessionWithStoredRowsOnly_ReturnsThemWithoutTimes()
+    {
+        var stored = Substitute.For<IStoredSessionPrompts>();
+        stored.ReadAsync(Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<StoredPrompt>?>(
+            [new StoredPrompt("claude", 2, new DateOnly(2026, 1, 10), 7)]));
+
+        var dto = await new GetSessionPromptsQueryHandler(Substitute.For<ISessionIndex>(), stored, TimeProvider.System)
+            .Handle(new GetSessionPromptsQuery(Id), TestContext.Current.CancellationToken);
+
+        dto.SessionId.ShouldBe(Id);
+        dto.Source.ShouldBe("claude");
+        dto.TranscriptPresent.ShouldBeFalse();
+        dto.Prompts.ShouldBe([new SessionPromptDto(2, null, new DateOnly(2026, 1, 10), 7, null)]);
+    }
+
+    private static IStoredSessionPrompts NothingStored()
+    {
+        var stored = Substitute.For<IStoredSessionPrompts>();
+        stored.ReadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<StoredPrompt>?>(null));
+        return stored;
     }
 
     [Fact]

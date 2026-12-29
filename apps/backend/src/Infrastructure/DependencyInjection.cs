@@ -112,6 +112,7 @@ public static class DependencyInjection
         // The per-prompt records of #254.
         services.AddSingleton<PromptRecordPass>();
         services.AddHostedService<PromptRecordWriter>();
+        services.AddSingleton<SessionInsights.Application.Sessions.IStoredSessionPrompts, StoredSessionPrompts>();
         services.AddSingleton<UsageHistoryPass>();
         services.AddHostedService<UsageHistoryWriter>();
 

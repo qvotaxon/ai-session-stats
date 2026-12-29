@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Sessions;
 using SessionInsights.Domain.Sessions;
 using Shouldly;
 using Xunit;
@@ -23,6 +25,7 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
     private static readonly string Id = Guid.NewGuid().ToString("D");
     private static readonly DateTimeOffset At = new(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
     private readonly ISessionIndex index = Substitute.For<ISessionIndex>();
+    private readonly IStoredSessionPrompts stored = Substitute.For<IStoredSessionPrompts>();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -40,7 +43,11 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
 
     private async Task<(HttpStatusCode Status, bool NoStore, string Body)> GetAsync(string id, bool token = true)
     {
-        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton(index)));
+        using var app = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton(index);
+            services.AddSingleton(stored);
+        }));
         using var client = await app.CreateReadyClientAsync(Ct);
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/sessions/{id}/prompts");
         if (token)
@@ -70,6 +77,24 @@ public sealed class SessionPromptsEndpointTests(SecurityFixture factory)
         prompts[0].GetProperty("replyMs").ValueKind.ShouldBe(JsonValueKind.Null);
         prompts[1].GetProperty("contextTokens").ValueKind.ShouldBe(JsonValueKind.Null);
         prompts[1].GetProperty("replyMs").GetInt64().ShouldBe(60_000);
+    }
+
+    [Fact]
+    public async Task Get_ASessionWithoutATranscript_ReturnsTheStoredRows()
+    {
+        stored.ReadAsync(Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<StoredPrompt>?>(
+            [new StoredPrompt("copilot", 0, new DateOnly(2026, 1, 10), 7)]));
+
+        var (status, noStore, text) = await GetAsync(Id);
+
+        status.ShouldBe(HttpStatusCode.OK);
+        noStore.ShouldBeTrue();
+        using var body = JsonDocument.Parse(text);
+        body.RootElement.GetProperty("transcriptPresent").GetBoolean().ShouldBeFalse();
+        var prompt = body.RootElement.GetProperty("prompts")[0];
+        prompt.GetProperty("at").ValueKind.ShouldBe(JsonValueKind.Null);
+        prompt.GetProperty("replyMs").ValueKind.ShouldBe(JsonValueKind.Null);
+        prompt.GetProperty("day").GetString().ShouldBe("2026-01-10");
     }
 
     [Fact]

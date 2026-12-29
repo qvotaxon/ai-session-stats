@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Mediator;
@@ -8,7 +9,7 @@ using SessionInsights.Domain.Sessions;
 
 namespace SessionInsights.Application.Sessions;
 
-/// <summary>The timeline per prompt of one session (#254), from its transcript.</summary>
+/// <summary>The timeline per prompt of one session (#254), from its transcript, else from the stored records.</summary>
 public sealed record GetSessionPromptsQuery(string Id) : IQuery<SessionPromptsDto>, IValidatable
 {
     public string? Validate() => SessionIdFormat.IsValid(Id) ? null : "id must be a GUID.";
@@ -19,14 +20,29 @@ public sealed record SessionPromptsDto(string SessionId, string Source, bool Tra
 /// <summary>One prompt, without its text. A missing value is null, never 0.</summary>
 public sealed record SessionPromptDto(int Index, DateTimeOffset? At, DateOnly? Day, long? ContextTokens, long? ReplyMs);
 
-public sealed class GetSessionPromptsQueryHandler(ISessionIndex index, TimeProvider clock)
+/// <summary>A stored per-prompt record, as far as it is served.</summary>
+public sealed record StoredPrompt(string Source, int Index, DateOnly Day, long? ContextTokens);
+
+/// <summary>The stored records of a session whose transcript is gone.</summary>
+public interface IStoredSessionPrompts
+{
+    /// <summary>The records in index order, or null when there is nothing that may be served.</summary>
+    Task<IReadOnlyList<StoredPrompt>?> ReadAsync(string sessionId, CancellationToken cancellationToken);
+}
+
+public sealed class GetSessionPromptsQueryHandler(ISessionIndex index, IStoredSessionPrompts storedPrompts, TimeProvider clock)
     : IQueryHandler<GetSessionPromptsQuery, SessionPromptsDto>
 {
     public async ValueTask<SessionPromptsDto> Handle(GetSessionPromptsQuery query, CancellationToken cancellationToken)
     {
-        // The index leaves excluded sessions out, so those are not found either.
-        var session = await index.FindAsync(query.Id, cancellationToken)
-            ?? throw new NotFoundException($"Session {query.Id} was not found.");
-        return SessionPromptsComposer.Compose(session, clock.LocalTimeZone);
+        // The index leaves excluded sessions out; the stored read checks the exclusions again.
+        var session = await index.FindAsync(query.Id, cancellationToken);
+        if (session is not null)
+        {
+            return SessionPromptsComposer.Compose(session, clock.LocalTimeZone);
+        }
+
+        _ = await storedPrompts.ReadAsync(query.Id, cancellationToken);
+        throw new NotFoundException($"Session {query.Id} was not found.");
     }
 }

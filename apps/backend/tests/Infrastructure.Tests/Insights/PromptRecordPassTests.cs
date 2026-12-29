@@ -270,7 +270,7 @@ public sealed class PromptRecordPassTests
         services.ShouldContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(PromptRecordWriter));
     }
 
-    private sealed class FakeExcluded : IExcludedSessionList
+    internal sealed class FakeExcluded : IExcludedSessionList
     {
         public List<SessionKeyRef> Keys { get; } = [];
 
@@ -280,13 +280,15 @@ public sealed class PromptRecordPassTests
             Fails ? throw new ExcludedSessionsUnreadableException() : new([.. Keys]);
     }
 
-    private sealed class FakeReader(SessionSource source) : ISessionSourceReader
+    internal sealed class FakeReader(SessionSource source) : ISessionSourceReader
     {
         public Dictionary<string, SessionFileGroup> Groups { get; } = [];
 
+        public Exception? Throws { get; set; }
+
         public SessionSource Source => source;
 
-        public IReadOnlyList<SessionFileGroup> Discover() => [.. Groups.Values];
+        public IReadOnlyList<SessionFileGroup> Discover() => Throws is null ? [.. Groups.Values] : throw Throws;
 
         public Session? Parse(SessionFileGroup group, DateTimeOffset now) => throw new NotSupportedException();
 

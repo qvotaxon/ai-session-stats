@@ -168,7 +168,7 @@ public sealed class PromptRecordPassTests
 
         await Run();
 
-        await index.DidNotReceiveWithAnyArgs().GetAllAsync(default);
+        await index.DidNotReceiveWithAnyArgs().GetAllAsync(Arg.Any<CancellationToken>());
         f.Has(December).ShouldBeFalse();
     }
 
@@ -268,6 +268,89 @@ public sealed class PromptRecordPassTests
 
         services.ShouldContain(d => d.ServiceType == typeof(PromptRecordPass));
         services.ShouldContain(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(PromptRecordWriter));
+    }
+
+    [Fact]
+    public async Task Writer_NotReady_RunsNoPass_ThenRunsWhenReady()
+    {
+        var listed = Signal();
+        index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            listed.TrySetResult();
+            return new ValueTask<IReadOnlyList<Session>>([]);
+        });
+        var readiness = new ApplicationReadiness();
+        using var writer = Writer(readiness);
+
+        await writer.StartAsync(Ct);
+        // A wait that is too short can only let a pass before readiness go unseen, never fail a correct writer.
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        listed.Task.IsCompleted.ShouldBeFalse();
+
+        readiness.MarkReady();
+        await listed.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await writer.StopAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Writer_AfterAFailedPass_RunsTheNextAndLogsTheTypeOnly()
+    {
+        Add(Make("s1", SessionSource.Claude, Prompt("p1")));
+        var third = Signal();
+        var calls = 0;
+        index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            switch (Interlocked.Increment(ref calls))
+            {
+                case 1:
+                    throw new InvalidOperationException(@"C:\sentinel-folder");
+                case 3:
+                    third.TrySetResult();
+                    break;
+            }
+
+            return new ValueTask<IReadOnlyList<Session>>([.. sessions]);
+        });
+        var readiness = new ApplicationReadiness();
+        readiness.MarkReady();
+        var writerLogger = new ListLogger<PromptRecordWriter>();
+        using var writer = Writer(readiness, writerLogger);
+
+        await writer.StartAsync(Ct);
+        // The third pass starts after the second one ended.
+        await third.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await writer.StopAsync(Ct);
+
+        Rows().Single().SessionId.ShouldBe("s1");
+        var entry = writerLogger.Entries.Single();
+        entry.Message.ShouldContain(nameof(InvalidOperationException));
+        entry.Message.ShouldNotContain("sentinel");
+        entry.Exception.ShouldBeNull();
+        writer.ExecuteTask.ShouldNotBeNull().IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Writer_StoppedBeforeReady_StopsCleanlyWithoutAPass()
+    {
+        using var writer = Writer(new ApplicationReadiness());
+
+        await writer.StartAsync(Ct);
+        await writer.StopAsync(Ct);
+
+        writer.ExecuteTask.ShouldNotBeNull().IsCompletedSuccessfully.ShouldBeTrue();
+        await index.DidNotReceiveWithAnyArgs().GetAllAsync(Arg.Any<CancellationToken>());
+    }
+
+    private PromptRecordWriter Writer(ApplicationReadiness readiness, ListLogger<PromptRecordWriter>? writerLogger = null) =>
+        new(pass, readiness, new NoWaitClock(), writerLogger ?? new ListLogger<PromptRecordWriter>());
+
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Lets every wait between two passes end at once.</summary>
+    private sealed class NoWaitClock : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            System.CreateTimer(callback, state, TimeSpan.Zero, period);
     }
 
     internal sealed class FakeExcluded : IExcludedSessionList

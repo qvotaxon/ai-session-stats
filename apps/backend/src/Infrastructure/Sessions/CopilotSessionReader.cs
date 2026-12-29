@@ -218,6 +218,12 @@ internal sealed class CopilotSessionReader(
 
                 timeline.Seen(at);
 
+                // Every completion counts for the waits per prompt (#870); the denial split below reads only denials.
+                if (type == "permission.completed" && !inWindow)
+                {
+                    timeline.PermissionCompleted(data.Str("requestId"), data.Get("result").Str("kind"), data.Str("decisionSource"));
+                }
+
                 switch (type)
                 {
                     case "session.start":

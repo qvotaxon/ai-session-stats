@@ -807,8 +807,8 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 
 ### Context size per prompt
 
-- **Formula:** the tokens of the first request after a user prompt. Claude: `input + cache read + cache write` of the first assistant request in the prompt's `parentUuid` chain. Copilot: `inputTokens` of the first `session.usage_record` after the prompt (cache read is probably included; whether cache write is, is not determined). A prompt with no such request is "not available". Over many prompts: the median, with p90.
-- **Terms:** a user prompt is a user turn as defined under "Session counts". Context size is what the model was given for the first request, not what the user typed.
+- **Formula:** the tokens of the first request after a user prompt. Claude: `input + cache read + cache write` of the first assistant request in the prompt's `parentUuid` chain. Where no request of the main transcript reaches the prompt through its chain, the fallback is the first request after it whose chain reaches no prompt and no command, before the next prompt or command in the transcript. Sidechain rows and report turns never count, and a request that lacks one of the three parts, or whose parts add up to 0, gives no figure. Copilot: `inputTokens` of the first `session.usage_record` of the main agent after the prompt and before the next one (cache read is probably included; whether cache write is, is not determined). A prompt with no such request is "not available". Over many prompts: the median, with p90.
+- **Terms:** a user prompt is a user turn as defined under "Session counts". Context size is what the model was given for the first request, not what the user typed. `promptId` is the `uuid` of the prompt's row (Claude) or the `id` of its event (Copilot). `promptIndex` counts the prompts of a session from 0, by time and then by the order in the transcript.
 - **Source:** Claude transcript (`message.usage` of the first assistant request) and Copilot session state (`session.usage_record`); the prompt-level signals investigation, Q1 and the Copilot section; #254.
 - **Granularity:** prompt.
 - **Dimensions:** prompt, session, repository, week, task type, harness version.
@@ -824,7 +824,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 
 ### Agent working time per prompt
 
-- **Formula:** from the prompt to the end of the main agent's turn: Copilot `assistant.turn_end`; Claude per the rule of #254, `system.turn_duration` where present. Over many prompts: the median per period.
+- **Formula:** from the prompt to the end of the main agent's turn: Copilot `assistant.turn_end`; Claude per the end-of-turn rule under "User reply time per prompt". Over many prompts: the median per period.
 - **Source:** Claude transcript and Copilot session state; the prompt-level signals investigation, Q4 and the Copilot section; #254.
 - **Granularity:** prompt.
 - **Dimensions:** prompt, session, repository, week, task type, harness version.
@@ -858,7 +858,7 @@ These metrics describe how the running user works with an AI CLI: per prompt, pe
 
 ### User reply time per prompt
 
-- **Formula:** from the main agent's last end of turn to the next human prompt. Resumes inflate the tail, so the median is shown, with p90 marked as such.
+- **Formula:** from the main agent's last end of turn to the next human prompt. The end of a turn is, for Claude, the latest of the main agent's last assistant row, a `system.turn_duration` row and an interrupt marker; for Copilot, the main agent's last `assistant.turn_end` or an abort by the user. It counts only when it lies after the previous prompt and not after this one. A prompt has no reply time ("not available") when it is the first, when it or the previous prompt has no time, when a report turn lies between the two, when no end of a turn counts, or when it was typed while the agent was still working (Claude `promptSource` `queued`; Copilot `delivery` `steering` or `queued`). Resumes inflate the tail, so the median is shown, with p90 marked as such.
 - **Terms:** reply time is the time between turns that the user took; it is not the time the user spent working on the answer.
 - **Source:** the prompt-level signals investigation, Q4 and the Copilot section (the last main-agent `turn_end` to the next human `user.message`); #254.
 - **Granularity:** prompt.

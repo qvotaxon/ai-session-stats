@@ -299,6 +299,16 @@ invocations only; they never establish a loaded-version window. Tool-telemetry c
 a verified correlation contract. Missing versions are not filled from a majority version or the
 currently installed plugin.
 
+### GET /api/v1/sessions/{id}/prompts
+The timeline per prompt of one session, read from its transcript. `400` when `id` is not a GUID; `404` if the session is unknown or excluded. Every response, errors included, carries `Cache-Control: no-store`.
+```json
+{
+  "sessionId": "guid", "source": "copilot|claude", "transcriptPresent": true,
+  "prompts": [{ "index":0, "at":"iso|null", "day":"yyyy-mm-dd|null", "contextTokens":0, "replyMs":0 }]
+}
+```
+There is one entry per user turn, in `index` order from 0. No prompt or response text and no id of a prompt is returned. `day` is the local day of `at`. `transcriptPresent` is `true`: this endpoint answers only for a session whose transcript is there. `contextTokens` and `replyMs` are `null` when they are not available, never `0` for that reason. They are defined under [Context size per prompt](metrics.md#context-size-per-prompt) and [User reply time per prompt](metrics.md#user-reply-time-per-prompt). `replyMs` is worked out at each request and is stored nowhere.
+
 ### GET /api/v1/overview
 Returns all-history aggregates from **all listable indexed sessions**, not one list page:
 ```json

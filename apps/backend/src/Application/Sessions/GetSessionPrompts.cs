@@ -22,6 +22,11 @@ public sealed record SessionPromptDto(int Index, DateTimeOffset? At, DateOnly? D
 public sealed class GetSessionPromptsQueryHandler(ISessionIndex index, TimeProvider clock)
     : IQueryHandler<GetSessionPromptsQuery, SessionPromptsDto>
 {
-    public ValueTask<SessionPromptsDto> Handle(GetSessionPromptsQuery query, CancellationToken cancellationToken) =>
-        throw new NotImplementedException();
+    public async ValueTask<SessionPromptsDto> Handle(GetSessionPromptsQuery query, CancellationToken cancellationToken)
+    {
+        // The index leaves excluded sessions out, so those are not found either.
+        var session = await index.FindAsync(query.Id, cancellationToken)
+            ?? throw new NotFoundException($"Session {query.Id} was not found.");
+        return SessionPromptsComposer.Compose(session, clock.LocalTimeZone);
+    }
 }

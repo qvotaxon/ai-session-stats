@@ -145,6 +145,8 @@ public sealed class AppUpdateStarterTests
             "-ExpectedTag", Tag, "-InstallPath", AppPath, "-Port", "5190",
         ]);
         seen.WorkingDirectory.ShouldBe(Path.GetTempPath());
+        // Not an AI call (#873).
+        seen.StandardInput.ShouldBeNull();
         gate.IsStarting.ShouldBeTrue();
     }
 

@@ -260,4 +260,358 @@ public sealed class ClaudePromptTimelineTests
 
         session.HasSkippedLines.ShouldBeTrue();
     }
+
+    // Permission waits per prompt (#869).
+
+    private const string Cli = "\"entrypoint\":\"cli\",\"promptSource\":\"typed\",";
+    private const string Command = "<command-name>/clear</command-name>";
+    private const string Shell = "<bash-input>ls</bash-input>";
+
+    private static string Typed(int minute, string uuid, string text = "hello", string extra = Cli) => Prompt(minute, uuid, text: text, extra: extra);
+
+    private static string Call(int? minute, string id, string tool = "Bash") =>
+        $$$"""{"type":"assistant",{{{At(minute)}}}"message":{"id":"m-{{{id}}}","model":"claude-x","content":[{"type":"tool_use","id":"{{{id}}}","name":"{{{tool}}}","input":{}}]}}""";
+
+    private static string Result(int minute, string id, string? source = null, string extra = "", bool error = false)
+    {
+        var decision = source is null ? "" : $"\"permissionDecision\":{{\"decision\":\"accept\",\"source\":\"{source}\"}},";
+        var failed = error ? ",\"is_error\":true" : "";
+        return $$$"""{"type":"user",{{{At(minute)}}}{{{decision}}}{{{extra}}}"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"{{{id}}}","content":"x"{{{failed}}}}]}}""";
+    }
+
+    private static string Denied(int minute, string id, string kind = "user-rejected", bool beforeRun = true, bool byPerson = true) =>
+        Result(
+            minute,
+            id,
+            extra: $"\"toolDenialKind\":\"{kind}\"," + (beforeRun ? "\"toolDenialBeforeRun\":true," : "") + (byPerson ? "\"toolDenialByPerson\":true," : ""),
+            error: true);
+
+    private static int?[] Waits(Session session) => [.. session.Prompts.Select(p => p.PermissionWaits)];
+
+    private Session ParseWithSubagent(string[] subagent, params string[] lines)
+    {
+        var id = NewId();
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}.jsonl", lines);
+        WriteLines(fs, $@"{ClaudeRoot}\proj\{id}\subagents\agent-a.jsonl", subagent);
+        var reader = new ClaudeSessionReader(fs, Options(), NullLogger<ClaudeSessionReader>.Instance, System.TimeProvider.System, new Application.Snapshots.ContributionIdBuilder());
+        return reader.Parse(reader.Discover().Single(g => g.SessionId == id), Now)!;
+    }
+
+    [Fact]
+    public void Parse_AnsweredRequests_AreCountedPerPrompt()
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "user_temporary"),
+            Call(3, "t2"),
+            Result(4, "t2", "user_temporary"),
+            Typed(5, "p2"),
+            Call(6, "t3"),
+            Result(7, "t3", "config"));
+
+        Waits(session).ShouldBe([2, 0]);
+    }
+
+    [Theory]
+    [InlineData("user_temporary", 1)]
+    [InlineData("user_permanent", 1)]
+    [InlineData("user_reject", 1)]
+    [InlineData("config", 0)]
+    [InlineData("hook", 0)]
+    [InlineData("invalid_input", 0)]
+    [InlineData("user_abort", 0)]
+    public void Parse_DecisionSource_DecidesWhetherItIsAWait(string source, int expected)
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1", source));
+
+        Waits(session).ShouldBe([expected]);
+    }
+
+    [Fact]
+    public void Parse_UnknownDecisionSource_LeavesThatPromptWithoutACount()
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1", "something_new"), Typed(3, "p2"));
+
+        Waits(session).ShouldBe([null, 0]);
+    }
+
+    [Fact]
+    public void Parse_RefusedOrDismissedQuestion_IsAWaitAndShowsThatTheSessionWritesEvents()
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Denied(2, "t1"), Typed(3, "p2"));
+
+        Waits(session).ShouldBe([1, 0]);
+    }
+
+    [Theory]
+    [InlineData("user-rejected", false, false)]
+    [InlineData("user-rejected", true, false)]
+    [InlineData("user-rejected", false, true)]
+    [InlineData("interrupted", false, false)]
+    [InlineData("something-new", true, true)]
+    public void Parse_OtherDenialWithoutASource_LeavesThatPromptWithoutACount(string kind, bool beforeRun, bool byPerson)
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Denied(2, "t1", kind, beforeRun, byPerson),
+            Typed(3, "p2"),
+            Call(4, "t2"),
+            Result(5, "t2", "config"));
+
+        Waits(session).ShouldBe([null, 0]);
+    }
+
+    [Fact]
+    public void Parse_ErrorResultWithoutSourceOrDenialKind_IsNoWait()
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1", error: true), Call(3, "t2"), Result(4, "t2", "config"));
+
+        Waits(session).ShouldBe([0]);
+    }
+
+    [Fact]
+    public void Parse_SucceededResultWithoutSourceOrDenialKind_LeavesThatPromptWithoutACount()
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1"), Typed(3, "p2"), Call(4, "t2"), Result(5, "t2", "config"));
+
+        Waits(session).ShouldBe([null, 0]);
+    }
+
+    [Theory]
+    [InlineData("AskUserQuestion")]
+    [InlineData("ExitPlanMode")]
+    public void Parse_ResultOfAQuestionOrAPlan_IsNeverAWait(string tool)
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1", tool),
+            Result(2, "t1", "user_temporary"),
+            Call(3, "t2", tool),
+            Result(4, "t2", "user_reject"),
+            Call(5, "t3", tool),
+            Denied(6, "t3"),
+            Call(7, "t4"),
+            Result(8, "t4", "config"));
+
+        Waits(session).ShouldBe([0]);
+    }
+
+    [Theory]
+    [InlineData("Bash", 1)]
+    [InlineData("AskUserQuestion", 0)]
+    public void Parse_ResultReadBeforeItsCall_IsLookedUpAfterwards(string tool, int expected)
+    {
+        var session = Parse(Typed(0, "p1"), Result(2, "t1", "user_temporary"), Call(1, "t1", tool));
+
+        Waits(session).ShouldBe([expected]);
+    }
+
+    [Fact]
+    public void Parse_WaitWithoutACallInAnyFile_LeavesThatPromptWithoutACount()
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "user_temporary"),
+            Result(3, "gone", "user_temporary"),
+            Typed(4, "p2"));
+
+        Waits(session).ShouldBe([null, 0]);
+    }
+
+    [Fact]
+    public void Parse_NoWaitWithoutACallInAnyFile_ChangesNothing()
+    {
+        var session = Parse(Typed(0, "p1"), Result(1, "gone", "config"));
+
+        Waits(session).ShouldBe([0]);
+    }
+
+    [Fact]
+    public void Parse_SessionWithoutPermissionEvents_HasNoCount()
+    {
+        Waits(Parse(Typed(0, "p1"), Typed(3, "p2"))).ShouldBe([null, null]);
+        Waits(Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1"), Typed(3, "p2"))).ShouldBe([null, null]);
+    }
+
+    [Fact]
+    public void Parse_DecisionSourceOnlyInAReportTurn_GivesNoCountAtAll()
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Typed(1, "r1", ReportConstants.Prompt),
+            Call(2, "t1"),
+            Result(3, "t1", "user_temporary"),
+            Typed(4, "p2"));
+
+        Waits(session).ShouldBe([null, null]);
+    }
+
+    [Fact]
+    public void Parse_WaitOfTheReportTurn_IsNotCounted()
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "config"),
+            Typed(3, "r1", ReportConstants.Prompt),
+            Call(4, "t2"),
+            Result(5, "t2", "user_temporary"),
+            Typed(6, "p2"));
+
+        Waits(session).ShouldBe([0, 0]);
+    }
+
+    [Fact]
+    public void Parse_SameResultInTwoRowsAndTwoFiles_IsCountedOnce()
+    {
+        var session = ParseWithSubagent(
+            [Result(2, "t1", "user_temporary")],
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "user_temporary"),
+            Result(3, "t1", "user_temporary"));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void Parse_SubagentWait_BelongsToThePromptRunningAtItsTime()
+    {
+        var session = ParseWithSubagent(
+            [Call(1, "t1"), Result(2, "t1", "user_temporary"), Call(5, "t2"), Result(6, "t2", "user_temporary")],
+            Typed(0, "p1"),
+            Typed(4, "p2"));
+
+        Waits(session).ShouldBe([1, 1]);
+    }
+
+    [Fact]
+    public void Parse_WaitBeforeTheFirstPrompt_BelongsToNoPrompt()
+    {
+        var session = Parse(Call(0, "t1"), Result(1, "t1", "user_temporary"), Typed(2, "p1"));
+
+        Waits(session).ShouldBe([0]);
+    }
+
+    [Fact]
+    public void Parse_WaitAfterAQueuedPrompt_BelongsToTheQueuedPrompt()
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Typed(2, "p2", extra: "\"entrypoint\":\"cli\",\"promptSource\":\"queued\","),
+            Result(3, "t1", "user_temporary"));
+
+        Waits(session).ShouldBe([0, 1]);
+    }
+
+    [Theory]
+    [InlineData(Command)]
+    [InlineData(Shell)]
+    public void Parse_WaitAfterACommandOnACallMadeAfterIt_LeavesThePromptBeforeWithoutACount(string command)
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "user_temporary"),
+            Typed(3, "c1", command),
+            Call(4, "t2"),
+            Result(5, "t2", "user_temporary"),
+            Typed(6, "p2"),
+            Call(7, "t3"),
+            Result(8, "t3", "user_temporary"));
+
+        Waits(session).ShouldBe([null, 1]);
+    }
+
+    [Theory]
+    [InlineData(Command)]
+    [InlineData(Shell)]
+    [InlineData(ReportConstants.Prompt)]
+    public void Parse_WaitAfterACutOnACallMadeInThePromptsPart_IsCounted(string cut)
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Typed(2, "c1", cut), Result(3, "t1", "user_temporary"));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Theory]
+    [InlineData(Command, null)]
+    [InlineData(Command, 0)]
+    [InlineData(ReportConstants.Prompt, null)]
+    [InlineData(ReportConstants.Prompt, 0)]
+    public void Parse_WaitAfterACutOnACallNotCertainlyOfThatPart_LeavesThePromptWithoutACount(string cut, int? callMinute)
+    {
+        var session = Parse(Call(callMinute, "t1"), Typed(1, "p1"), Typed(2, "c1", cut), Result(3, "t1", "user_temporary"));
+
+        Waits(session).ShouldBe([null]);
+    }
+
+    [Theory]
+    [InlineData(Command)]
+    [InlineData(ReportConstants.Prompt)]
+    public void Parse_CutWithoutAWaitAfterIt_KeepsTheCount(string cut)
+    {
+        var session = Parse(Typed(0, "p1"), Call(1, "t1"), Result(2, "t1", "user_temporary"), Typed(3, "c1", cut));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void Parse_WaitOfTheMainAgentOnACallOfTheReportTurn_KeepsTheCount()
+    {
+        var session = Parse(
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "user_temporary"),
+            Typed(3, "r1", ReportConstants.Prompt),
+            Call(4, "t2"),
+            Result(5, "t2", "user_temporary"));
+
+        Waits(session).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void Parse_SubagentWaitDuringAReportTurn_LeavesThePromptBeforeWithoutACount()
+    {
+        var session = ParseWithSubagent(
+            [Call(4, "t2"), Result(5, "t2", "user_temporary")],
+            Typed(0, "p1"),
+            Call(1, "t1"),
+            Result(2, "t1", "config"),
+            Typed(3, "r1", ReportConstants.Prompt));
+
+        Waits(session).ShouldBe([null]);
+    }
+
+    [Fact]
+    public void Parse_RowsOutOfFileOrder_AreCountedByTime()
+    {
+        var session = Parse(Typed(5, "p2"), Typed(0, "p1"), Call(1, "t1"), Result(2, "t1", "user_temporary"));
+
+        Waits(session).ShouldBe([1, 0]);
+    }
+
+    [Theory]
+    [InlineData("sdk", "claude-desktop", 1)]
+    [InlineData("queued", "claude-desktop", 1)]
+    [InlineData("typed", "cli", 1)]
+    [InlineData("queued", "cli", 1)]
+    [InlineData("sdk", "cli", null)]
+    [InlineData("sdk", "sdk-cli", null)]
+    [InlineData("queued", "sdk-cli", null)]
+    [InlineData("typed", "something-new", null)]
+    [InlineData("typed", null, null)]
+    [InlineData(null, "cli", null)]
+    public void Parse_OnlyPromptsTypedInTheTerminalOrTheDesktopApp_HaveACount(string? promptSource, string? entrypoint, int? expected)
+    {
+        var extra = (promptSource is null ? "" : $"\"promptSource\":\"{promptSource}\",") + (entrypoint is null ? "" : $"\"entrypoint\":\"{entrypoint}\",");
+
+        var session = Parse(Typed(0, "p1", extra: extra), Call(1, "t1"), Result(2, "t1", "user_temporary"));
+
+        Waits(session).ShouldBe([expected]);
+    }
 }

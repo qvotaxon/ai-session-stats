@@ -49,8 +49,8 @@ public sealed class NoNetworkTests
     [Fact]
     public void Scan_FindsAKnownNetworkAndProcessReference()
     {
-        // The scan must be able to fail: the update check names an HTTP client factory, and the report coordinator names the process runner.
+        // The scan must be able to fail: the update check names an HTTP client factory, and the AI call gate names the process runner.
         NoNetworkScan.ReferencedTypes(typeof(SessionInsights.Infrastructure.Updates.AppUpdates)).Any(NoNetworkScan.IsNetworkOrProcess).ShouldBeTrue();
-        NoNetworkScan.ReferencedTypes(typeof(SessionInsights.Infrastructure.Reports.ReportCoordinator)).Any(NoNetworkScan.IsProcessRunner).ShouldBeTrue();
+        NoNetworkScan.ReferencedTypes(typeof(SessionInsights.Infrastructure.AiCalls.AiCallGate)).Any(NoNetworkScan.IsProcessRunner).ShouldBeTrue();
     }
 }

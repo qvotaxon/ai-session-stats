@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Domain.Sessions;
@@ -21,7 +22,7 @@ namespace SessionInsights.Infrastructure.Sessions;
 
 internal sealed class SkillAnalyzer(
     IExecutableLocator locator,
-    IProcessRunner processes,
+    IAiCallGate aiCalls,
     ISkillAnalysisActivity activity,
     IFileSystem fs,
     IOptions<SessionInsightsOptions> options,
@@ -115,6 +116,14 @@ internal sealed class SkillAnalyzer(
             throw new UnprocessableException("The analysis input could not be made safe to send, so no analysis was started.");
         }
 
+        // Before the working folder and the recorded session id: a blocked call leaves no trace.
+        var decision = aiCalls.Check<SkillAnalysisPurpose>();
+        if (!decision.Allowed)
+        {
+            LogAnalysis("blocked");
+            throw Blocked(decision);
+        }
+
         string[] arguments;
         string? copilotSessionId = null;
         var existedBeforeRun = false;
@@ -140,7 +149,7 @@ internal sealed class SkillAnalyzer(
 
         var environment = CliEnvironment(cli);
 
-        ProcessResult result;
+        AiCallResult call;
         using (activity.BeginAnalysis())
         {
             // Before any process and before the cleanup call: nothing may sit in the folder the CLI starts in (#227).
@@ -183,7 +192,7 @@ internal sealed class SkillAnalyzer(
             {
                 try
                 {
-                    result = await processes.RunAsync(
+                    call = await aiCalls.RunAsync<SkillAnalysisPurpose>(
                         new ProcessSpec(
                             executable,
                             arguments,
@@ -213,10 +222,17 @@ internal sealed class SkillAnalyzer(
             // still run. Inside the analysis lease so SessionIndex keeps holding the new folder back while it is
             // removed, and outside the try so no unexpected failure is turned into an API message. CancellationToken.None:
             // the process has ended, the cleanup is short, and skipping it on a late cancel would leave the digest behind.
-            if (copilotSessionId is not null)
+            if (copilotSessionId is not null && call.Process is not null)
             {
                 await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Evolve, existedBeforeRun, CancellationToken.None);
             }
+        }
+
+        // The gate checks again directly before the start; a block there started nothing.
+        if (call.Process is not { } result)
+        {
+            LogAnalysis("blocked");
+            throw Blocked(call.Decision);
         }
 
         if (result.ExitCode != 0)
@@ -318,6 +334,9 @@ internal sealed class SkillAnalyzer(
             throw new UnprocessableException(Refused);
         }
     }
+
+    private static ConflictException Blocked(AiCallDecision decision) =>
+        new("The analysis was not started because the app may not make this AI call.", decision.Reason);
 
     private static (int NonAscii, int AtSigns) CountForbidden(string text) =>
         (text.Count(character => character > '\u007F'), text.Count(character => character == '@'));

@@ -135,6 +135,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     private readonly ILogger<PromptRecordStore> logger;
     private readonly ConsentStartupState startup;
     private readonly JsonLinesKindStore<PromptRecord> files;
+    private readonly InsightsSaltRemoval saltRemoval;
 
     public PromptRecordStore(
         IFileSystem fs,
@@ -177,6 +178,9 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                 row => row is { Source.Length: > 0, SessionId.Length: > 0, PromptId.Length: > 0, SaltId.Length: > 0 }),
             locks.Prompts,
             logger);
+
+        // Made here, so that the removal can never run on other locks than this store.
+        saltRemoval = new(fs, root, consent, record, locks, logger);
     }
 
     private enum TimeState
@@ -407,21 +411,24 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         await PurgeAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The purge of rows older than 12 months. It runs without consent and in every pause, and creates nothing.</summary>
+    /// <summary>
+    /// The purge of rows older than 12 months. It runs without consent and in every pause, and creates nothing when there is nothing
+    /// to remove. It ends with the salt rule, because the purge can remove the last data.
+    /// </summary>
     public async Task PurgeAsync(CancellationToken cancellationToken)
     {
-        if (!files.FolderExists)
+        if (files.FolderExists)
         {
-            return;
+            await files.LockedAsync(
+                () =>
+                {
+                    files.Purge(Cutoff);
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
         }
 
-        await files.LockedAsync(
-            () =>
-            {
-                files.Purge(Cutoff);
-                return true;
-            },
-            cancellationToken).ConfigureAwait(false);
+        await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -435,6 +442,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         if (!NeedsCompletion()
             && (Withdrawal().Withdrawn || (!consent.IsGiven(ConsentKind) && !files.FolderExists && !fs.File.Exists(MarkerPath))))
         {
+            await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -465,6 +473,9 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         {
             throw new IOException("The delete is not complete: its data or its time could not be handled.");
         }
+
+        // The lock of this kind is released: the salt rule takes all three.
+        await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -478,6 +489,9 @@ internal sealed class PromptRecordStore : IPromptRecordStore
         {
             throw new IOException("The delete of the withdrawal is not complete.");
         }
+
+        // The lock of this kind is released: the salt rule takes all three.
+        await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<InsightsRead<PromptRecord>> ReadAsync(string source, InsightsDayRange days, CancellationToken cancellationToken)

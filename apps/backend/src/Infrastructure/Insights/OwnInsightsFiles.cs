@@ -13,6 +13,7 @@ internal static partial class OwnInsightsFiles
     public const string PromptsLockFileName = "prompts.lock";
     public const string PromptsDeleteMarkerFileName = "prompts.delete-pending";
     public const string PromptsWithdrawDoneFileName = "prompts.withdraw-done";
+    public const string OutcomesFolderName = "outcomes";
     public const string OutcomesLockFileName = "outcomes.lock";
     public const string ClearedFileName = "cleared.json";
     public const string SaltFolderName = "insights";

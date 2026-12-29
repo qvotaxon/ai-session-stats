@@ -87,7 +87,7 @@ export function ConsentPrompt({ blocked = false, onHoldingChange }: ConsentPromp
             </div>
             <ConsentQuestionBody ref={bodyRef} view={view} ownSessions={ownSessions} tick={tick} />
             <div className="space-y-3 border-t px-4 py-3">
-              {earlierPermission && <p className="text-sm">{earlierPermission}</p>}
+              {earlierPermission && <p>{earlierPermission}</p>}
               {problem && (
                 <ConsentPromptProblem
                   problem={problem}

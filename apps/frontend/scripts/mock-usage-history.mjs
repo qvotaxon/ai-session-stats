@@ -160,6 +160,7 @@ const usageHistory = () => {
         agentNamesText: { current: 1, given: state.names === "given" ? 1 : null },
         clearPending: state.clearPending,
         storeUnreadable: state.storeUnreadable,
+        excludedSessionsUnreadable: false,
         ...(state.clearPending ? {} : { heldSessions: state.heldSessions }),
         projectKey: state.projectKey,
         summary: state.clearPending ? null : summary(),

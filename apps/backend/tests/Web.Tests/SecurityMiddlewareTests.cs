@@ -213,7 +213,7 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
     }
 
     [Fact]
-    public async Task Health_is_anonymous()=> (await Status(Get("/health"))).ShouldBe(HttpStatusCode.OK);
+    public async Task Health_is_anonymous() =>(await Status(Get("/health"))).ShouldBe(HttpStatusCode.OK);
 
     // The anonymous surface: every endpoint outside /api needs no token and still gets the Host and Origin checks.
     [Theory]

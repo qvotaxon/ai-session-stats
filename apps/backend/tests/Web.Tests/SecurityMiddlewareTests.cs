@@ -179,8 +179,41 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
         response.Headers.Contains("X-Frame-Options").ShouldBeTrue();
     }
 
+    // The browser may keep an answer without this header on disk, where Clear, deleting a report and uninstalling do not reach (#931).
+    [Theory]
+    [InlineData("/api/v1/sessions", true, HttpStatusCode.OK)]
+    [InlineData("/API/V1/Sessions", true, HttpStatusCode.OK)]
+    [InlineData("/api/v1/sessions/6f9619ff-8b86-4d01-b42d-00c04fc964ff", true, HttpStatusCode.NotFound)]
+    [InlineData("/api/v1/sessions/6f9619ff-8b86-4d01-b42d-00c04fc964ff/reports", true, HttpStatusCode.NotFound)]
+    [InlineData("/api/v1/sessions/6f9619ff-8b86-4d01-b42d-00c04fc964ff/reports/0b0e8c6e-3f0a-4d0b-9d0e-2a6b1c1f4e11/content", true, HttpStatusCode.NotFound)]
+    [InlineData("/api/v1/sessions/6f9619ff-8b86-4d01-b42d-00c04fc964ff/reports/0b0e8c6e-3f0a-4d0b-9d0e-2a6b1c1f4e11/download", true, HttpStatusCode.NotFound)]
+    [InlineData("/api/v1/evolve/projects", true, HttpStatusCode.OK)]
+    [InlineData("/api/v1/settings", true, HttpStatusCode.OK)]
+    [InlineData("/api/v1/sessions/not-a-guid", true, HttpStatusCode.BadRequest)]
+    [InlineData("/api/v1/sessions", false, HttpStatusCode.Unauthorized)]
+    [InlineData("/api/v1/nope", true, HttpStatusCode.NotFound)]
+    public async Task Every_api_answer_is_not_stored(string path, bool withToken, HttpStatusCode expected)
+    {
+        using var client = factory.CreateClient();
+        using var request = Get(path, withToken);
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(expected);
+        response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+    }
+
     [Fact]
-    public async Task Health_is_anonymous() => (await Status(Get("/health"))).ShouldBe(HttpStatusCode.OK);
+    public async Task A_path_that_only_starts_with_the_same_letters_as_api_keeps_its_own_cache_rule()
+    {
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsync("/apix", null, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (response.Headers.CacheControl?.NoStore ?? false).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Health_is_anonymous()=> (await Status(Get("/health"))).ShouldBe(HttpStatusCode.OK);
 
     // The anonymous surface: every endpoint outside /api needs no token and still gets the Host and Origin checks.
     [Theory]

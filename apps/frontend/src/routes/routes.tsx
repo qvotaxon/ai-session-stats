@@ -4,11 +4,13 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { NotFound } from "@/components/layout/NotFound";
 import { sessionsSearchSchema } from "@/features/sessions/searchParams";
+import { keepSearch } from "@/features/sessions/searchTexts";
 import { trendsSearchSchema } from "@/features/trends/searchParams";
 import { z } from "zod";
 
@@ -27,6 +29,17 @@ const sessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sessions",
   validateSearch: sessionsSearchSchema,
+  // An old link holds the search text in the address: keep the text in the tab and replace the entry by the same
+  // address with a key. Before the page renders, so the first request for the list already uses the text.
+  beforeLoad: ({ search, location }) => {
+    if (!("search" in location.search)) return;
+    // The parameter is removed by name: the router keeps parameters it does not know.
+    throw redirect({
+      to: location.pathname,
+      search: { ...search, search: undefined, searchKey: keepSearch(search.search ?? "") },
+      replace: true,
+    });
+  },
   component: lazyRouteComponent(() => import("../pages/SessionsPage")),
 });
 

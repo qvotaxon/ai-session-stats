@@ -1,9 +1,11 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDetail, makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
+import { overviewApi } from "@/features/overview/api";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
+import { forgetSearches } from "@/features/sessions/searchTexts";
 import { settingsApi } from "@/features/settings/api/settingsApi";
 import { ApiError } from "@/infrastructure/api";
 import type { SessionsQuery } from "@/features/sessions/schemas";
@@ -137,15 +139,18 @@ describe("SessionsPage", () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ direction: "asc" }));
   });
 
-  it("debounces the search box into the URL", async () => {
+  const askedFor = (expected: Partial<SessionsQuery>) =>
+    waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining(expected), expect.anything()));
+
+  it("debounces the search box into the request for the list", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/sessions?page=2");
     await screen.findByRole("table");
 
     await user.type(screen.getByRole("searchbox", { name: "Search sessions" }), "alp");
 
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "alp", page: 1 }));
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: "alp" }), expect.anything());
+    await askedFor({ search: "alp" });
+    expect(router.state.location.search).toMatchObject({ page: 1 });
   });
 
   it("shows an empty state", async () => {
@@ -164,41 +169,270 @@ describe("SessionsPage", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
-  it("shows the search from the URL in the box after Back during typing, and keeps it there", async () => {
+  it("shows the search of the entry in the box after Back during typing, and keeps it there", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/sessions");
     const box = await screen.findByRole("searchbox", { name: "Search sessions" });
 
     await user.type(box, "zeta");
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "zeta" }));
+    await askedFor({ search: "zeta" });
     // The echo of our own change must not rewrite what is typed meanwhile.
     await user.type(box, "x");
     expect(box).toHaveValue("zetax");
 
     router.history.back();
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "" }));
+    await askedFor({ search: "" });
     await waitFor(() => expect(box).toHaveValue(""));
     // The pending edit must not come back after the debounce time.
     await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(router.state.location.search).toMatchObject({ search: "" });
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: "" }), expect.anything());
     expect(box).toHaveValue("");
   });
 
-  it("shows the search from the URL in the box after Back, without fighting the typing", async () => {
+  it("shows the search of the entry in the box after Back, without fighting the typing", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/sessions");
     const box = await screen.findByRole("searchbox", { name: "Search sessions" });
 
     await user.type(box, "zeta");
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "zeta" }));
+    await askedFor({ search: "zeta" });
     // The echo of our own change must not rewrite what is typed meanwhile.
     await user.type(box, "x");
     expect(box).toHaveValue("zetax");
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "zetax" }));
+    await askedFor({ search: "zetax" });
 
     router.history.back();
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ search: "zeta" }));
+    await askedFor({ search: "zeta" });
     await waitFor(() => expect(box).toHaveValue("zeta"));
+  });
+
+  describe("the search text stays out of the address", () => {
+    const TEXT = "zebrafish";
+    const searchBox = () => screen.findByRole("searchbox", { name: "Search sessions" });
+
+    /** Everything a browser could write to disk for the open page. */
+    const written = (router: ReturnType<typeof renderApp>["router"]) =>
+      JSON.stringify([
+        router.history.location.href,
+        router.state.location.href,
+        router.state.location.state,
+        Object.entries(window.localStorage),
+        Object.entries(window.sessionStorage),
+        screen.queryAllByRole("link").map((link) => link.getAttribute("href")),
+      ]);
+
+    const searched = async (path = "/sessions") => {
+      const user = userEvent.setup();
+      const view = renderApp(path);
+      await user.type(await searchBox(), TEXT);
+      await askedFor({ search: TEXT });
+      return { user, ...view };
+    };
+
+    beforeEach(() => forgetSearches());
+
+    it("is in no address, state or storage after searching, sorting, paging and opening a session", async () => {
+      const { user, router } = await searched();
+      expect(written(router)).not.toContain(TEXT);
+      expect(router.state.location.search).toHaveProperty("searchKey");
+
+      await user.click(screen.getByRole("button", { name: "Sort by Tokens" }));
+      await askedFor({ search: TEXT, sort: "totalTokens" });
+      await user.click(screen.getByRole("button", { name: /next/i }));
+      await askedFor({ search: TEXT, page: 2 });
+      expect(written(router)).not.toContain(TEXT);
+
+      await user.click(await screen.findByRole("link", { name: "Gamma session" }));
+      await screen.findByRole("heading", { name: "c detail title" });
+      expect(written(router)).not.toContain(TEXT);
+      await user.click(screen.getByRole("button", { name: "Close the panel" }));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/sessions"));
+      expect(written(router)).not.toContain(TEXT);
+      expect(await searchBox()).toHaveValue(TEXT);
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: TEXT, page: 2 }), expect.anything());
+    });
+
+    it("turns off the browser's own memory of the search field", async () => {
+      renderApp("/sessions");
+      expect(await searchBox()).toHaveAttribute("autocomplete", "off");
+    });
+
+    it("asks for page 1 with a new text, never the new text with the old page", async () => {
+      await searched("/sessions?page=2");
+      const asked = list.mock.calls.map(([query]) => query).filter((query) => query.search !== "");
+      expect(asked.length).toBeGreaterThan(0);
+      expect(asked.every((query) => query.page === 1)).toBe(true);
+    });
+
+    it("comes back with Back after a visit to another page", async () => {
+      const { router } = await searched();
+      await act(() => router.navigate({ to: "/nowhere" as "/" }));
+      await screen.findByRole("heading", { name: "Page not found" });
+      list.mockClear();
+
+      act(() => router.history.back());
+
+      await askedFor({ search: TEXT });
+      expect(await searchBox()).toHaveValue(TEXT);
+    });
+
+    it("keeps each entry its own text and page with Back and Forward", async () => {
+      const { user, router } = await searched();
+      await user.click(screen.getByRole("button", { name: /next/i }));
+      await askedFor({ search: TEXT, page: 2 });
+      await user.clear(await searchBox());
+      await user.type(await searchBox(), "otter");
+      await askedFor({ search: "otter", page: 1 });
+
+      act(() => router.history.back());
+      await askedFor({ search: TEXT, page: 2 });
+      expect(await searchBox()).toHaveValue(TEXT);
+
+      act(() => router.history.forward());
+      await askedFor({ search: "otter", page: 1 });
+      expect(await searchBox()).toHaveValue("otter");
+    });
+
+    it.each([
+      [
+        "the sidebar",
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          await user.click(
+            within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Sessions" }),
+          );
+        },
+      ],
+      [
+        "the shortcut",
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          await user.click(document.body);
+          await user.keyboard("gs");
+        },
+      ],
+      [
+        "the command palette",
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          await user.click(screen.getByRole("button", { name: "Search and commands" }));
+          await user.click(await screen.findByRole("option", { name: /^Sessions/ }));
+        },
+      ],
+      [
+        "the breadcrumb above an open session",
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          await user.click(screen.getByRole("link", { name: "Alpha session" }));
+          await screen.findByRole("heading", { name: "a detail title" });
+          await user.click(
+            within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Sessions" }),
+          );
+        },
+      ],
+    ])("starts without a text from %s", async (_name, open) => {
+      const { user, router } = await searched();
+
+      await open(user);
+
+      await waitFor(() => expect(router.state.location.search).not.toHaveProperty("searchKey"));
+      await askedFor({ search: "" });
+      expect(router.state.location.pathname).toBe("/sessions");
+      await waitFor(async () => expect(await searchBox()).toHaveValue(""));
+    });
+
+    it.each([
+      ["the not-found page", "/nowhere", "Back to sessions"],
+      ["the dashboard", "/", /all sessions/i],
+    ])("starts without a text from %s", async (_name, path, link) => {
+      // The card of the recent sessions shows once the overview has loaded.
+      vi.spyOn(overviewApi, "get").mockResolvedValue({
+        generatedAt: "2026-11-12T10:00:00Z",
+        totalSessions: 0,
+        recentlyActiveSessions: 0,
+        previousWeekActiveSessions: 0,
+        totalTokens: 0,
+        toolCalls: 0,
+        toolFailures: 0,
+        hooks: 0,
+        hookFailures: 0,
+        sessionsWithVersionEvidence: 0,
+        attributedHealthEvents: 0,
+        totalHealthEvents: 0,
+        recentSessions: [],
+        harnessVersions: [],
+      });
+      const { user, router } = await searched();
+      await act(() => router.navigate({ to: path as "/" }));
+
+      await user.click(await screen.findByRole("link", { name: link }));
+
+      expect(await searchBox()).toHaveValue("");
+      expect(router.state.location.search).not.toHaveProperty("searchKey");
+      await askedFor({ search: "" });
+    });
+
+    it("is gone after a reload, while the filters, sort and page stay", async () => {
+      const first = await searched("/sessions?source=claude&sort=totalTokens");
+      await first.user.click(screen.getByRole("button", { name: /next/i }));
+      await askedFor({ search: TEXT, page: 2 });
+      const address = first.router.state.location.href;
+      first.unmount();
+      forgetSearches();
+      list.mockClear();
+
+      renderApp(address);
+
+      expect(await searchBox()).toHaveValue("");
+      await askedFor({ search: "", page: 2, source: "claude", sort: "totalTokens" });
+      expect(list.mock.calls.every(([query]) => query.search === "")).toBe(true);
+    });
+
+    it.each([
+      ["/sessions?search=zebrafish&page=2", "/sessions", "zebrafish"],
+      ["/sessions/a?search=zebrafish&page=2", "/sessions/a", "zebrafish"],
+      ["/sessions?search=123&page=2", "/sessions", "123"],
+    ])("reads the text of the old address %s once and takes it out", async (old, pathname, text) => {
+      const { router } = renderApp(old);
+
+      expect(await searchBox()).toHaveValue(text);
+      expect(list.mock.calls[0]?.[0]).toMatchObject({ search: text, page: 2 });
+      expect(router.history.location.pathname).toBe(pathname);
+      expect(router.history.location.search).not.toContain(text);
+      expect(router.state.location.search).not.toHaveProperty("search");
+      expect(router.state.location.search).toHaveProperty("searchKey");
+      expect(router.history.length).toBe(1);
+    });
+
+    it("takes the text out of an old address that Back reaches", async () => {
+      const { router } = renderApp("/nowhere");
+      await screen.findByRole("heading", { name: "Page not found" });
+      // Two pushes in one go, so the old address is still an entry of the history when Back reaches it.
+      act(() => {
+        router.history.push(`/sessions?search=${TEXT}`);
+        router.history.push("/nowhere-else");
+      });
+      await screen.findByRole("heading", { name: "Page not found" });
+
+      act(() => router.history.back());
+
+      expect(await searchBox()).toHaveValue(TEXT);
+      await waitFor(() => expect(router.history.location.href).not.toContain(TEXT));
+      expect(router.history.length).toBe(3);
+    });
+
+    it("keeps the scroll position per filter set, the text included", async () => {
+      const { user } = await searched();
+      const scroller = (await screen.findByRole("table")).closest("[aria-busy]") as HTMLElement;
+      Object.defineProperty(scroller, "scrollTop", { value: 40, writable: true });
+      fireEvent.scroll(scroller);
+
+      await user.clear(await searchBox());
+      await user.type(await searchBox(), "otter");
+      await askedFor({ search: "otter" });
+      await waitFor(() => expect(scroller.scrollTop).toBe(0));
+      await user.clear(await searchBox());
+      await user.type(await searchBox(), TEXT);
+      await askedFor({ search: TEXT });
+
+      await waitFor(() => expect(scroller.scrollTop).toBe(40));
+    });
   });
 
   describe("master-detail", () => {
@@ -355,8 +589,9 @@ describe("SessionsPage", () => {
         keepsPanel(
           async (user) => {
             await user.type(await screen.findByRole("searchbox", { name: "Search sessions" }), "alp");
+            await askedFor({ search: "alp" });
           },
-          { search: "alp" },
+          { page: 1 },
         ));
 
       it("even when the filter removes the open session from the list", async () => {

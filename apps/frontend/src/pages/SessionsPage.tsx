@@ -15,6 +15,7 @@ import { SummaryStrip } from "@/features/sessions/components/SummaryStrip";
 import { recallScroll, rememberScroll } from "@/features/sessions/scrollMemory";
 import { SessionPanelContext } from "@/features/sessions/sessionPanelContext";
 import type { SessionsSearch } from "@/features/sessions/searchParams";
+import { keepSearch, searchText } from "@/features/sessions/searchTexts";
 import type { SortField } from "@/features/sessions/schemas";
 import { cn } from "@/lib/utils";
 import { useElementWidth } from "@/lib/useElementWidth";
@@ -38,12 +39,13 @@ const SessionsPage = () => {
   const columnRef = useRef<HTMLDivElement>(null);
   const listWidth = useElementWidth(columnRef, UNMEASURED_WIDTH);
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const text = searchText(search.searchKey);
 
   const query = useSessionsList({
     page: search.page,
     pageSize: search.pageSize,
     source: search.source === "all" ? undefined : search.source,
-    search: search.search,
+    search: text,
     sort: search.sort,
     direction: search.direction,
   });
@@ -75,7 +77,8 @@ const SessionsPage = () => {
     [update, search.sort, search.direction],
   );
 
-  const scrollKey = JSON.stringify(search);
+  // The text, not its key: typing the same search again is the same filter set.
+  const scrollKey = JSON.stringify({ ...search, searchKey: undefined, search: text });
   const loaded = query.data !== undefined;
   useLayoutEffect(() => {
     if (loaded && listRef.current) listRef.current.scrollTop = recallScroll(scrollKey);
@@ -132,10 +135,10 @@ const SessionsPage = () => {
       <PageHeader title="Sessions" description="Your Copilot and Claude CLI sessions, most recently active first." />
 
       <SessionsToolbar
-        search={search.search}
+        search={text}
         source={search.source}
         pageSize={search.pageSize}
-        onSearchChange={(value) => update({ search: value, page: 1 })}
+        onSearchChange={(value) => update({ searchKey: keepSearch(value), page: 1 })}
         onSourceChange={(value) => update({ source: value, page: 1 })}
         onPageSizeChange={(value) => update({ pageSize: value, page: 1 })}
       >

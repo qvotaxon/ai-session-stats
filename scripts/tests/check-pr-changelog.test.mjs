@@ -335,9 +335,9 @@ test('pr-privacy.yml: runs the check on the right events, with only the reposito
 // The log of a job prints env: and run: lines after their expressions are filled in.
 test('no workflow of our own puts published text in an expression', () => {
   const text = /\.(title|body|message)\b|\bhead\.(ref|label)\b|\bhead_ref\b|toJSON\(\s*github\b/i;
-  // Each expression as a whole, also over several lines, with ['name'] read as .name.
+  // Each expression as a whole, also over several lines or with }} in a string, with ['name'] read as .name.
   const leaks = (yaml) =>
-    [...yaml.matchAll(/\$\{\{[\s\S]*?\}\}(?!')/g)].filter(([found]) => text.test(found.replace(/\[\s*'(\w+)'\s*\]/g, '.$1')));
+    [...yaml.matchAll(/\$\{\{(?:'[^']*'|(?!\}\})[^'])*\}\}/g)].filter(([found]) => text.test(found.replace(/\[\s*'(\w+)'\s*\]/g, '.$1')));
 
   for (const sample of [
     'github.event.pull_request.title',
@@ -350,7 +350,9 @@ test('no workflow of our own puts published text in an expression', () => {
     "github.event.pull_request['head']['ref']",
     'github.event.issue.number ||\n  github.event.issue.title',
   ]) {
-    assert.equal(leaks(`X: \${{ ${sample} }}\n`).length, 1, sample);
+    for (const quote of ['', "'", '"']) {
+      assert.equal(leaks(`X: ${quote}\${{ ${sample} }}${quote}\n`).length, 1, `${quote}${sample}`);
+    }
   }
   assert.equal(leaks('X: ${{ github.ref_name }}\n# the title\nY: ${{ github.event.pull_request.number }}\n').length, 0);
 

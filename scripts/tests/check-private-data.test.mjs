@@ -172,6 +172,15 @@ test('pull request: a line that a later commit removed is a warning, and the pub
   assert.equal(code, 0, output);
   assert.match(output, /Warning: .*e-mail address: commit [0-9a-f]{10}, a\.md, line 1/);
   assert.ok(!output.includes(WHO));
+  assert.ok(!output.includes('No private data found.'), output);
+
+  s.save(`${WHO}.md`, 'x\n', 'three');
+  s.git('rm', '-q', `${WHO}.md`);
+  s.git('commit', '-q', '-m', 'four');
+  const named = s.check(['--pull-request'], pullRequest(s, head, s.git('rev-parse', 'HEAD'), { PRIVATE_DATA_TERMS: WHO }));
+  assert.equal(named.code, 0, named.output);
+  assert.match(named.output, /Warning: .*owner term: commit [0-9a-f]{10}, a file path/);
+  assert.ok(!named.output.includes(WHO));
 });
 
 test('files that git calls binary are read when they hold text', (t) => {

@@ -4,7 +4,8 @@
 //
 // Two promises hold in every mode, and the tests check them:
 // - a finding names its category and its location, never the value it matched;
-// - an error never counts as clean: the exit code is 0 (clean), 1 (findings) or 2 (the check could not run).
+// - an error never counts as clean: the exit code is 0 (clean, or only a warning about a line that was
+//   removed again), 1 (findings) or 2 (the check could not run).
 //
 // The guard lowers the risk. It does not catch everything; see "Private data guard" in CONTRIBUTING.md.
 
@@ -192,15 +193,20 @@ export class Report {
     for (const { category } of scanText(value, this.terms)) this.findings.push({ category, location });
   }
 
+  keep(category, what, location) {
+    const key = JSON.stringify([category, ...what]);
+    this.seen.add(key);
+    this.findings.push({ category, key, location });
+  }
+
   diff(source, diff) {
     const { added, files } = addedLines(diff);
     const shown = new Map(files.map((file) => [file, scanText(file, this.terms).length > 0 ? '(path withheld)' : file]));
-    for (const file of files) this.name(`${source}, a file path`, file);
+    for (const file of files) for (const { category } of scanText(file, this.terms)) this.keep(category, [file], `${source}, a file path`);
     for (const { file, line, text } of added) {
       for (const { category } of scanText(text, this.terms)) {
         if (this.allowlist.some((entry) => entry.category === category && entry.path === file)) continue;
-        this.seen.add(JSON.stringify([category, file, text]));
-        this.findings.push({ category, key: JSON.stringify([category, file, text]), location: `${source}, ${shown.get(file) ?? '(unknown file)'}, line ${line}` });
+        this.keep(category, [file, text], `${source}, ${shown.get(file) ?? '(unknown file)'}, line ${line}`);
       }
     }
   }
@@ -324,7 +330,7 @@ export function scanPullRequest(report, env, options) {
   report.diff('changed files', git(['diff', ...DIFF, `${base}...${head}`], options));
   const each = new Report({ terms: report.terms, allowlist: report.allowlist });
   commitDiffs(each, commits, options);
-  return each.findings.filter(({ key }) => key !== undefined && !report.seen.has(key));
+  return each.findings.filter(({ key }) => !report.seen.has(key));
 }
 
 export function scanTree(report, options) {
@@ -383,7 +389,7 @@ export function run(args, env, { cwd, read = () => readFileSync(0, 'utf8') } = {
     const describe = (findings) => [...new Set(findings.map(({ category, location }) => `${category}: ${location}`))];
     for (const text of describe(warnings)) lines.push(`${env.GITHUB_ACTIONS === 'true' ? '::warning::' : 'Warning: '}Removed again, but already published. Tell the owner. ${text}`);
     const unique = describe(report.findings).map((text) => `- ${text}`);
-    if (unique.length === 0) return { code: 0, lines: [...lines, 'No private data found.'], terms };
+    if (unique.length === 0) return { code: 0, lines: [...lines, warnings.length > 0 ? 'No private data is left in the final version.' : 'No private data found.'], terms };
     return {
       code: 1,
       terms,

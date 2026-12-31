@@ -6,10 +6,11 @@
 //
 // It copies the scanner and the git hooks to a folder inside git's own shared folder, so the hooks also work in
 // worktrees whose branch is older than the guard, and points core.hooksPath of this repository at the copy. It makes
-// an empty list for the owner's terms next to it. It writes nothing else: no user or system configuration.
+// an empty list for the owner's terms next to it. It writes nothing else: no user or system configuration. For the
+// hook of the AI tools in worktrees with an older branch it prints an entry that the owner can add there.
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { TERMS_FILE } from './check-private-data.mjs';
 
 const SOURCE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FILES = ['scripts/check-private-data.mjs', 'scripts/private-data-allowlist.json', '.githooks/commit-msg', '.githooks/pre-push'];
+const FILES = ['scripts/check-private-data.mjs', 'scripts/private-data-agent-hook.mjs', 'scripts/private-data-allowlist.json', '.githooks/commit-msg', '.githooks/pre-push'];
 
 const TERMS_TEMPLATE = `# Your own terms for the private data guard, one per line: names, user and machine names, employer, clients.
 # This file is inside git's own folder, so git never commits or pushes it.
@@ -32,6 +33,13 @@ function hooksPath() {
   } catch {
     return ''; // not set
   }
+}
+
+// Without shell variables, so that every shell reads it the same way.
+function userEntry(target) {
+  const project = JSON.parse(readFileSync(path.join(SOURCE, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0];
+  const script = path.join(target, 'scripts', 'private-data-agent-hook.mjs').replaceAll('\\', '/');
+  return { matcher: project.matcher, hooks: [{ type: 'command', command: `node "${script}"`, timeout: 30 }] };
 }
 
 function main(args) {
@@ -67,7 +75,12 @@ function main(args) {
 Next, put your own terms in this file, one per line:
   ${terms}
 
-Run this script again after a change of the guard. Turn the guard off with --remove.`);
+Run this script again after a change of the guard. Turn the guard off with --remove.
+
+Optional: the hook for Claude Code and Copilot works in every branch that has .claude/settings.json. To have it in
+older branches as well, add this entry to the list hooks.PreToolUse in the settings.json of your own .claude folder:
+
+${JSON.stringify(userEntry(target), null, 2)}`);
 }
 
 try {

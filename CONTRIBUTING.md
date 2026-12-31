@@ -124,6 +124,7 @@ pnpm --dir apps/frontend run build
    node --test scripts/tests/check-pr-privacy.test.mjs
    node --test scripts/tests/check-pr-changelog.test.mjs
    node --test scripts/tests/check-private-data.test.mjs
+   node --test scripts/tests/private-data-agent-hook.test.mjs
    node --test scripts/tests/check-adr-headings.test.mjs
    node scripts/check-adr-headings.mjs docs/adr
    ```
@@ -164,12 +165,14 @@ This repository is public, and published text cannot be fully taken back. The gu
 |---|---|
 | Git hook `commit-msg` | the message, the author and committer, and the staged lines |
 | Git hook `pre-push` | every commit, branch name and tag the remote does not have yet |
+| Hook for AI tools, before a call runs | in Claude Code and the Copilot CLI: the text of `gh` and `curl` writes to this repository, including body files, commit messages, and the input of GitHub MCP tools. It also refuses `--no-verify` and a change of the hooks path |
 | CI check `private-data` | the title, body, branch name, commit messages, commit addresses and added lines of the pull request |
 
-- **It lowers the risk and does not catch everything.** It does not see issues and comments, text typed on the web, or commits and pushes from a clone without the hooks, and it knows only the names on the terms list. The public-text rule in `AGENTS.md` still applies in full.
+- **It lowers the risk and does not catch everything.** It does not see text typed on the web, issues and comments that a script posts, or commits and pushes from a clone without the hooks, and it knows only the names on the terms list. The public-text rule in `AGENTS.md` still applies in full.
 - **A finding shows a category and a location, never the value.** Replace the value with a placeholder such as `example`. Never quote it in a comment or commit message.
 - **CI finds a value only after it was published.** Tell the owner in the session. A line that a later commit removed again gives a warning on the check, which stays green. A finding in a commit message cannot be fixed on the branch, because force-pushing is not allowed: the owner decides.
 - **A false alarm** goes in `scripts/private-data-allowlist.json` with its category, one exact path and a reason. Never put a value there. An owner term cannot be allowlisted.
+- **When the hook for AI tools refuses a call**, change the text, not the route: never post it another way. Write a long text to a file in one call and publish it with `--body-file` in the next, so that the hook can read it.
 - **Agents never skip the hooks** with `--no-verify` and never change the terms list. Exit code 2 means that the check could not run, which is not a pass.
 
 To check all tracked files, run `node scripts/check-private-data.mjs --tree`. CI does not do that.
@@ -183,6 +186,8 @@ node scripts/install-private-data-guard.mjs
 ```
 
 It copies the guard into git's own folder of the clone, so it works for every worktree, and creates the list of terms there and prints its location. Git never commits or pushes that file. For CI, the owner stores the same lines as the repository secret `PRIVATE_DATA_TERMS`; a pull request from a fork never receives it, so only the general rules run there.
+
+The hook for AI tools needs no installation: `.claude/settings.json` starts it in Claude Code and the Copilot CLI, and `.github/hooks/private-data.json` in Copilot's cloud agent. A branch from before the hook does not have it. The installer prints an entry that the owner can add to their own Claude Code settings to cover those as well. In the cloud agent there is no list of terms, and when Node.js is missing there the hook lets the call go on with a note.
 
 ## Workflows
 

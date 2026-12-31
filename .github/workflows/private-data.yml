@@ -36,6 +36,8 @@ jobs:
           node-version-file: .node-version
       - name: Test the private data check
         run: node --test scripts/tests/check-private-data.test.mjs
+      - name: Test the hook for AI tools
+        run: node --test scripts/tests/private-data-agent-hook.test.mjs
       - name: Check the pull request for private data
         env:
           PRIVATE_DATA_TERMS: ${{ secrets.PRIVATE_DATA_TERMS }}

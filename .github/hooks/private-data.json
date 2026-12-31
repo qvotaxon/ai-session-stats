@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "if command -v node >/dev/null 2>&1; then exec node scripts/private-data-agent-hook.mjs; else echo 'Private data check skipped: Node.js was not found.' >&2; fi",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

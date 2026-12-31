@@ -322,7 +322,9 @@ test('installer: works for worktrees, can be repeated and removed, and never rep
   assert.equal(s.install().status, 0);
   const terms = path.join(s.repo, '.git', 'private-data-terms.txt');
   writeFileSync(terms, 'kept\n');
-  assert.equal(s.install().status, 0, 'a second run updates the copy');
+  const again = s.install();
+  assert.equal(again.status, 0, 'a second run updates the copy');
+  assert.match(again.stdout, /"matcher": "Bash\|[\s\S]*private-data-guard\/scripts\/private-data-agent-hook\.mjs/);
   assert.equal(readFileSync(terms, 'utf8'), 'kept\n');
   const tree = path.join(s.folder, 'tree');
   s.git('worktree', 'add', '-q', '-b', 'other', tree);
@@ -340,6 +342,6 @@ test('installer: works for worktrees, can be repeated and removed, and never rep
 });
 
 test('the files of the guard pass their own check', () => {
-  const files = ['scripts/check-private-data.mjs', 'scripts/private-data-allowlist.json', 'scripts/install-private-data-guard.mjs', 'scripts/tests/check-private-data.test.mjs', '.githooks/commit-msg', '.githooks/pre-push', '.github/workflows/private-data.yml'];
+  const files = ['scripts/check-private-data.mjs', 'scripts/private-data-allowlist.json', 'scripts/install-private-data-guard.mjs', 'scripts/tests/check-private-data.test.mjs', '.githooks/commit-msg', '.githooks/pre-push', '.github/workflows/private-data.yml', 'scripts/private-data-agent-hook.mjs', 'scripts/tests/private-data-agent-hook.test.mjs', '.claude/settings.json', '.github/hooks/private-data.json'];
   for (const file of files) assert.deepEqual(scanText(readFileSync(path.join(ROOT, file), 'utf8')), [], file);
 });

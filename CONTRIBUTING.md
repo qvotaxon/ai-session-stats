@@ -278,6 +278,8 @@ CI and the release build use exact toolchain versions, so a toolchain change sho
 
 Each merge to `main` starts its own Release run, and each run waits for the owner's approval. Only the run of the merge of the release pull request makes the release: `scripts/release-please.mjs` compares the commit of every release that release-please would make with the commit of the run.
 
+The job `cancel-waiting-releases` cancels older Release runs, so that they do not pile up. It cancels a run only when that run waits for the approval of `release-please` and nothing else, and its commit is an older merge of an ordinary pull request. The run of a release merge always stays, and so does every run that works, waits at a later approval, or cannot be read for certain. The job is live only when the repository variable `RELEASE_RUN_CLEANUP_DRY_RUN` is exactly `false`; otherwise it only lists the runs in its step summary. A problem in it gives a warning and never holds up a release.
+
 After a release merge:
 
 1. Approve `release-please` of the run of that merge. If it was rejected, or failed on a passing error of the GitHub API, choose **Re-run failed jobs** on it and approve it again; nothing else is needed. But if `release-please` itself failed and there is already a draft release for the version, do not repeat it: that can make a second draft, or no release. Never choose **Re-run all jobs** once the release exists.
@@ -330,7 +332,7 @@ A preview does not run `sign`. So a green preview does not prove that signing wo
 2. A preview that contains your last change is green.
 3. The environment `signing` has the secret `CERTUM_ACCOUNT_ADDRESS`. Check with `gh secret list --env signing`.
 4. The environments `signing` and `publish-stable` each have you as their only reviewer, do not let administrators bypass the review, and allow only branch `main`.
-5. Reject the other Release runs that are waiting. After the release merge, never approve an older one: it runs the workflow of its own commit.
+5. Reject the other Release runs that are waiting, as far as `cancel-waiting-releases` did not cancel them. After the release merge, never approve an older one: it runs the workflow of its own commit.
 
 ### During the release run
 

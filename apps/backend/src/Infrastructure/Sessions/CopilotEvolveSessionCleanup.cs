@@ -33,6 +33,9 @@ internal sealed class CopilotEvolveSessionCleanup(
     /// <summary>The time between the deletion after a kill and the second look. Settable for tests.</summary>
     internal TimeSpan SecondLookDelay { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>The wait itself, so that a test can decide what happens during it.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Wait { get; init; } = Task.Delay;
+
     public bool Exists(string sessionId)
     {
         if (!SessionIdFormat.IsValid(sessionId))
@@ -76,7 +79,7 @@ internal sealed class CopilotEvolveSessionCleanup(
             return false;
         }
 
-        await Task.Delay(SecondLookDelay, cancellationToken);
+        await Wait(SecondLookDelay, cancellationToken);
         return !Exists(sessionId) || (IsGone(await RemoveAsync(sessionId, folder, existedBeforeRun, cancellationToken)) && !Exists(sessionId));
     }
 

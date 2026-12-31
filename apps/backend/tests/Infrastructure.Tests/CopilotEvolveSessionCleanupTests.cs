@@ -558,13 +558,20 @@ public sealed class CopilotEvolveSessionCleanupTests
     public async Task After_a_kill_a_folder_that_comes_back_is_tried_once_more(bool removable)
     {
         var id = AddSession();
-        var removal = AfterKill(TimeSpan.FromMilliseconds(300)).RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
-        SessionExists(id).ShouldBeFalse();
+        var cleanupWithLateWrite = new CopilotEvolveSessionCleanup(fs, options, logger)
+        {
+            Wait = (delay, _) =>
+            {
+                delay.ShouldBe(TimeSpan.FromSeconds(2));
+                SessionExists(id).ShouldBeFalse();
 
-        // Written late: a folder without a workspace.yaml cannot be shown to be the app's own, so it stays.
-        AddSession(id, withWorkspace: removable);
+                // Written late: a folder without a workspace.yaml cannot be shown to be the app's own, so it stays.
+                AddSession(id, withWorkspace: removable);
+                return Task.CompletedTask;
+            },
+        };
 
-        (await removal).ShouldBe(removable);
+        (await cleanupWithLateWrite.RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBe(removable);
         SessionExists(id).ShouldBe(!removable);
     }
 

@@ -366,6 +366,7 @@ public sealed class ReportCoordinatorTests
 
         run.Status.ShouldBe(ReportStatus.Failed);
         run.Error.ShouldBe("The report was not started because the app may not make this AI call.");
+        run.SavedCopy.ShouldBe(SavedCopyState.NotStarted);
         runner.Calls.ShouldBeEmpty();
         // The window of ADR-0033: the id was recorded after the first check, and no session exists to remove.
         excluded.Received(1).Add(Arg.Any<string>());

@@ -161,6 +161,65 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task The_end_is_not_confirmed_while_a_process_outside_the_tree_holds_the_output()
+    {
+        // The process in the middle has gone, so the kill cannot find the last one: a shim that exited while its CLI still writes.
+        var watch = new ProcessEndWatch(TimeSpan.FromSeconds(1));
+        var spec = OperatingSystem.IsWindows()
+            ? new ProcessSpec("cmd.exe", ["/d", "/c", "start /b cmd /d /c start /b ping -n 15 127.0.0.1"], Path.GetTempPath(), EndWatch: watch)
+            : new ProcessSpec("/bin/sh", ["-c", "sh -c 'sleep 15 &'"], Path.GetTempPath(), EndWatch: watch);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(spec, cancel.Token));
+
+        watch.End.ShouldBe(ProcessEnd.Unknown);
+    }
+
+    public static TheoryData<Exception, ProcessEnd> KillFailures => new()
+    {
+        { new AggregateException(new System.ComponentModel.Win32Exception(5)), ProcessEnd.Unknown },
+        { new System.ComponentModel.Win32Exception(5), ProcessEnd.Unknown },
+        { new NotSupportedException(), ProcessEnd.Unknown },
+        { new InvalidOperationException("already exited"), ProcessEnd.Ended },
+    };
+
+    [Theory]
+    [MemberData(nameof(KillFailures), DisableDiscoveryEnumeration = true)]
+    public async Task A_kill_that_fails_confirms_no_end_and_hides_no_cancel(Exception failure, ProcessEnd expected)
+    {
+        var watch = new ProcessEndWatch(TimeSpan.FromSeconds(20));
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var runner = new ProcessRunner
+        {
+            KillWatchedTree = process =>
+            {
+                // Really ended, so that only the failure decides the outcome and nothing stays behind.
+                process.Kill(entireProcessTree: true);
+                throw failure;
+            },
+        };
+
+        await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(Parent(waits: true, watch), cancel.Token));
+
+        watch.End.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task A_child_that_never_reads_its_input_does_not_hold_a_cancelled_run()
+    {
+        var watch = new ProcessEndWatch(TimeSpan.FromSeconds(20));
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var spec = Parent(waits: true, watch) with { StandardInput = new string('x', 4 * 1024 * 1024) };
+        var clock = Stopwatch.StartNew();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(spec, cancel.Token));
+
+        // The child itself lives for 30 seconds.
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        watch.End.ShouldBe(ProcessEnd.Ended);
+    }
+
+    [Fact]
     public async Task A_normal_exit_is_an_end()
     {
         var watch = new ProcessEndWatch(TimeSpan.FromSeconds(10));

@@ -12,6 +12,9 @@ internal sealed class ProcessRunner : IProcessRunner
 {
     private const int MaxCapturedChars = 8 * 1024 * 1024;
 
+    /// <summary>How the process tree of a run with an end watch is ended. A test replaces it, because a kill that fails cannot be arranged.</summary>
+    internal Action<Process> KillWatchedTree { get; init; } = process => process.Kill(entireProcessTree: true);
+
     public async Task<ProcessResult> RunAsync(ProcessSpec spec, CancellationToken cancellationToken)
     {
         var watch = spec.EndWatch;
@@ -82,7 +85,7 @@ internal sealed class ProcessRunner : IProcessRunner
             if (spec.StandardInput is not null)
             {
                 var write = process.StandardInput.WriteAsync(spec.StandardInput.AsMemory(), cancellationToken);
-                // A pipe write that is under way ignores the token, so a child that never reads would hold the run for ever.
+                // A pipe write that is under way can ignore the token, and a child that never reads would then hold the run for ever.
                 await (watch is null ? write : write.WaitAsync(cancellationToken));
             }
 
@@ -129,11 +132,11 @@ internal sealed class ProcessRunner : IProcessRunner
     }
 
     /// <summary>False when the kill failed, so that a process of the tree may still run. A process that had already exited is no failure.</summary>
-    private static bool TryKillTree(Process process)
+    private bool TryKillTree(Process process)
     {
         try
         {
-            process.Kill(entireProcessTree: true);
+            KillWatchedTree(process);
             return true;
         }
         catch (InvalidOperationException)

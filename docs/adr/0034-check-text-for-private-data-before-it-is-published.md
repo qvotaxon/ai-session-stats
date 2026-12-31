@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-31). Becomes Accepted when the owner says so in the pull request for part A of #128.
+Accepted (2026-12-31).
 
 ## Prologue (Summary)
 
@@ -47,3 +47,12 @@ Options considered:
 - Follow-up: the owner installs the hooks, fills the list of terms and creates the secret, when part A merges.
 - Follow-up: the owner makes `private-data` a required check after five green pull requests or one week.
 - Follow-up: the hooks for the AI command-line tools, part B of #128, after its open questions are answered.
+
+## Amendment 2026-12-31: a hook for AI tools and a check of issues and comments (#128)
+
+Part B of #128 added two layers after this record was written. The decision above stays as it is. This amendment says what the layers do, and which sentences they change.
+
+- **A hook for AI tools (#940).** Claude Code, the Copilot CLI and Copilot's cloud agent run `scripts/private-data-agent-hook.mjs` before a tool call. It uses the rules of the same scanner, and refuses a call that would publish private text to this repository or skip the git hooks. In the cloud agent it does not know the owner's terms.
+- **A check of issues, comments and reviews (#941).** The workflow `Private data in issues and comments` checks this text right after the owner's account published or edited it, also when it was typed on the web. It only reports. Text by anyone else is not checked, because the result would let them guess the owner's terms.
+- **What this changes above.** The guard now also sees text that is not in a pull request. The hook for AI tools checks what these tools send to GitHub before it is published, also for issues, comments, discussions, releases and commit comments. Text that is typed on the web or posted by a script is seen only after publication, and only in issues, pull requests, comments and reviews. The non-goal and the follow-up about the hooks for the AI command-line tools are done, and so is the follow-up about installing the hooks, the list of terms and the secret.
+- **Still open.** The owner makes `private-data` a required check. It was green on more than five pull requests when this amendment was written.

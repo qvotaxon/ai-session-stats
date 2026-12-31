@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -301,7 +302,7 @@ test('hidden line: a draft with Refs gets a notice', async () => {
 const readRepoFile = (file) =>
   readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
-test('pr-privacy.yml: runs the check on the right events, with the body and the token in env only', () => {
+test('pr-privacy.yml: runs the check on the right events, with only the repository and the token in env', () => {
   const workflow = readRepoFile('.github/workflows/pr-privacy.yml');
   assert.match(workflow, /^ {4}types: \[opened, edited, synchronize, reopened, ready_for_review\]$/m);
 
@@ -322,11 +323,6 @@ test('pr-privacy.yml: runs the check on the right events, with the body and the 
   const check = steps.find((step) => step.includes('run: node scripts/check-pr-changelog.mjs'));
   assert.match(check, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
   for (const [name, value] of [
-    ['PR_TITLE', 'github.event.pull_request.title'],
-    ['PR_NUMBER', 'github.event.pull_request.number'],
-    ['PR_BODY', 'github.event.pull_request.body'],
-    ['PR_DRAFT', 'github.event.pull_request.draft'],
-    ['PR_MERGED', 'github.event.pull_request.merged'],
     ['REPOSITORY', 'github.repository'],
     ['GITHUB_TOKEN', 'github.token'],
   ]) {
@@ -334,6 +330,22 @@ test('pr-privacy.yml: runs the check on the right events, with the body and the 
   }
   assert.equal(workflow.split('GITHUB_TOKEN').length - 1, 1, 'no other step gets the token');
   assert.equal(workflow.split('github.token').length - 1, 1);
+});
+
+// The log of a job prints env: and run: lines after their expressions are filled in.
+test('no workflow of our own puts published text in an expression', () => {
+  const text = /\$\{\{[^}]*(\.(title|body|message|ref_name|label)\b|head\.ref\b|head_ref\b|toJSON\(\s*github)[^}]*\}\}/i;
+  for (const sample of ['github.event.pull_request.title', 'github.event.pull_request.head.ref', 'github.head_ref', 'toJSON(github.event)']) {
+    assert.match(`X: \${{ ${sample} }}`, text);
+  }
+  const folder = new URL('../../.github/workflows/', import.meta.url);
+  const files = readdirSync(folder).filter((file) => /\.ya?ml$/.test(file) && !file.endsWith('.lock.yml'));
+  assert.ok(files.includes('pr-title.yml') && files.includes('pr-privacy.yml'));
+  for (const file of files) {
+    readRepoFile(`.github/workflows/${file}`)
+      .split('\n')
+      .forEach((line, index) => assert.ok(!text.test(line), `${file}, line ${index + 1}`));
+  }
 });
 
 test('the template has the section, a capital in its "Good" line and no marker word', () => {
@@ -353,14 +365,19 @@ test('the form example in AGENTS.md passes the check', async () => {
 
 // Command line
 
-function runCli(env) {
+function runCli(pull, event) {
   const base = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !/^(PR_|REPOSITORY$|GITHUB_TOKEN$)/.test(name)),
+    Object.entries(process.env).filter(([name]) => !/^(REPOSITORY|GITHUB_TOKEN)$/.test(name)),
   );
-  return spawnSync(process.execPath, [SCRIPT], {
-    env: { ...base, PR_TITLE: 'feat: x', PR_NUMBER: '123', PR_DRAFT: 'false', PR_MERGED: 'false', ...env },
-    encoding: 'utf8',
-  });
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'pr-changelog-'));
+  try {
+    const file = path.join(folder, 'event.json');
+    const full = { title: 'feat: x', number: 123, body: null, draft: false, merged: false, ...pull };
+    writeFileSync(file, event ?? JSON.stringify({ pull_request: full }));
+    return spawnSync(process.execPath, [SCRIPT], { env: { ...base, GITHUB_EVENT_PATH: file }, encoding: 'utf8' });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 const MARKER = 'planted-marker';
@@ -368,16 +385,16 @@ const HOSTILE = `::error::${MARKER}\n::add-mask::${MARKER}\n##[error]${MARKER}\n
 
 test('CLI: one fixed line and the exit code, never the title or body', () => {
   const cases = [
-    [1, /^::error title=Changelog text::/, { PR_BODY: HOSTILE }],
-    [1, /^::error title=Changelog text::/, { PR_BODY: entries(`feat: ${MARKER} (#123)`), PR_TITLE: `feat: ${HOSTILE}` }],
-    [0, /^::notice title=Changelog text::/, { PR_BODY: HOSTILE, PR_DRAFT: 'true' }],
-    [0, /^ok: the changelog text is valid\n$/, { PR_BODY: entries(`feat: Show ${MARKER} (#123)`) }],
-    [0, /^ok: this type needs no changelog text\n$/, { PR_BODY: HOSTILE, PR_TITLE: `ci: ${MARKER}` }],
-    [0, /^pr-title reports this title\n$/, { PR_BODY: HOSTILE, PR_TITLE: HOSTILE }],
-    [1, /could not be checked/, { PR_BODY: entries(HIDDEN) }],
+    [1, /^::error title=Changelog text::/, { body: HOSTILE }],
+    [1, /^::error title=Changelog text::/, { body: entries(`feat: ${MARKER} (#123)`), title: `feat: ${HOSTILE}` }],
+    [0, /^::notice title=Changelog text::/, { body: HOSTILE, draft: true }],
+    [0, /^ok: the changelog text is valid\n$/, { body: entries(`feat: Show ${MARKER} (#123)`) }],
+    [0, /^ok: this type needs no changelog text\n$/, { body: HOSTILE, title: `ci: ${MARKER}` }],
+    [0, /^pr-title reports this title\n$/, { body: HOSTILE, title: HOSTILE }],
+    [1, /could not be checked/, { body: entries(HIDDEN) }],
   ];
-  for (const [status, expected, env] of cases) {
-    const result = runCli(env);
+  for (const [status, expected, pull] of cases) {
+    const result = runCli(pull);
     const output = `${result.stdout}${result.stderr}`;
     assert.equal(result.status, status, output);
     assert.match(result.stdout, expected);
@@ -387,8 +404,10 @@ test('CLI: one fixed line and the exit code, never the title or body', () => {
 });
 
 test('CLI: a missing or unreadable flag is an input error', () => {
-  for (const env of [{ PR_DRAFT: '' }, { PR_MERGED: 'yes' }, { PR_NUMBER: '' }, { PR_TITLE: '' }]) {
-    const result = runCli({ PR_BODY: entries(ENTRY), ...env });
+  const rows = [[{ draft: null }], [{ merged: 'yes' }], [{ number: null }], [{ title: '' }], [{}, `${MARKER} {`], [{}, '{}']];
+  for (const [pull, event] of rows) {
+    const result = runCli({ body: entries(ENTRY), ...pull }, event);
+    assert.ok(!`${result.stdout}${result.stderr}`.includes(MARKER));
     assert.equal(result.status, 1, result.stdout);
     assert.ok(result.stdout.includes('did not receive'), result.stdout);
   }

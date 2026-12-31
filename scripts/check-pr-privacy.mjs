@@ -5,11 +5,13 @@
 // blocks, and its box must be ticked. Dependabot and release-please pull requests are exempt, decided here
 // and never by an `if:` on the job, so the required check always runs.
 //
-// The pull request body is untrusted input. It reaches this script through the environment only, and the
+// The pull request body is untrusted input. It reaches this script through the event file only, and the
 // script never prints any part of it: every message below is a fixed string.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { readPullRequest } from './pull-request-event.mjs';
 
 const PRIVACY_LINE = /^- \[( |x|X)\] Privacy \(ADR-0017\):/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
@@ -91,13 +93,13 @@ export function checkPrivacy({ body, author, headRef, headRepo, repository }) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const env = process.env;
+  const pull = readPullRequest(process.env);
   const result = checkPrivacy({
-    body: env.PR_BODY,
-    author: env.PR_AUTHOR,
-    headRef: env.PR_HEAD_REF,
-    headRepo: env.PR_HEAD_REPO,
-    repository: env.REPOSITORY,
+    body: pull.body,
+    author: pull.user?.login,
+    headRef: pull.head?.ref,
+    headRepo: pull.head?.repo?.full_name,
+    repository: process.env.REPOSITORY,
   });
   if (!result.ok) {
     console.log(`::error title=PR privacy::${result.message}`);

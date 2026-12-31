@@ -34,7 +34,7 @@ public sealed class EvolveTests
         analyzer.Result = new SkillAnalysis(2, 2, false,
         [
             new SkillOpportunity("skill", "Run tests", "Run the suite.", "# Run tests", 2, 2,
-                [new SkillEvidence(a.Id, a.Title, 1), new SkillEvidence(b.Id, b.Title, 1)])
+                [new SkillEvidence(a.Id, a.Title, 1), new SkillEvidence(b.Id, b.Title, 1)], SingleSession: false, Generalised: true)
         ]);
         var result = await handler.Handle(new AnalyzeSkillsQuery(null, project.Id, Start, Start.AddHours(1), "claude", true), ct);
 

@@ -32,6 +32,8 @@ it("analyzes a project with an open-ended local time range and links to supporti
         occurrences: 2,
         sessionCount: 1,
         evidence: [{ sessionId, title: "Test session", occurrences: 2 }],
+        singleSession: false,
+        generalised: true,
       },
     ],
   });
@@ -159,4 +161,67 @@ it("keeps keyboard focus on the Analyze button when Try again removes the error"
 
   await screen.findByText(/Analyzed 3 requests/);
   expect(screen.getByRole("button", { name: "Analyze again" })).toHaveFocus();
+});
+
+it.each([
+  { singleSession: true, generalised: true, shown: ["Single session"] },
+  { singleSession: false, generalised: false, shown: ["May contain project details"] },
+  { singleSession: false, generalised: true, shown: [] },
+])(
+  "marks a skill with singleSession $singleSession and generalised $generalised",
+  async ({ singleSession, generalised, shown }) => {
+    const user = userEvent.setup();
+    vi.mocked(evolveApi.analyze).mockResolvedValue({
+      sessionsScanned: 1,
+      requestsAnalyzed: 2,
+      sampled: false,
+      opportunities: [
+        {
+          id: "run-tests",
+          title: "Run and summarize tests",
+          outline: "Capture how to run tests.",
+          instructions: "# Run tests",
+          occurrences: 2,
+          sessionCount: 1,
+          evidence: [{ sessionId, title: "Test session", occurrences: 2 }],
+          singleSession,
+          generalised,
+        },
+      ],
+    });
+    renderApp(`/evolve?sessionId=${sessionId}`);
+    await screen.findByRole("heading", { name: "Evolve" });
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+    await screen.findByText("Run and summarize tests");
+
+    // The scope picker has an option with the same name, so only badges count.
+    const badges = [...document.querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent);
+    expect(badges).toEqual(shown);
+  },
+);
+
+it("says that a project pattern must come back in two sessions when nothing was found", async () => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.analyze).mockResolvedValue({
+    sessionsScanned: 2,
+    requestsAnalyzed: 2,
+    sampled: false,
+    opportunities: [],
+  });
+  renderApp("/evolve");
+  await screen.findByRole("option", { name: "Demo · 2 sessions" });
+  await user.selectOptions(screen.getByLabelText("Project"), projectId);
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Analyze" }));
+
+  expect(await screen.findByText(/a pattern must come back in at least two sessions/)).toBeInTheDocument();
+});
+
+it("says before the consent that the CLI gets which requests belong together", async () => {
+  renderApp("/evolve");
+  await screen.findByRole("heading", { name: "Evolve" });
+  expect(screen.getByRole("checkbox", { name: /I consent to sending/ })).toHaveAccessibleDescription(
+    /which requests come from the same session, but not the name or ID of that session/,
+  );
 });

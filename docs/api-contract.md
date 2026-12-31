@@ -46,13 +46,20 @@ invalid filters return 400; unknown scopes return 404; a missing CLI returns 422
     "id": "release-notes-12345678", "title": "Release notes", "outline": "string",
     "instructions": "Markdown skill instructions",
     "occurrences": 2, "sessionCount": 2,
-    "evidence": [{ "sessionId": "string", "title": "string", "occurrences": 1 }]
+    "evidence": [{ "sessionId": "string", "title": "string", "occurrences": 1 }],
+    "singleSession": false, "generalised": true
   }]
 }
 ```
 
 The analysis samples up to 60 requests, preferring the most recent, and returns generated
-skills supported by at least two sampled requests. Evidence includes up to five supporting
+skills supported by at least two sampled requests. With `projectId` those requests must come from at
+least two sessions; the server drops any other skill. With `sessionId` one session is enough, and
+every skill then has `singleSession: true`. `generalised` is `false` when the title, outline or
+instructions hold the name of the project folder, or a word of 6 or more characters from the title of
+an analyzed session that is not a common English word; the skill is kept, and the check is a hint, not
+proof. The CLI gets a key per session (`S1`, `S2`), numbered per analysis, and never a session ID or
+title. Evidence includes up to five supporting
 sessions per skill; totals cover all supporting requests. Prompt text is read from existing
 local session logs and held in memory for analysis; it is not stored by Session Insights and not
 returned as such by the API, but the session titles the API returns as evidence can contain the

@@ -14,7 +14,27 @@ namespace SessionInsights.Application.Sessions;
 
 public sealed record EvolveProject(string Id, string Name, int SessionCount);
 public sealed record SkillEvidence(string SessionId, string Title, int Occurrences);
-public sealed record SkillOpportunity(string Id, string Title, string Outline, string Instructions, int Occurrences, int SessionCount, IReadOnlyList<SkillEvidence> Evidence);
+
+/// <param name="Id">A slug of the title with a hash of the text.</param>
+/// <param name="Title">The name of the skill.</param>
+/// <param name="Outline">Why the skill is useful.</param>
+/// <param name="Instructions">The proposed skill in Markdown.</param>
+/// <param name="Occurrences">The number of requests that support it.</param>
+/// <param name="SessionCount">The number of sessions those requests come from.</param>
+/// <param name="Evidence">Up to five of those sessions.</param>
+/// <param name="SingleSession">True when one session was analysed, so the pattern was never seen in a second one.</param>
+/// <param name="Generalised">False when the text may still hold details of the project.</param>
+public sealed record SkillOpportunity(
+    string Id,
+    string Title,
+    string Outline,
+    string Instructions,
+    int Occurrences,
+    int SessionCount,
+    IReadOnlyList<SkillEvidence> Evidence,
+    bool SingleSession,
+    bool Generalised);
+
 public sealed record SkillAnalysis(int SessionsScanned, int RequestsAnalyzed, bool Sampled, IReadOnlyList<SkillOpportunity> Opportunities);
 
 public enum SkillAnalysisScope

@@ -123,6 +123,7 @@ pnpm --dir apps/frontend run build
    node --test scripts/tests/startup-page.test.mjs
    node --test scripts/tests/check-pr-privacy.test.mjs
    node --test scripts/tests/check-pr-changelog.test.mjs
+   node --test scripts/tests/check-private-data.test.mjs
    node --test scripts/tests/check-adr-headings.test.mjs
    node scripts/check-adr-headings.mjs docs/adr
    ```
@@ -154,6 +155,34 @@ Stop. Comment `Filed by local agent`, then on the second line `released`, then, 
 - Otherwise, including a dependency the body does not name, a missing answer or any ambiguity, add `needs-human-decision`, remove `agent-ready`, and name the dependency or the question in the comment.
 
 Keep the branch and its draft pull request, and link them in the comment. Never guess past a decision. The owner answers by editing the issue body, then removes `needs-human-decision` and adds `agent-ready` if it is missing; or answers in the session, and an agent does all of that as "Ask, then edit" says.
+
+## Private data guard
+
+This repository is public, and published text cannot be fully taken back. The guard looks for private environment details before and after text leaves the machine: local profile paths, synced-folder names, network shares, e-mail addresses other than GitHub no-reply ones, private addresses and hosts, tokens, and the owner's own list of terms (ADR-0034).
+
+| Where | What it checks |
+|---|---|
+| Git hook `commit-msg` | the message, the author and committer, and the staged lines |
+| Git hook `pre-push` | every commit, branch name and tag the remote does not have yet |
+| CI check `private-data` | the title, body, branch name, commit messages and added lines of the pull request |
+
+- **It lowers the risk and does not catch everything.** It does not see issues and comments, text typed on the web, or commits and pushes from a clone without the hooks, and it knows only the names on the terms list. The public-text rule in `AGENTS.md` still applies in full.
+- **A finding shows a category and a location, never the value.** Replace the value with a placeholder such as `example`. Never quote it in a comment or commit message.
+- **CI finds a value only after it was published.** Tell the owner in the session. A finding in a commit message cannot be fixed on the branch, because force-pushing is not allowed: the owner decides.
+- **A false alarm** goes in `scripts/private-data-allowlist.json` with its category, one exact path and a reason. Never put a value there. An owner term cannot be allowlisted.
+- **Agents never skip the hooks** with `--no-verify` and never change the terms list. Exit code 2 means that the check could not run, which is not a pass.
+
+To check all tracked files, run `node scripts/check-private-data.mjs --tree`. CI does not do that.
+
+### Installing the hooks (owner)
+
+Run this once per clone, and again after the guard has changed. `--remove` turns the hooks off.
+
+```
+node scripts/install-private-data-guard.mjs
+```
+
+It copies the guard into git's own folder of the clone, so it works for every worktree, and creates the list of terms there and prints its location. Git never commits or pushes that file. For CI, the owner stores the same lines as the repository secret `PRIVATE_DATA_TERMS`; a pull request from a fork never receives it, so only the general rules run there.
 
 ## Workflows
 

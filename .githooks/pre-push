@@ -1,0 +1,5 @@
+#!/bin/sh
+# Checks every commit, branch name and tag that the remote does not have yet for private data (issue 128, ADR-0034).
+# scripts/install-private-data-guard.mjs installs this file; git does not use it from here.
+command -v node >/dev/null 2>&1 || { echo "The private data check needs Node.js, which was not found." >&2; exit 2; }
+exec node "$(dirname "$0")/../scripts/check-private-data.mjs" --pre-push "$1"

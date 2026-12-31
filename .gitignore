@@ -10,3 +10,5 @@ obj/
 publish/
 docs/ideas/
 scripts/installer/output/
+.msdc/local/
+.claude/settings.local.json

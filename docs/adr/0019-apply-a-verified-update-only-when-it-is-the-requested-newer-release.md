@@ -43,3 +43,10 @@ ADR-0015 made provenance verification mandatory, and its 2026-12-04 amendment (#
 > TODO: confirm whether `scripts/tray.ps1` should reuse the updater's check instead of keeping its own copy of the rule (owner: the repository owner; trigger: the next change to the tray's update rule).
 
 See also [ADR-0015](0015-refuse-updates-whose-provenance-cannot-be-verified.md) and [ADR-0005](0005-tray-self-update.md).
+
+## Amendment 2026-12-31: The tray and the updater share one version check once both are .NET (#599)
+
+On 2026-12-20 the owner answered the TODO that asks whether `scripts/tray.ps1` should reuse the updater's check. The TODO line itself stays as written.
+
+- The "newer than installed" rule gets one shared place when the tray and the updater move to .NET under [ADR-0028](0028-move-the-tray-the-start-menu-launcher-the-task-scripts-and-the-updater-to-self-contained-dotnet-executables.md): the shared desktop library of #564. That library exists, but does not hold this rule yet. Owner: the author of the change that moves the updater. Trigger: that change.
+- Until then the two copies stay, with the rule under Consequences that a change of the version format changes both in the same pull request.

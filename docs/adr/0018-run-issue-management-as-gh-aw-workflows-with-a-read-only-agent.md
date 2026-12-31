@@ -444,3 +444,13 @@ Consequences of the amendment:
 
 - Positive: for the labels named above, ADR-0018, `AGENTS.md`, `CONTRIBUTING.md` and the code state the same unit, and a reader no longer expects the `status:` family to be held as one unit.
 - Negative: the unit differs by workflow, so a new workflow that changes labels has to say which unit it uses and appends its own amendment. Owner: the agent that builds it. Trigger: that change.
+
+## Amendment 2026-12-31: The owner confirms the retention of the triage and housekeeping artifacts (#599)
+
+On 2026-12-20 the owner answered the owner-only TODO under item 3 of the amendment for #328. The TODO line itself stays as written.
+
+- The reason given there, that the values equal the public labels, also covers keeping the `agent` and `agent-output-fallback` artifacts of triage for up to 90 days.
+- The 90 days is also acceptable for the closure requests in those artifacts of housekeeping.
+- `GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS` stays unset.
+
+The other TODO lines of this ADR stay open as far as earlier amendments left them open.

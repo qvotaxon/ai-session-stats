@@ -787,3 +787,20 @@ The amendment of #879 in [ADR-0021](0021-store-developer-insights-in-sqlite-next
 - **The period counts from the row's `day`.** The owner did not answer which date counts. It is the only date a stored row has (no row carries a write time), so the drafting agent settled it, open to his objection.
 - **Changed passages:** in the Prologue, "a store that grows until the user clears it"; in Consequences, "Keeping data forever means the store grows until the user clears it"; "Retention policy" ("Default: **keep forever.**", "is never auto-pruned" and "No time-based auto-deletion is added"); in the amendment of #248, "holds only for the metric contribution rows, which stay until cleared" and the 12 months for per-prompt rows, which now follow the setting; and every later passage that says the metric rows or the name files are kept until cleared or withdrawn. Clear, withdrawal and delete work as before. Copies of an unreadable consent record that were renamed aside belong to the consent record, which is outside the setting.
 - **Consequence:** the purpose of this store, history that outlives the CLIs' own retention, now reaches as far as the period the user chose.
+
+## Amendment 2026-12-31: a withdrawal of agent-names deletes a journal that stays unreadable (#590)
+
+This records an exception that the owner decided on 2026-12-20, for privacy, and that the code already follows (#583). It is the owner's choice on scope, not a legal conclusion. The text above stays as it is.
+
+- **What happens.** When `agent-names` is withdrawn and the journal `snapshots/write-pending.json` cannot be read, the store reads it once more, to tell a transient failure from a persistent one. When it is still unreadable, the store deletes the whole journal: it may hold name parts, and those cannot be separated from the rest.
+- **What is lost.** The metric after-images of a write that was in flight. A later pass derives them again from the session files, while those exist.
+- **What stays the same.** A journal that can be read, also at the second try, only loses its name parts. A journal or temp file that is provably not the app's own stays (#695).
+- **A failed delete** of the journal or of its temp file makes the withdrawal fail, so it never reports success while a name may still be on disk.
+- **The rejected option:** wait with the withdrawal until the journal can be read. It lost because a name could then stay on disk after the user withdrew.
+
+Passages this qualifies:
+
+- The amendment of #544, "Withdrawing `agent-names` deletes only the names": in this one case the metric parts of the journal go too.
+- The amendment of #580, "a withdrawal of `agent-names` removes its name parts": a journal that stays unreadable is deleted whole.
+
+The amendment of #608 applies the same rule when a recorded withdrawal is finished later, with its own limit on the age of the journal.

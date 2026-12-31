@@ -27,8 +27,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The whole history: the check reads every commit of the pull request.
-          fetch-depth: 0
+          # The whole history, because the check reads every commit of the pull request. Not 0: that fetches every branch,
+          # and git then prints all branch names in the log. This is git's own number for no limit.
+          fetch-depth: 2147483647
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

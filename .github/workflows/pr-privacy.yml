@@ -6,7 +6,8 @@ name: PR privacy
 #
 # The job runs two checks of the pull request: the privacy line, and the changelog text ("Changelog text" in
 # AGENTS.md). Bot pull requests are exempted inside the privacy script, never with if:; the changelog check
-# exempts nobody. The title and body reach the scripts only through env:, never through ${{ }} in a run: line.
+# exempts nobody. The scripts read the title, body and branch name from the event
+# file, never through env: or ${{ }}, because the log prints the environment of each step.
 # The changelog check step alone gets the token, to look up the pull request a hidden line names.
 # ready_for_review is a trigger because a draft that becomes ready is checked strictly.
 
@@ -38,20 +39,11 @@ jobs:
         run: node --test scripts/tests/check-pr-changelog.test.mjs
       - name: Check the privacy line in the PR body
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
         run: node scripts/check-pr-privacy.mjs
       - name: Check the changelog text in the PR body
         if: ${{ !cancelled() }}
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_DRAFT: ${{ github.event.pull_request.draft }}
-          PR_MERGED: ${{ github.event.pull_request.merged }}
           REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/check-pr-changelog.mjs

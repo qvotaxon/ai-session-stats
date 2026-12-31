@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -233,13 +234,19 @@ test('31: a line of inline code with triple backticks is not a fence', () => {
 
 // CLI
 
-function runCli(env) {
-  const base = { ...process.env };
-  for (const key of ['PR_BODY', 'PR_AUTHOR', 'PR_HEAD_REF', 'PR_HEAD_REPO', 'REPOSITORY']) delete base[key];
-  return spawnSync(process.execPath, [SCRIPT], {
-    env: { ...base, REPOSITORY, PR_HEAD_REPO: REPOSITORY, PR_AUTHOR: 'qvotaxon', PR_HEAD_REF: 'feat/x', ...env },
-    encoding: 'utf8',
-  });
+function runCli({ body = null, author = 'qvotaxon', ref = 'feat/x', event } = {}) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-privacy-'));
+  try {
+    const file = path.join(folder, 'event.json');
+    const pull = { body, user: { login: author }, head: { ref, repo: { full_name: REPOSITORY } } };
+    fs.writeFileSync(file, event ?? JSON.stringify({ pull_request: pull }));
+    return spawnSync(process.execPath, [SCRIPT], {
+      env: { ...process.env, REPOSITORY, GITHUB_EVENT_PATH: file },
+      encoding: 'utf8',
+    });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 function assertNoMarker(result) {
@@ -252,20 +259,20 @@ function assertNoMarker(result) {
 const HOSTILE = `::error::${MARKER}\n::add-mask::${MARKER}\n##[error]${MARKER}\n`;
 
 test('17: the CLI never echoes the body, on fail, pass or exempt', () => {
-  const failing = runCli({ PR_BODY: HOSTILE });
+  const failing = runCli({ body: HOSTILE });
   assert.equal(failing.status, 1);
   assertNoMarker(failing);
   assert.match(failing.stdout, /^::error title=PR privacy::[^%\r\n]+\n$/);
   assert.ok(failing.stdout.includes('- [ ] Privacy (ADR-0017):'));
 
-  const passing = runCli({ PR_BODY: `${HOSTILE}\n${TICKED}\n` });
+  const passing = runCli({ body: `${HOSTILE}\n${TICKED}\n` });
   assert.equal(passing.status, 0);
   assertNoMarker(passing);
   for (const line of passing.stdout.split('\n')) {
     assert.ok(!line.startsWith('::') && !line.startsWith('##['), line);
   }
 
-  const exempt = runCli({ PR_BODY: HOSTILE, PR_AUTHOR: 'dependabot[bot]' });
+  const exempt = runCli({ body: HOSTILE, author: 'dependabot[bot]' });
   assert.equal(exempt.status, 0);
   assertNoMarker(exempt);
   assert.match(exempt.stdout, /^exempt: Dependabot pull request\n$/);
@@ -275,11 +282,17 @@ test('17: the CLI never echoes the body, on fail, pass or exempt', () => {
 });
 
 test('17b: the CLI exempts release-please from this repository and fails a missing body', () => {
-  const release = runCli({ PR_BODY: 'Release.\n', PR_HEAD_REF: 'release-please--branches--main' });
+  const release = runCli({ body: 'Release.\n', ref: 'release-please--branches--main' });
   assert.equal(release.status, 0);
   assert.match(release.stdout, /^exempt: release-please pull request\n$/);
 
   const missing = runCli({});
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /no privacy line/);
+});
+
+test('17c: an event that cannot be read fails, and its text is not echoed', () => {
+  const broken = runCli({ event: `${MARKER} {` });
+  assert.equal(broken.status, 1);
+  assertNoMarker(broken);
 });

@@ -334,18 +334,34 @@ test('pr-privacy.yml: runs the check on the right events, with only the reposito
 
 // The log of a job prints env: and run: lines after their expressions are filled in.
 test('no workflow of our own puts published text in an expression', () => {
-  const text = /\$\{\{[^}]*(\.(title|body|message|ref_name|label)\b|head\.ref\b|head_ref\b|toJSON\(\s*github)[^}]*\}\}/i;
-  for (const sample of ['github.event.pull_request.title', 'github.event.pull_request.head.ref', 'github.head_ref', 'toJSON(github.event)']) {
-    assert.match(`X: \${{ ${sample} }}`, text);
+  const text = /\.(title|body|message)\b|\bhead\.(ref|label)\b|\bhead_ref\b|toJSON\(\s*github\b/i;
+  // Each expression as a whole, also over several lines, with ['name'] read as .name.
+  const leaks = (yaml) =>
+    [...yaml.matchAll(/\$\{\{[\s\S]*?\}\}(?!')/g)].filter(([found]) => text.test(found.replace(/\[\s*'(\w+)'\s*\]/g, '.$1')));
+
+  for (const sample of [
+    'github.event.pull_request.title',
+    'github.event.pull_request.head.ref',
+    'github.head_ref',
+    'toJSON(github.event)',
+    "format('{0}', github.event.pull_request.title)",
+    "format('{{0}}', github.event.pull_request.title)",
+    "github.event.pull_request['body']",
+    "github.event.pull_request['head']['ref']",
+    'github.event.issue.number ||\n  github.event.issue.title',
+  ]) {
+    assert.equal(leaks(`X: \${{ ${sample} }}\n`).length, 1, sample);
   }
+  assert.equal(leaks('X: ${{ github.ref_name }}\n# the title\nY: ${{ github.event.pull_request.number }}\n').length, 0);
+
   const folder = new URL('../../.github/workflows/', import.meta.url);
   const files = readdirSync(folder).filter((file) => /\.ya?ml$/.test(file) && !file.endsWith('.lock.yml'));
   assert.ok(files.includes('pr-title.yml') && files.includes('pr-privacy.yml'));
   for (const file of files) {
-    readRepoFile(`.github/workflows/${file}`)
-      .split('\n')
-      .forEach((line, index) => assert.ok(!text.test(line), `${file}, line ${index + 1}`));
+    const yaml = readRepoFile(`.github/workflows/${file}`);
+    assert.deepEqual(leaks(yaml).map(([found]) => found), [], file);
   }
+  assert.doesNotMatch(readRepoFile('.github/workflows/private-data.yml'), /fetch-depth: 0\b/, 'git then prints every branch name');
 });
 
 test('the template has the section, a capital in its "Good" line and no marker word', () => {

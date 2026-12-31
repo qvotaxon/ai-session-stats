@@ -435,11 +435,12 @@ test('ci.yml: the startup page test runs in frontend', () => {
   assert.deepEqual(files, ['scripts/tests/startup-page.test.mjs']);
 });
 
-// These three Node tests run in their own workflows, not in `ci.yml`; the mapping test runs in `changes`.
+// These four Node tests run in their own workflows, not in `ci.yml`; the mapping test runs in `changes`.
 const OWN_WORKFLOW = {
   'check-adr-headings.test.mjs': 'adr-headings.yml',
   'check-pr-changelog.test.mjs': 'pr-privacy.yml',
   'check-pr-privacy.test.mjs': 'pr-privacy.yml',
+  'check-private-data.test.mjs': 'private-data.yml',
 };
 
 test('ci.yml: every Node test file of scripts/tests runs in exactly one job step', () => {
@@ -457,10 +458,12 @@ const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const trackedUnderScripts = () =>
   execFileSync('git', ['ls-files', '-z', '--', 'scripts'], { cwd: REPOSITORY_ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
 
-// Tracked files under scripts/ that deliberately start no job, each with the reason no test reads it. Empty today:
-// every tracked file under scripts/ starts a group. A new file that starts no job fails the test below until someone
+// Tracked files under scripts/ that deliberately start no job, each with the reason. Every other
+// tracked file under scripts/ starts a group. A new file that starts no job fails the test below until someone
 // decides to cover it (a rule in RULES) or to list it here with a reason.
-const NO_JOB_FILES = {};
+const NO_JOB_FILES = {
+  'scripts/private-data-allowlist.json': 'private-data.yml runs for every pull request and tests this file',
+};
 
 const startsNoJob = (file) => !Object.values(decide([file]).needed).some(Boolean);
 const uncovered = (files) => files.filter((file) => startsNoJob(file) && !Object.hasOwn(NO_JOB_FILES, file));

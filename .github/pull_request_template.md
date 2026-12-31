@@ -62,6 +62,7 @@ Not applicable (no UI change) / <screenshots, or which are pending and why>
 - [ ] `node --test scripts/tests/startup-page.test.mjs`
 - [ ] `node --test scripts/tests/check-pr-privacy.test.mjs`
 - [ ] `node --test scripts/tests/check-pr-changelog.test.mjs`
+- [ ] `node --test scripts/tests/check-private-data.test.mjs`
 - [ ] `node --test scripts/tests/check-adr-headings.test.mjs`
 - [ ] `node scripts/check-adr-headings.mjs docs/adr`
 - [ ] Not applicable (docs only; a change under `docs/adr/` runs the two ADR checks): <why>

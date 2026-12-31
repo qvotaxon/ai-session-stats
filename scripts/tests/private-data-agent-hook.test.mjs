@@ -13,11 +13,13 @@ import { guardedClone, parseCommand, review } from '../private-data-agent-hook.m
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const WHO = 'quill' + 'feather';
 const HOME = ['C:', 'Users', WHO].join('/');
+const BACKSLASH = '\\'; // apart, because the guard reads two of them before a name as a network share
 const BAD = `see ${HOME}/code`;
 
 const folder = mkdtempSync(path.join(os.tmpdir(), 'agent-hook-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 3 }));
 const repo = path.join(folder, 'repo');
+const SLASHED = repo.replaceAll('\\', '/');
 const other = path.join(folder, 'other');
 const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: path.join(folder, 'none'), GIT_CONFIG_NOSYSTEM: '1' };
 for (const name of Object.keys(gitEnv)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX)/.test(name)) delete gitEnv[name];
@@ -63,12 +65,22 @@ const REFUSED = [
   ['a PowerShell here-string', `gh issue comment 1 --body @'\nIt's\n${BAD}\n'@`],
   ['a PowerShell variable', `$b = @"\n${BAD}\n"@\ngh issue comment 1 --body $b`],
   ['a PowerShell file read', 'gh issue comment 1 --body "$(Get-Content -Raw bad.md)"'],
-  ['lines that go on', `gh issue comment 1 \\\n  --body "${BAD}"`],
   ['a commit message', `git commit -m "fix: x" -m "${BAD}"`],
   ['a commit message in one word', 'git commit -m"for Widgets Inc"'],
   ['a commit message file', 'git commit -F bad.md'],
   ['our repository named from elsewhere', `gh issue comment 1 -R owner/repo --body "${BAD}"`, { cwd: folder }],
   ['a missing file', 'gh issue comment 1 --body-file missing.md'],
+  ['a file through a variable for its folder', `S="${SLASHED}"; gh pr edit 3 --body-file "$S/bad.md"`],
+  ['a variable that holds a file', 'B=$(cat bad.md); gh issue comment 1 --body "$B"'],
+  ['a file through a pipe', 'cat bad.md | gh issue comment 1 -F -'],
+  ['a file on standard input', 'gh issue comment 1 -F - < bad.md'],
+  ['a file through an unknown variable', 'gh issue comment 1 --body-file "$NO_SUCH_NAME/x.md"'],
+  ['after a comment with an apostrophe', `# Post the reviewer's answer\ngh issue comment 1 --body "${BAD}"`],
+  ['skipped hooks after a comment', "# it's urgent\ngit commit --no-verify -m x"],
+  ['a file option in one word', 'gh issue comment 1 -Fbad.md'],
+  ['a data option in one word', 'curl https://api.github.com/repos/owner/repo/issues -d@bad.md'],
+  ['an address in a variable', `U=https://api.github.com/repos/owner/repo/issues; curl "$U" -d '{"title":"${BAD}"}'`],
+  ['after going to the folder', `cd "${SLASHED}" && gh issue comment 1 --body "${BAD}"`, { cwd: folder }],
   ['--no-verify', 'git commit --no-verify -m x'],
   ['--no-verify, shortened', 'git push --no-verif'],
   ['-n in a commit', 'git commit -n -m x'],
@@ -79,7 +91,34 @@ const REFUSED = [
   ['the guard switched off', 'node scripts/install-private-data-guard.mjs --remove'],
 ];
 
+// Refused in one shell only, because the other reads the same text in another way.
+const REFUSED_BASH = [
+  ['lines that go on', `gh issue comment 1 \\\n  --body "${BAD}"`],
+  ['a script for another shell', `bash <<'EOF'\ngh issue comment 1 --body "${BAD}"\nEOF`],
+  ['an escaped here-document', `gh issue comment 1 -F - <<${BACKSLASH}EOF\n${BAD}\nEOF`],
+  ['backticks', 'gh issue comment 1 --body "`cat bad.md`"'],
+  ['the program in a variable', `GH="/c/Program Files/GitHub CLI/gh.exe"; "$GH" issue comment 1 --body "${BAD}"`],
+];
+const REFUSED_POWERSHELL = [
+  ['lines that go on', `gh issue comment 1 \`\n  --body "${BAD}"`],
+  ['a variable with a file', '$b = Get-Content -Raw bad.md; gh issue comment 1 --body $b'],
+  ['a file in brackets', 'gh issue comment 1 --body (Get-Content -Raw bad.md)'],
+  ['a sum in brackets', `gh issue comment 1 --body ("${BAD}" + "x")`],
+  ['a web request', `Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/owner/repo/issues -Body (@{title="${BAD}"} | ConvertTo-Json)`],
+  ['the program in a variable', `$gh = "gh"; & $gh issue comment 1 --body "${BAD}"`],
+  ['a folder that ends in a backslash', `cd "${repo}\\"; gh issue comment 1 --body "${BAD}"`],
+];
+
 const ALLOWED = [
+  ['a number from another call with a local path', `S="${SLASHED}"; N=$(gh issue create -t x --body-file "$S/good.md" | tail -1); L="${HOME}/a b"; gh issue comment $N --body fine`],
+  ['output to a local file', `gh issue comment 1 --body fine >${HOME}/out.txt 2>&1`],
+  ['a field that starts with @', 'gh api repos/owner/repo/issues/1/comments -f body="@copilot please review"'],
+  ['a search for the option', 'git grep -e --no-verify'],
+  ['the repository before the group', `gh -R owner/repo pr list --search "${WHO}"`],
+  ['a word that is no gh group', 'grep -rn gh docs/widgets-inc'],
+  ['a file through a variable for its folder', `S="${SLASHED}"; N=3; gh pr edit $N --body-file "$S/good.md"; echo "${HOME}/a b"`],
+  ['an issue in another repository by folder', `cd "${other.replaceAll('\\', '/')}" && gh issue create --title "${BAD}" --body x`],
+  ['a dollar sign in single quotes', `gh issue comment 1 --body 'costs $5 or $x'; echo "${HOME}/a b"`],
   ['a clean body', 'gh issue comment 1 --body "all fine"'],
   ['the path of a clean body file', `gh pr edit 3 --body-file ${path.join(repo, 'good.md').replaceAll('\\', '/')}`],
   ['local paths around it', `S="${HOME}/scratch"; cd ${HOME}/code && gh issue comment 1 --body "fine" > ${HOME}/out.txt`],
@@ -101,9 +140,9 @@ const ALLOWED = [
   ['a commit in another repository', `git commit --no-verify -m "${BAD}"`, { cwd: other }],
 ];
 
-for (const tool of ['Bash', 'PowerShell']) {
+for (const [tool, more] of [['Bash', REFUSED_BASH], ['PowerShell', REFUSED_POWERSHELL]]) {
   test(`${tool}: a call that publishes private data or skips the guard is refused, without the value`, () => {
-    for (const [label, command, options] of REFUSED) {
+    for (const [label, command, options] of [...REFUSED, ...more]) {
       const reason = ask(command, { ...options, tool });
       assert.ok(reason, label);
       assert.ok(!reason.toLowerCase().includes(WHO) && !/widgets/i.test(reason), label);
@@ -151,7 +190,7 @@ test('the parser keeps quoted text whole and splits commands', () => {
 
 test('a very long command stays fast', () => {
   const start = performance.now();
-  for (const part of ['a ', '"', '$(', "'", '@\'\n', '<<E\n', '\\', '=']) ask(`gh issue comment 1 --body "${part.repeat(5_000)}"`);
+  for (const part of ['a ', '"', '$(', "'", '@\'\n', '<<E\n', '\\', '=']) ask(`gh issue comment 1 --body "${part.repeat(20_000)}"`);
   assert.ok(performance.now() - start < 8000);
 });
 

@@ -187,7 +187,7 @@ node scripts/install-private-data-guard.mjs
 
 It copies the guard into git's own folder of the clone, so it works for every worktree, and creates the list of terms there and prints its location. Git never commits or pushes that file. For CI, the owner stores the same lines as the repository secret `PRIVATE_DATA_TERMS`; a pull request from a fork never receives it, so only the general rules run there.
 
-The hook for AI tools needs no installation: `.claude/settings.json` starts it in Claude Code and the Copilot CLI, and `.github/hooks/private-data.json` in Copilot's cloud agent. A branch from before the hook does not have it. The installer prints an entry that the owner can add to their own Claude Code settings to cover those as well. In the cloud agent there is no list of terms, and when Node.js is missing there the hook lets the call go on with a note.
+The hook for AI tools needs no installation: `.claude/settings.json` starts it in Claude Code and the Copilot CLI, and `.github/hooks/private-data.json` in Copilot's cloud agent. Start the Copilot CLI in the root folder of the repository: started in a subfolder it did not load the hook. A branch from before the hook does not have it. The installer prints an entry that the owner can add to their own Claude Code settings to cover those as well. In the cloud agent there is no list of terms, and when Node.js is missing there the hook lets the call go on with a note.
 
 ## Workflows
 

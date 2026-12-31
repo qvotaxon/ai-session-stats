@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node -e \"const f=require('path').resolve(process.env.CLAUDE_PROJECT_DIR||'.','scripts/private-data-agent-hook.mjs');if(require('fs').existsSync(f))import(require('url').pathToFileURL(f).href).then(m=>m.main());else console.error('Private data check skipped: this branch does not have it.')\"",
+            "command": "node -e \"const p=require('path'),fs=require('fs'),s='scripts/private-data-agent-hook.mjs';let d=p.resolve(process.env.CLAUDE_PROJECT_DIR||'.');while(!fs.existsSync(p.join(d,s))&&p.dirname(d)!==d)d=p.dirname(d);const f=p.join(d,s);if(fs.existsSync(f))import(require('url').pathToFileURL(f).href).then(m=>m.main());else console.error('Private data check skipped: this branch does not have it.')\"",
             "timeout": 30
           }
         ]

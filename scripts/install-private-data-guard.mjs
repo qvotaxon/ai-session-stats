@@ -7,7 +7,7 @@
 // It copies the scanner and the git hooks to a folder inside git's own shared folder, so the hooks also work in
 // worktrees whose branch is older than the guard, and points core.hooksPath of this repository at the copy. It makes
 // an empty list for the owner's terms next to it. It writes nothing else: no user or system configuration. For the
-// hook of the AI tools in worktrees with an older branch it prints an entry that the owner can add there.
+// hook of Claude Code in worktrees with an older branch it prints an entry that the owner can add there.
 
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -77,7 +77,7 @@ Next, put your own terms in this file, one per line:
 
 Run this script again after a change of the guard. Turn the guard off with --remove.
 
-Optional: the hook for Claude Code and Copilot works in every branch that has .claude/settings.json. To have it in
+Optional: the hook for AI tools works in every branch that has .claude/settings.json. To have it in Claude Code on
 older branches as well, add this entry to the list hooks.PreToolUse in the settings.json of your own .claude folder:
 
 ${JSON.stringify(userEntry(target), null, 2)}`);

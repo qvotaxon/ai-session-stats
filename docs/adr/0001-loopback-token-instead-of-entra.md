@@ -51,3 +51,9 @@ Endpoints outside `/api/**`, served without authentication:
 - `/health`, as in the Solution above.
 - `/startup` returns a readiness status value only (`Program.cs`). No ADR records it.
 - `/version` returns the application version only. ADR-0005 covers it.
+
+## Amendment 2026-12-31: `/startup` is anonymous and a test guards the list (#512)
+
+`/startup` stays anonymous. It returns a readiness status value and no data, and a caller needs it before the API answers. The Host and Origin checks apply to it, as to every endpoint.
+
+The token check still covers `/api/**` only. `AnonymousEndpointTests` compares every endpoint outside `/api` with a list that names the reason for each one, so a new endpoint there fails the build until it moves under `/api` or its decision is recorded.

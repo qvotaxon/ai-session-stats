@@ -154,8 +154,7 @@ internal sealed class AppUpdates(
                 return Failed(AppUpdateErrors.Unreachable);
             }
 
-            var release = await response.Content.ReadFromJsonAsync<GitHubRelease>(JsonOptions, token);
-            return Evaluate(release);
+            return Evaluate(await ReadReleaseAsync(response, token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -169,6 +168,20 @@ internal sealed class AppUpdates(
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return Failed(AppUpdateErrors.InvalidRelease);
+        }
+    }
+
+    // Reading content whose charset .NET does not know throws InvalidOperationException (#917). It is caught at the two reads only, so
+    // the same exception from anywhere else still shows a mistake in the code.
+    private static async Task<GitHubRelease?> ReadReleaseAsync(HttpResponseMessage response, CancellationToken token)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<GitHubRelease>(JsonOptions, token);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
         }
     }
 
@@ -209,8 +222,15 @@ internal sealed class AppUpdates(
         }
 
         // The body is read only to recognise the rate-limit message; it is never kept or shown.
-        var body = await response.Content.ReadAsStringAsync(token);
-        return body.Contains("API rate limit exceeded", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync(token);
+            return body.Contains("API rate limit exceeded", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private TimeSpan RateLimitInterval(HttpResponseMessage response)

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ALLOWLIST_PATH = path.join(HERE, 'private-data-allowlist.json');
+const ALLOWLIST_IN_REPOSITORY = 'scripts/private-data-allowlist.json';
 export const TERMS_FILE = 'private-data-terms.txt';
 
 export const TERM_CATEGORY = 'owner term';
@@ -32,8 +33,8 @@ const isPlaceholder = (name) => /^(example|sentinel|made-up|fake|dummy|your)|^\.
 
 const RESERVED_DOMAIN = /(^|\.)(example\.(com|org|net)|example|invalid|test|localhost)$/i;
 const PUBLIC_ADDRESS = /^(.+@users\.noreply\.github\.com|noreply@(github|anthropic)\.com|(support|git)@github\.com)$/i;
-// "name-@notes.txt" is a file reference, not an address.
-const FILE_ENDING = /\.(txt|md|json|jsonl|js|mjs|ts|tsx|cs|ps1|yml|yaml|png|svg|css|html|exe|dll|zip|log)$/i;
+// "name-@notes.txt" and "logo@2x.webp" are file names, not addresses.
+const FILE_ENDING = /\.(jpe?g|gif|webp|avif|ico|bmp|pdf|woff2?|xml|toml|txt|md|json|jsonl|js|mjs|ts|tsx|cs|ps1|yml|yaml|png|svg|css|html|exe|dll|zip|log)$/i;
 const isPublicAddress = (address) => {
   const domain = address.slice(address.lastIndexOf('@') + 1);
   return PUBLIC_ADDRESS.test(address) || RESERVED_DOMAIN.test(domain) || FILE_ENDING.test(domain);
@@ -55,7 +56,7 @@ const RULES = [
   // As written, and as escaped in a string literal.
   { category: 'network share', pattern: /(?<![\\\w:.])\\\\([A-Za-z0-9][\w.$-]+)\\(?!\\)[\w$-]{2,}/g, accept: (m) => !isPlaceholder(m[1]) && !RESERVED_DOMAIN.test(m[1]) },
   { category: 'network share', pattern: /(?<![\\\w:.])\\\\\\\\([A-Za-z0-9][\w.$-]+)\\\\(?!\\)[\w$-]{2,}/g, accept: (m) => !isPlaceholder(m[1]) && !RESERVED_DOMAIN.test(m[1]) },
-  { category: 'e-mail address', pattern: /[A-Za-z0-9._%+[\]-]*[A-Za-z0-9_%+\]-]@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\w-])/g, accept: (m) => !isPublicAddress(m[0]) },
+  { category: 'e-mail address', pattern: /(?<![A-Za-z0-9._%+[\]-])[A-Za-z0-9._%+[\]-]{0,63}[A-Za-z0-9_%+\]-]@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\w-])/g, accept: (m) => !isPublicAddress(m[0]) },
   {
     category: 'private address',
     pattern: /(?<![\d.])(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})(?![\d.]*\d)(\/\d+)?/g,
@@ -84,11 +85,19 @@ export function parseTerms(text) {
 
 const NO_TERMS = parseTerms('');
 
+// UTF-16 text read as UTF-8 has a NUL next to every plain letter, and starts with a damaged mark. A line that is mostly
+// damaged is not text at all, such as a line of an image, and would only give chance hits.
+function readable(raw) {
+  const line = raw.replaceAll('\0', '').replace(/^\uFFFD\uFFFD/, '');
+  const damaged = line.split('\uFFFD').length - 1;
+  return damaged > line.length / 10 ? '' : line.normalize('NFC');
+}
+
 // Pure. Returns [{ category, line }] with a line number that starts at 1, and never the matched text.
 export function scanText(text, terms = NO_TERMS) {
   const findings = [];
   String(text ?? '').split(/\r?\n/).forEach((raw, index) => {
-    const line = raw.normalize('NFC');
+    const line = readable(raw);
     const categories = new Set();
     for (const rule of RULES) {
       for (const match of line.matchAll(rule.pattern)) if (rule.accept(match)) categories.add(rule.category);
@@ -101,7 +110,12 @@ export function scanText(text, terms = NO_TERMS) {
 
 // The allowlist is public too, so it holds a category, an exact path and a reason, and is scanned itself.
 export function parseAllowlist(text, terms = NO_TERMS) {
-  const entries = JSON.parse(text);
+  let entries;
+  try {
+    entries = JSON.parse(text);
+  } catch {
+    throw new Error('the allowlist is not valid JSON'); // the parser's own message quotes the text
+  }
   if (!Array.isArray(entries)) throw new Error('the allowlist is not a list');
   if (scanText(text, terms).length > 0) throw new Error('the allowlist itself holds a private value');
   for (const entry of entries) {
@@ -166,6 +180,7 @@ export class Report {
     this.terms = terms;
     this.allowlist = allowlist;
     this.findings = [];
+    this.seen = new Set(); // what was found in a diff, only to compare two reports; never printed
   }
 
   text(location, text) {
@@ -184,7 +199,8 @@ export class Report {
     for (const { file, line, text } of added) {
       for (const { category } of scanText(text, this.terms)) {
         if (this.allowlist.some((entry) => entry.category === category && entry.path === file)) continue;
-        this.findings.push({ category, location: `${source}, ${shown.get(file) ?? '(unknown file)'}, line ${line}` });
+        this.seen.add(JSON.stringify([category, file, text]));
+        this.findings.push({ category, key: JSON.stringify([category, file, text]), location: `${source}, ${shown.get(file) ?? '(unknown file)'}, line ${line}` });
       }
     }
   }
@@ -204,17 +220,41 @@ function git(args, { cwd } = {}) {
   }
 }
 
-const DIFF = ['--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '-U0', '-M'];
+function has(object, options) {
+  try {
+    git(['cat-file', '-e', object], options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The allowlist of the version that is checked, so that a new entry works on the branch that adds it. A branch that is
+// older than the guard has none and gets the one next to this script.
+function useAllowlistOf(report, version, options) {
+  const object = `${version}:${ALLOWLIST_IN_REPOSITORY}`;
+  report.allowlist = parseAllowlist(has(object, options) ? git(['show', object], options) : readFileSync(ALLOWLIST_PATH, 'utf8'), report.terms);
+}
+
+// --text also shows files that git calls binary, such as UTF-16 text.
+const DIFF = ['--text', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '-U0', '-M'];
 const COMMIT_ID = /^[0-9a-f]{40,64}$/;
 
-function commitTexts(report, commits, options) {
+// `names` is off in CI: a commit made on the web carries the public profile name, which is the owner's own choice, and
+// nobody can change it there.
+function commitTexts(report, commits, options, { names = true } = {}) {
   for (const id of commits) {
     const [author, authorMail, committer, committerMail, ...message] = git(['show', '-s', '--no-color', '--format=%an%n%ae%n%cn%n%ce%n%B', id], options).split('\n');
     const label = `commit ${id.slice(0, 10)}`;
-    report.name(`${label}, author`, `${author} <${authorMail}>`);
-    report.name(`${label}, committer`, `${committer} <${committerMail}>`);
+    report.name(`${label}, author`, names ? `${author} <${authorMail}>` : authorMail);
+    report.name(`${label}, committer`, names ? `${committer} <${committerMail}>` : committerMail);
     report.text(`${label}, message`, message.join('\n'));
   }
+}
+
+// Every commit by itself. For a merge this shows only what the merge itself changed.
+function commitDiffs(report, commits, options) {
+  for (const id of commits) report.diff(`commit ${id.slice(0, 10)}`, git(['show', '--format=', '--remerge-diff', ...DIFF, id], options));
 }
 
 const list = (output) => output.split('\n').filter((line) => line !== '');
@@ -225,7 +265,18 @@ export function scanCommitMessage(report, file, options) {
   report.text('commit message', message);
   report.name('commit author', git(['var', 'GIT_AUTHOR_IDENT'], options));
   report.name('committer', git(['var', 'GIT_COMMITTER_IDENT'], options));
-  report.diff('staged change', git(['diff', '--cached', ...DIFF], options));
+  useAllowlistOf(report, '', options);
+  // In a merge the staged lines include everything the other branch brings. Only a line that is new to every parent is
+  // written here.
+  const mergeFile = path.resolve(options?.cwd ?? '.', git(['rev-parse', '--git-path', 'MERGE_HEAD'], options).trim());
+  const others = existsSync(mergeFile) ? list(readFileSync(mergeFile, 'utf8').replace(/\r/g, '')) : [];
+  const own = [[], ...others.map((id) => [id])].map((parent) => {
+    const part = new Report({ terms: report.terms, allowlist: report.allowlist });
+    part.diff('staged change', git(['diff', '--cached', ...DIFF, ...parent], options));
+    return part.findings;
+  });
+  const same = (a) => (b) => a.category === b.category && a.location === b.location;
+  report.findings.push(...own[0].filter((finding) => own.every((findings) => findings.some(same(finding)))));
 }
 
 // `updates` is what git gives a pre-push hook on standard input.
@@ -242,24 +293,38 @@ export function scanPush(report, remote, updates, options) {
     if (COMMIT_ID.test(remoteId ?? '') && !/^0+$/.test(remoteId) && has(remoteId, options)) known.push(remoteId);
     const commits = list(git(['rev-list', localId, ...(known.length > 0 ? ['--not', ...known] : [])], options));
     commitTexts(report, commits, options);
-    // Every commit by itself: a line that a later commit removes is published all the same. For a merge this shows
-    // only what the merge itself changed.
-    for (const id of commits) report.diff(`commit ${id.slice(0, 10)}`, git(['show', '--format=', '--remerge-diff', ...DIFF, id], options));
+    // A line that a later commit removes is published all the same.
+    useAllowlistOf(report, localId, options);
+    commitDiffs(report, commits, options);
   }
 }
 
+// The text comes from the event file and never from env:, because the log of a job prints the environment of each step.
+// Returns warnings: lines that a later commit of the same pull request removed again. They are published, but the
+// branch cannot repair them, so they do not fail the check.
 export function scanPullRequest(report, env, options) {
-  const base = env.PR_BASE_SHA ?? '';
-  const head = env.PR_HEAD_SHA ?? '';
+  let pull;
+  try {
+    pull = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')).pull_request;
+  } catch {
+    throw new Error('the event of the pull request could not be read');
+  }
+  const base = pull?.base?.sha ?? '';
+  const head = pull?.head?.sha ?? '';
   if (!COMMIT_ID.test(base) || !COMMIT_ID.test(head)) throw new Error('the base or head commit of the pull request is missing');
-  report.text('pull request title', env.PR_TITLE);
-  report.name('branch name', env.PR_HEAD_REF ?? '');
+  useAllowlistOf(report, head, options);
+  report.text('pull request title', pull.title);
+  report.name('branch name', pull.head.ref ?? '');
+  const commits = list(git(['rev-list', `${base}..${head}`], options));
   // Dependabot quotes the public release notes of other projects, which nobody here can edit.
-  if (env.PR_AUTHOR !== 'dependabot[bot]') {
-    report.text('pull request body', env.PR_BODY);
-    commitTexts(report, list(git(['rev-list', `${base}..${head}`], options)), options);
+  if (pull.user?.login !== 'dependabot[bot]') {
+    report.text('pull request body', pull.body);
+    commitTexts(report, commits, options, { names: false });
   }
   report.diff('changed files', git(['diff', ...DIFF, `${base}...${head}`], options));
+  const each = new Report({ terms: report.terms, allowlist: report.allowlist });
+  commitDiffs(each, commits, options);
+  return each.findings.filter(({ key }) => key !== undefined && !report.seen.has(key));
 }
 
 export function scanTree(report, options) {
@@ -274,7 +339,6 @@ export function scanTree(report, options) {
       if (error.code === 'EISDIR') continue; // a submodule or a link to a folder
       throw new Error('a tracked file could not be read');
     }
-    if (bytes.subarray(0, 8000).includes(0)) continue;
     const lines = bytes.toString('utf8').split('\n');
     report.diff('tracked file', [`+++ b/${file}`, `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => `+${line}`)].join('\n'));
   }
@@ -288,7 +352,12 @@ export function loadTerms(env, options) {
   } else {
     file = path.join(path.resolve(options?.cwd ?? '.', git(['rev-parse', '--git-common-dir'], options).trim()), TERMS_FILE);
   }
-  if (existsSync(file)) parts.push(readFileSync(file, 'utf8'));
+  if (existsSync(file)) {
+    const text = readFileSync(file, 'utf8');
+    // Windows PowerShell 5.1 writes UTF-16 with ">". Read as UTF-8 no term would ever match.
+    if (/[\0\uFFFD]/.test(text)) throw new Error('the list of owner terms is not UTF-8 text');
+    parts.push(text);
+  }
   return parseTerms(parts.join('\n'));
 }
 
@@ -298,19 +367,22 @@ const USAGE = 'usage: check-private-data.mjs --tree | --pull-request | --commit-
 export function run(args, env, { cwd, read = () => readFileSync(0, 'utf8') } = {}) {
   const options = { cwd };
   const lines = [];
+  let warnings = [];
   try {
     const terms = loadTerms(env, options);
     const report = new Report({ terms, allowlist: parseAllowlist(readFileSync(ALLOWLIST_PATH, 'utf8'), terms) });
     const [mode, value] = args;
     if (mode === '--tree') scanTree(report, options);
-    else if (mode === '--pull-request') scanPullRequest(report, env, options);
+    else if (mode === '--pull-request') warnings = scanPullRequest(report, env, options);
     else if (mode === '--commit-msg' && value) scanCommitMessage(report, path.resolve(cwd ?? '.', value), options);
     else if (mode === '--pre-push' && value) scanPush(report, value, read(), options);
     else throw new Error(USAGE);
 
     if (terms.values.length === 0) lines.push('Note: there is no list of owner terms here, so only the general shapes were checked.');
     if (terms.tooShort > 0) lines.push(`Note: ${terms.tooShort} owner term(s) are shorter than 3 characters and were skipped.`);
-    const unique = [...new Set(report.findings.map(({ category, location }) => `- ${category}: ${location}`))];
+    const describe = (findings) => [...new Set(findings.map(({ category, location }) => `${category}: ${location}`))];
+    for (const text of describe(warnings)) lines.push(`${env.GITHUB_ACTIONS === 'true' ? '::warning::' : 'Warning: '}Removed again, but already published. Tell the owner. ${text}`);
+    const unique = describe(report.findings).map((text) => `- ${text}`);
     if (unique.length === 0) return { code: 0, lines: [...lines, 'No private data found.'], terms };
     return {
       code: 1,
@@ -332,6 +404,7 @@ function isMain() {
   try {
     return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    if (process.argv[1] !== undefined) process.exitCode = 2; // cannot tell, so never a silent pass
     return false;
   }
 }

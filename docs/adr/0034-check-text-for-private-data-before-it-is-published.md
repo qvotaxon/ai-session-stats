@@ -30,7 +30,9 @@ Options considered:
 - The repository holds only general shapes, such as a user-profile path or an e-mail address. The owner's terms come from a file in git's own folder of the clone and, in CI, from the secret `PRIVATE_DATA_TERMS`.
 - A finding names its category and location, never the value. An error is never a pass: the script then ends with exit code 2.
 - The `commit-msg` hook checks the message, the author and the staged lines. The `pre-push` hook checks each new commit by itself, because a line that a later commit removes is published all the same.
-- CI runs on `pull_request`, never on `pull_request_target`, and checks added lines only, so existing content does not turn it red. A pull request from a fork gets no secret and runs only the general shapes.
+- CI runs on `pull_request`, never on `pull_request_target`, and checks added lines only, so existing content does not turn it red. A line that a later commit of the same pull request removed gives a warning and no failure, because the branch cannot undo its publication.
+- CI reads the text from the event file, not from environment variables, because a job log prints those. It checks the addresses of commits but not the names: a commit made on the web carries the owner's public profile name.
+- A pull request from a fork gets no secret and runs only the general shapes.
 - False alarms go in a public allowlist by category and exact path, with a reason. The script checks that list for private values, and refuses an entry for an owner term.
 - The owner installs the hooks with `scripts/install-private-data-guard.mjs`. It copies the guard into git's own folder, so that worktrees with an older branch are covered, and it refuses to replace other hooks.
 - We will not store the terms in the repository in any form, change user or system configuration, or edit or delete published text automatically.
@@ -38,7 +40,7 @@ Options considered:
 ## Consequences (Results)
 
 - Positive: a private path, address or listed name is stopped before it leaves a clone with the hooks, whoever or whatever makes the commit.
-- Positive: every pull request gets the same check, also from a clone without the hooks.
+- Positive: every pull request is checked after publication with the same rules, also one from a clone without the hooks.
 - Negative: the guard does not see issues, comments or text typed on the web, and does not know a name that is not on the list.
 - Negative: the installed copy does not update itself. The owner runs the installer again after a change of the guard.
 - Negative: a private value in a commit message that is already pushed keeps the check red, because branches are not force-pushed. The owner then decides what to do.

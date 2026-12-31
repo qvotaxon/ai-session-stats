@@ -5,8 +5,9 @@ name: Private data
 # by paths or branches. A required check that does not run stays pending and blocks the merge.
 #
 # The trigger is pull_request, never pull_request_target: a pull request from a fork gets no secret, so it runs only the
-# general rules and cannot be used to guess the owner's terms. The title, body and branch name reach the script only
-# through env:, never through ${{ }} in a run: line. The script prints a category and a location, never a value.
+# general rules and cannot be used to guess the owner's terms. The script reads the title, body and
+# branch name from the event file, never through env: or ${{ }}, because the log prints the environment of a step. The
+# script prints a category and a location, never a value.
 
 on:
   pull_request:
@@ -36,11 +37,5 @@ jobs:
         run: node --test scripts/tests/check-private-data.test.mjs
       - name: Check the pull request for private data
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PRIVATE_DATA_TERMS: ${{ secrets.PRIVATE_DATA_TERMS }}
         run: node scripts/check-private-data.mjs --pull-request

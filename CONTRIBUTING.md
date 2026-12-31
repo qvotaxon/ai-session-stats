@@ -164,11 +164,11 @@ This repository is public, and published text cannot be fully taken back. The gu
 |---|---|
 | Git hook `commit-msg` | the message, the author and committer, and the staged lines |
 | Git hook `pre-push` | every commit, branch name and tag the remote does not have yet |
-| CI check `private-data` | the title, body, branch name, commit messages and added lines of the pull request |
+| CI check `private-data` | the title, body, branch name, commit messages, commit addresses and added lines of the pull request |
 
 - **It lowers the risk and does not catch everything.** It does not see issues and comments, text typed on the web, or commits and pushes from a clone without the hooks, and it knows only the names on the terms list. The public-text rule in `AGENTS.md` still applies in full.
 - **A finding shows a category and a location, never the value.** Replace the value with a placeholder such as `example`. Never quote it in a comment or commit message.
-- **CI finds a value only after it was published.** Tell the owner in the session. A finding in a commit message cannot be fixed on the branch, because force-pushing is not allowed: the owner decides.
+- **CI finds a value only after it was published.** Tell the owner in the session. A line that a later commit removed again gives a warning on the check, which stays green. A finding in a commit message cannot be fixed on the branch, because force-pushing is not allowed: the owner decides.
 - **A false alarm** goes in `scripts/private-data-allowlist.json` with its category, one exact path and a reason. Never put a value there. An owner term cannot be allowlisted.
 - **Agents never skip the hooks** with `--no-verify` and never change the terms list. Exit code 2 means that the check could not run, which is not a pass.
 

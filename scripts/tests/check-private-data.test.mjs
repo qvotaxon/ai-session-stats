@@ -52,7 +52,7 @@ const CLEAN = [
   'C:\\Users\\YOUR_NAME\\AppData', 'C:/Users/me/.claude', '/home/runner/work', '/Users/<name>/x', 'C:\\Users\\%USERNAME%\\x', '$HOME/x',
   'C:\\Users\\$env:USERNAME\\x', 'https://github.com/home/start', 'GET /home', '\\\\server\\share\\x', '"\\\\.\\pipe\\name"',
   'cwd: C:\\\\work\\\\demo\\nname', '/\\d+\\w+/', 'somebody@example.com', 'x@users.noreply.github.com', 'noreply@anthropic.com', 'git@github.com:o/r.git',
-  'actions/checkout@v7.0.1', 'pnpm@10.1.0', 'with-@notes.txt', '10.0.26300', '10.0.0.0/8', '192.168.0.0/16', '10.0.26300.1', '1.10.2.3.4', '127.0.0.1',
+  'actions/checkout@v7.0.1', 'pnpm@10.1.0', 'with-@notes.txt', 'logo@2x.webp', '10.0.26300', '10.0.0.0/8', '192.168.0.0/16', '10.0.26300.1', '1.10.2.3.4', '127.0.0.1',
   'settings.local.json', '.env.local', 'https://contoso.sharepoint.com', 'https://dev.azure.com/<org>', 'https://marketplace.visualstudio.com/items',
   'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'A normal sentence about OneDrive - and nothing else.', '',
 ];
@@ -92,6 +92,7 @@ test('the allowlist: the shipped one is valid, and a bad one is refused', () => 
   for (const bad of [{ category: TERM_CATEGORY }, { category: 'nothing' }, { path: 'a/*' }, { path: '' }, { reason: ' ' }, { reason: MAIL }]) {
     assert.throws(() => parseAllowlist(JSON.stringify([{ ...entry, ...bad }])), Error);
   }
+  assert.throws(() => parseAllowlist(`${WHO} [`), (error) => !error.message.includes(WHO));
   assert.throws(() => parseAllowlist(JSON.stringify([entry]), parseTerms('licence')), /private value/);
 });
 
@@ -134,37 +135,75 @@ function assertFound({ code, output }, ...parts) {
   for (const secret of [WHO, MAIL, IP, GH_TOKEN]) assert.ok(!output.toLowerCase().includes(secret.toLowerCase()), 'the output repeats a value');
 }
 
-const pullRequest = (base, head, extra = {}) => ({ PR_BASE_SHA: base, PR_HEAD_SHA: head, PR_TITLE: 'docs: x', PR_BODY: '', PR_HEAD_REF: 'docs/x', PR_AUTHOR: 'example', ...extra });
+function pullRequest(s, base, head, { title = 'docs: x', body = '', ref = 'docs/x', author = 'example', ...env } = {}) {
+  const file = path.join(s.folder, 'event.json');
+  writeFileSync(file, JSON.stringify({ pull_request: { title, body, user: { login: author }, base: { sha: base }, head: { sha: head, ref } } }));
+  return { GITHUB_EVENT_PATH: file, ...env };
+}
 
 test('pull request: only added lines count, and every published text is checked', (t) => {
   const s = sandbox(t);
   const base = s.save('old.md', `${win(WHO)}\n`);
   const head = s.save('new.md', 'fine\n');
-  const run = (extra) => s.check(['--pull-request'], pullRequest(base, head, extra));
+  const run = (extra) => s.check(['--pull-request'], pullRequest(s, base, head, extra));
   assert.equal(run().code, 0, 'old content does not turn the check red');
-  assertFound(run({ PR_TITLE: `docs: ${MAIL}` }), 'pull request title');
-  assertFound(run({ PR_BODY: `ok\n${win(WHO)}` }), 'pull request body, line 2');
-  assertFound(run({ PR_HEAD_REF: `docs/${WHO}`, PRIVATE_DATA_TERMS: WHO }), 'owner term: branch name');
-  assert.equal(run({ PR_BODY: MAIL, PR_AUTHOR: 'dependabot[bot]' }).code, 0, 'quoted release notes of others');
+  assertFound(run({ title: `docs: ${MAIL}` }), 'pull request title');
+  assertFound(run({ body: `ok\n${win(WHO)}` }), 'pull request body, line 2');
+  assertFound(run({ ref: `docs/${WHO}`, PRIVATE_DATA_TERMS: WHO }), 'owner term: branch name');
+  assert.equal(run({ body: MAIL, author: 'dependabot[bot]' }).code, 0, 'quoted release notes of others');
   const next = s.save('new.md', `fine\n${GH_TOKEN}\n`, `about ${IP}`);
-  assertFound(s.check(['--pull-request'], pullRequest(base, next)), 'token: changed files, new.md, line 2', 'private address: commit', 'message, line 1');
+  assertFound(s.check(['--pull-request'], pullRequest(s, base, next)), 'token: changed files, new.md, line 2', 'private address: commit', 'message, line 1');
 });
 
 test('pull request: a file name with a private value is not repeated', (t) => {
   const s = sandbox(t);
   const base = s.git('rev-parse', 'HEAD');
   const head = s.save(`${WHO}.md`, `${MAIL}\n`, 'add a file');
-  assertFound(s.check(['--pull-request'], pullRequest(base, head, { PRIVATE_DATA_TERMS: WHO })), '(path withheld)', 'a file path');
+  assertFound(s.check(['--pull-request'], pullRequest(s, base, head, { PRIVATE_DATA_TERMS: WHO })), '(path withheld)', 'a file path');
+});
+
+test('pull request: a line that a later commit removed is a warning, and the public author name is left alone', (t) => {
+  const s = sandbox(t);
+  const base = s.git('rev-parse', 'HEAD');
+  s.git('config', 'user.name', WHO);
+  s.save('a.md', `${MAIL}\n`, 'one');
+  const head = s.save('a.md', 'clean\n', 'two');
+  const { code, output } = s.check(['--pull-request'], pullRequest(s, base, head, { PRIVATE_DATA_TERMS: WHO }));
+  assert.equal(code, 0, output);
+  assert.match(output, /Warning: .*e-mail address: commit [0-9a-f]{10}, a\.md, line 1/);
+  assert.ok(!output.includes(WHO));
+});
+
+test('files that git calls binary are read when they hold text', (t) => {
+  const s = sandbox(t);
+  const base = s.save('.gitattributes', 'hidden.md -diff\n');
+  s.write('wide.txt', Buffer.from(`\uFEFFone\r\n${MAIL}\r\n`, 'utf16le'));
+  s.write('image.png', Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7919 + (i >> 3)) % 256)));
+  s.git('add', 'wide.txt', 'image.png');
+  const head = s.save('hidden.md', `${MAIL}\n`);
+  assertFound(s.check(['--pull-request'], pullRequest(s, base, head)), 'wide.txt, line 2', 'hidden.md, line 1');
+  assertFound(s.check(['--tree']), 'wide.txt, line 2');
+});
+
+test('a very long line does not slow the check down', () => {
+  for (const part of ['a', 'a.', 'a@', '1.', 'a-', '\\\\a', 'C:', 'eyJ']) {
+    const start = performance.now();
+    scanText(part.repeat(400_000));
+    assert.ok(performance.now() - start < 3000, `slow on ${part}`);
+  }
 });
 
 test('an error is never clean: exit code 2 without a value', (t) => {
   const s = sandbox(t);
+  const wide = path.join(s.folder, 'wide.txt');
+  writeFileSync(wide, Buffer.from(`\uFEFF${WHO}\n`, 'utf16le'));
   const rows = [
-    [['--pull-request'], {}],
-    [['--pull-request'], pullRequest('a'.repeat(40), 'b'.repeat(40))],
+    [['--pull-request'], { GITHUB_EVENT_PATH: '' }],
+    [['--pull-request'], pullRequest(s, 'a'.repeat(40), 'b'.repeat(40))],
     [['--pre-push', 'origin'], {}, `refs/heads/${WHO} nonsense\n`],
     [['--commit-msg', `${WHO}.txt`], {}],
     [['--tree'], { PRIVATE_DATA_TERMS_FILE: win(WHO) }],
+    [['--tree'], { PRIVATE_DATA_TERMS_FILE: wide }],
     [[], {}],
   ];
   for (const [args, extra, input] of rows) {
@@ -234,6 +273,39 @@ test('installed hooks: a push checks each new commit, tag and branch name, and s
   assert.notEqual(refused.status, 0);
   assert.ok(refused.stderr.includes('- owner term: branch or tag name\n'), refused.stderr);
   assert.equal(s.tryGit('push', '-q', 'origin', '--delete', 'clean').status, 0, 'a deletion publishes nothing');
+});
+
+test('installed hooks: a second push to a branch, a merge from main and a new allowlist entry all work', (t) => {
+  const s = installed(t);
+  s.git('branch', 'work');
+  s.save('old.md', `${MAIL}\n`, 'on main before the guard');
+  s.git('push', '-q', 'origin', 'main');
+  s.git('checkout', '-q', 'work');
+  assert.equal(s.install().status, 0);
+  s.save('b.md', 'one\n');
+  s.git('push', '-q', '-u', 'origin', 'work');
+  s.save('b.md', 'two\n');
+  const second = s.tryGit('push', 'origin', 'work');
+  assert.equal(second.status, 0, second.stderr);
+
+  const merge = s.tryGit('merge', '--no-edit', 'origin/main');
+  assert.equal(merge.status, 0, merge.stderr);
+  assert.equal(s.git('rev-list', '--merges', '--count', 'HEAD'), '1');
+  assert.equal(s.tryGit('push', 'origin', 'work').status, 0);
+
+  s.git('checkout', '-q', '-b', 'side', 'HEAD~1');
+  s.save('c.md', 'side\n');
+  s.git('merge', '-q', '--no-commit', 'origin/main');
+  s.write('own.md', `${MAIL}\n`);
+  s.git('add', 'own.md');
+  const own = s.output(s.tryGit('commit', '-m', 'merge'));
+  assertFound(own, 'staged change, own.md, line 1');
+  assert.ok(!own.output.includes('old.md'), own.output);
+
+  s.write('scripts/private-data-allowlist.json', JSON.stringify([{ category: 'e-mail address', path: 'own.md', reason: 'made up for this test' }]));
+  s.git('add', 'scripts/private-data-allowlist.json');
+  assert.equal(s.tryGit('commit', '-m', 'merge').status, 0, 'the entry works on the branch that adds it');
+  assert.equal(s.tryGit('push', 'origin', 'side').status, 0);
 });
 
 test('installer: works for worktrees, can be repeated and removed, and never replaces other hooks', (t) => {

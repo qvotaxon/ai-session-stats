@@ -182,6 +182,54 @@ describe("ReportPanel", () => {
     await waitFor(() => expect(api.cancel).toHaveBeenCalledWith("s-1", "run-1"));
   });
 
+  it.each([
+    {
+      savedCopy: "deleted",
+      error: "Cancelled by the user.",
+      text: "Report v1 was cancelled. What was already sent cannot be taken back.",
+    },
+    {
+      savedCopy: "notStarted",
+      error: "Cancelled before it started.",
+      text: "Report v1 was cancelled before it started.",
+    },
+    { savedCopy: null, error: "Cancelled before it started.", text: "Report v1 was cancelled before it started." },
+    {
+      savedCopy: null,
+      error: "Cancelled by the user.",
+      text: "Report v1 was cancelled. What was already sent cannot be taken back.",
+    },
+  ] as const)(
+    "says whether a cancelled run had sent anything ($savedCopy, $error)",
+    async ({ savedCopy, error, text }) => {
+      api.list.mockResolvedValue([makeRun({ status: "cancelled", savedCopy, error })]);
+      renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["succeeded", "failed", "cancelled"] as const)(
+    "says that the copy of a %s run may still be there, and where to delete it",
+    async (status) => {
+      api.list.mockResolvedValue([makeRun({ status, savedCopy: "notConfirmed" })]);
+      api.content.mockResolvedValue("# Report");
+      renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+      const notice = await screen.findByText(/could not confirm that the copy saved by Copilot CLI was deleted/);
+      expect(notice).toHaveTextContent(/enter \/resume in Copilot CLI .* in the folder ai-session-stats-report\./);
+    },
+  );
+
+  it.each(["deleted", "notStarted", null] as const)("says nothing about a copy when it is %s", async (savedCopy) => {
+    api.list.mockResolvedValue([makeRun({ status: "failed", error: "It broke.", savedCopy })]);
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    expect(await screen.findByText("It broke.")).toBeInTheDocument();
+    expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+  });
+
   it("never renders raw HTML from the report", async () => {
     api.list.mockResolvedValue([makeRun()]);
     api.content.mockResolvedValue('# Title\n\n<b data-testid="raw">bold</b><script>window.__pwned = 1</script>');

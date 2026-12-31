@@ -75,3 +75,9 @@ Consequences:
 
 - A value that is set only in a project's settings, such as an `env` entry, no longer applies to the report run. A user whose access to the model is configured only there gets a report run that uses their own configuration instead, or fails.
 - What the CLI already recorded in the session, including instructions it loaded then and the model it used, still applies to the resumed run.
+
+## Amendment 2026-12-31: Fewer Copilot report sessions stay behind (#925)
+
+The amendment of 2026-12-04 accepted that a cancelled or timed-out run, or a failed delete, leaves the report session in the user's Copilot history. That limit is now smaller: after a cancel or a timeout the session is deleted once the end of the process is confirmed (ADR-0011, amendment of 2026-12-31). When it could not be confirmed as deleted, the run says so.
+
+What remains is a session whose run was cut off by a stop of the app, whose process did not end in time, or that could not be deleted, and the sessions that earlier versions left behind. Removing those is #201.

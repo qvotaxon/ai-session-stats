@@ -43,6 +43,9 @@ public enum ProcessEnd
 /// <param name="maxWait">How long the runner waits for the end after a kill.</param>
 public sealed class ProcessEndWatch(TimeSpan maxWait)
 {
+    /// <summary>The wait of an AI run: shorter than the 30 seconds the host gives its services to stop.</summary>
+    public static readonly TimeSpan AiRunWait = TimeSpan.FromSeconds(10);
+
     public TimeSpan MaxWait { get; } = maxWait;
 
     public ProcessEnd End { get; set; }

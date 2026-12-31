@@ -3,12 +3,14 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { CircleAlert, Lightbulb } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
+import { SavedCopyNotice } from "@/common/SavedCopyNotice";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { evolveApi } from "@/features/evolve/evolveApi";
+import { isApiError } from "@/infrastructure/api";
 import { PaginationBar } from "@/features/sessions/components/PaginationBar";
 import { useSessionsList } from "@/features/sessions/hooks/useSessions";
 
@@ -265,6 +267,9 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   }}
                 />
               )}
+              {isApiError(analysis.error) && analysis.error.savedCopyMayRemain && (
+                <SavedCopyNotice folder="ai-session-stats-evolve" />
+              )}
             </div>
           </form>
         </CardContent>
@@ -279,6 +284,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
             {analysis.data.sessionsScanned === 1 ? "session" : "sessions"} using the local CLI.
             {analysis.data.sampled ? " The most recent requests were sampled." : ""}
           </p>
+          {analysis.data.savedCopyMayRemain && <SavedCopyNotice folder="ai-session-stats-evolve" />}
           {analysis.data.opportunities.length === 0 && (
             <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed p-6 text-center">
               <Lightbulb className="size-5 text-subtle-foreground" aria-hidden />

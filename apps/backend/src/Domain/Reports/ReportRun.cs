@@ -12,6 +12,19 @@ public enum ReportStatus
     Cancelled,
 }
 
+/// <summary>What is known about the copy of a report run that the CLI saved in its own history.</summary>
+public enum SavedCopyState
+{
+    /// <summary>No CLI was started, so there is no copy and nothing was sent.</summary>
+    NotStarted,
+
+    /// <summary>The copy was deleted, or the run was stopped before the CLI made one.</summary>
+    Deleted,
+
+    /// <summary>The copy can still be there.</summary>
+    NotConfirmed,
+}
+
 public sealed class ReportRun
 {
     public required string Id { get; init; }
@@ -26,6 +39,9 @@ public sealed class ReportRun
     public long DurationMs { get; set; }
     public int? ExitCode { get; set; }
     public string? Error { get; set; }
+
+    /// <summary>Null while the run is active, for a Claude run that started (it saves no copy), and for a run from before this was recorded.</summary>
+    public SavedCopyState? SavedCopy { get; set; }
 
     public bool IsActive => Status is ReportStatus.Queued or ReportStatus.Running;
 }

@@ -291,8 +291,13 @@ Where it runs:
   instructions loaded then, is still part of the resumed conversation.
 - A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
   session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
-  digest. Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or
-  if the copy can't be deleted.
+  digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when Session Insights is
+  stopped during a run or can't delete it. Session Insights says so with the run where it can. An Evolve run that you
+  cancel by closing or reloading the page has no place left to say it.
+- Copies of earlier runs can still be there: of Copilot reports (since version 1.9.0) and of Evolve runs with Copilot
+  CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session
+  Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders
+  `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
 
 The README lists [how these runs are locked down](../README.md#what-happens-when-you-do-ask-ai).
 

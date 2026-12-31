@@ -955,6 +955,155 @@ public sealed class ReportCoordinatorTests
         AssertNoCleanup();
     }
 
+    // A run that is stopped after its CLI started; the end is what the runner reports about the process.
+    private async Task<ReportRun> StopAsync(SessionSource source, bool cancel, ProcessEnd end, Exception? failure = null)
+    {
+        var session = Given(source);
+        var started = new TaskCompletionSource();
+        runner.Behaviour = async (spec, ct) =>
+        {
+            spec.EndWatch.ShouldNotBeNull().End = end;
+            started.SetResult();
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
+            await Task.Delay(Timeout.Infinite, ct);
+            return new ProcessResult(0, string.Empty, string.Empty);
+        };
+        var coordinator = Coordinator(cancel || failure is not null ? null : TimeSpan.FromMilliseconds(50));
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        var execution = coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        if (cancel)
+        {
+            coordinator.Cancel(session.Id, run.Id);
+        }
+
+        await execution;
+        return run;
+    }
+
+    private void AfterKillTheCopyIsGone(bool gone) =>
+        cleanup.RemoveAfterKillAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(gone);
+
+    [Theory]
+    [InlineData(true, true, SavedCopyState.Deleted)]
+    [InlineData(true, false, SavedCopyState.NotConfirmed)]
+    [InlineData(false, true, SavedCopyState.Deleted)]
+    [InlineData(false, false, SavedCopyState.NotConfirmed)]
+    public async Task Copilot_run_that_was_stopped_and_has_ended_is_cleaned_up_before_it_is_finished(bool cancel, bool gone, SavedCopyState expected)
+    {
+        var activeDuringCleanup = false;
+        cleanup.RemoveAfterKillAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            activeDuringCleanup = tracker.HasActiveRun;
+            return gone;
+        });
+
+        var run = await StopAsync(SessionSource.Copilot, cancel, ProcessEnd.Ended);
+
+        run.Status.ShouldBe(cancel ? ReportStatus.Cancelled : ReportStatus.Failed);
+        run.SavedCopy.ShouldBe(expected);
+        activeDuringCleanup.ShouldBeTrue();
+        await cleanup.Received(1).RemoveAfterKillAsync(runner.Calls.Single().Arguments[20], CleanupWorkingFolder.Report, false, Arg.Any<CancellationToken>());
+        if (!cancel)
+        {
+            run.Error.ShouldBe("The report run timed out. What was already sent cannot be taken back.");
+        }
+    }
+
+    [Fact]
+    public async Task Copilot_run_with_a_broken_connection_is_cleaned_up_when_the_process_has_ended()
+    {
+        AfterKillTheCopyIsGone(true);
+
+        var run = await StopAsync(SessionSource.Copilot, cancel: false, ProcessEnd.Ended, new System.IO.IOException("pipe broke"));
+
+        run.Status.ShouldBe(ReportStatus.Failed);
+        run.SavedCopy.ShouldBe(SavedCopyState.Deleted);
+    }
+
+    [Theory]
+    [InlineData(ProcessEnd.Unknown, SavedCopyState.NotConfirmed)]
+    [InlineData(ProcessEnd.NotStarted, SavedCopyState.NotStarted)]
+    public async Task Copilot_run_that_may_still_run_or_never_started_deletes_nothing(ProcessEnd end, SavedCopyState expected)
+    {
+        AfterKillTheCopyIsGone(true);
+
+        var run = await StopAsync(SessionSource.Copilot, cancel: true, end);
+
+        run.Status.ShouldBe(ReportStatus.Cancelled);
+        run.SavedCopy.ShouldBe(expected);
+        await cleanup.DidNotReceive().RemoveAfterKillAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        AssertNoCleanup();
+    }
+
+    [Theory]
+    [InlineData(EvolveSessionCleanupOutcome.Removed, SavedCopyState.Deleted)]
+    [InlineData(EvolveSessionCleanupOutcome.NotFound, SavedCopyState.NotConfirmed)]
+    [InlineData(EvolveSessionCleanupOutcome.Failed, SavedCopyState.NotConfirmed)]
+    internal async Task Copilot_run_that_ended_normally_records_what_happened_to_its_copy(EvolveSessionCleanupOutcome outcome, SavedCopyState expected)
+    {
+        cleanup.RemoveAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(outcome);
+
+        var (run, session) = await RunCopilotAsync();
+
+        run.Status.ShouldBe(ReportStatus.Succeeded);
+        run.SavedCopy.ShouldBe(expected);
+        Coordinator().Find(session.Id, run.Id).ShouldNotBeNull().SavedCopy.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task Claude_run_that_started_records_no_copy()
+    {
+        (await StopAsync(SessionSource.Claude, cancel: true, ProcessEnd.Ended)).SavedCopy.ShouldBeNull();
+        await cleanup.DidNotReceive().RemoveAfterKillAsync(Arg.Any<string>(), Arg.Any<CleanupWorkingFolder>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Run_that_was_cancelled_in_the_queue_never_started()
+    {
+        var session = Given(SessionSource.Copilot);
+        var coordinator = Coordinator();
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+        coordinator.Cancel(session.Id, run.Id);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        run.Status.ShouldBe(ReportStatus.Cancelled);
+        run.SavedCopy.ShouldBe(SavedCopyState.NotStarted);
+        runner.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task After_a_stop_of_the_app_only_a_copilot_run_that_was_running_can_have_left_a_copy()
+    {
+        var queued = Given(SessionSource.Copilot);
+        var before = Coordinator();
+        var queuedRun = await before.StartAsync(queued.Id, TestContext.Current.CancellationToken);
+        var running = new List<(string SessionId, string RunId, SavedCopyState? Expected)>();
+        foreach (var (source, expected) in new (SessionSource, SavedCopyState?)[] { (SessionSource.Copilot, SavedCopyState.NotConfirmed), (SessionSource.Claude, null) })
+        {
+            var session = Given(source);
+            var run = await before.StartAsync(session.Id, TestContext.Current.CancellationToken);
+            var file = fs.AllFiles.Single(path => path.Contains(session.Id) && path.EndsWith(".json", StringComparison.Ordinal));
+            fs.File.WriteAllText(file, fs.File.ReadAllText(file).Replace("\"queued\"", "\"running\"", StringComparison.Ordinal));
+            running.Add((session.Id, run.Id, expected));
+        }
+
+        var after = Coordinator();
+
+        after.Find(queued.Id, queuedRun.Id).ShouldNotBeNull().SavedCopy.ShouldBe(SavedCopyState.NotStarted);
+        foreach (var (sessionId, runId, expected) in running)
+        {
+            var run = after.Find(sessionId, runId).ShouldNotBeNull();
+            run.Status.ShouldBe(ReportStatus.Failed);
+            run.SavedCopy.ShouldBe(expected);
+        }
+    }
+
     [Fact]
     public async Task Copilot_run_captures_stdout_as_the_report_even_when_the_session_folder_is_gone()
     {

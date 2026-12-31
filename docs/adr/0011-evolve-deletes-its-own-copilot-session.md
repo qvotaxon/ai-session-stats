@@ -143,3 +143,14 @@ Follow-ups:
 ## Amendment 2026-12-04: The cleanup serves Evolve and Copilot reports (#57)
 
 Rule 5 above names Evolve's working folder as the expected `cwd`. The cleanup now takes a closed choice, Evolve or Report, and looks up the matching working folder itself; it never takes a path from a caller. Every other rule is unchanged. Copilot report runs (ADR-0002, amendment of 2026-12-04) use it, which is why this record is now accepted.
+
+## Amendment 2026-12-31: The cleanup also runs after a stopped run, once its process has ended (#925)
+
+The cleanup ran only after a normal return, so the session of a cancelled or timed-out run stayed. This changes the part of rule 6 that says it never runs then. Every other rule is unchanged: only the session this run created can be deleted, there is no enumeration of sessions, and nothing is deleted at start.
+
+- **After a cancel, a timeout or a broken connection** the app ends the process tree and waits at most 10 seconds until the process has exited and its output is closed. The output counts because the process can be a `.cmd` shim, whose own exit says nothing about the CLI. Only then does the cleanup run, with all its checks, and before the run is marked as ended. When the end is not confirmed, or ending the process fails, nothing is deleted.
+- **Order of deletion.** The other files and folders go first, then `events.jsonl`, then `workspace.yaml`, then the folder. An item that cannot be deleted does not stop the rest, `events.jsonl` is always tried, and `workspace.yaml` stays while anything else is left. A link or junction is removed itself and never followed. This replaces the accepted residual J1b.
+- **A second look.** Two seconds after the deletion that follows a kill, the app looks once more, because a late write can bring the folder back, and tries once more. A run that ended normally does not wait for this.
+- **The user is told.** A run that started Copilot CLI and whose session could not be confirmed as deleted shows a notice with the steps to delete it. That includes a normal exit after which no session was found, and a report that was running when the app stopped. A cancelled Evolve run has no page left to show it.
+
+Known limits: when the app looks in another Copilot home than the CLI used, it finds no session after a kill and shows no notice. A session left behind by a stop of the app or by an earlier version is not deleted (#201).

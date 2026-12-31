@@ -403,4 +403,28 @@ public sealed class SecurityMiddlewareTests(SecurityFixture factory)
             Messages.Add(formatter(state, exception));
         }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unprocessable_answer_says_only_when_it_is_so_that_a_saved_copy_may_remain(bool mayRemain)
+    {
+        var context = new DefaultHttpContext();
+        using var body = new System.IO.MemoryStream();
+        context.Response.Body = body;
+        var middleware = new ExceptionHandlingMiddleware(
+            _ => throw new SessionInsights.Application.Common.UnprocessableException("It timed out.", mayRemain),
+            new RecordingLogger<ExceptionHandlingMiddleware>());
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status422UnprocessableEntity);
+        using var problem = System.Text.Json.JsonDocument.Parse(body.ToArray());
+        problem.RootElement.GetProperty("detail").GetString().ShouldBe("It timed out.");
+        problem.RootElement.TryGetProperty("savedCopyMayRemain", out var value).ShouldBe(mayRemain);
+        if (mayRemain)
+        {
+            value.GetBoolean().ShouldBeTrue();
+        }
+    }
 }

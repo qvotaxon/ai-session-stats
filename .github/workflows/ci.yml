@@ -217,6 +217,8 @@ jobs:
         run: node --test scripts/tests/package-release-signing.test.mjs
       - name: Release authorization tests
         run: node --test scripts/tests/release-authorization.test.mjs
+      - name: Cancel waiting releases tests
+        run: node --test scripts/tests/cancel-waiting-releases.test.mjs
       - name: Environment rules check tests
         run: node --test scripts/tests/check-environment-rules.test.mjs
       - name: Signed files overlay tests

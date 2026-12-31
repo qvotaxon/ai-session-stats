@@ -51,10 +51,12 @@ const wait = (ms = 30) =>
 const PAGE_CHANGE_TEST_TIMEOUT_MS = 10_000;
 
 // The Changelog page is a lazy route and its first load brings in the Markdown renderer, which takes seconds on a loaded
-// machine (issue #667). Load it here, so no test pays for it inside its own time limit.
+// machine (issue #667). Load it here, so no test pays for it inside its own time limit. The default limit of a hook (10 s)
+// was too short for it once (issue #785).
+const FIRST_LOAD_TIMEOUT_MS = 60_000;
 beforeAll(async () => {
   await import("@/pages/ChangelogPage");
-});
+}, FIRST_LOAD_TIMEOUT_MS);
 
 beforeEach(() => {
   window.localStorage.clear();

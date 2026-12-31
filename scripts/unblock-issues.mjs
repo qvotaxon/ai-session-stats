@@ -11,7 +11,7 @@
 //
 // A dry run reports what would change (log and job step summary) and writes nothing.
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ghApi, unblock } from './issue-dependencies.mjs';
 
@@ -29,7 +29,8 @@ export function dryRunReason(eventName) {
     : 'issue event run and the repository variable ISSUE_UNBLOCK_DRY_RUN is not exactly "false"';
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const repository = process.env.REPOSITORY ?? '';
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('REPOSITORY must be owner/name');
   const issueNumber = process.env.ISSUE_NUMBER ?? '';

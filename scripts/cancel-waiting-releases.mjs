@@ -18,7 +18,7 @@
 // brings the release pull request up to date, and the newest run does that again.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const WORKFLOW = '.github/workflows/release.yml';
@@ -130,7 +130,8 @@ export function cancelWaitingReleases({ env, api, log, writeSummary = () => {} }
   return { exitCode: 0, results };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { env } = process;
   if (!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '')) {
     console.error('GITHUB_REPOSITORY must be owner/name.');

@@ -7,7 +7,7 @@
 // The title and body are untrusted input. They reach this script through the event file only, and it never
 // prints any part of them: every message below is a fixed string.
 
-import path from 'node:path';
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { readPullRequest } from './pull-request-event.mjs';
@@ -176,7 +176,8 @@ export async function checkChangelog({ title, number, body, draft, merged }, git
   return result.code === 'missing' ? problem('missing', 'notice', NO_TEXT_YET) : { ...result, level: 'notice' };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const { title, number, body, draft, merged } = readPullRequest(process.env);
   const result = await checkChangelog(
     { title, number, body: body ?? '', draft, merged },

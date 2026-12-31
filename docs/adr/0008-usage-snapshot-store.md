@@ -792,9 +792,9 @@ The amendment of #879 in [ADR-0021](0021-store-developer-insights-in-sqlite-next
 
 This records an exception that the owner decided on 2026-12-20, for privacy, and that the code already follows (#583). It is the owner's choice on scope, not a legal conclusion. The text above stays as it is.
 
-- **What happens.** When `agent-names` is withdrawn and the journal `snapshots/write-pending.json` cannot be read, the store reads it once more, to tell a transient failure from a persistent one. When it is still unreadable, the store deletes the whole journal: it may hold name parts, and those cannot be separated from the rest.
+- **What happens.** When `agent-names` is withdrawn and the journal `snapshots/write-pending.json` cannot be read, the store deletes the whole journal: it may hold name parts, and those cannot be separated from the rest. A read that fails with an I/O error is first tried once more, to tell a transient failure from a persistent one. Text that does not parse and a refused access are not tried again.
 - **What is lost.** The metric after-images of a write that was in flight. A later pass derives them again from the session files, while those exist.
-- **What stays the same.** A journal that can be read, also at the second try, only loses its name parts. A journal or temp file that is provably not the app's own stays (#695).
+- **What stays the same.** A journal that can be read, at the first or the second try, only loses its name parts. A journal or temp file that is provably not the app's own stays (#695).
 - **A failed delete** of the journal or of its temp file makes the withdrawal fail, so it never reports success while a name may still be on disk.
 - **The rejected option:** wait with the withdrawal until the journal can be read. It lost because a name could then stay on disk after the user withdrew.
 

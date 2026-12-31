@@ -44,9 +44,10 @@ ADR-0015 made provenance verification mandatory, and its 2026-12-04 amendment (#
 
 See also [ADR-0015](0015-refuse-updates-whose-provenance-cannot-be-verified.md) and [ADR-0005](0005-tray-self-update.md).
 
-## Amendment 2026-12-31: The tray and the updater share one version check once both are .NET (#599)
+## Amendment 2026-12-31: The version check gets one shared place once the updater is .NET (#599)
 
-On 2026-12-20 the owner answered the TODO that asks whether `scripts/tray.ps1` should reuse the updater's check. The TODO line itself stays as written.
+This settles the TODO that asks whether `scripts/tray.ps1` should reuse the updater's check. The TODO line itself stays as written.
 
-- The "newer than installed" rule gets one shared place when the tray and the updater move to .NET under [ADR-0028](0028-move-the-tray-the-start-menu-launcher-the-task-scripts-and-the-updater-to-self-contained-dotnet-executables.md): the shared desktop library of #564. That library exists, but does not hold this rule yet. Owner: the author of the change that moves the updater. Trigger: that change.
-- Until then the two copies stay, with the rule under Consequences that a change of the version format changes both in the same pull request.
+- [ADR-0024](0024-check-for-updates-in-the-server-and-start-them-from-the-dashboard-or-the-tray.md) already answered the part about the tray: the tray no longer holds a copy of the "newer than installed" rule. The two copies are now the server's check and the updater. This also updates the follow-up under Consequences that names the tray and the updater.
+- On 2026-12-20 the owner decided that the rule gets one shared place when the updater moves to .NET under [ADR-0028](0028-move-the-tray-the-start-menu-launcher-the-task-scripts-and-the-updater-to-self-contained-dotnet-executables.md), in the shared desktop library of #564. That library exists, but does not hold the rule yet. Owner: the author of the change that moves the updater. Trigger: that change.
+- Until then the two copies stay, and a change updates both in the same pull request. The shared test file `scripts/tests/update-version-vectors.json` keeps them in step.

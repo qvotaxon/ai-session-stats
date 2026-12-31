@@ -52,12 +52,12 @@ public sealed class KestrelBindTests(KestrelHostFactory factory) : IClassFixture
     }
 
     [Fact]
-    public async Task The_host_stays_inside_the_temp_root()
+    public async Task The_host_logs_under_the_temp_root()
     {
         using var http = new HttpClient();
         using var response = await http.GetAsync($"http://127.0.0.1:{factory.Port}/", TestContext.Current.CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        factory.AssertConfinedToTempRoot();
+        factory.AssertLogsUnderTempRoot();
     }
 }

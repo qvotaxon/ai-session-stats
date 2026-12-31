@@ -17,7 +17,7 @@ public sealed class AnonymousHostFactory : IsolatedHostFactory;
 [Collection("IsolatedHost")]
 public sealed class AnonymousSurfaceTests(AnonymousHostFactory factory) : IClassFixture<AnonymousHostFactory>
 {
-    private static readonly HttpMethod[] Methods =
+    internal static readonly HttpMethod[] Methods =
         [HttpMethod.Get, HttpMethod.Head, HttpMethod.Post, HttpMethod.Put, HttpMethod.Delete, HttpMethod.Patch, HttpMethod.Options];
 
     private static readonly int[] Ok = [200];
@@ -74,12 +74,12 @@ public sealed class AnonymousSurfaceTests(AnonymousHostFactory factory) : IClass
     }
 
     [Fact]
-    public async Task The_host_stays_inside_the_temp_root()
+    public async Task The_host_logs_under_the_temp_root()
     {
         using var client = factory.CreateClient();
         using var response = await client.GetAsync("/", TestContext.Current.CancellationToken);
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        factory.AssertConfinedToTempRoot();
+        factory.AssertLogsUnderTempRoot();
     }
 }

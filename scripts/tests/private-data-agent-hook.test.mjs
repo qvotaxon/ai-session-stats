@@ -93,6 +93,9 @@ const REFUSED = [
 
 // Refused in one shell only, because the other reads the same text in another way.
 const REFUSED_BASH = [
+  ['a file name from another command', 'F=$(ls -t *.md | head -1); wc -l "$F"; gh pr edit 3 --body-file "$F"'],
+  ['a new file with the text', `F=$(mktemp); cat > "$F" <<'EOF'\n${BAD}\nEOF\ngh pr edit 3 --body-file "$F"`],
+  ['the folder of the clone', `X="${HOME}/a b"; gh issue comment 1 --body "in $(git rev-parse --show-toplevel)"`],
   ['lines that go on', `gh issue comment 1 \\\n  --body "${BAD}"`],
   ['a script for another shell', `bash <<'EOF'\ngh issue comment 1 --body "${BAD}"\nEOF`],
   ['an escaped here-document', `gh issue comment 1 -F - <<${BACKSLASH}EOF\n${BAD}\nEOF`],
@@ -100,6 +103,9 @@ const REFUSED_BASH = [
   ['the program in a variable', `GH="/c/Program Files/GitHub CLI/gh.exe"; "$GH" issue comment 1 --body "${BAD}"`],
 ];
 const REFUSED_POWERSHELL = [
+  ['a joined path', `$f = Join-Path "${SLASHED}" "bad.md"; gh pr edit 3 --body-file $f`],
+  ['a resolved path', '$f = (Resolve-Path bad.md).Path; git commit -F $f'],
+  ['a file read by .NET', '$b = [IO.File]::ReadAllText("bad.md"); gh issue comment 1 --body $b'],
   ['lines that go on', `gh issue comment 1 \`\n  --body "${BAD}"`],
   ['a variable with a file', '$b = Get-Content -Raw bad.md; gh issue comment 1 --body $b'],
   ['a file in brackets', 'gh issue comment 1 --body (Get-Content -Raw bad.md)'],
@@ -107,6 +113,15 @@ const REFUSED_POWERSHELL = [
   ['a web request', `Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/owner/repo/issues -Body (@{title="${BAD}"} | ConvertTo-Json)`],
   ['the program in a variable', `$gh = "gh"; & $gh issue comment 1 --body "${BAD}"`],
   ['a folder that ends in a backslash', `cd "${repo}\\"; gh issue comment 1 --body "${BAD}"`],
+];
+
+const ALLOWED_BASH = [
+  ['a new file with clean text', "F=$(mktemp); cat > \"$F\" <<'EOF'\nfine\nEOF\ngh pr edit 3 --body-file \"$F\""],
+  ['a commit number', `SHA=$(git rev-parse HEAD); node -e "require('${HOME}/a.json')"; gh pr comment 3 --body "Reviewed $SHA"`],
+];
+const ALLOWED_POWERSHELL = [
+  ['a new file with clean text', '$t = New-TemporaryFile; Set-Content $t "fine"; gh pr edit 3 --body-file $t'],
+  ['a joined path', `$f = Join-Path "${SLASHED}" "good.md"; gh pr edit 3 --body-file $f`],
 ];
 
 const ALLOWED = [
@@ -140,7 +155,7 @@ const ALLOWED = [
   ['a commit in another repository', `git commit --no-verify -m "${BAD}"`, { cwd: other }],
 ];
 
-for (const [tool, more] of [['Bash', REFUSED_BASH], ['PowerShell', REFUSED_POWERSHELL]]) {
+for (const [tool, more, fine] of [['Bash', REFUSED_BASH, ALLOWED_BASH], ['PowerShell', REFUSED_POWERSHELL, ALLOWED_POWERSHELL]]) {
   test(`${tool}: a call that publishes private data or skips the guard is refused, without the value`, () => {
     for (const [label, command, options] of [...REFUSED, ...more]) {
       const reason = ask(command, { ...options, tool });
@@ -150,7 +165,7 @@ for (const [tool, more] of [['Bash', REFUSED_BASH], ['PowerShell', REFUSED_POWER
   });
 
   test(`${tool}: every other call goes on`, () => {
-    for (const [label, command, options] of ALLOWED) assert.equal(ask(command, { ...options, tool }), null, label);
+    for (const [label, command, options] of [...ALLOWED, ...fine]) assert.equal(ask(command, { ...options, tool }), null, label);
   });
 }
 

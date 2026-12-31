@@ -23,6 +23,7 @@ const SHELL_TOOLS = new Set(['bash', 'powershell', 'monitor']);
 const HTTP_TOOLS = new Set(['curl', 'wget', 'irm', 'iwr', 'invoke-restmethod', 'invoke-webrequest']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'pwsh', 'powershell', 'cmd', 'eval', 'iex', 'invoke-expression', 'wsl']);
 const READERS = new Set(['cat', 'type', 'gc', 'get-content', 'head', 'tail', 'sed', 'awk', 'jq', 'tr', 'envsubst', 'grep']);
+const WRITERS = new Set(['tee', 'set-content', 'sc', 'add-content', 'out-file', 'cp', 'copy', 'copy-item', 'mv', 'move-item']);
 const FOLDER_CHANGES = new Set(['cd', 'pushd', 'sl', 'set-location', 'push-location']);
 
 // The gh groups that can publish, and the verbs that only read. A label of a finding uses these names only.
@@ -35,6 +36,9 @@ const FILE_OPTIONS = new Set(['--body-file', '--notes-file', '--input', '--file'
 // For gh api and web requests. Only the second set reads a file after "@".
 const PLAIN_FIELDS = new Set(['-f', '--raw-field', '--data-raw']);
 const FILE_FIELDS = new Set(['-F', '--field', '-d', '--data', '--data-binary', '--data-urlencode', '--json']);
+
+// What these print is a commit, a branch or a date. A path, as from --show-toplevel, is not harmless.
+const HARMLESS = /^\s*(?:git (?:rev-parse|branch --show-current|describe)(?!.*--(?:show-(?:toplevel|cdup|superproject)|git|absolute))|date)\b[^|;&]*$/;
 
 const REMEDY = 'Replace the value with a placeholder such as "example" and try again. Never quote the value. See "Private data guard" in CONTRIBUTING.md.';
 const IN_COMMAND = 'text in the command';
@@ -183,6 +187,11 @@ export function parseCommand(source, { posix = true, texts = [] } = {}) {
       word = null;
       add(`$(${command.slice(i + 1, end)})`);
       i = end;
+    } else if (char === '(' && !posix && /::\w+$/.test(word ?? '')) {
+      // A PowerShell method, such as [IO.File]::ReadAllText("notes.md").
+      const end = closing(command, i);
+      word = `$(${word}${command.slice(i, end + 1)})`;
+      i = end;
     } else if (/[;&|\n()]/.test(char)) endCommand();
     else if (/\s/.test(char)) endWord();
     else add(char);
@@ -274,13 +283,21 @@ class Reading {
 
   file(name, whole, original = name) {
     if (name === '-' || name === '/dev/stdin' || /\u0001/.test(name)) return this.elsewhere(whole);
+    const [, folder, rest] = /^\$\(\s*Join-Path\s+["']?([^\s"'$()]+)["']?\s+["']?([^\s"'$()]+)["']?\s*\)$/i.exec(name) ?? [];
+    if (folder !== undefined) return this.file(path.join(folder, rest), whole, original);
     const target = localPath(plainText(name), this.cwd);
     // Named twice: this same command also writes it, so what it holds now may be old.
-    const writtenHere = whole.source.split(original).length > 2;
+    // A name that is not known, such as one from mktemp, needs a write that can be seen.
+    const unknown = name.includes('$');
+    const writtenHere = unknown ? this.writes(original, whole) : whole.source.split(original).length > 2;
     if (writtenHere) this.elsewhere(whole);
-    if (/\$/.test(name) || !existsSync(target)) {
+    if (unknown || !existsSync(target)) {
       if (!writtenHere) this.refuse ??= UNREADABLE;
     } else this.text('the text file', readFileSync(target, 'utf8'));
+  }
+
+  writes(name, whole) {
+    return whole.commands.some(({ words }) => words.some((word, index) => word === name && (words[index - 1] === TO || (index > 0 && WRITERS.has(baseName(words[0]))))));
   }
 
   // The published text comes from somewhere else in the command, so all text in the command counts, and every file that
@@ -308,12 +325,12 @@ class Reading {
     value = value.replace(TAKEN, ' ');
     for (const [all, inner] of substitutions(value)) {
       // "$(cat notes.md)" publishes the file, not its path.
-      const read = /^\s*(?:cat|type|gc|Get-Content|<)\s+(?:-Raw\s+)?(?:-(?:Literal)?Path\s+)?["']?([^"'|;&]+?)["']?(?:\s+-Raw)?(?:\s+-Encoding\s+\w+)?\s*$/i.exec(inner);
+      const read = /^\s*(?:cat|type|gc|Get-Content|<)\s+(?:-Raw\s+)?(?:-(?:Literal)?Path\s+)?["']?([^"'|;&]+?)["']?(?:\s+-Raw)?(?:\s+-Encoding\s+\w+)?\s*$/i.exec(inner) ?? /ReadAllText\(\s*["']?([^"',)]+)/i.exec(inner);
       if (read) {
         this.file(read[1], whole);
         value = value.replace(all, ' ');
       } else if (!source) value = value.replace(all, ' '); // an issue number from another call, for example
-      else if (inner.trim() !== '' && inner.trim() !== 'cat') this.elsewhere(whole);
+      else if (inner.trim() !== '' && inner.trim() !== 'cat' && !HARMLESS.test(inner)) this.elsewhere(whole);
     }
     if (source && /\$\w|\$\{/.test(value)) this.elsewhere(whole);
     this.text(label, value);

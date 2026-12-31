@@ -95,8 +95,11 @@ test('a run that waits at a later approval, or that also works, stays', () => {
     46: [done(APPROVAL_JOB)],
     45: { total_count: 120, jobs: waitingAt(APPROVAL_JOB) },
     44: { total_count: 1 },
+    // Approved between the read of the run and the read of its jobs.
+    43: [{ name: APPROVAL_JOB, status: 'queued' }],
+    42: [{ name: APPROVAL_JOB, status: 'in_progress' }],
   };
-  assert.deepEqual(start({ runs: [49, 48, 47, 46, 45, 44].map((n) => run(n)), jobs }).cancelled, []);
+  assert.deepEqual(start({ runs: [49, 48, 47, 46, 45, 44, 43, 42].map((n) => run(n)), jobs }).cancelled, []);
 });
 
 test('a run that was approved after the list was read stays', () => {

@@ -94,6 +94,8 @@ const RULES = {
     '.node-version',
     'release-please-config.json',
     '.release-please-manifest.json',
+    // Started by scripts/tests/linked-start.test.mjs.
+    'apps/frontend/scripts/release-sbom.mjs',
     // Read by the Node tests this job runs.
     'AGENTS.md',
     'CONTRIBUTING.md',

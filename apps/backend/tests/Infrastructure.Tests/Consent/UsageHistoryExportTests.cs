@@ -237,6 +237,9 @@ public sealed class UsageHistoryExportTests
     // Made up. It holds a + and a /, which many random salts do not, and JSON writes the + as an escape.
     private const string SaltThatJsonEscapes = "bWFkZS11cCB0ZXN0IHNhbHQsIG5vIHJl+/+/ZmFrZSE=";
 
+    private static string LongestPlainPartOf(string salt) =>
+        System.Text.RegularExpressions.Regex.Matches(salt, "[A-Za-z0-9]+").Select(m => m.Value).MaxBy(s => s.Length)!;
+
     private static void UseSaltThatJsonEscapes(ConsentFixture f)
     {
         var file = Parsed(f.Fs.File.ReadAllText(f.Rows.SaltPath));
@@ -387,7 +390,7 @@ public sealed class UsageHistoryExportTests
         var saltId = (string)Parsed(saltText)["saltId"]!;
         salt.ShouldBe(SaltThatJsonEscapes);
         // JSON escapes + and / in both the salt file and the export, so the check uses the longest run of letters and digits of the salt.
-        var fragment = System.Text.RegularExpressions.Regex.Matches(salt, "[A-Za-z0-9]+").Select(m => m.Value).MaxBy(s => s.Length)!;
+        var fragment = LongestPlainPartOf(salt);
         fragment.Length.ShouldBeGreaterThan(7, "a salt fragment long enough to find");
         if (state == "salt-unreadable")
         {
@@ -695,6 +698,8 @@ public sealed class UsageHistoryExportTests
         var export = await f.NewExport().BuildAsync(Ct);
 
         StringsIn(export).ShouldNotContain(text => text.Contains(salt, StringComparison.Ordinal), "the export never holds the salt, also not from its temp file");
+        // The text of a store file is embedded as it is, so there the salt is escaped twice; only this part of it reads the same.
+        export.ToJsonString().ShouldNotContain(LongestPlainPartOf(salt), Case.Sensitive, "nor any part of it, escaped or not");
         Items(export, "otherStoreFiles").Select(i => (string)i["name"]!).ShouldNotContain("salt.json.tmp");
     }
 

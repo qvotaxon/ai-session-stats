@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const SCRIPTS = {
   'apps/frontend/scripts/release-sbom.mjs': { says: /usage: release-sbom\.mjs/ },
   'scripts/cancel-waiting-releases.mjs': { says: /GITHUB_REPOSITORY must be owner\/name/ },
-  'scripts/check-adr-headings.mjs': { args: [path.join(ROOT, 'docs', 'adr')], says: /ADRs checked, all conform/ },
+  'scripts/check-adr-headings.mjs': { args: ['adr'], says: /1 ADRs checked, all conform/ },
   'scripts/check-pr-changelog.mjs': {},
   'scripts/check-pr-privacy.mjs': {},
   'scripts/ci-changes.mjs': {},
@@ -27,11 +27,28 @@ const SCRIPTS = {
   'scripts/unblock-issues.mjs': { says: /REPOSITORY must be owner\/name/ },
 };
 
+const MADE_UP_ADR = [
+  '# ADR-0001 – Made up',
+  '## Status',
+  'Accepted (2026-01-10)',
+  '## Prologue (Summary)',
+  'Made up.',
+  '## Discussion (Context)',
+  'Made up.',
+  '## Solution (Decision)',
+  'Made up.',
+  '## Consequences (Results)',
+  'Made up.',
+  '',
+].join('\n\n');
+
 let folder;
 let linked;
 
 before(() => {
   folder = mkdtempSync(path.join(tmpdir(), 'linked-start-'));
+  mkdirSync(path.join(folder, 'adr'));
+  writeFileSync(path.join(folder, 'adr', '0001-made-up.md'), MADE_UP_ADR);
   linked = path.join(folder, 'linked');
   // A junction needs no rights on Windows; on Linux the type is ignored and a symbolic link is made.
   symlinkSync(ROOT, linked, 'junction');

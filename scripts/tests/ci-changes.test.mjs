@@ -57,6 +57,7 @@ const decideRows = [
   ['the release pin test reads its data file', ['scripts/tests/fixtures/release-pin.json'], ['scripts']],
   ['a PowerShell test', ['scripts/tests/tray-poll.tests.ps1'], ['scripts']],
   ['a Node script', ['scripts/issue-planning.mjs'], ['automation']],
+  ['the SBOM script is started by a Node test', ['apps/frontend/scripts/release-sbom.mjs'], ['frontend', 'automation']],
   ['a Node test', ['scripts/tests/issue-triage.test.mjs'], ['automation']],
   ['a workflow that only Node tests read', ['.github/workflows/issue-planning.yml'], ['automation']],
   ['release.yml is read by a PowerShell test and by a Node test', ['.github/workflows/release.yml'], ['scripts', 'automation']],

@@ -24,7 +24,7 @@ public sealed class AnonymousEndpointTests(SecurityFixture factory)
         ["GET /version"] = "ADR-0005: application version only",
         ["GET /update-status"] = "ADR-0024: update status for the tray",
         ["POST /update-status/check"] = "ADR-0024: needs the tray header and no body",
-        ["ANY /{*path:nonfile}"] = "ADR-0001: index.html, which carries the token to the page; 404 for /api and for other methods than GET",
+        ["ANY /{*path:nonfile}"] = "ADR-0022: index.html, which never holds the token; 404 for /api and for methods other than GET",
     };
 
     [Fact]

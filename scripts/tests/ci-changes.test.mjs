@@ -435,12 +435,13 @@ test('ci.yml: the startup page test runs in frontend', () => {
   assert.deepEqual(files, ['scripts/tests/startup-page.test.mjs']);
 });
 
-// These four Node tests run in their own workflows, not in `ci.yml`; the mapping test runs in `changes`.
+// These Node tests run in their own workflows, not in `ci.yml`; the mapping test runs in `changes`.
 const OWN_WORKFLOW = {
   'check-adr-headings.test.mjs': 'adr-headings.yml',
   'check-pr-changelog.test.mjs': 'pr-privacy.yml',
   'check-pr-privacy.test.mjs': 'pr-privacy.yml',
   'check-private-data.test.mjs': 'private-data.yml',
+  'private-data-agent-hook.test.mjs': 'private-data.yml',
 };
 
 test('ci.yml: every Node test file of scripts/tests runs in exactly one job step', () => {

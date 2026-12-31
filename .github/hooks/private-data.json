@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "f=\"$(git rev-parse --show-toplevel 2>/dev/null)/scripts/private-data-agent-hook.mjs\"; if ! command -v node >/dev/null 2>&1; then echo 'Private data check skipped: Node.js was not found.' >&2; elif [ ! -f \"$f\" ]; then echo 'Private data check skipped: this branch does not have it.' >&2; else exec node \"$f\"; fi",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

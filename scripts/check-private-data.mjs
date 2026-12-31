@@ -305,16 +305,31 @@ export function scanPush(report, remote, updates, options) {
   }
 }
 
+function readEvent(env) {
+  try {
+    return JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) ?? {};
+  } catch {
+    throw new Error('the event could not be read'); // the parser's own message quotes the text
+  }
+}
+
+// An issue, a comment or a review that was just published. The workflow starts this for text of the owner only.
+export function scanPublishedText(report, env) {
+  const event = readEvent(env);
+  const number = Number((event.issue ?? event.pull_request)?.number);
+  const item = event.comment ?? event.review ?? event.issue;
+  if (!item || !Number.isInteger(number)) throw new Error('the event holds no issue, comment or review');
+  const kind = event.comment ? 'comment' : event.review ? 'review' : 'issue';
+  const label = kind === 'issue' ? `issue ${number}` : `${kind} ${Number(item.id)} on ${number}`;
+  if (kind === 'issue') report.text(`${label}, title`, item.title);
+  report.text(`${label}, body`, item.body);
+}
+
 // The text comes from the event file and never from env:, because the log of a job prints the environment of each step.
 // Returns warnings: lines that a later commit of the same pull request removed again. They are published, but the
 // branch cannot repair them, so they do not fail the check.
 export function scanPullRequest(report, env, options) {
-  let pull;
-  try {
-    pull = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')).pull_request;
-  } catch {
-    throw new Error('the event of the pull request could not be read');
-  }
+  const pull = readEvent(env).pull_request;
   const base = pull?.base?.sha ?? '';
   const head = pull?.head?.sha ?? '';
   if (!COMMIT_ID.test(base) || !COMMIT_ID.test(head)) throw new Error('the base or head commit of the pull request is missing');
@@ -367,7 +382,7 @@ export function loadTerms(env, options) {
   return parseTerms(parts.join('\n'));
 }
 
-const USAGE = 'usage: check-private-data.mjs --tree | --pull-request | --commit-msg <file> | --pre-push <remote>';
+const USAGE = 'usage: check-private-data.mjs --tree | --pull-request | --published-text | --commit-msg <file> | --pre-push <remote>';
 
 // Returns { code, lines }. `read` gives the standard input, only for --pre-push.
 export function run(args, env, { cwd, read = () => readFileSync(0, 'utf8') } = {}) {
@@ -380,6 +395,7 @@ export function run(args, env, { cwd, read = () => readFileSync(0, 'utf8') } = {
     const [mode, value] = args;
     if (mode === '--tree') scanTree(report, options);
     else if (mode === '--pull-request') warnings = scanPullRequest(report, env, options);
+    else if (mode === '--published-text') scanPublishedText(report, env);
     else if (mode === '--commit-msg' && value) scanCommitMessage(report, path.resolve(cwd ?? '.', value), options);
     else if (mode === '--pre-push' && value) scanPush(report, value, read(), options);
     else throw new Error(USAGE);
@@ -398,6 +414,7 @@ export function run(args, env, { cwd, read = () => readFileSync(0, 'utf8') } = {
         `Private data found in ${unique.length} place(s). The values are left out on purpose:`,
         ...unique,
         'Replace each value with a placeholder such as "example". See "Private data guard" in CONTRIBUTING.md.',
+        ...(mode === '--published-text' ? ['An edit of a body keeps the old text in the edit history, where the owner can delete that revision. An old title stays visible in the timeline.'] : []),
       ],
     };
   } catch (error) {

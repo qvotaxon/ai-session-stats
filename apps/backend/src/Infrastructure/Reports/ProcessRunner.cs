@@ -14,6 +14,13 @@ internal sealed class ProcessRunner : IProcessRunner
 
     public async Task<ProcessResult> RunAsync(ProcessSpec spec, CancellationToken cancellationToken)
     {
+        var watch = spec.EndWatch;
+        if (watch is not null)
+        {
+            watch.End = ProcessEnd.NotStarted;
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (!spec.CaptureOutput && spec.StandardInput is not null)
         {
             throw new ArgumentException("Standard input needs a captured process.", nameof(spec));
@@ -62,6 +69,10 @@ internal sealed class ProcessRunner : IProcessRunner
 
         using var process = new Process { StartInfo = info };
         process.Start();
+        if (watch is not null)
+        {
+            watch.End = ProcessEnd.Unknown;
+        }
 
         var stdout = spec.CaptureOutput ? ReadCappedAsync(process.StandardOutput) : Task.FromResult(string.Empty);
         var stderr = spec.CaptureOutput ? ReadCappedAsync(process.StandardError) : Task.FromResult(string.Empty);
@@ -70,7 +81,9 @@ internal sealed class ProcessRunner : IProcessRunner
         {
             if (spec.StandardInput is not null)
             {
-                await process.StandardInput.WriteAsync(spec.StandardInput.AsMemory(), cancellationToken);
+                var write = process.StandardInput.WriteAsync(spec.StandardInput.AsMemory(), cancellationToken);
+                // A pipe write that is under way ignores the token, so a child that never reads would hold the run for ever.
+                await (watch is null ? write : write.WaitAsync(cancellationToken));
             }
 
             if (spec.CaptureOutput)
@@ -79,15 +92,24 @@ internal sealed class ProcessRunner : IProcessRunner
             }
 
             await process.WaitForExitAsync(cancellationToken);
+            if (watch is not null)
+            {
+                // A child of the process can hold the output open after the process itself has exited.
+                await Task.WhenAll(stdout, stderr).WaitAsync(cancellationToken);
+                watch.End = ProcessEnd.Ended;
+            }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException)
         {
-            KillTree(process);
-            throw;
-        }
-        catch (IOException)
-        {
-            KillTree(process);
+            if (watch is null)
+            {
+                KillTree(process);
+            }
+            else if (TryKillTree(process) && await HasEndedAsync(process, stdout, stderr, watch.MaxWait))
+            {
+                watch.End = ProcessEnd.Ended;
+            }
+
             throw;
         }
 
@@ -103,6 +125,39 @@ internal sealed class ProcessRunner : IProcessRunner
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // Already exited.
+        }
+    }
+
+    /// <summary>False when the kill failed, so that a process of the tree may still run. A process that had already exited is no failure.</summary>
+    private static bool TryKillTree(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or AggregateException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    // The process can be a .cmd shim, so its own exit says nothing about the CLI it started. The output closes only when the last
+    // process that holds it has gone.
+    private static async Task<bool> HasEndedAsync(Process process, Task stdout, Task stderr, TimeSpan maxWait)
+    {
+        try
+        {
+            await Task.WhenAll(process.WaitForExitAsync(CancellationToken.None), stdout, stderr).WaitAsync(maxWait);
+            return true;
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or InvalidOperationException)
+        {
+            return false;
         }
     }
 

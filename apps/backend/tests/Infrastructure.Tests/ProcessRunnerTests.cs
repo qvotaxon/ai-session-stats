@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using SessionInsights.Application.Common;
 using SessionInsights.Infrastructure.Reports;
@@ -127,4 +129,57 @@ public sealed class ProcessRunnerTests
         await Should.ThrowAsync<ArgumentException>(() => new ProcessRunner().RunAsync(
             new ProcessSpec(FileName, Arguments, Path.GetTempPath(), StandardInput: "x", CaptureOutput: false),
             TestContext.Current.CancellationToken));
+
+    // A shell that starts a child which keeps the output open. With wait the shell stays until the child has ended.
+    private static ProcessSpec Parent(bool waits, ProcessEndWatch? watch) => OperatingSystem.IsWindows()
+        ? new ProcessSpec("cmd.exe", waits ? ["/d", "/c", "ping -n 30 127.0.0.1"] : ["/d", "/c", "start /b ping -n 5 127.0.0.1"], Path.GetTempPath(), EndWatch: watch)
+        : new ProcessSpec("/bin/sh", ["-c", waits ? "sleep 30; true" : "sleep 5 &"], Path.GetTempPath(), EndWatch: watch);
+
+    [Fact]
+    public async Task A_cancelled_process_tree_is_confirmed_as_ended()
+    {
+        var watch = new ProcessEndWatch(TimeSpan.FromSeconds(20));
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(700));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(Parent(waits: true, watch), cancel.Token));
+
+        watch.End.ShouldBe(ProcessEnd.Ended);
+    }
+
+    [Fact]
+    public async Task A_child_that_keeps_the_output_open_does_not_hold_a_cancelled_run()
+    {
+        // No time to wait, so the end cannot be confirmed unless the output is closed already.
+        var watch = new ProcessEndWatch(TimeSpan.Zero);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var clock = Stopwatch.StartNew();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(Parent(waits: false, watch), cancel.Token));
+
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(4));
+        watch.End.ShouldNotBe(ProcessEnd.NotStarted);
+    }
+
+    [Fact]
+    public async Task A_normal_exit_is_an_end()
+    {
+        var watch = new ProcessEndWatch(TimeSpan.FromSeconds(10));
+
+        (await new ProcessRunner().RunAsync(new ProcessSpec(FileName, Arguments, Path.GetTempPath(), EndWatch: watch), TestContext.Current.CancellationToken)).ExitCode.ShouldBe(0);
+
+        watch.End.ShouldBe(ProcessEnd.Ended);
+    }
+
+    [Fact]
+    public async Task Nothing_was_started_for_a_missing_program_or_a_run_that_was_already_cancelled()
+    {
+        var missing = new ProcessEndWatch(TimeSpan.FromSeconds(10));
+        await Should.ThrowAsync<System.ComponentModel.Win32Exception>(() => new ProcessRunner().RunAsync(
+            new ProcessSpec("si-no-such-program", [], Path.GetTempPath(), EndWatch: missing), TestContext.Current.CancellationToken));
+        missing.End.ShouldBe(ProcessEnd.NotStarted);
+
+        var cancelled = new ProcessEndWatch(TimeSpan.FromSeconds(10));
+        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(Parent(waits: true, cancelled), new CancellationToken(canceled: true)));
+        cancelled.End.ShouldBe(ProcessEnd.NotStarted);
+    }
 }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Abstractions;
+using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -27,6 +29,9 @@ internal sealed class CopilotEvolveSessionCleanup(
 {
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>The time between the deletion after a kill and the second look. Settable for tests.</summary>
+    internal TimeSpan SecondLookDelay { get; init; } = TimeSpan.FromSeconds(2);
 
     public bool Exists(string sessionId)
     {
@@ -63,6 +68,20 @@ internal sealed class CopilotEvolveSessionCleanup(
         Log(sessionId, outcome, failure);
         return outcome;
     }
+
+    public async Task<bool> RemoveAfterKillAsync(string sessionId, CleanupWorkingFolder folder, bool existedBeforeRun, CancellationToken cancellationToken)
+    {
+        if (!IsGone(await RemoveAsync(sessionId, folder, existedBeforeRun, cancellationToken)))
+        {
+            return false;
+        }
+
+        await Task.Delay(SecondLookDelay, cancellationToken);
+        return !Exists(sessionId) || (IsGone(await RemoveAsync(sessionId, folder, existedBeforeRun, cancellationToken)) && !Exists(sessionId));
+    }
+
+    private static bool IsGone(EvolveSessionCleanupOutcome outcome) =>
+        outcome is EvolveSessionCleanupOutcome.Removed or EvolveSessionCleanupOutcome.NotFound;
 
     private async Task<EvolveSessionCleanupOutcome> TryRemoveAsync(string sessionId, CleanupWorkingFolder expected, bool existedBeforeRun, CancellationToken cancellationToken)
     {
@@ -124,8 +143,77 @@ internal sealed class CopilotEvolveSessionCleanup(
             return EvolveSessionCleanupOutcome.CwdMismatch;
         }
 
-        fs.Directory.Delete(folder, recursive: true);
+        DeleteFolder(folder, workspace);
         return EvolveSessionCleanupOutcome.Removed;
+    }
+
+    /// <summary>
+    /// Deletes what it can when something is in use: the other entries first, then events.jsonl, which holds the prompts and is
+    /// always tried. workspace.yaml, the proof that the folder is the app's own, goes only when nothing else is left.
+    /// </summary>
+    private void DeleteFolder(string folder, string workspace)
+    {
+        var events = fs.Path.Combine(folder, "events.jsonl");
+        Exception? failure = null;
+        foreach (var entry in fs.Directory.EnumerateFileSystemEntries(folder).ToArray())
+        {
+            if (!string.Equals(entry, events, PathComparison) && !string.Equals(entry, workspace, PathComparison))
+            {
+                failure = TryDeleteEntry(entry) ?? failure;
+            }
+        }
+
+        if (fs.File.Exists(events) || fs.Directory.Exists(events))
+        {
+            failure = TryDeleteEntry(events) ?? failure;
+        }
+
+        if (failure is null && fs.Directory.EnumerateFileSystemEntries(folder).Any(entry => !string.Equals(entry, workspace, PathComparison)))
+        {
+            failure = new IOException("Something was written to the folder while it was being deleted.");
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
+
+        fs.File.Delete(workspace);
+        fs.Directory.Delete(folder, recursive: true);
+    }
+
+    /// <summary>Deletes one file, link or folder and goes on after a failure inside a folder. A link is removed itself and never followed.</summary>
+    private Exception? TryDeleteEntry(string path)
+    {
+        try
+        {
+            var attributes = fs.File.GetAttributes(path);
+            if (!attributes.HasFlag(FileAttributes.Directory))
+            {
+                fs.File.Delete(path);
+                return null;
+            }
+
+            Exception? failure = null;
+            if (!attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                foreach (var entry in fs.Directory.EnumerateFileSystemEntries(path).ToArray())
+                {
+                    failure = TryDeleteEntry(entry) ?? failure;
+                }
+            }
+
+            if (failure is null)
+            {
+                fs.Directory.Delete(path, recursive: false);
+            }
+
+            return failure;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex;
+        }
     }
 
     /// <summary>The session folder directly under the child's session-state folder, or null when the root is not rooted or the id escapes it.</summary>

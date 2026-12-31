@@ -163,15 +163,19 @@ public sealed class ProcessRunnerTests
     [Fact]
     public async Task The_end_is_not_confirmed_while_a_process_outside_the_tree_holds_the_output()
     {
-        // The process in the middle has gone, so the kill cannot find the last one: a shim that exited while its CLI still writes.
+        // A shim that exited while its CLI still writes. The kill here only waits until the shell has exited by itself, so the child
+        // that holds the output always survives it, also on a busy computer.
         var watch = new ProcessEndWatch(TimeSpan.FromSeconds(1));
         var spec = OperatingSystem.IsWindows()
-            ? new ProcessSpec("cmd.exe", ["/d", "/c", "start /b cmd /d /c start /b ping -n 15 127.0.0.1"], Path.GetTempPath(), EndWatch: watch)
-            : new ProcessSpec("/bin/sh", ["-c", "sh -c 'sleep 15 &'"], Path.GetTempPath(), EndWatch: watch);
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            ? new ProcessSpec("cmd.exe", ["/d", "/c", "start /b ping -n 15 127.0.0.1"], Path.GetTempPath(), EndWatch: watch)
+            : new ProcessSpec("/bin/sh", ["-c", "sleep 15 &"], Path.GetTempPath(), EndWatch: watch);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var shellExited = false;
+        var runner = new ProcessRunner { KillWatchedTree = process => shellExited = process.WaitForExit(TimeSpan.FromSeconds(60)) };
 
-        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(spec, cancel.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(spec, cancel.Token));
 
+        shellExited.ShouldBeTrue();
         watch.End.ShouldBe(ProcessEnd.Unknown);
     }
 

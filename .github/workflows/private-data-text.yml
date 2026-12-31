@@ -1,0 +1,40 @@
+name: Private data in issues and comments
+
+# Looks at the text of issues, comments and reviews right after the owner's account has published it, also when it was
+# typed on the web (issue 128, ADR-0034). It only reports: a finding makes the run red, and nothing is changed, hidden
+# or posted. Text of anyone else is not looked at.
+#
+# The script always comes from the default branch, never from a pull request, because this job gets the owner's terms. It
+# reads the text from the event file, never through env: or ${{ }}, because the log prints the environment of a step, and
+# prints a category and a location, never a value.
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  private-data-text:
+    if: ${{ (github.event.comment.user.login || github.event.review.user.login || github.event.issue.user.login) == github.repository_owner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Check the text for private data
+        env:
+          PRIVATE_DATA_TERMS: ${{ secrets.PRIVATE_DATA_TERMS }}
+        run: node scripts/check-private-data.mjs --published-text

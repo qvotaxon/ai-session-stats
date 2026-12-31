@@ -520,6 +520,10 @@ public sealed class AppUpdatesTests : IAsyncDisposable
         await updates.StartAsync(TestContext.Current.CancellationToken);
         await github.WaitForRequestAsync();
         await clock.WaitForTimerAsync();
+
+        // The request has arrived, but the startup check may still be running. A manual check then joins it and shares its fresh result,
+        // so the first call only waits for the end of the startup check (#604).
+        await updates.CheckNowAsync(TestContext.Current.CancellationToken);
         (await updates.CheckNowAsync(TestContext.Current.CancellationToken)).Fresh.ShouldBeFalse();
         github.Calls.ShouldBe(1);
 

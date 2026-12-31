@@ -861,7 +861,8 @@ process.exit(0);
     process.env.PATH = oldPath;
     if (oldOptions === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = oldOptions;
-    rmSync(dir, { recursive: true, force: true });
+    // Windows can hold gh.exe for a moment after the process has ended (EBUSY, #504).
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

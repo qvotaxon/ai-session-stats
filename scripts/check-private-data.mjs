@@ -414,7 +414,7 @@ export function run(args, env, { cwd, read = () => readFileSync(0, 'utf8') } = {
         `Private data found in ${unique.length} place(s). The values are left out on purpose:`,
         ...unique,
         'Replace each value with a placeholder such as "example". See "Private data guard" in CONTRIBUTING.md.',
-        ...(mode === '--published-text' ? ['An edit keeps the old text in the edit history. The owner can delete that revision there.'] : []),
+        ...(mode === '--published-text' ? ['An edit of a body keeps the old text in the edit history, where the owner can delete that revision. An old title stays visible in the timeline.'] : []),
       ],
     };
   } catch (error) {

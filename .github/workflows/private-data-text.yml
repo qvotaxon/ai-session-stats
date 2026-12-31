@@ -1,8 +1,12 @@
 name: Private data in issues and comments
+# Without this, GitHub names the run after the title of the issue, in the public list of runs.
+run-name: "Private data in #${{ github.event.issue.number || github.event.pull_request.number }}"
 
 # Looks at the text of issues, comments and reviews right after the owner's account has published it, also when it was
 # typed on the web (issue 128, ADR-0034). It only reports: a finding makes the run red, and nothing is changed, hidden
-# or posted. Text of anyone else is not looked at.
+# or posted. Text that anyone else wrote is not looked at, also not when the owner edits it: anyone could then try words
+# and learn from the result which ones are on the owner's list. A review on a pull request from a fork gets no secret,
+# so only the general rules see it.
 #
 # The script always comes from the default branch, never from a pull request, because this job gets the owner's terms. It
 # reads the text from the event file, never through env: or ${{ }}, because the log prints the environment of a step, and

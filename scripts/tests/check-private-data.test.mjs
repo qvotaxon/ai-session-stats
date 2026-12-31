@@ -193,7 +193,7 @@ test('published text: an issue, a comment and a review are read, and an event wi
   const issue = { number: 12, title: 'fine', body: null };
   const bad = { id: 34, body: `ok\n${win(WHO)}` };
   assert.equal(run({ issue }).code, 0);
-  assertFound(run({ issue: { ...issue, title: `for ${WHO}` } }), 'owner term: issue 12, title', 'edit history');
+  assertFound(run({ issue: { ...issue, title: `for ${WHO}` } }), 'owner term: issue 12, title', 'An old title stays visible');
   assertFound(run({ issue: { ...issue, body: MAIL } }), 'issue 12, body, line 1');
   assertFound(run({ issue, comment: bad }), 'profile path: comment 34 on 12, body, line 2');
   assertFound(run({ pull_request: { number: 5 }, comment: bad }), 'comment 34 on 5');
@@ -209,7 +209,9 @@ test('published text: an issue, a comment and a review are read, and an event wi
 test('the workflow for published text runs trusted code, for the owner only, and writes nothing', () => {
   const workflow = readFileSync(path.join(ROOT, '.github/workflows/private-data-text.yml'), 'utf8');
   assert.match(workflow, /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \}\}\r?$/m);
-  assert.match(workflow, /^ {4}if: .* == github\.repository_owner \}\}\r?$/m);
+  // Exact, because without the author of the comment or review anyone could try words on an issue of the owner.
+  assert.ok(workflow.includes("\n    if: ${{ (github.event.comment.user.login || github.event.review.user.login || github.event.issue.user.login) == github.repository_owner }}"));
+  assert.match(workflow, /^run-name: "Private data in #\$\{\{ github\.event\.issue\.number \|\| github\.event\.pull_request\.number \}\}"\r?$/m, 'the default name is the title');
   assert.match(workflow, /^permissions:\r?\n {2}contents: read\r?\n\r?\n/m);
   assert.equal(workflow.match(/permissions:|: write\b/g).length, 1);
 });

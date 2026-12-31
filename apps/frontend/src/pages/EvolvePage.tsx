@@ -237,7 +237,8 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 configured. By default it sends them to{" "}
                 {cli === "claude" ? "Anthropic's service" : "GitHub's Copilot service"}, but you or your organization
                 can configure it to use another AI provider. Session Insights does not check that configuration. The CLI
-                also gets which requests come from the same session, but not the name or ID of that session.
+                also gets which requests come from the same session. Session Insights does not add the name or ID of
+                that session.
               </p>
               {invalidRange && (
                 <p role="alert" className="flex items-center gap-1 text-xs text-destructive">
@@ -288,7 +289,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               <p className="text-muted-foreground">
                 No repeated task patterns were strong enough to turn into a skill.{" "}
                 {scope === "project"
-                  ? "In a project, a pattern must come back in at least two sessions. Try a wider range."
+                  ? "In a project, a pattern must come back in at least two sessions. Try another range."
                   : "Try a wider range or analyze a whole project."}
               </p>
             </div>

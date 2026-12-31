@@ -1292,8 +1292,9 @@ public sealed class SkillAnalyzerTests
     [InlineData("Shopping list release", "Write them.", false)]
     [InlineData("Release notes", "Open ShoppingList and write them.", false)]
     [InlineData("Release notes", "Open SHOPPING_LIST and write them.", false)]
-    [InlineData("Release notes", "Open myShoppingLists and write them.", true)]
+    [InlineData("Release notes", "Open myShoppingLists and write them.", false)]
     [InlineData("Release notes", "Check the zebracorp tariff.", false)]
+    [InlineData("Release notes", "Turn on UsesZebraCorpTariff.", false)]
     [InlineData("Release notes", "Check the release settings and the updated reports.", true)]
     [InlineData("Release notes", "Check the fee.", true)]
     public async Task A_skill_with_the_folder_name_or_an_uncommon_title_word_is_kept_and_marked(string title, string instructions, bool generalised)
@@ -1305,6 +1306,30 @@ public sealed class SkillAnalyzerTests
             [
                 SessionWith("session-a", "Release settings for ZebraCorp fee", @"C:\code\shopping-list\", 1),
                 SessionWith("session-b", "Updating the reports", "/home/me/code/shopping-list", 1, hoursLater: 1),
+            ],
+            null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
+
+        result.Opportunities.ShouldHaveSingleItem().Generalised.ShouldBe(generalised);
+    }
+
+    [Theory]
+    [InlineData("/code/texel", "Turn on UsesTexelTariff.", false)]
+    [InlineData("/code/texel", "Open texel.csproj.", false)]
+    [InlineData("/code/api", "Read the capital letters.", true)]
+    [InlineData("/code/ShoppingTomorrow", "Open ShoppingTomorrowExport.csproj.", false)]
+    [InlineData("/code/cafe\u0301-app", "Open the caf\u00e9-app.", false)]
+    [InlineData("C:\\", "Write C# code.", true)]
+    [InlineData(null, "Write the code.", true)]
+    [InlineData("/code/demo", "Fix failed queries, running builds, applied dependencies and authentication automatically.", true)]
+    public async Task A_folder_name_inside_an_identifier_counts_and_everyday_words_do_not(string? cwd, string instructions, bool generalised)
+    {
+        CliInstalled(SessionSource.Copilot);
+        CliReturns(Candidate("Release notes", instructions, "\"R001\",\"R002\""));
+
+        var result = await Analyzer().AnalyzeAsync(
+            [
+                SessionWith("session-a", "Fixing failed queries, running builds", cwd, 1),
+                SessionWith("session-b", "Applied dependencies and authentication automatically", cwd, 1, hoursLater: 1),
             ],
             null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
 

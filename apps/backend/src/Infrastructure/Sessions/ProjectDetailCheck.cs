@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Frozen;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using SessionInsights.Domain.Sessions;
 
@@ -14,6 +15,9 @@ namespace SessionInsights.Infrastructure.Sessions;
 internal sealed partial class ProjectDetailCheck
 {
     private const int MinTitleWordLength = 6;
+
+    // A shorter folder name must stand on its own or start and end at a capital, or "api" would be found in "capital".
+    private const int MinLengthInsideWord = 6;
 
     private readonly Regex[] folderNames;
     private readonly HashSet<string> titleWords;
@@ -34,25 +38,38 @@ internal sealed partial class ProjectDetailCheck
     }
 
     public bool MayHoldProjectDetails(params IReadOnlyList<string> texts) =>
-        texts.Any(text => folderNames.Any(name => name.IsMatch(text)) || WordsOf(text).Any(titleWords.Contains));
+        texts.Select(Composed).Any(text => folderNames.Any(name => name.IsMatch(text)) || titleWords.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase)));
 
-    // The recorded folder can come from another system, so both separators count whatever this one uses.
+    // The recorded folder can come from another system, so both separators count whatever this one uses. A drive is no folder name.
     private static string? FolderName(string? cwd) =>
-        cwd?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
+        cwd?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() is { } name
+        && !name.EndsWith(':')
+            ? Composed(name)
+            : null;
+
+    // One accented letter can be written as one character or as two.
+    private static string Composed(string text) => text.Normalize(NormalizationForm.FormC);
 
     // The name also counts when it is written another way: "shopping-list", "ShoppingList" and "shopping list" are one name.
     private static Regex? NamePattern(string folder)
     {
-        var parts = NamePart().Matches(folder).Select(part => Regex.Escape(part.Value)).ToArray();
-        return parts.Length == 0
-            ? null
-            : new Regex(
-                $@"(?<![\p{{L}}\p{{N}}]){string.Join(@"[\W_]*", parts)}(?![\p{{L}}\p{{N}}])",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(1));
+        var parts = NamePart().Matches(folder).Select(part => part.Value).ToArray();
+        if (parts.Length == 0)
+        {
+            return null;
+        }
+
+        var name = $"(?i:{string.Join(@"[\W_]*", parts)})";
+        var capital = @"(?<=[\p{Ll}\p{N}])(?=\p{Lu})";
+        return new Regex(
+            parts.Sum(part => part.Length) >= MinLengthInsideWord
+                ? name
+                : $@"(?:(?<![\p{{L}}\p{{N}}])|{capital}){name}(?:(?![\p{{L}}\p{{N}}])|{capital})",
+            RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1));
     }
 
-    private static IEnumerable<string> WordsOf(string? text) => Word().Matches(text ?? string.Empty).Select(match => match.Value);
+    private static IEnumerable<string> WordsOf(string? text) => Word().Matches(Composed(text ?? string.Empty)).Select(match => match.Value);
 
     private static bool IsCommon(string word) =>
         CommonWords.Contains(word)
@@ -60,12 +77,25 @@ internal sealed partial class ProjectDetailCheck
 
     private static IEnumerable<string> BaseForms(string word)
     {
-        foreach (var ending in (string[])["s", "es", "d", "ed", "r", "er", "ing", "ly"])
+        foreach (var ending in (string[])["s", "es", "d", "ed", "r", "er", "ing", "ly", "ally"])
         {
             if (word.EndsWith(ending, StringComparison.OrdinalIgnoreCase))
             {
-                yield return word[..^ending.Length];
+                var stem = word[..^ending.Length];
+                yield return stem;
+
+                // "running", "stopped"
+                if (stem.Length > 2 && char.ToUpperInvariant(stem[^1]) == char.ToUpperInvariant(stem[^2]))
+                {
+                    yield return stem[..^1];
+                }
             }
+        }
+
+        // "queries", "applied"
+        if (word.EndsWith("ies", StringComparison.OrdinalIgnoreCase) || word.EndsWith("ied", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return word[..^3] + "y";
         }
 
         if (word.EndsWith("ing", StringComparison.OrdinalIgnoreCase))
@@ -84,7 +114,7 @@ internal sealed partial class ProjectDetailCheck
     private static readonly FrozenSet<string> CommonWords = """
         about above accept access account across action active actual add address adjust admin after again against agent align
         allow almost already also always analysis analyze another answer anything app application apply approach approve archive
-        around article ask assign attach audit author automatic automation available avoid backend background backup badge base
+        around article ask assign attach audit authenticate authentication author authorization authorize automate automatic automation available avoid backend background backup badge base
         basic because become before begin behavior behaviour behind below better between block board both branch break bring
         browser budget buffer bug build bundle button cache calculate calendar call cancel capture card care carry case category
         cause change channel chapter chart chat check checklist child choice choose class clean clear click client clone close cloud
@@ -97,7 +127,7 @@ internal sealed partial class ProjectDetailCheck
         during each earlier edit editor effect effort either element email empty enable encode endpoint engine english enough
         ensure enter entity entry environment equal error estimate evaluate event every everything exact example except exception
         exchange execute exist expand expect expected experience experiment explain explore export express extend extension extra
-        extract factor failure family feature feedback fetch field figure file fill filter final find finish first flow folder
+        extract factor fail failure family feature feedback fetch field figure file fill filter final find finish first fix flow folder
         follow force form format forward found frame framework frequent friend from frontend full function further future gather
         general generate generic global good group grow guide handle happen hard hardware have header health height help helper hidden
         high history hold host however identify ignore image implement implementation import important improve improvement include

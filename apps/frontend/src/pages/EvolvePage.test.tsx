@@ -222,6 +222,6 @@ it("says before the consent that the CLI gets which requests belong together", a
   renderApp("/evolve");
   await screen.findByRole("heading", { name: "Evolve" });
   expect(screen.getByRole("checkbox", { name: /I consent to sending/ })).toHaveAccessibleDescription(
-    /which requests come from the same session, but not the name or ID of that session/,
+    /which requests come from the same session\. Session Insights does not add the name or ID of that session/,
   );
 });

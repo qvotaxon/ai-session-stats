@@ -302,6 +302,9 @@ Open **Evolve** to analyze one session or all Copilot and Claude CLI sessions re
 same project folder. Optional start and end times filter individual requests, so a resumed
 session can contribute requests even if it started before the range.
 
+The CLI also gets a number per request that says which requests come from the same session. Session Insights does not
+add the name or ID of a session.
+
 In a project, a pattern counts only when it comes back in at least two sessions. A skill from one session is marked
 **Single session**. The CLI is asked to leave out names of customers, projects and people. A skill marked **May contain
 project details** still holds the name of the project folder or an uncommon word from a session title. A skill without that

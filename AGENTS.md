@@ -25,7 +25,7 @@ These three rules bind every AI agent. They are requirements of the app (see the
 
 ## Repository conventions
 
-Always: never merge, close or approve a pull request; the owner does. Close an issue, or edit an issue's body, only as "Trust rules" and "Finish" in `CONTRIBUTING.md` allow for issues that agents filed. The closing that the issue-management workflows may do (see "Workflows" below) does not extend to you. The issue, scope, test, package and public-text rules also always apply. The branch, commit and pull request rules apply only to tasks that change tracked files; read-only tasks (questions, reviews, plans kept in `.msdc/local/`) skip them. The trust rules in `CONTRIBUTING.md` also always apply; its agent pick-up protocol applies when you pick up an issue.
+Always: never merge, close or approve a pull request; the owner does. Close an issue, or edit an issue's body, only as "Trust rules" and "Finish" in `CONTRIBUTING.md` allow for issues that agents filed. The closing that the issue-management workflows may do (see "Workflows" below) does not extend to you. The issue, scope, test, package and public-text rules also always apply. The branch, commit and pull request rules apply only to tasks that change tracked files; read-only tasks (questions, reviews, plans kept in `.msdc/local/`) skip them. The trust rules in `CONTRIBUTING.md` also always apply; its agent pick-up protocol applies when you pick up an issue, and its claim step and "Finish" also when you work on, edit or close one.
 
 ### Branch and worktree
 

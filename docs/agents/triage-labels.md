@@ -18,4 +18,4 @@ The "Trust rules" in `CONTRIBUTING.md` set the limits:
 
 - Agents may add and remove `needs-triage`, `needs-info`, `ready-for-human` and `wontfix`, only on issues authored by `qvotaxon`, and only during a triage the owner starts.
 - `agent-ready` still requires the owner's yes, as `AGENTS.md` says, and agents remove it only where `CONTRIBUTING.md` says so.
-- An agent never closes an issue, also not as `wontfix`; the owner does.
+- An agent closes an issue only as "Finish" in `CONTRIBUTING.md` allows, and `wontfix` never gives that right; otherwise the owner does.

@@ -14,9 +14,10 @@ using Shouldly;
 namespace SessionInsights.Web.Tests;
 
 /// <summary>
-/// The real server as a separate process with a temporary user profile. Windows gives a running process no other default data folder, but
-/// a new process takes it from its own USERPROFILE. So the default data folder of this server is a temporary folder that no other program
-/// writes to: every file in it comes from this server (#842).
+/// The real server as a separate process with temporary application data folders. Windows gives a running process no other default data
+/// folder, but a new process takes it from its own USERPROFILE. So the default data folder of this server is a temporary folder that no
+/// other program writes to: every file in it comes from this server (#842). The profile folder itself does not move: .NET still returns
+/// the real one, so every setting that has a default under it gets a temporary folder here.
 /// </summary>
 internal sealed class SeparateHost : IAsyncDisposable
 {
@@ -106,16 +107,23 @@ internal sealed class SeparateHost : IAsyncDisposable
         start.Environment["SessionInsights__ClaudeConfigDir"] = Folder("claude-config");
         start.Environment["SessionInsights__CopilotHome"] = Folder("copilot-home");
         start.Environment["SessionInsights__StaticFilesPath"] = Folder("static");
+
+        // Full paths to files that do not exist: the server checks for harness updates as soon as it starts, and with the default names
+        // it would find and run the developer's own CLIs (#770).
+        start.Environment["SessionInsights__ClaudeCliPath"] = Path.Combine(Folder("no-cli"), "claude");
+        start.Environment["SessionInsights__CopilotCliPath"] = Path.Combine(Folder("no-cli"), "copilot");
         start.Environment["SessionInsights__Port"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (configureDataRoot)
         {
             start.Environment["SessionInsights__DataRoot"] = DataRoot;
         }
 
-        server = new Process { StartInfo = start };
-        server.OutputDataReceived += Collect;
-        server.ErrorDataReceived += Collect;
-        server.Start();
+        // Kept only once it runs, so that a failed start reports its own error and the cleanup has no process to stop.
+        var process = new Process { StartInfo = start };
+        process.OutputDataReceived += Collect;
+        process.ErrorDataReceived += Collect;
+        process.Start();
+        server = process;
         server.BeginOutputReadLine();
         server.BeginErrorReadLine();
 

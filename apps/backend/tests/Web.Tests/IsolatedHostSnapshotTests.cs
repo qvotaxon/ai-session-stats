@@ -6,8 +6,8 @@ using Xunit;
 namespace SessionInsights.Web.Tests;
 
 /// <summary>
-/// The confinement check compares a snapshot of the default data folder before and after a test host ran. Programs outside the server
-/// write a few files there (the Claude status line and the tray), so those are left out by name; anything else must still be seen.
+/// A snapshot of a data folder leaves out, by name, the few files that programs outside the server write there (the Claude status line and
+/// the tray); anything else must still be seen. The confinement check no longer uses it: see <see cref="DefaultDataFolderTests"/> (#842).
 /// </summary>
 public sealed class IsolatedHostSnapshotTests : IDisposable
 {

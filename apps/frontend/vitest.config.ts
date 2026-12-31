@@ -13,7 +13,10 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html", "lcov"],
-      all: false,
+      // Also counts the source files that no test imports. Vitest leaves the test files themselves out.
+      include: ["src/**/*.{ts,tsx}"],
+      // The set-up of the tests, and files that hold types only.
+      exclude: ["src/common/testSetup/**", "src/**/*.d.ts"],
       reportsDirectory: "./coverage",
     },
   },

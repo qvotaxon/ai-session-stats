@@ -234,6 +234,44 @@ public sealed class UsageHistoryExportTests
 
     private static JsonNode Parsed(string text) => JsonNode.Parse(text)!;
 
+    // Made up. It holds a + and a /, which many random salts do not, and JSON writes the + as an escape.
+    private const string SaltThatJsonEscapes = "bWFkZS11cCB0ZXN0IHNhbHQsIG5vIHJl+/+/ZmFrZSE=";
+
+    private static string LongestPlainPartOf(string salt) =>
+        System.Text.RegularExpressions.Regex.Matches(salt, "[A-Za-z0-9]+").Select(m => m.Value).MaxBy(s => s.Length)!;
+
+    private static void UseSaltThatJsonEscapes(ConsentFixture f)
+    {
+        var file = Parsed(f.Fs.File.ReadAllText(f.Rows.SaltPath));
+        file["salt"] = SaltThatJsonEscapes;
+        f.Fs.File.WriteAllText(f.Rows.SaltPath, file.ToJsonString());
+    }
+
+    /// <summary>Every name and every text in the document, decoded, so that an escape in the serialised form hides nothing.</summary>
+    private static IEnumerable<string> StringsIn(JsonNode? node) => node switch
+    {
+        JsonObject item => item.SelectMany(field => StringsIn(field.Value).Prepend(field.Key)),
+        JsonArray items => items.SelectMany(StringsIn),
+        JsonValue value when value.TryGetValue<string>(out var text) => [text],
+        _ => [],
+    };
+
+    [Fact]
+    public async Task Export_WithALeakedSaltThatJsonEscapes_IsCaught()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        await SeededAsync(f);
+        var export = await f.NewExport().BuildAsync(Ct);
+        StringsIn(export).ShouldNotContain(text => text.Contains(SaltThatJsonEscapes, StringComparison.Ordinal));
+
+        Items(export, "rows")[0]["leak"] = "x" + SaltThatJsonEscapes;
+
+        StringsIn(export).ShouldContain(text => text.Contains(SaltThatJsonEscapes, StringComparison.Ordinal));
+        // Why the checks do not search the serialised text: the same leak is not found there.
+        export.ToJsonString().ShouldNotContain(SaltThatJsonEscapes, Case.Sensitive);
+    }
+
     private static JsonNode FileEntry(JsonObject export, string field, string name) =>
         Items(export, field).FirstOrDefault(item => (string?)item["name"] == name).ShouldNotBeNull(field + " lists " + name);
 
@@ -343,14 +381,16 @@ public sealed class UsageHistoryExportTests
     {
         var f = new ConsentFixture();
         await f.GiveHistoryAsync();
+        UseSaltThatJsonEscapes(f);
         await SeededAsync(f);
         await f.Rows.RefreshHasherAsync();
         var another = f.Rows.Slice("main.jsonl", StoreFixture.Day(12, 9), session: "s9");
         var saltText = f.Fs.File.ReadAllText(f.Rows.SaltPath);
         var salt = (string)Parsed(saltText)["salt"]!;
         var saltId = (string)Parsed(saltText)["saltId"]!;
+        salt.ShouldBe(SaltThatJsonEscapes);
         // JSON escapes + and / in both the salt file and the export, so the check uses the longest run of letters and digits of the salt.
-        var fragment = System.Text.RegularExpressions.Regex.Matches(salt, "[A-Za-z0-9]+").Select(m => m.Value).MaxBy(s => s.Length)!;
+        var fragment = LongestPlainPartOf(salt);
         fragment.Length.ShouldBeGreaterThan(7, "a salt fragment long enough to find");
         if (state == "salt-unreadable")
         {
@@ -366,7 +406,7 @@ public sealed class UsageHistoryExportTests
 
         var export = await f.NewExport().BuildAsync(Ct);
 
-        export.ToJsonString().ShouldNotContain(salt, Case.Sensitive, "the export never holds the salt");
+        StringsIn(export).ShouldNotContain(text => text.Contains(salt, StringComparison.Ordinal), "the export never holds the salt");
         export.ToJsonString().ShouldNotContain(fragment, Case.Sensitive, "nor any part of it, escaped or not");
         var rows = Items(export, "rows");
         rows.Count.ShouldBe(7);
@@ -649,13 +689,17 @@ public sealed class UsageHistoryExportTests
     {
         var f = new ConsentFixture();
         await f.GiveHistoryAsync();
+        UseSaltThatJsonEscapes(f);
         await SeededAsync(f);
         var salt = (string)Parsed(f.Fs.File.ReadAllText(f.Rows.SaltPath))["salt"]!;
+        salt.ShouldBe(SaltThatJsonEscapes);
         f.WriteFolder("salt.json.tmp", f.Fs.File.ReadAllText(f.Rows.SaltPath));
 
         var export = await f.NewExport().BuildAsync(Ct);
 
-        export.ToJsonString().ShouldNotContain(salt, Case.Sensitive, "the export never holds the salt, also not from its temp file");
+        StringsIn(export).ShouldNotContain(text => text.Contains(salt, StringComparison.Ordinal), "the export never holds the salt, also not from its temp file");
+        // The text of a store file is embedded as it is, so there the salt is escaped twice; only this part of it reads the same.
+        export.ToJsonString().ShouldNotContain(LongestPlainPartOf(salt), Case.Sensitive, "nor any part of it, escaped or not");
         Items(export, "otherStoreFiles").Select(i => (string)i["name"]!).ShouldNotContain("salt.json.tmp");
     }
 

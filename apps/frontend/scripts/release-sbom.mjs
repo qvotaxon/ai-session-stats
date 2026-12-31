@@ -19,7 +19,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 // Small runtime code of the bundler itself; like THIRD-PARTY-NOTICES.md, the bundler is not listed.
 const BUNDLER_HELPERS = new Set([
@@ -380,7 +380,8 @@ export function check(sbomFile, listFile, depsFile, pinFile) {
     return { npm: npm.size };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
     const [command, ...args] = process.argv.slice(2);
     try {
         if (command === "stage" && args.length === 4) {

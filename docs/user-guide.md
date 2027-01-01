@@ -392,9 +392,17 @@ deletes nothing. On the card:
 
 ### When the record of your permission is lost
 
-Your answers are kept in `consents.json` in the data folder. Session Insights can lose that record: the
-file is deleted, damaged, locked by another program, or written by a newer version. It puts a file it
-cannot read aside as `consents.unreadable-<time>.json`.
+Your answers are kept in `consents.json` in the data folder. Session Insights can lose that record when the
+file is deleted or damaged. It puts a damaged file aside as `consents.unreadable-<time>.json`.
+
+A file that cannot be opened (another program holds it, or your account is not allowed to read it) or that a
+newer version of Session Insights wrote is not lost and is left as it is. Your earlier answers count again once
+the file can be read, or after you update. Until then nothing new is stored, no question is asked and no answer
+can be saved. **Home** and the **Usage history** card say which of the two it is. **Clear** deletes the stored
+history and names; it does not withdraw your permission.
+
+If a withdrawal cannot be saved, Session Insights stores nothing new of that kind until it restarts, deletes
+nothing and says so. Withdraw again to save it. Until you have done that, storing goes on after a restart.
 
 While usage history or names are still stored and there is no record of your permission for them,
 **Home** shows a warning with **Open Settings**, and the **Usage history** card shows the same with the
@@ -415,9 +423,8 @@ had already confirmed and that was interrupted is still finished at the next sta
   earlier answer: if it records that you withdrew your permission, the data is deleted at the start. If a
   `consents.json` that can be read exists already, it holds your later answers, and replacing it loses
   them.
-- If `consents.json` is still there but cannot be read, it may be a good file: another program can hold
-  it open, your account may not be allowed to read it, or a newer version of Session Insights may have
-  written it. Solve that first. If you replace the file instead, move it to another folder first.
+- If a damaged `consents.json` is still there, move it to another folder before you put another file in its
+  place.
 
 ### Where the files are and who can read them
 

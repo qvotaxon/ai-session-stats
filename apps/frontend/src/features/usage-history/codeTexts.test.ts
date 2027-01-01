@@ -22,6 +22,14 @@ const CODES = [
   "folder-not-confirmable",
   "answer-not-saved",
   "names-withdrawal-not-finished",
+  "withdrawal-not-saved",
+  "names-withdrawal-not-saved",
+  "withdrawal-not-saved-record-cannot-open",
+  "names-withdrawal-not-saved-record-cannot-open",
+  "withdrawal-not-saved-record-newer",
+  "names-withdrawal-not-saved-record-newer",
+  "record-cannot-open",
+  "record-newer",
 ];
 
 const FALLBACK = "Session Insights reported an error.";

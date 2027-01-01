@@ -479,7 +479,7 @@ describe("UsageHistoryCard, switching off", () => {
     await user.click(await toggle(HISTORY));
     await user.click(button("Yes, delete"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("The next start of Session Insights finishes it.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Session Insights also tries again at its next start.");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -551,18 +551,16 @@ describe("UsageHistoryCard, withdraw without the switch", () => {
 
 describe("UsageHistoryCard, held names", () => {
   it.each([
-    ["names", "given", "withdrawn"],
-    ["history", "withdrawn", "declined"],
-  ] as const)("HeldNames_%sWithdrawn_SayTheNextStartDeletesThem", async (_name, history, names) => {
+    ["names", "given", "withdrawn", "Session Insights tries to delete them again at its next start."],
+    ["history", "withdrawn", "declined", "Choose Clear to delete them."],
+  ] as const)("HeldNames_%sWithdrawn_SayWhatDeletesThem", async (_name, history, names, next) => {
     serve(view({ state: history }, { state: names }), {
       summary: { months: 1, earliestDay: null, rows: 5, bytes: 10, namesHeld: true, nameRows: 40 },
     });
     renderWithQuery(<UsageHistoryCard />);
 
     expect(await toggle(NAMES)).toHaveAccessibleDescription(
-      expect.stringContaining(
-        "40 stored name rows are held. Session Insights tries to delete them again at its next start.",
-      ),
+      expect.stringContaining(`40 stored name rows are held. ${next}`),
     );
     expect(await toggle(NAMES)).not.toHaveAccessibleDescription(expect.stringContaining("until you delete"));
   });
@@ -1013,7 +1011,7 @@ describe("UsageHistoryCard, Clear", () => {
     await user.click(await clearButton());
     await user.click(button("Yes, clear"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("The next start of Session Insights finishes it.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Session Insights also tries again at its next start.");
     expect(screen.queryByRole("heading", { name: "Delete the files yourself" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });

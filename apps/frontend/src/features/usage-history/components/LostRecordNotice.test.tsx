@@ -135,7 +135,7 @@ describe("Lost record notice on the card", () => {
     expect(await notice()).toBeInTheDocument();
   });
 
-  it("Remove_WithdrawalNotFinished_SaysTheNextStartFinishesItAndTheNoticeGoes", async () => {
+  it("Remove_WithdrawalNotFinished_NamesClearAndTheNoticeGoes", async () => {
     serve(view("record-lost"));
     vi.spyOn(usageHistoryApi, "answerConsent").mockImplementation(() => {
       vi.mocked(usageHistoryApi.consent).mockResolvedValue(view(null, "withdrawn"));
@@ -146,7 +146,7 @@ describe("Lost record notice on the card", () => {
     await confirmRemoval();
 
     expect(await (await card()).findByRole("alert")).toHaveTextContent(
-      "The next start of Session Insights finishes it.",
+      "Choose Clear to try again. Session Insights also tries again at its next start.",
     );
     await waitFor(() => expect(screen.queryByRole("note", { name: HISTORY_TITLE })).not.toBeInTheDocument());
   });
@@ -400,6 +400,20 @@ describe("Lost record banner", () => {
 
     expect(shown.textContent).toBe(`${title}A made-up first sentence about stored data. A made-up cause.Open Settings`);
     expect(within(shown).getByRole("link", { name: "Open Settings" })).toBeInTheDocument();
+    expect(within(shown).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["record-cannot-open", "Your saved answers cannot be opened"],
+    ["record-newer", "Your saved answers are from a newer version"],
+  ])("Banner_%s_SaysTheAnswersAreKeptAndOffersNoAnswer", async (id, title) => {
+    const ownSessions = { ...makeConsentView().ownSessions, notices: [{ id, text: BODY }] };
+    serve(view(null, "record-unreadable", ownSessions));
+    renderBanner();
+
+    const shown = await screen.findByRole("status", { name: "Stored data" });
+
+    expect(shown).toHaveTextContent(title);
     expect(within(shown).queryByRole("button")).not.toBeInTheDocument();
   });
 

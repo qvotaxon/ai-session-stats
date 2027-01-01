@@ -7,7 +7,23 @@ import type { ApiError } from "@/infrastructure/api";
 const TEXTS = {
   "clear-not-finished": "The Clear is not finished.",
   "withdrawal-not-finished":
-    "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.",
+    "Your permission is withdrawn, but not everything is deleted yet. Choose Clear to try again. Session Insights also tries again at its next start.",
+  "withdrawal-not-saved":
+    "Your withdrawal is not saved, because a file could not be read or written. Session Insights stores no new usage history until it restarts, and nothing was deleted. Withdraw again to save it.",
+  "names-withdrawal-not-saved":
+    "Your withdrawal for names is not saved, because a file could not be read or written. Session Insights stores no new names until it restarts, and nothing was deleted. Switch names off again to save it.",
+  "withdrawal-not-saved-record-cannot-open":
+    "Your withdrawal is not saved, because a file could not be read or written. Session Insights stores no new usage history until it restarts, and nothing was deleted. Withdraw again to save it. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
+  "names-withdrawal-not-saved-record-cannot-open":
+    "Your withdrawal for names is not saved, because a file could not be read or written. Session Insights stores no new names until it restarts, and nothing was deleted. Switch names off again to save it. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
+  "withdrawal-not-saved-record-newer":
+    "Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then withdraw again. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
+  "names-withdrawal-not-saved-record-newer":
+    "Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then switch names off again. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
+  "record-cannot-open":
+    "Your answer was not saved, because consents.json cannot be opened. Close the program that uses it, or check that your account is allowed to read it, and try again.",
+  "record-newer":
+    "Your answers were saved by a newer version of Session Insights. Update Session Insights to use them. Nothing was changed or deleted, and nothing new is stored.",
   "clear-failed": "Nothing was cleared, because a file could not be changed.",
   "export-failed": "The copy was not made, because a file could not be read.",
   "history-not-recording": "Usage history is not being recorded, so no project key can be started.",

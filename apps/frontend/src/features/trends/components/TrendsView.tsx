@@ -194,6 +194,12 @@ export const TrendsView = ({
             <SettingsLink hash="usage-history" />
           </Instead>
         );
+      case "stopped":
+        return (
+          <Instead title="Trends does not use the stored history, because your withdrawal is not saved.">
+            <SettingsLink hash="usage-history" />
+          </Instead>
+        );
       case "storeUnreadable":
         return (
           <Instead title="Usage history cannot be updated because one of its files cannot be read. Nothing was deleted." />

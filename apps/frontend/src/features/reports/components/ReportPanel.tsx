@@ -85,6 +85,7 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
   const cancel = useCancelReport(sessionId);
   const download = useDownloadReport(sessionId);
 
+  const unconfirmedVersions = runs.filter((run) => run.savedCopy === "notConfirmed").map((run) => run.version);
   const busy = generate.isPending || activeRun !== null;
   const generateLabel = hasReport ? "Re-run analysis" : "Generate session report";
   const startReport = () => generate.mutate(undefined, { onSuccess: () => clearPick() });
@@ -167,7 +168,9 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
           </Alert>
         ) : (
           <div className="space-y-3">
-            {selectedRun?.savedCopy === "notConfirmed" && <SavedCopyNotice folder="ai-session-stats-report" />}
+            {unconfirmedVersions.length > 0 && (
+              <SavedCopyNotice folder="ai-session-stats-report" reportVersions={unconfirmedVersions} />
+            )}
             <ReportBody sessionId={sessionId} run={selectedRun} />
           </div>
         )}

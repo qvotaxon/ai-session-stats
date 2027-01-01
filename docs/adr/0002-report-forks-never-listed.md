@@ -78,6 +78,6 @@ Consequences:
 
 ## Amendment 2026-12-31: Fewer Copilot report sessions stay behind (#925)
 
-The amendment of 2026-12-04 accepted that a cancelled or timed-out run, or a failed delete, leaves the report session in the user's Copilot history. That limit is now smaller: after a cancel or a timeout the session is deleted once the end of the process is confirmed (ADR-0011, amendment of 2026-12-31). When it could not be confirmed as deleted, the run says so.
+The amendment of 2026-12-04 accepted that a cancelled or timed-out run, or a failed delete, leaves the report session in the user's Copilot history. That limit is now smaller: after a cancel or a timeout the session is deleted once the end of the process is confirmed (ADR-0011, amendment of 2026-12-31). When it could not be confirmed as deleted, the session's report card says so and names the report version.
 
 What remains is a session whose run was cut off by a stop of the app, whose process did not end in time, or that could not be deleted, and the sessions that earlier versions left behind. Removing those is #201.

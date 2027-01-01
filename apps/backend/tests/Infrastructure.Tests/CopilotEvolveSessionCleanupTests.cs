@@ -541,6 +541,70 @@ public sealed class CopilotEvolveSessionCleanupTests
         result.ExitCode.ShouldBe(0);
     }
 
+    // What a folder without access or on a lost drive looks like: Directory.Exists says no, and reading its attributes says why.
+    private IFileSystem FileSystemThatCannotLook(Func<Exception?> failure)
+    {
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => failure() is null && fs.Directory.Exists(call.Arg<string?>()));
+        directory.EnumerateFileSystemEntries(Arg.Any<string>()).Returns(call => fs.Directory.EnumerateFileSystemEntries(call.Arg<string>()));
+        directory.When(d => d.Delete(Arg.Any<string>(), Arg.Any<bool>())).Do(call => fs.Directory.Delete(call.ArgAt<string>(0), call.ArgAt<bool>(1)));
+        var file = Substitute.For<IFile>();
+        file.GetAttributes(Arg.Any<string>()).Returns(call => failure() is { } thrown ? throw thrown : fs.File.GetAttributes(call.Arg<string>()));
+        file.Exists(Arg.Any<string?>()).Returns(call => failure() is null && fs.File.Exists(call.Arg<string?>()));
+        file.ReadAllTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => fs.File.ReadAllTextAsync(call.Arg<string>(), call.Arg<CancellationToken>()));
+        file.When(f => f.Delete(Arg.Any<string>())).Do(call => fs.File.Delete(call.Arg<string>()));
+        var system = Substitute.For<IFileSystem>();
+        system.Path.Returns(fs.Path);
+        system.File.Returns(file);
+        system.Directory.Returns(directory);
+        return system;
+    }
+
+    [Theory]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(IOException))]
+    public async Task After_a_kill_a_folder_that_cannot_be_looked_at_is_not_gone(Type failureType)
+    {
+        var failure = (Exception)Activator.CreateInstance(failureType)!;
+        var cleanup = Create(FileSystemThatCannotLook(() => failure));
+
+        (await cleanup.RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_on_a_drive_that_is_gone_is_not_gone()
+    {
+        options.Value.CopilotHome = @"Q:\copilot-home";
+
+        (await Create().RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_that_cannot_be_looked_at_the_second_time_is_not_gone()
+    {
+        var id = AddSession();
+        Exception? failure = null;
+        var cleanup = new CopilotEvolveSessionCleanup(FileSystemThatCannotLook(() => failure), options, logger)
+        {
+            Wait = (_, _) =>
+            {
+                failure = new UnauthorizedAccessException();
+                return Task.CompletedTask;
+            },
+        };
+
+        (await cleanup.RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+        SessionExists(id).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_is_gone_when_the_folder_of_all_sessions_is_not_there()
+    {
+        fs.AddDirectory(Home);
+
+        (await Create().RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task After_a_kill_a_removed_session_or_none_at_all_counts_as_gone()
     {

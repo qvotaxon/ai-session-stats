@@ -80,11 +80,43 @@ internal sealed class CopilotEvolveSessionCleanup(
         }
 
         await Wait(SecondLookDelay, cancellationToken);
-        return !Exists(sessionId) || (IsGone(await RemoveAsync(sessionId, folder, existedBeforeRun, cancellationToken)) && !Exists(sessionId));
+        return ConfirmedGone(sessionId) || (IsGone(await RemoveAsync(sessionId, folder, existedBeforeRun, cancellationToken)) && ConfirmedGone(sessionId));
     }
 
     private static bool IsGone(EvolveSessionCleanupOutcome outcome) =>
         outcome is EvolveSessionCleanupOutcome.Removed or EvolveSessionCleanupOutcome.NotFound;
+
+    private bool ConfirmedGone(string sessionId)
+    {
+        try
+        {
+            var folder = ResolveSessionFolder(sessionId);
+            return folder is not null && IsNotThere(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    // Only "not found" counts. Exists also says no for a folder the app may not look at or on a lost drive, and that can still be
+    // there, so any other answer goes to the caller as an error.
+    private bool IsNotThere(string folder)
+    {
+        try
+        {
+            fs.File.GetAttributes(folder);
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return true;
+        }
+        catch (DirectoryNotFoundException) when (fs.Directory.Exists(fs.Path.GetPathRoot(folder)))
+        {
+            return true;
+        }
+    }
 
     private async Task<EvolveSessionCleanupOutcome> TryRemoveAsync(string sessionId, CleanupWorkingFolder expected, bool existedBeforeRun, CancellationToken cancellationToken)
     {
@@ -104,7 +136,7 @@ internal sealed class CopilotEvolveSessionCleanup(
             return EvolveSessionCleanupOutcome.OutsideRoot;
         }
 
-        if (!fs.Directory.Exists(folder))
+        if (IsNotThere(folder))
         {
             return EvolveSessionCleanupOutcome.NotFound;
         }

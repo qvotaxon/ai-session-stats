@@ -1106,6 +1106,35 @@ public sealed class ReportCoordinatorTests
     }
 
     [Fact]
+    public async Task Report_stored_before_the_saved_copy_was_recorded_still_loads()
+    {
+        var session = Given(SessionSource.Copilot);
+        var run = await Coordinator().StartAsync(session.Id, TestContext.Current.CancellationToken);
+        var file = fs.AllFiles.Single(path => path.Contains(session.Id) && path.EndsWith(".json", StringComparison.Ordinal));
+        fs.File.WriteAllText(file, $$"""
+            {
+              "id": "{{run.Id}}",
+              "sessionId": "{{session.Id}}",
+              "version": 1,
+              "status": "succeeded",
+              "cli": "copilot",
+              "forked": false,
+              "forkedSessionId": null,
+              "startedAt": "2026-10-01T10:00:00+00:00",
+              "finishedAt": "2026-10-01T10:01:00+00:00",
+              "durationMs": 60000,
+              "exitCode": 0,
+              "error": null
+            }
+            """);
+
+        var loaded = Coordinator().Find(session.Id, run.Id).ShouldNotBeNull();
+
+        loaded.Status.ShouldBe(ReportStatus.Succeeded);
+        loaded.SavedCopy.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Copilot_run_captures_stdout_as_the_report_even_when_the_session_folder_is_gone()
     {
         fs.Directory.Delete(Cwd, true);

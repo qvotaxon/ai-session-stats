@@ -151,13 +151,20 @@ public sealed class ProcessRunnerTests
     {
         // No time to wait, so the end cannot be confirmed unless the output is closed already.
         var watch = new ProcessEndWatch(TimeSpan.Zero);
+        var spec = OperatingSystem.IsWindows()
+            ? new ProcessSpec("cmd.exe", ["/d", "/c", "start /b ping -n 30 127.0.0.1"], Path.GetTempPath(), EndWatch: watch)
+            : new ProcessSpec("/bin/sh", ["-c", "sleep 30 &"], Path.GetTempPath(), EndWatch: watch);
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        var killed = false;
+        // The kill leaves the child alone, so the output is certainly still open when the end is judged.
+        var runner = new ProcessRunner { KillWatchedTree = _ => killed = true };
         var clock = Stopwatch.StartNew();
 
-        await Should.ThrowAsync<OperationCanceledException>(() => new ProcessRunner().RunAsync(Parent(waits: false, watch), cancel.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(spec, cancel.Token));
 
-        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(4));
-        watch.End.ShouldNotBe(ProcessEnd.NotStarted);
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(15));
+        killed.ShouldBeTrue();
+        watch.End.ShouldBe(ProcessEnd.Unknown);
     }
 
     [Fact]

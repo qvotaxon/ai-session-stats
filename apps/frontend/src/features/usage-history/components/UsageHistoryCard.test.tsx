@@ -553,7 +553,7 @@ describe("UsageHistoryCard, held names", () => {
   it.each([
     ["names", "given", "withdrawn", "Session Insights tries to delete them again at its next start."],
     ["history", "withdrawn", "declined", "Choose Clear to delete them."],
-  ] as const)("HeldNames_%sWithdrawn_SayWhatDeletesThem", async (_name, history, names, next) => {
+  ] as const)("HeldNames_%sWithdrawn_SayTheNextStartDeletesThem", async (_name, history, names, next) => {
     serve(view({ state: history }, { state: names }), {
       summary: { months: 1, earliestDay: null, rows: 5, bytes: 10, namesHeld: true, nameRows: 40 },
     });
@@ -599,6 +599,54 @@ describe("UsageHistoryCard, held names", () => {
     await toggle(NAMES);
 
     expect(screen.queryByRole("button", { name: "Delete names" })).not.toBeInTheDocument();
+  });
+});
+
+describe("UsageHistoryCard, a record that cannot be used and a withdrawal that is not saved", () => {
+  const notices = (id: string) => ({
+    notices: [{ id, text: `A made-up ${id} notice.` }],
+  });
+
+  it.each([
+    ["withdrawn", "deletion-unfinished"],
+    ["withdrawn", "deletion-unknown"],
+    ["given", "withdrawal-not-saved"],
+    ["given", "names-withdrawal-not-saved"],
+  ] as const)("Card_%s_%s_ShowsTheNoticeOfTheServerOnLoad", async (state, id) => {
+    serve(view({ state }, {}, notices(id)));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await (await card()).findByText(`A made-up ${id} notice.`)).toBeInTheDocument();
+  });
+
+  it("Off_WithdrawalNotSaved_SaysSoAndOffersAnotherTry", async () => {
+    const user = userEvent.setup();
+    serve(view({ state: "given" }));
+    vi.spyOn(usageHistoryApi, "answerConsent").mockRejectedValue(refusal("withdrawal-not-saved"));
+    renderWithQuery(<UsageHistoryCard />);
+
+    await user.click(await toggle(HISTORY));
+    await user.click(button("Yes, delete"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("stores no new usage history until it restarts");
+    expect(button("Try again")).toBeInTheDocument();
+  });
+
+  it("Card_WithdrawnAndNothingHeld_SaysNothingAboutDeleting", async () => {
+    serve(view({ state: "withdrawn" }));
+    renderWithQuery(<UsageHistoryCard />);
+
+    await toggle(HISTORY);
+
+    expect(screen.queryByText(/deleted yet|whether everything is deleted/)).not.toBeInTheDocument();
+  });
+
+  it.each(["record-cannot-open", "record-newer"])("Card_%s_OffersNoRemoveAndNoGive", async (id) => {
+    serve(view({ state: "record-unreadable" }, { state: "record-unreadable" }, notices(id)));
+    renderWithQuery(<UsageHistoryCard />);
+
+    expect(await (await card()).findByText(`A made-up ${id} notice.`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove stored|Give permission/ })).not.toBeInTheDocument();
   });
 });
 

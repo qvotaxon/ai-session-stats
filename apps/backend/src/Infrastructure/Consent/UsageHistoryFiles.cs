@@ -54,7 +54,8 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
             consents.Root,
             flags.Read(),
             fs.File.Exists(key) || fs.File.Exists(key + ".tmp"),
-            unknown);
+            unknown,
+            record.Problem);
     }
 
     /// <summary>The set-aside consent files with their size; a file that vanished between the listing and now is left out.</summary>

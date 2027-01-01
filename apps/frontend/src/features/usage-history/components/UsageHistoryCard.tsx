@@ -195,7 +195,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         onError: (error) => {
           const failed = toApiError(error);
           const message = usageHistoryErrorText(failed);
-          // The next start finishes this one, so there is nothing to try again.
+          // The withdrawal is recorded: Clear or the next start finishes it, so there is nothing to try again here.
           const problem: ConsentProblem =
             failed.code === "withdrawal-not-finished"
               ? { kind: "ask-again", message }

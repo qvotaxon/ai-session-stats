@@ -9,7 +9,7 @@ import type { ClearRetryState } from "../useClearRetry";
 import { ClearPendingNotice } from "./ClearPendingNotice";
 import { ConsentPromptProblem } from "./ConsentPromptProblem";
 
-/** Codes after which another Clear from here is not the way: the next start, or the notice, finishes it. */
+/** Codes after which another Clear from here is not the way: the text beside it, or the notice, says what finishes it. */
 const NO_RETRY = new Set(["clear-not-finished", "withdrawal-not-finished"]);
 
 /** Why the Clear did not happen. It takes the focus: the Clear button had it, and the card was loaded again. */

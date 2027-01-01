@@ -33,7 +33,7 @@ public sealed class GetUsageHistoryConsentQueryHandler(
                 facts.FolderFlags,
                 facts.UsageHistoryAnswers.LastOrDefault(answer => answer.Action != ConsentAction.Decline)?.Action == ConsentAction.Withdraw,
                 facts.AgentNamesAnswers.Any(answer => answer.Action != ConsentAction.Decline),
-                consent.RecordProblem(),
+                facts.RecordProblem,
                 consent.IsStopped(ConsentKinds.UsageHistory),
                 consent.IsStopped(ConsentKinds.AgentNames),
                 consent.StartupPending,

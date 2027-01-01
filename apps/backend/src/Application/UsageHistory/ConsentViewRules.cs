@@ -152,7 +152,8 @@ public static class ConsentViewRules
             : newer ? UsageHistoryMessages.WithdrawalNotSavedNewer
             : UsageHistoryMessages.WithdrawalNotSaved);
         Add(
-            inputs.NamesStopped && !inputs.HistoryStopped && inputs.AgentNames.State != ConsentState.Withdrawn,
+            inputs.NamesStopped && !inputs.HistoryStopped
+                && inputs.AgentNames.State is not (ConsentState.NotAsked or ConsentState.Declined or ConsentState.Withdrawn),
             "names-withdrawal-not-saved",
             cannotOpen ? UsageHistoryMessages.NamesWithdrawalNotSavedCannotOpen
             : newer ? UsageHistoryMessages.NamesWithdrawalNotSavedNewer
@@ -175,7 +176,7 @@ public static class ConsentViewRules
 
         // The history is chosen about first: its removal takes the names with it, and a give of names needs it.
         Add(
-            !kept && !historyLost && inputs.AgentNames.Form == ConsentTextForm.StoredData && !inputs.NamesAnswered && !inputs.HistoryWithdrawn,
+            !kept && !historyLost && !inputs.HeldUnknown && inputs.AgentNames.Form == ConsentTextForm.StoredData && !inputs.NamesAnswered && !inputs.HistoryWithdrawn,
             "names-record-lost",
             UsageHistoryMessages.NamesRecordLost);
 

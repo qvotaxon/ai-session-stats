@@ -117,6 +117,21 @@ public sealed class GetTrendNamesTests
         names.Sources.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(ConsentState.Given, true)]
+    [InlineData(ConsentState.NotAsked, false)]
+    public async Task Handle_NamesStopped_SaysSoOnlyWhenNamesWereGiven(ConsentState names, bool stopped)
+    {
+        _consent.StateOf(ConsentKinds.UsageHistory).Returns(ConsentState.Given);
+        _consent.StateOf(ConsentKinds.AgentNames).Returns(names);
+        _consent.IsStopped(ConsentKinds.AgentNames).Returns(true);
+
+        var result = await HandleAsync();
+
+        result.Stopped.ShouldBe(stopped);
+        result.Sources.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Validate_SameRulesAsTrends()
     {

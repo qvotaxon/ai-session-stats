@@ -347,6 +347,19 @@ public sealed class UsageHistoryRulesTests
         dto.Actions.Clear.ShouldBe(new ActionAvailabilityDto(reason is null, reason));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Compose_ClearAvailability_WithdrawnWithAKeyLeftOrAnUnknownListing_IsAvailable(bool key, bool unknown)
+    {
+        var facts = Facts(history: "give,withdraw", folder: false) with { FolderKeyExists = key, HeldUnknown = unknown };
+
+        var dto = UsageHistoryRules.Compose(
+            Inputs(facts, state: ConsentState.Withdrawn, before: MarkerOf(false), read: new SnapshotRead([], [], SnapshotHealth.Ok)), Catalogue);
+
+        dto.Actions.Clear.ShouldBe(new ActionAvailabilityDto(true, null));
+    }
+
     [Fact]
     public void Compose_ClearAvailability_GivenWithOnlySaltAndClearedFiles_IsAvailableWithoutRows()
     {

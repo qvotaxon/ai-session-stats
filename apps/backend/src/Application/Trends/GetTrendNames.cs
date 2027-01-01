@@ -38,7 +38,8 @@ public sealed class GetTrendNamesQueryHandler(ISnapshotStore store, IConsentServ
 
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         // A stop of the history stops the names with it (#924).
-        var stopped = consent.IsStopped(ConsentKinds.AgentNames) && agentNames != ConsentState.Withdrawn;
+        var stopped = consent.IsStopped(ConsentKinds.AgentNames)
+            && agentNames is not (ConsentState.NotAsked or ConsentState.Declined or ConsentState.Withdrawn);
         var shows = !stopped && read is not null && TrendVisibility.ShowsHistory(status) && TrendVisibility.ShowsNames(status.State, agentNames);
 
         return new TrendNamesDto(

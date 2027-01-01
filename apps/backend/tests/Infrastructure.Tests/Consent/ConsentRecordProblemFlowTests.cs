@@ -6,6 +6,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using SessionInsights.Application.Common;
 using SessionInsights.Application.Snapshots;
 using SessionInsights.Application.UsageHistory;
@@ -265,6 +266,236 @@ public sealed class ConsentRecordProblemFlowTests
         Key(f).Exists.ShouldBeFalse();
         (await NoticeIdsAsync(f)).ShouldNotContain("deletion-unfinished");
         (await clear.ClearAsync(Ct)).ShouldBe(ClearResult.NothingToClear);
+    }
+
+    [Theory]
+    [InlineData("snapshots", "deletion-unknown")]
+    [InlineData("snapshots/names", "deletion-unknown")]
+    // The stored rows can still be listed, so they are known to be held.
+    [InlineData("", "deletion-unfinished")]
+    public async Task View_AfterAWithdrawalAFolderCannotBeListed_LoadsAndSaysWhatIsKnown(string folder, string notice)
+    {
+        var f = new ConsentFixture();
+        await f.GiveBothAsync();
+        await f.UpsertAsync(await f.SliceAsync());
+        f.Seed(ConsentFixture.Kind(History, ConsentFixture.Answer("give", 1, 1), ConsentFixture.Answer("withdraw", 1, 2)));
+        f.Fs.Directory.CreateDirectory(f.Fs.Path.Combine(f.Folder, "names"));
+        var closed = folder.Length == 0 ? f.Root : f.Fs.Path.Combine([f.Root, .. folder.Split('/')]);
+        f.Rows.HookedDir!.BeforeEnumerate = path =>
+        {
+            if (string.Equals(path, closed, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UnauthorizedAccessException("not for this account");
+            }
+        };
+
+        var view = await ViewAsync(f);
+
+        view.OwnSessions.Notices.Select(n => n.Id).ShouldContain(notice);
+        view.UsageHistory.Asks.ShouldBeFalse();
+        view.AgentNames.Asks.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Stop_SetWhileAGiveIsSaving_OutlivesThatGive()
+    {
+        var f = new ConsentFixture();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        Task? withdrawal = null;
+        f.Files.OnRestrict = _ =>
+        {
+            f.Files.OnRestrict = null;
+            withdrawal = f.Service.WithdrawAsync(History, cancelled.Token);
+        };
+
+        await f.GiveHistoryAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => withdrawal!);
+
+        f.Service.IsStopped(History).ShouldBeTrue();
+        f.Gate.IsGiven(History).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Stop_SetBeforeAGive_EndsWithThatGive()
+    {
+        var f = new ConsentFixture();
+        f.Service.StopStoring(History);
+
+        await f.GiveHistoryAsync();
+
+        f.Service.IsStopped(History).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Load_NoFileAndNoAccess_CannotOpenAndNoNewRecord()
+    {
+        var f = new ConsentFixture();
+        f.Rows.Hooked!.BeforeReadAllText = path =>
+        {
+            if (path == f.ConsentsPath)
+            {
+                throw new UnauthorizedAccessException("not for this account");
+            }
+        };
+
+        f.Store.Load().Problem.ShouldBe(ConsentRecordProblem.CannotOpen);
+        await Should.ThrowAsync<IOException>(() => f.Service.GiveAsync(History, Ct));
+
+        f.Fs.File.Exists(f.ConsentsPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ProjectKey_StartNotDone_Refused()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+
+        var result = await new UsageHistoryProjectKey(f.Store, f.Snapshots, new ConsentStartupState()).StartNewProjectKeyAsync(Ct);
+
+        result.ShouldBe(NewProjectKeyResult.NotGiven);
+    }
+
+    [Theory]
+    [InlineData(History)]
+    [InlineData(Names)]
+    public async Task Pass_StopWhileItRuns_StoresNoMoreOfTheKind(string kind)
+    {
+        var h = new PassHarness();
+        await h.GiveBothAsync();
+        h.AddClaude("s1");
+        h.Claude.Parse = (group, options) =>
+        {
+            h.Fx.Service.StopStoring(kind);
+            return h.DefaultParseResult(group, options);
+        };
+
+        await h.RunAsync();
+
+        var names = h.Fx.Fs.Path.Combine(h.Fx.Folder, "names");
+        (h.Fx.Fs.Directory.Exists(names) ? h.Fx.Fs.Directory.GetFiles(names) : []).ShouldBeEmpty();
+        if (kind == History)
+        {
+            h.StoredRows().ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task Pass_RecordReadableAgainAfterAnUnsavedWithdrawal_StoresNothing()
+    {
+        var h = new PassHarness();
+        await h.GiveHistoryAsync();
+        h.AddClaude("s1");
+        var release = Problem.Break(h.Fx, Problem.Locked);
+        await Should.ThrowAsync<IOException>(() => h.Fx.Service.WithdrawAsync(History, Ct));
+        release();
+
+        await h.RunAsync();
+
+        h.Fx.Service.StateOf(History).ShouldBe(ConsentState.Given);
+        h.StoredRows().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Stop_WriteOfTheRecordFails_Stays()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        f.Rows.Hooked!.BeforeMove = (_, destination) =>
+        {
+            if (destination == f.ConsentsPath)
+            {
+                throw new IOException("the disk is full");
+            }
+        };
+
+        await Should.ThrowAsync<IOException>(() => f.Service.WithdrawAsync(History, Ct));
+
+        f.Gate.IsGiven(History).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Stop_StoreLockNotFree_Stays()
+    {
+        var f = new ConsentFixture();
+        await f.GiveHistoryAsync();
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = Task.Run(() => f.Snapshots.RunExclusiveAsync(
+            _ =>
+            {
+                held.Set();
+                release.Wait();
+            },
+            Ct));
+        held.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+
+        var thrown = await Record.ExceptionAsync(() => f.Service.WithdrawAsync(History, giveUp.Token));
+        release.Set();
+        await holder;
+
+        thrown.ShouldNotBeNull();
+        f.Gate.IsGiven(History).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task View_RecordUnavailableAfterAClearOrWithOnlyTheKey_AsksNothing(bool onlyKey)
+    {
+        var f = new ConsentFixture();
+        await WithRowsAsync(f);
+        (await f.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Done);
+        if (onlyKey)
+        {
+            foreach (var file in f.Fs.Directory.GetFiles(f.Folder).Where(path => !path.EndsWith("salt.json", StringComparison.Ordinal)))
+            {
+                f.Fs.File.Delete(file);
+            }
+        }
+
+        Problem.Break(f, Problem.Locked);
+
+        var view = await ViewAsync(f);
+
+        view.UsageHistory.Asks.ShouldBeFalse();
+        view.AgentNames.Asks.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Clear_RecordUnavailableWithNamesStored_DeletesRowsAndNames()
+    {
+        var h = new PassHarness();
+        await h.GiveBothAsync();
+        h.AddClaude("s1");
+        await h.RunAsync();
+        var names = h.Fx.Fs.Path.Combine(h.Fx.Folder, "names");
+        h.Fx.Fs.Directory.GetFiles(names).ShouldNotBeEmpty();
+        Problem.Break(h.Fx, Problem.Locked);
+
+        (await h.Fx.NewClear().ClearAsync(Ct)).ShouldBe(ClearResult.Done);
+
+        (h.Fx.Fs.Directory.Exists(names) ? h.Fx.Fs.Directory.GetFiles(names) : []).ShouldBeEmpty();
+        h.StoredRows().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task View_ProblemComesFromTheSameReadAsTheAnswers()
+    {
+        var f = new ConsentFixture();
+        await WithRowsAsync(f);
+        var files = Substitute.For<IUsageHistoryFiles>();
+        files.Read().Returns(new UsageHistoryFileFacts(
+            [], [], [], 0, false, true, true, f.Root, new FolderFlags(false, false, false, false),
+            RecordProblem: ConsentRecordProblem.CannotOpen));
+
+        var view = await new GetUsageHistoryConsentQueryHandler(
+                f.Service, new OwnSessionsStatusReader(new FakeOwnFolders(), f.Store, Key(f)), files, f.Catalogue)
+            .Handle(new GetUsageHistoryConsentQuery(), Ct);
+
+        view.OwnSessions.Notices.Select(n => n.Id).ShouldContain("record-cannot-open");
+        view.OwnSessions.Notices.Select(n => n.Id).ShouldNotContain("record-lost");
     }
 
     [Fact]

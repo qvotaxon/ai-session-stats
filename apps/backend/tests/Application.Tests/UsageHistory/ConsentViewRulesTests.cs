@@ -97,6 +97,53 @@ public sealed class ConsentViewRulesTests
             .ShouldBe([UsageHistoryMessages.HistoryEarlierPermission, UsageHistoryMessages.NamesEarlierPermission]);
     }
 
+    private static ConsentViewInputs Inputs(ConsentState names = ConsentState.Given) => new(
+        new ConsentKindInputs(ConsentState.Given, false, ConsentTextForm.Normal),
+        new ConsentKindInputs(names, false, ConsentTextForm.Normal),
+        new OwnSessionsStatus(false, true, false, []),
+        true,
+        PlainFolder);
+
+    private static string? TextOf(ConsentViewInputs inputs, string id) =>
+        ConsentViewRules.Compose(inputs, ConsentCatalogue.Default).OwnSessions.Notices.SingleOrDefault(notice => notice.Id == id)?.Text;
+
+    [Theory]
+    [InlineData(ConsentRecordProblem.None, UsageHistoryMessages.WithdrawalNotSaved)]
+    [InlineData(ConsentRecordProblem.CannotOpen, UsageHistoryMessages.WithdrawalNotSavedCannotOpen)]
+    [InlineData(ConsentRecordProblem.Newer, UsageHistoryMessages.WithdrawalNotSavedNewer)]
+    public void Compose_HistoryStopped_SaysTheTextOfTheReason(ConsentRecordProblem problem, string text) =>
+        TextOf(Inputs() with { HistoryStopped = true, NamesStopped = true, RecordProblem = problem }, "withdrawal-not-saved").ShouldBe(text);
+
+    [Theory]
+    [InlineData(ConsentRecordProblem.None, UsageHistoryMessages.NamesWithdrawalNotSaved)]
+    [InlineData(ConsentRecordProblem.CannotOpen, UsageHistoryMessages.NamesWithdrawalNotSavedCannotOpen)]
+    [InlineData(ConsentRecordProblem.Newer, UsageHistoryMessages.NamesWithdrawalNotSavedNewer)]
+    public void Compose_NamesStopped_SaysTheTextOfTheReason(ConsentRecordProblem problem, string text) =>
+        TextOf(Inputs() with { NamesStopped = true, RecordProblem = problem }, "names-withdrawal-not-saved").ShouldBe(text);
+
+    [Theory]
+    [InlineData(ConsentState.NotAsked)]
+    [InlineData(ConsentState.Declined)]
+    [InlineData(ConsentState.Withdrawn)]
+    public void Compose_NamesStoppedButNeverGiven_SaysNothingAboutNames(ConsentState names) =>
+        TextOf(Inputs(names) with { NamesStopped = true }, "names-withdrawal-not-saved").ShouldBeNull();
+
+    [Theory]
+    [InlineData(true, false, "deletion-unfinished")]
+    [InlineData(true, true, "deletion-unfinished")]
+    [InlineData(false, true, "deletion-unknown")]
+    public void Compose_Withdrawn_SaysWhatIsKnownAboutDeleting(bool held, bool unknown, string id)
+    {
+        var view = ConsentViewRules.Compose(
+            Inputs() with { HistoryWithdrawn = true, HistoryHeld = held, HeldUnknown = unknown }, ConsentCatalogue.Default);
+
+        view.OwnSessions.Notices.Select(notice => notice.Id).ShouldBe([id]);
+    }
+
+    [Fact]
+    public void Compose_WithdrawnAndNothingHeld_SaysNothing() =>
+        ConsentViewRules.Compose(Inputs() with { HistoryWithdrawn = true }, ConsentCatalogue.Default).OwnSessions.Notices.ShouldBeEmpty();
+
     [Theory]
     [InlineData(ConsentTextForm.StoredData, false, true)]
     [InlineData(ConsentTextForm.StoredData, true, false)]

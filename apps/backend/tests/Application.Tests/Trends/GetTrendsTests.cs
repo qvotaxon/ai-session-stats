@@ -226,6 +226,19 @@ public sealed class GetTrendsTests
                 clock ?? new FixedClock(new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero), TimeSpan.Zero))
             .Handle(new GetTrendsQuery(), TestContext.Current.CancellationToken);
 
+    [Fact]
+    public async Task Handle_HistoryStopped_SaysSoAndGivesNoFigures()
+    {
+        _consent.IsStopped(ConsentKinds.UsageHistory).Returns(true);
+
+        var trends = await new GetTrendsQueryHandler(_store, _consent, _held, _index, new FixedClock(DateTimeOffset.UnixEpoch, TimeSpan.Zero))
+            .Handle(new GetTrendsQuery(), TestContext.Current.CancellationToken);
+
+        trends.Stopped.ShouldBeTrue();
+        trends.Projects.ShouldBeEmpty();
+        trends.SessionsWithoutProjectName.ShouldBeEmpty();
+    }
+
     private sealed class FixedClock(DateTimeOffset now, TimeSpan offset) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

@@ -155,6 +155,12 @@ public sealed class OwnSessionsTextTests
         mismatches.ShouldBeEmpty("a message changed or a pin is missing; re-pin it on purpose");
     }
 
+    [Theory]
+    [InlineData(UsageHistoryMessages.WithdrawalNotSavedNewer)]
+    [InlineData(UsageHistoryMessages.NamesWithdrawalNotSavedNewer)]
+    public void WithdrawalNotSavedWithANewerRecord_SaysTheEarlierPermissionCountsAgain(string message) =>
+        message.ShouldEndWith("After the update your earlier permission counts again, and storing goes on until you withdraw again.");
+
     [Fact]
     public void Messages_HoldNoForbiddenWord()
     {

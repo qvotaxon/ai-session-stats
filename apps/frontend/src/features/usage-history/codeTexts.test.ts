@@ -48,6 +48,15 @@ describe("usageHistoryCodeText", () => {
     );
   });
 
+  it.each(["withdrawal-not-saved-record-newer", "names-withdrawal-not-saved-record-newer"])(
+    "%s_SaysTheEarlierPermissionCountsAgain",
+    (code) => {
+      expect(usageHistoryCodeText(code)).toMatch(
+        /After the update your earlier permission counts again, and storing goes on until you withdraw again\.$/,
+      );
+    },
+  );
+
   it.each(["something-new", "toString", null])("%s_HasTheFallback", (code) => {
     expect(usageHistoryCodeText(code)).toBe(FALLBACK);
   });

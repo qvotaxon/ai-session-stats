@@ -1532,7 +1532,7 @@ Shown as `WithdrawalNotSaved`, while the file with the answers is from a newer v
 
 ---
 
-Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then withdraw again. To delete what is stored now, choose Clear. That deletes the usage history and the names.
+Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then withdraw again. To delete what is stored now, choose Clear. That deletes the usage history and the names. After the update your earlier permission counts again, and storing goes on until you withdraw again.
 
 ---
 
@@ -1542,7 +1542,7 @@ Shown as `NamesWithdrawalNotSaved`, while the file with the answers is from a ne
 
 ---
 
-Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then switch names off again. To delete what is stored now, choose Clear. That deletes the usage history and the names.
+Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then switch names off again. To delete what is stored now, choose Clear. That deletes the usage history and the names. After the update your earlier permission counts again, and storing goes on until you withdraw again.
 
 ---
 

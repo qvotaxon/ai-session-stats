@@ -65,8 +65,8 @@ internal static class ConsentTextPins
         ["NamesWithdrawalNotSaved"] = "8f51c39c0b8bb62d46b0076cdaa73e4a17274f61f07b0552f620c48b5887bca1",
         ["WithdrawalNotSavedCannotOpen"] = "0cd3945d47eee3a83f3d590300a1c6108e8acfaad4822b8409bf8eae796d1b89",
         ["NamesWithdrawalNotSavedCannotOpen"] = "737699e10b5265e8aaa04a83649d58684cb4c6813bc9c3afa614d0cbdda64dd9",
-        ["WithdrawalNotSavedNewer"] = "0bcaa8d840f08c65ab764f532e352f4981081d9b29c5b8540d0d1173b63fc95e",
-        ["NamesWithdrawalNotSavedNewer"] = "681f86333de9089bc8bd6e00527bdfad8be3746c7a5091f7ec7aed9742135444",
+        ["WithdrawalNotSavedNewer"] = "f50820a1918a0e6d41e361910ff53d8c9b5295e5dd90048254edc72edb753da0",
+        ["NamesWithdrawalNotSavedNewer"] = "e3f6c10704a302497919d6dc15261ed927895a4493eaf57ad13222733551c735",
         ["DeletionUnfinished"] = "0af8718afeb3098cfef868523cf60354699127789a35a2217ab120e038b47c93",
         ["DeletionUnknown"] = "1ccb79faf5960401d92b111e59f371a069377c9d8b8237570a9152385f39f3be",
     };

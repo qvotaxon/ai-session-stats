@@ -17,9 +17,9 @@ const TEXTS = {
   "names-withdrawal-not-saved-record-cannot-open":
     "Your withdrawal for names is not saved, because a file could not be read or written. Session Insights stores no new names until it restarts, and nothing was deleted. Switch names off again to save it. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
   "withdrawal-not-saved-record-newer":
-    "Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then withdraw again. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
+    "Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then withdraw again. To delete what is stored now, choose Clear. That deletes the usage history and the names. After the update your earlier permission counts again, and storing goes on until you withdraw again.",
   "names-withdrawal-not-saved-record-newer":
-    "Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then switch names off again. To delete what is stored now, choose Clear. That deletes the usage history and the names.",
+    "Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then switch names off again. To delete what is stored now, choose Clear. That deletes the usage history and the names. After the update your earlier permission counts again, and storing goes on until you withdraw again.",
   "record-cannot-open":
     "Your answer was not saved, because consents.json cannot be opened. Close the program that uses it, or check that your account is allowed to read it, and try again.",
   "record-newer":

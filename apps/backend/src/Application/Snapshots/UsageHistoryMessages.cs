@@ -99,13 +99,18 @@ public static class UsageHistoryMessages
 
     public const string NamesWithdrawalNotSavedCannotOpen = NamesWithdrawalNotSaved + ClearDeletesNow;
 
+    private const string PermissionCountsAgain =
+        " After the update your earlier permission counts again, and storing goes on until you withdraw again.";
+
     public const string WithdrawalNotSavedNewer =
         "Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. "
-        + "This version stores nothing new. Update Session Insights, then withdraw again." + ClearDeletesNow;
+        + "This version stores nothing new. Update Session Insights, then withdraw again." + ClearDeletesNow
+        + PermissionCountsAgain;
 
     public const string NamesWithdrawalNotSavedNewer =
         "Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. "
-        + "This version stores nothing new. Update Session Insights, then switch names off again." + ClearDeletesNow;
+        + "This version stores nothing new. Update Session Insights, then switch names off again." + ClearDeletesNow
+        + PermissionCountsAgain;
 
     /// <summary>The usage history is withdrawn and something of it is still held.</summary>
     public const string DeletionUnfinished =

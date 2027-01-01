@@ -888,5 +888,5 @@ No earlier decision or code gives the date that findings and recommendation stat
 ### Limits
 
 - The stop is kept in memory. After a restart, an update or a logon, storing goes on when the record still says that permission was given.
-- A permission in a record from a newer version counts again after an update, also when a withdrawal was tried in the meantime. Whether the app says so is open: > TODO: confirm.
+- A permission in a record from a newer version counts again after an update, also when a withdrawal was tried in the meantime. The app says so in the notice for a withdrawal that a newer record blocks, for the history and for names: "After the update your earlier permission counts again, and storing goes on until you withdraw again." (owner's answer, 2027-01-01).
 - A lasting solution for a withdrawal that cannot be saved belongs to the decision for #914 and #915.

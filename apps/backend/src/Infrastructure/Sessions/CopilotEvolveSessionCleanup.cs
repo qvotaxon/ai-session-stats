@@ -217,11 +217,16 @@ internal sealed class CopilotEvolveSessionCleanup(
         fs.Directory.Delete(folder, recursive: true);
     }
 
-    /// <summary>Deletes one file, link or folder and goes on after a failure inside a folder. A link is removed itself and never followed.</summary>
+    /// <summary>Deletes one file, link or folder and goes on after a failure inside a folder. A link is removed itself and never followed. An entry whose listed path is not its full path stays, and counts as a failure.</summary>
     private Exception? TryDeleteEntry(string path)
     {
         try
         {
+            if (!string.Equals(fs.Path.GetFullPath(path), path, PathComparison))
+            {
+                return new IOException("An entry is only deleted under its full path.");
+            }
+
             var attributes = fs.File.GetAttributes(path);
             if (!attributes.HasFlag(FileAttributes.Directory))
             {

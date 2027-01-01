@@ -650,4 +650,24 @@ public sealed class CopilotEvolveSessionCleanupTests
     }
 
     private CopilotEvolveSessionCleanup AfterKill(TimeSpan delay) => new(fs, options, logger) { SecondLookDelay = delay };
+
+    [Fact]
+    public async Task An_entry_that_is_not_listed_by_its_full_path_stays_and_so_does_the_workspace()
+    {
+        var id = AddSession();
+        var note = $@"{StateRoot}\{id}\note.txt";
+        fs.AddFile(note, new MockFileData("x"));
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
+        directory.EnumerateFileSystemEntries($@"{StateRoot}\{id}").Returns([$@"{StateRoot}\{id}\files\..\note.txt", $@"{StateRoot}\{id}\workspace.yaml"]);
+        var system = FileSystemThatKeeps();
+        system.Directory.Returns(directory);
+
+        var outcome = await Create(system).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        deletions.ShouldBe(["events.jsonl"]);
+        fs.File.Exists(note).ShouldBeTrue();
+        fs.File.Exists($@"{StateRoot}\{id}\workspace.yaml").ShouldBeTrue();
+    }
 }

@@ -421,14 +421,16 @@ public sealed class ConsentRecordProblemFlowTests
         await f.GiveHistoryAsync();
         using var held = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        var holder = Task.Run(() => f.Snapshots.RunExclusiveAsync(
-            _ =>
-            {
-                held.Set();
-                release.Wait();
-            },
-            Ct));
-        held.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        var holder = Task.Run(
+            () => f.Snapshots.RunExclusiveAsync(
+                _ =>
+                {
+                    held.Set();
+                    release.Wait();
+                },
+                Ct),
+            TestContext.Current.CancellationToken);
+        held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue();
         using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(1));
 
         var thrown = await Record.ExceptionAsync(() => f.Service.WithdrawAsync(History, giveUp.Token));

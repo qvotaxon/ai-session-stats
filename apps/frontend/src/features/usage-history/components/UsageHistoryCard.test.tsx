@@ -619,6 +619,19 @@ describe("UsageHistoryCard, a record that cannot be used and a withdrawal that i
     expect(await (await card()).findByText(`A made-up ${id} notice.`)).toBeInTheDocument();
   });
 
+  it.each(["record-cannot-open", "record-newer"])("Switches_%s_AreUnavailableAndPromiseNoText", async (id) => {
+    serve(view({ state: "record-unreadable" }, { state: "record-unreadable" }, notices(id)));
+    renderWithQuery(<UsageHistoryCard />);
+
+    for (const name of [HISTORY, NAMES]) {
+      const control = await toggle(name);
+      expect(control).toBeDisabled();
+      expect(control).toHaveAccessibleDescription(expect.stringContaining("See the warning above."));
+      expect(control).not.toHaveAccessibleDescription(expect.stringContaining("Switching on shows the text"));
+    }
+    expect(button("Withdraw and delete")).toBeEnabled();
+  });
+
   it("Off_WithdrawalNotSaved_SaysSoAndOffersAnotherTry", async () => {
     const user = userEvent.setup();
     serve(view({ state: "given" }));

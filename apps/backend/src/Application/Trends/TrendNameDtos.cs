@@ -8,7 +8,9 @@ public sealed record TrendNamesDto(
     string AgentNames,
     bool ClearPending,
     bool StoreUnreadable,
-    IReadOnlyList<NameSourceDto> Sources);
+    IReadOnlyList<NameSourceDto> Sources,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool Stopped = false);
 
 /// <summary>The names of one source over the range; <see cref="Sessions"/> counts the sessions of that source with any row in it.</summary>
 public sealed record NameSourceDto(string Source, int Sessions, IReadOnlyList<NameKindDto> Kinds);

@@ -161,8 +161,8 @@ public sealed class AnswerConsentTests
     [Theory]
     [InlineData(ConsentKinds.UsageHistory, ConsentState.Withdrawn, UsageHistoryCodes.WithdrawalNotFinished)]
     [InlineData(ConsentKinds.AgentNames, ConsentState.Withdrawn, UsageHistoryCodes.NamesWithdrawalNotFinished)]
-    [InlineData(ConsentKinds.UsageHistory, ConsentState.Given, UsageHistoryCodes.AnswerNotSaved)]
-    [InlineData(ConsentKinds.AgentNames, ConsentState.Given, UsageHistoryCodes.AnswerNotSaved)]
+    [InlineData(ConsentKinds.UsageHistory, ConsentState.Given, UsageHistoryCodes.WithdrawalNotSaved)]
+    [InlineData(ConsentKinds.AgentNames, ConsentState.Given, UsageHistoryCodes.NamesWithdrawalNotSaved)]
     public async Task Withdraw_Fails_SaysWhetherItIsRecorded(string kind, ConsentState after, string code)
     {
         _consent.WithdrawAsync(default!, default, Ct).ThrowsAsyncForAnyArgs(new IOException("C:/secret"));
@@ -179,6 +179,6 @@ public sealed class AnswerConsentTests
     {
         _consent.WithdrawAsync(default!, default, Ct).ReturnsForAnyArgs(ConsentChangeResult.FileNotRestricted);
 
-        (await RefusalAsync(Command("withdraw"))).ShouldBe(UsageHistoryCodes.AnswerNotSaved);
+        (await RefusalAsync(Command("withdraw"))).ShouldBe(UsageHistoryCodes.WithdrawalNotSaved);
     }
 }

@@ -56,6 +56,19 @@ internal static class ConsentTextPins
         ["NamesRecordLost"] = "79168a2c686a82ca6f3b7d847631111c0976679cc73237126c86f81e52f6d95a",
         ["HistoryEarlierPermission"] = "f154f0d465adc3bf59957c9ff1d8b3314e9e3437ad2881a17bab6cef6ed0352d",
         ["NamesEarlierPermission"] = "0fd0936a79b88d6a62da4d6563bb648ebbd9f66ea94180f45e5a408ae4689198",
+        ["RecordCannotOpen"] = "bdeefbedd04c3e744e30e820d8a358c79857d7fbc0bb873f87dade294d805db2",
+        ["RecordNewer"] = "5ee733daf2c265c4eb8b207d17b0fbb41c0a4858ff1e1bbdc428d2763f31e2d5",
+        ["RestartNeeded"] = "e0d2ae45fcb21b0a73eb1c4ef364ae7bf9a4498068146c7122afd018fc511a14",
+        ["AnswerNotSavedCannotOpen"] = "753f106a2168ba24f69d9fd5a181af3d2eb7aade91cac3a3f90440bc13dff93c",
+        ["AnswerNotSavedNewer"] = "1d377a5630516133a1b515542e302562b778b9a139b46c758400b4e8db8f257b",
+        ["WithdrawalNotSaved"] = "563d0465504698cc49443ff76a4564f80dd2dcf3be4e43cf2fdb6d39956a5398",
+        ["NamesWithdrawalNotSaved"] = "8f51c39c0b8bb62d46b0076cdaa73e4a17274f61f07b0552f620c48b5887bca1",
+        ["WithdrawalNotSavedCannotOpen"] = "0cd3945d47eee3a83f3d590300a1c6108e8acfaad4822b8409bf8eae796d1b89",
+        ["NamesWithdrawalNotSavedCannotOpen"] = "737699e10b5265e8aaa04a83649d58684cb4c6813bc9c3afa614d0cbdda64dd9",
+        ["WithdrawalNotSavedNewer"] = "0bcaa8d840f08c65ab764f532e352f4981081d9b29c5b8540d0d1173b63fc95e",
+        ["NamesWithdrawalNotSavedNewer"] = "681f86333de9089bc8bd6e00527bdfad8be3746c7a5091f7ec7aed9742135444",
+        ["DeletionUnfinished"] = "0af8718afeb3098cfef868523cf60354699127789a35a2217ab120e038b47c93",
+        ["DeletionUnknown"] = "1ccb79faf5960401d92b111e59f371a069377c9d8b8237570a9152385f39f3be",
     };
 
     /// <summary>

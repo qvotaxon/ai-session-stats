@@ -20,14 +20,25 @@ internal sealed class ConsentService(
     IOwnSessionsFolders? folders = null,
     FolderConfirmationKey? confirmationKey = null,
     ILogger<ConsentService>? logger = null,
-    InsightsConsent? insights = null) : IConsentService
+    InsightsConsent? insights = null,
+    ConsentStartupState? startup = null) : IConsentService
 {
     internal ConsentCatalogue Catalogue => catalogue;
 
     public ConsentState StateOf(string consentKind) => reader.StateOf(consentKind);
 
+    // A record that cannot be opened or is newer holds an answer that counts again later, so nothing is asked (#924).
     public bool PromptAsks(string consentKind) =>
-        ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
+        RecordProblem() is not (ConsentRecordProblem.CannotOpen or ConsentRecordProblem.Newer)
+        && ConsentRules.PromptAsks(consentKind, reader.StateOf(consentKind), reader.DataHeld());
+
+    public ConsentRecordProblem RecordProblem() => store.Load().Problem;
+
+    public void StopStoring(string consentKind) => reader.Stop.Set(consentKind);
+
+    public bool IsStopped(string consentKind) => reader.Stop.IsStopped(consentKind);
+
+    public bool StartupPending => startup is { Finished: false };
 
     public async Task<ConsentTextForm> FormForAsync(string consentKind, CancellationToken cancellationToken)
     {
@@ -98,7 +109,8 @@ internal sealed class ConsentService(
             consentKind,
             steps =>
             {
-                if (consentKind == ConsentKinds.AgentNames && reader.StateOf(ConsentKinds.UsageHistory) != ConsentState.Given)
+                if (consentKind == ConsentKinds.AgentNames
+                    && (reader.StateOf(ConsentKinds.UsageHistory) != ConsentState.Given || IsStopped(ConsentKinds.UsageHistory)))
                 {
                     return ConsentChangeResult.NamesNeedHistory;
                 }
@@ -158,7 +170,13 @@ internal sealed class ConsentService(
                     FinishNamesWithdrawal(record, steps);
                 }
 
-                return Append(record, consentKind, ConsentAction.Give, shown, steps, confirmation);
+                var appended = Append(record, consentKind, ConsentAction.Give, shown, steps, confirmation);
+                if (appended == ConsentChangeResult.Done)
+                {
+                    reader.Stop.Saved(consentKind, ConsentAction.Give);
+                }
+
+                return appended;
             },
             cancellationToken);
 
@@ -192,10 +210,32 @@ internal sealed class ConsentService(
     public Task<ConsentChangeResult> WithdrawAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken)
     {
         ValidateSurface(surface);
-        return NotifyWhenDoneAsync(consentKind, ConsentAction.Withdraw, WithdrawCoreAsync(consentKind, surface, cancellationToken));
+        return NotifyWhenDoneAsync(consentKind, ConsentAction.Withdraw, WithdrawStoppingAsync(consentKind, surface, cancellationToken));
     }
 
-    private Task<ConsentChangeResult> WithdrawCoreAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// Stops storing before the save is tried, and again when the save did not happen, whatever the reason: a give that held the lock
+    /// meanwhile may have ended the first stop (#924).
+    /// </summary>
+    private async Task<ConsentChangeResult> WithdrawStoppingAsync(string consentKind, ConsentSurface surface, CancellationToken cancellationToken)
+    {
+        var saved = false;
+        StopStoring(consentKind);
+        try
+        {
+            return await WithdrawCoreAsync(consentKind, surface, () => saved = true, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!saved)
+            {
+                StopStoring(consentKind);
+            }
+        }
+    }
+
+    private Task<ConsentChangeResult> WithdrawCoreAsync(
+        string consentKind, ConsentSurface surface, Action onSaved, CancellationToken cancellationToken) =>
         MutateAsync(
             consentKind,
             steps =>
@@ -207,6 +247,8 @@ internal sealed class ConsentService(
                 var outcome = Withdraw(LoadForWrite(), consentKind, history, surface, steps);
                 if (outcome == ConsentChangeResult.Done)
                 {
+                    onSaved();
+                    reader.Stop.Saved(consentKind, ConsentAction.Withdraw);
                     if (history)
                     {
                         steps.DeleteHistory();
@@ -235,21 +277,42 @@ internal sealed class ConsentService(
         }
 
         var result = ConsentChangeResult.Done;
-        await snapshots.RunExclusiveAsync(steps => result = action(steps), cancellationToken).ConfigureAwait(false);
+        await snapshots.RunExclusiveAsync(
+            steps =>
+            {
+                // Nothing is answered over a record that cannot be opened or is newer: nothing is renamed or saved (#924).
+                if (RecordProblem() is ConsentRecordProblem.CannotOpen or ConsentRecordProblem.Newer)
+                {
+                    throw new ConsentRecordUnavailableException();
+                }
+
+                result = action(steps);
+            },
+            cancellationToken).ConfigureAwait(false);
         return result;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         // A fresh install has nothing to read or act on: no lock file and no folder are created.
-        if (!store.Exists && !reader.HasStartupWork())
+        if (store.Load().Health == ConsentFileHealth.Missing && !reader.HasStartupWork())
         {
             return;
         }
 
+        var unavailable = false;
         await snapshots.RunExclusiveAsync(
             steps =>
             {
+                // A record that cannot be used says nothing about a withdrawal. A pending Clear is the user's own choice and is
+                // finished; the rest of start-up waits.
+                if (RecordProblem() is ConsentRecordProblem.CannotOpen or ConsentRecordProblem.Newer)
+                {
+                    FinishPendingClear(steps);
+                    unavailable = true;
+                    return;
+                }
+
                 // The lock comes first. (1) read the consent state, and rename an unreadable file aside; (2) finish a recorded
                 // withdrawal of usage-history; (3) finish a pending Clear, in every other state; (3b) finish a recorded withdrawal of
                 // agent-names, in the same states; (4) and (5) recovery, only while usage-history is given. Nothing else is deleted.
@@ -279,6 +342,10 @@ internal sealed class ConsentService(
                 }
             },
             cancellationToken).ConfigureAwait(false);
+        if (unavailable)
+        {
+            throw new ConsentRecordUnavailableException();
+        }
     }
 
     /// <summary>
@@ -313,13 +380,19 @@ internal sealed class ConsentService(
         ClearProcedure.Marked(steps, store, at);
     }
 
-    /// <summary>The record, with an unreadable file renamed aside first so that a new answer starts a new record.</summary>
+    /// <summary>The record, with a damaged file renamed aside first so that a new answer starts a new record.</summary>
     private ConsentRecord LoadForWrite()
     {
         var record = store.Load();
         if (record.Health != ConsentFileHealth.Unreadable)
         {
             return record;
+        }
+
+        // Only content that was read and cannot be parsed is damaged; anything else is left as it is (#924).
+        if (record.Problem != ConsentRecordProblem.Damaged)
+        {
+            throw new ConsentRecordUnavailableException();
         }
 
         store.RenameAside(clock.GetUtcNow());

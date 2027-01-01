@@ -1435,3 +1435,133 @@ Shown while a new text about names is not answered or was declined.
 Your earlier permission still applies to the names that are already stored: they stay, and the Trends page still shows them. No new names are stored until you accept the changed text. To take that permission back and delete the names, choose "Delete names" in Settings, under Usage history.
 
 ---
+
+### `RecordCannotOpen`
+
+Shown while the file with the answers cannot be opened.
+
+---
+
+consents.json, the file with your answers, cannot be opened. Your earlier answers are kept and count again once the file can be read. Close the program that uses it, or check that your account is allowed to read it. Nothing new is stored until then. Clear deletes the stored usage history and names. Clear does not withdraw your permission.
+
+---
+
+### `RecordNewer`
+
+Shown while the file with the answers is from a newer version.
+
+---
+
+Your answers were saved by a newer version of Session Insights. They are kept and count again once you update Session Insights. Nothing new is stored until then. Clear deletes the stored usage history and names. Clear does not withdraw your permission.
+
+---
+
+### `RestartNeeded`
+
+Shown when usage history is given and the start-up work of the consent layer is not done.
+
+---
+
+Recording starts again after you restart Session Insights.
+
+---
+
+### `AnswerNotSavedCannotOpen`
+
+Shown when an answer is refused because the file with the answers cannot be opened.
+
+---
+
+Your answer was not saved, because consents.json cannot be opened. Close the program that uses it, or check that your account is allowed to read it, and try again.
+
+---
+
+### `AnswerNotSavedNewer`
+
+Shown when an answer is refused because the file with the answers is from a newer version.
+
+---
+
+Your answers were saved by a newer version of Session Insights. Update Session Insights to use them. Nothing was changed or deleted, and nothing new is stored.
+
+---
+
+### `WithdrawalNotSaved`
+
+Shown when a withdrawal of usage history could not be saved.
+
+---
+
+Your withdrawal is not saved, because a file could not be read or written. Session Insights stores no new usage history until it restarts, and nothing was deleted. Withdraw again to save it.
+
+---
+
+### `NamesWithdrawalNotSaved`
+
+Shown when a withdrawal of names could not be saved.
+
+---
+
+Your withdrawal for names is not saved, because a file could not be read or written. Session Insights stores no new names until it restarts, and nothing was deleted. Switch names off again to save it.
+
+---
+
+### `WithdrawalNotSavedCannotOpen`
+
+Shown as `WithdrawalNotSaved`, while the file with the answers cannot be opened.
+
+---
+
+Your withdrawal is not saved, because a file could not be read or written. Session Insights stores no new usage history until it restarts, and nothing was deleted. Withdraw again to save it. To delete what is stored now, choose Clear. That deletes the usage history and the names.
+
+---
+
+### `NamesWithdrawalNotSavedCannotOpen`
+
+Shown as `NamesWithdrawalNotSaved`, while the file with the answers cannot be opened.
+
+---
+
+Your withdrawal for names is not saved, because a file could not be read or written. Session Insights stores no new names until it restarts, and nothing was deleted. Switch names off again to save it. To delete what is stored now, choose Clear. That deletes the usage history and the names.
+
+---
+
+### `WithdrawalNotSavedNewer`
+
+Shown as `WithdrawalNotSaved`, while the file with the answers is from a newer version.
+
+---
+
+Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then withdraw again. To delete what is stored now, choose Clear. That deletes the usage history and the names.
+
+---
+
+### `NamesWithdrawalNotSavedNewer`
+
+Shown as `NamesWithdrawalNotSaved`, while the file with the answers is from a newer version.
+
+---
+
+Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. This version stores nothing new. Update Session Insights, then switch names off again. To delete what is stored now, choose Clear. That deletes the usage history and the names.
+
+---
+
+### `DeletionUnfinished`
+
+Shown when usage history is withdrawn and something of it is still held.
+
+---
+
+Not everything is deleted yet. Choose Clear to try again. Session Insights also tries again at its next start.
+
+---
+
+### `DeletionUnknown`
+
+Shown when usage history is withdrawn and the files cannot be listed.
+
+---
+
+Session Insights cannot check whether everything is deleted. Choose Clear to try again.
+
+---

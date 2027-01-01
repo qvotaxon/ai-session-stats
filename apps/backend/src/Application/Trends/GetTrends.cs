@@ -84,7 +84,10 @@ public sealed class GetTrendsQueryHandler(
             consent.StateOf(ConsentKinds.UsageHistory), markerBefore, markerAfter, read?.Health, held.Count);
 
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
-        var figures = TrendVisibility.ShowsHistory(status)
+
+        // After an unsaved withdrawal the stored data is not used, although the record still says given (#924).
+        var stopped = consent.IsStopped(ConsentKinds.UsageHistory) && status.State != ConsentState.Withdrawn;
+        var figures = !stopped && TrendVisibility.ShowsHistory(status)
             ? TrendRules.Build(read?.Rows ?? [], query.ToFilter(), sessions, today)
             : TrendFigures.Empty;
 
@@ -95,6 +98,7 @@ public sealed class GetTrendsQueryHandler(
             status.HeldSessions,
             figures.Projects,
             figures.SessionsWithoutProjectName,
-            figures.Sources);
+            figures.Sources,
+            stopped);
     }
 }

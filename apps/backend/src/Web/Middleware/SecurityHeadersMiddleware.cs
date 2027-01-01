@@ -12,11 +12,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
     public Task InvokeAsync(HttpContext context)
     {
-        // Usage history figures must not stay in the browser's cache after a withdrawal or a Clear (#550, #554). Set here so that the
-        // answers of the other middleware (401, 403, 500, 503) carry it too.
-        var noStore = context.Request.Path.StartsWithSegments("/api/v1/trends", StringComparison.OrdinalIgnoreCase)
-            || context.Request.Path.StartsWithSegments("/api/v1/usage-history", StringComparison.OrdinalIgnoreCase)
-            || IsSessionReadTime(context.Request.Path);
+        // The browser may keep an answer without no-store on disk, where Clear, deleting a report, a withdrawal and uninstalling do not
+        // reach it (#550, #554, #931). Set here so that the answers of the other middleware (401, 403, 500, 503) carry it too.
+        var noStore = context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase);
 
         context.Response.OnStarting(static state =>
         {
@@ -36,13 +34,4 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
         return next(context);
     }
-
-    // The timeline per prompt holds reply times, and a session's time and live state are worked out at read time: none of them is
-    // kept anywhere (#254, #256). Routing ignores a trailing slash, so this does too.
-    private static bool IsSessionReadTime(PathString path) =>
-        path.StartsWithSegments("/api/v1/sessions", StringComparison.OrdinalIgnoreCase, out var rest)
-        && rest.Value?.TrimEnd('/') is { } tail
-        && (tail.EndsWith("/prompts", StringComparison.OrdinalIgnoreCase)
-            || tail.EndsWith("/time", StringComparison.OrdinalIgnoreCase)
-            || tail.Equals("/live", StringComparison.OrdinalIgnoreCase));
 }

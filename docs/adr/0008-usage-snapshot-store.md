@@ -787,3 +787,27 @@ The amendment of #879 in [ADR-0021](0021-store-developer-insights-in-sqlite-next
 - **The period counts from the row's `day`.** The owner did not answer which date counts. It is the only date a stored row has (no row carries a write time), so the drafting agent settled it, open to his objection.
 - **Changed passages:** in the Prologue, "a store that grows until the user clears it"; in Consequences, "Keeping data forever means the store grows until the user clears it"; "Retention policy" ("Default: **keep forever.**", "is never auto-pruned" and "No time-based auto-deletion is added"); in the amendment of #248, "holds only for the metric contribution rows, which stay until cleared" and the 12 months for per-prompt rows, which now follow the setting; and every later passage that says the metric rows or the name files are kept until cleared or withdrawn. Clear, withdrawal and delete work as before. Copies of an unreadable consent record that were renamed aside belong to the consent record, which is outside the setting.
 - **Consequence:** the purpose of this store, history that outlives the CLIs' own retention, now reaches as far as the period the user chose.
+
+## Amendment 2026-12-31: a withdrawal of agent-names deletes a journal that stays unreadable (#590)
+
+This records an exception that the owner decided on 2026-12-20, for privacy, and that the code already follows (#583). It is the owner's choice on scope, not a legal conclusion. The text above stays as it is.
+
+- **What happens.** When `agent-names` is withdrawn and the journal `snapshots/write-pending.json` cannot be read, the store deletes the whole journal: it may hold name parts, and those cannot be separated from the rest. A read that fails with an I/O error is first tried once more, to tell a transient failure from a persistent one. Text that does not parse and a refused access are not tried again.
+- **What is lost.** The metric after-images of a write that was in flight. A later pass derives them again from the session files, while those exist.
+- **What stays the same.** A journal that can be read, at the first or the second try, only loses its name parts. A journal or temp file that is provably not the app's own stays (#695).
+- **A failed delete** of the journal or of its temp file makes the withdrawal fail, so it never reports success while a name may still be on disk.
+- **The rejected option:** wait with the withdrawal until the journal can be read. It lost because a name could then stay on disk after the user withdrew.
+
+Passages this qualifies:
+
+- The amendment of #544, "Withdrawing `agent-names` deletes only the names": in this one case the metric parts of the journal go too.
+- The amendment of #580, "a withdrawal of `agent-names` removes its name parts": a journal that stays unreadable is deleted whole.
+
+The amendment of #608 applies the same rule when a recorded withdrawal is finished later, with its own limit on the age of the journal.
+
+## Amendment 2027-01-01: a late start-up for a consent record that cannot be used, and a Clear that deletes the key for confirmed folders (#924)
+
+- **A late start-up.** When the start fails because the consent record cannot be opened or is from a newer version, it finishes a pending Clear and nothing else. The writer then tries the start again before a pass, at most once a minute, and stores nothing until it has run to the end. A new project key is refused for as long. In every other case the order of #639 stays: a recorded withdrawal first.
+- **Passages of #608 this qualifies:** "Every other failure of start stops it as before, and the writer then runs no pass until the next start", and the rejected options "Retry on a timer while the app runs" and "Let the writer finish it". The exception is only a start that failed because the record could not be used.
+- **Consent loss and a declined re-ask.** While the record cannot be opened or is from a newer version, the app does not ask again.
+- **A Clear after a withdrawal** of `usage-history` also deletes the key for confirmed folders, and is available while that key is left.

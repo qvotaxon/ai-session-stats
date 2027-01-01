@@ -870,3 +870,23 @@ No earlier decision or code gives the date that findings and recommendation stat
 - In the code, notice expiry uses the same 12-month cutoff as the data (`InsightsNotices.RemoveExpired` calls `InsightsRetention.Cutoff`). Notices are outside the setting, so the build must give them their own fixed 12 months. Owner: whoever implements #894. Trigger: that pull request.
 - #894 builds the setting, the confirmation, the notice and the purge of each kind, and brings the hosted purge, the stores still to be built and the consent texts in line. Owner: whoever implements #894. Trigger: the merge of this amendment.
 - The questions of #879 that stay open are the TODOs above. Owner: the repository owner. Trigger: as each names.
+
+## Amendment 2027-01-01: a consent record that cannot be used is kept, and an unsaved withdrawal stops storing (#924)
+
+### What changes
+
+- Only a consent record that was read and cannot be parsed, or has an invalid form, is put aside. Its new answer is saved as before. A known kind whose `answers` is not a list is invalid.
+- A record that cannot be opened (an I/O or access error, after one retry) or that has a higher schema version is left as it is. No answer is saved, no consent question is asked, and nothing new is stored. The screens say which of the two it is.
+- A Clear stays available for such a record and does not withdraw the permission.
+- A withdrawal stops storing before it is saved. While it is not saved, the stop lasts until the app restarts, or until a withdrawal or a new permission of that kind is saved. A stop for the usage history covers the names. Trends does not use the stored data of a stopped kind.
+
+### Passages this changes
+
+- Decision 5 of the amendment of #543: there is no consent question while the record cannot be opened or is from a newer version.
+- Decisions 1, 2 and 5 of the amendment of #711: in those two cases the notice offers no removal and no new permission, and names Clear.
+
+### Limits
+
+- The stop is kept in memory. After a restart, an update or a logon, storing goes on when the record still says that permission was given.
+- A permission in a record from a newer version counts again after an update, also when a withdrawal was tried in the meantime. The app says so in the notice for a withdrawal that a newer record blocks, for the history and for names: "After the update your earlier permission counts again, and storing goes on until you withdraw again." (owner's answer, 2027-01-01).
+- A lasting solution for a withdrawal that cannot be saved belongs to the decision for #914 and #915.

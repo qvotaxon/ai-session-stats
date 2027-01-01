@@ -38,6 +38,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/signing/check-environment-rules.mjs publish-stable
 
+  # Each merge starts a run that waits for approval. This cancels the older ones that still wait at release-please, and
+  # never the run of a release merge (#948). No job waits for this one, so it cannot hold up a release. It is live only
+  # when the repository variable RELEASE_RUN_CLEANUP_DRY_RUN is exactly "false"; otherwise it only lists them.
+  cancel-waiting-releases:
+    needs: release-authorization
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Cancel older Release runs that wait for approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VAR_DRY_RUN: ${{ vars.RELEASE_RUN_CLEANUP_DRY_RUN }}
+        run: node scripts/cancel-waiting-releases.mjs
+
   release-validation:
     runs-on: windows-2025
     permissions:

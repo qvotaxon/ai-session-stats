@@ -146,7 +146,7 @@ public sealed class OwnSessionsTextTests
     {
         var actual = Messages().ToDictionary(message => message.Key, message => ConsentTextGuard.Sha256Hex(message.Value));
 
-        actual.Count.ShouldBe(10);
+        actual.Count.ShouldBe(23);
         var mismatches = actual
             .Where(pair => !ConsentTextPins.Messages.TryGetValue(pair.Key, out var pin) || pin != pair.Value)
             .Select(pair => $"{pair.Key} actual {pair.Value}")
@@ -154,6 +154,12 @@ public sealed class OwnSessionsTextTests
             .ToList();
         mismatches.ShouldBeEmpty("a message changed or a pin is missing; re-pin it on purpose");
     }
+
+    [Theory]
+    [InlineData(UsageHistoryMessages.WithdrawalNotSavedNewer)]
+    [InlineData(UsageHistoryMessages.NamesWithdrawalNotSavedNewer)]
+    public void WithdrawalNotSavedWithANewerRecord_SaysTheEarlierPermissionCountsAgain(string message) =>
+        message.ShouldEndWith("After the update your earlier permission counts again, and storing goes on until you withdraw again.");
 
     [Fact]
     public void Messages_HoldNoForbiddenWord()

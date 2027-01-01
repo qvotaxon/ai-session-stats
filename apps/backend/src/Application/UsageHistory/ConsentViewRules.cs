@@ -24,7 +24,13 @@ public sealed record ConsentViewInputs(
     bool HistoryGiveRecorded,
     FolderFlags FolderFlags,
     bool HistoryWithdrawn = false,
-    bool NamesAnswered = false);
+    bool NamesAnswered = false,
+    ConsentRecordProblem RecordProblem = ConsentRecordProblem.None,
+    bool HistoryStopped = false,
+    bool NamesStopped = false,
+    bool StartupPending = false,
+    bool HistoryHeld = false,
+    bool HeldUnknown = false);
 
 /// <summary>The rules that compose the consent view (#555). Pure: facts in, a DTO out.</summary>
 public static class ConsentViewRules
@@ -131,20 +137,46 @@ public static class ConsentViewRules
         Add(paused && own.Confirmable, "resume", UsageHistoryMessages.Resume);
         Add(paused, "not-while-paused", UsageHistoryMessages.NotWhilePaused);
 
+        // A record that cannot be opened or is newer is not a lost one: its answers count again later (#924).
+        var cannotOpen = inputs.RecordProblem == ConsentRecordProblem.CannotOpen;
+        var newer = inputs.RecordProblem == ConsentRecordProblem.Newer;
+        var kept = cannotOpen || newer;
+        Add(cannotOpen, "record-cannot-open", UsageHistoryMessages.RecordCannotOpen);
+        Add(newer, "record-newer", UsageHistoryMessages.RecordNewer);
+
+        // A stop is said while the record does not say that the withdrawal was saved; one of the history covers the names.
+        Add(
+            inputs.HistoryStopped && !inputs.HistoryWithdrawn,
+            "withdrawal-not-saved",
+            cannotOpen ? UsageHistoryMessages.WithdrawalNotSavedCannotOpen
+            : newer ? UsageHistoryMessages.WithdrawalNotSavedNewer
+            : UsageHistoryMessages.WithdrawalNotSaved);
+        Add(
+            inputs.NamesStopped && !inputs.HistoryStopped
+                && inputs.AgentNames.State is not (ConsentState.NotAsked or ConsentState.Declined or ConsentState.Withdrawn),
+            "names-withdrawal-not-saved",
+            cannotOpen ? UsageHistoryMessages.NamesWithdrawalNotSavedCannotOpen
+            : newer ? UsageHistoryMessages.NamesWithdrawalNotSavedNewer
+            : UsageHistoryMessages.NamesWithdrawalNotSaved);
+
+        Add(inputs.StartupPending && inputs.UsageHistory.State == ConsentState.Given, "restart-needed", UsageHistoryMessages.RestartNeeded);
+        Add(inputs.HistoryWithdrawn && inputs.HistoryHeld, "deletion-unfinished", UsageHistoryMessages.DeletionUnfinished);
+        Add(inputs.HistoryWithdrawn && !inputs.HistoryHeld && inputs.HeldUnknown, "deletion-unknown", UsageHistoryMessages.DeletionUnknown);
+
         // Rows are held (the history text has the stored-data form) and no give is on record.
         Add(
-            inputs.UsageHistory.Form == ConsentTextForm.StoredData && !inputs.HistoryGiveRecorded,
+            !kept && inputs.UsageHistory.Form == ConsentTextForm.StoredData && !inputs.HistoryGiveRecorded,
             "stored-without-record",
             UsageHistoryMessages.StoredWithoutRecord);
 
         // Stored data that the record says nothing about (#711). It follows what is held and answered, not the state name, so it
         // stays after the unreadable file is put aside and after a restart. A recorded withdrawal has its own messages.
-        var historyLost = inputs.UsageHistory.Form == ConsentTextForm.StoredData && !inputs.HistoryGiveRecorded && !inputs.HistoryWithdrawn;
+        var historyLost = !kept && inputs.UsageHistory.Form == ConsentTextForm.StoredData && !inputs.HistoryGiveRecorded && !inputs.HistoryWithdrawn;
         Add(historyLost, "record-lost", UsageHistoryMessages.RecordLost);
 
         // The history is chosen about first: its removal takes the names with it, and a give of names needs it.
         Add(
-            !historyLost && inputs.AgentNames.Form == ConsentTextForm.StoredData && !inputs.NamesAnswered && !inputs.HistoryWithdrawn,
+            !kept && !historyLost && !inputs.HeldUnknown && inputs.AgentNames.Form == ConsentTextForm.StoredData && !inputs.NamesAnswered && !inputs.HistoryWithdrawn,
             "names-record-lost",
             UsageHistoryMessages.NamesRecordLost);
 

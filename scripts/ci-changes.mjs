@@ -6,8 +6,8 @@
 // every job and says so, never fewer.
 
 import { execFile } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 export const GROUPS = ['backend', 'frontend', 'scripts', 'automation'];
@@ -94,6 +94,8 @@ const RULES = {
     '.node-version',
     'release-please-config.json',
     '.release-please-manifest.json',
+    // Started by scripts/tests/linked-start.test.mjs.
+    'apps/frontend/scripts/release-sbom.mjs',
     // Read by the Node tests this job runs.
     'AGENTS.md',
     'CONTRIBUTING.md',
@@ -254,7 +256,8 @@ async function main() {
   else console.log(outputs);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(error);
     process.exitCode = 1;

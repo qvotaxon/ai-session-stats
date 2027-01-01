@@ -20,16 +20,42 @@ internal sealed class UsageHistoryFiles(ConsentStore consents, IFileSystem fs, I
     {
         var record = consents.Load();
         var folder = fs.Path.Combine(consents.Root, SnapshotFiles.FolderName);
+        var history = AnswersOf(record, ConsentKinds.UsageHistory);
+
+        // After a withdrawal the card says what is left, so a listing that fails is "not known" there and no failed answer (#924).
+        var withdrawn = ClearAnswer.WithdrawalRecorded(history);
+        var unknown = false;
+        T Listed<T>(Func<T> list, T notKnown)
+        {
+            try
+            {
+                return list();
+            }
+            catch (Exception ex) when (withdrawn && ex is IOException or UnauthorizedAccessException)
+            {
+                unknown = true;
+                return notKnown;
+            }
+        }
+
+        var asides = Listed<AsideFileFact[]>(() => [.. AsideFileFacts()], []);
+        var bytes = Listed(() => OwnBytes(folder), 0L);
+        var names = Listed(() => NamesHeld(folder), false);
+        var exists = Listed(() => SnapshotFiles.HoldsSnapshotsData(fs, consents.Root, checkContent: false), true);
+        var key = fs.Path.Combine(consents.Root, FolderConfirmationKey.FileName);
         return new UsageHistoryFileFacts(
-            AnswersOf(record, ConsentKinds.UsageHistory),
+            history,
             AnswersOf(record, ConsentKinds.AgentNames),
-            [.. AsideFileFacts()],
-            OwnBytes(folder),
-            NamesHeld(folder),
+            asides,
+            bytes,
+            names,
             fs.File.Exists(fs.Path.Combine(folder, SnapshotFiles.SaltFileName)),
-            SnapshotFiles.HoldsSnapshotsData(fs, consents.Root, checkContent: false),
+            exists,
             consents.Root,
-            flags.Read());
+            flags.Read(),
+            fs.File.Exists(key) || fs.File.Exists(key + ".tmp"),
+            unknown,
+            record.Problem);
     }
 
     /// <summary>The set-aside consent files with their size; a file that vanished between the listing and now is left out.</summary>

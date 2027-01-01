@@ -766,6 +766,26 @@ test('signed: the signed tree and uninstaller are compared with the built ones',
   });
 });
 
+// The checks themselves have their own tests; these show that the workflow does not swallow their refusal (#847).
+for (const [name, script] of [
+  ['Check the signatures in the signed package', 'tools/signing/check-package-signatures.ps1'],
+  ['Check the signed package against the built one', 'tools/signing/check-signed-package.ps1'],
+]) {
+  test(`signed: a refusal stops the step "${name}"`, () => {
+    const step = stepNamed('signed', name);
+    inFolder((folder) => {
+      const temp = path.join(folder, 'temp');
+      mkdirSync(path.join(folder, 'tools', 'signing'), { recursive: true });
+      mkdirSync(temp);
+      madeUpUninstaller(temp);
+      writeFileSync(path.join(folder, ...script.split('/')), "throw 'made-up refusal'");
+      const result = powershell(step, folder, { RUNNER_TEMP: temp });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /made-up refusal/);
+    });
+  });
+}
+
 test('signed: the signed uninstaller and Setup of the job sign are the ones put in place', () => {
   const step = stepNamed('signed', 'Put the signed uninstaller and Setup in their places');
   inFolder((folder) => {

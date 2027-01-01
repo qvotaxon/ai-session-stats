@@ -86,6 +86,19 @@ public sealed class ConsentTextAppendixTests
         Message("NamesRecordLost", "when names are stored, no permission or withdrawal for them is on record and the `RecordLost` message does not show", UsageHistoryMessages.NamesRecordLost);
         Message("HistoryEarlierPermission", "while a new text about usage history is not answered or was declined", UsageHistoryMessages.HistoryEarlierPermission);
         Message("NamesEarlierPermission", "while a new text about names is not answered or was declined", UsageHistoryMessages.NamesEarlierPermission);
+        Message("RecordCannotOpen", "while the file with the answers cannot be opened", UsageHistoryMessages.RecordCannotOpen);
+        Message("RecordNewer", "while the file with the answers is from a newer version", UsageHistoryMessages.RecordNewer);
+        Message("RestartNeeded", "when usage history is given and the start-up work of the consent layer is not done", UsageHistoryMessages.RestartNeeded);
+        Message("AnswerNotSavedCannotOpen", "when an answer is refused because the file with the answers cannot be opened", UsageHistoryMessages.AnswerNotSavedCannotOpen);
+        Message("AnswerNotSavedNewer", "when an answer is refused because the file with the answers is from a newer version", UsageHistoryMessages.AnswerNotSavedNewer);
+        Message("WithdrawalNotSaved", "when a withdrawal of usage history could not be saved", UsageHistoryMessages.WithdrawalNotSaved);
+        Message("NamesWithdrawalNotSaved", "when a withdrawal of names could not be saved", UsageHistoryMessages.NamesWithdrawalNotSaved);
+        Message("WithdrawalNotSavedCannotOpen", "as `WithdrawalNotSaved`, while the file with the answers cannot be opened", UsageHistoryMessages.WithdrawalNotSavedCannotOpen);
+        Message("NamesWithdrawalNotSavedCannotOpen", "as `NamesWithdrawalNotSaved`, while the file with the answers cannot be opened", UsageHistoryMessages.NamesWithdrawalNotSavedCannotOpen);
+        Message("WithdrawalNotSavedNewer", "as `WithdrawalNotSaved`, while the file with the answers is from a newer version", UsageHistoryMessages.WithdrawalNotSavedNewer);
+        Message("NamesWithdrawalNotSavedNewer", "as `NamesWithdrawalNotSaved`, while the file with the answers is from a newer version", UsageHistoryMessages.NamesWithdrawalNotSavedNewer);
+        Message("DeletionUnfinished", "when usage history is withdrawn and something of it is still held", UsageHistoryMessages.DeletionUnfinished);
+        Message("DeletionUnknown", "when usage history is withdrawn and the files cannot be listed", UsageHistoryMessages.DeletionUnknown);
 
         return page.ToString().TrimEnd('\n') + "\n";
 

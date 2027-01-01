@@ -161,8 +161,8 @@ public sealed class AnswerConsentTests
     [Theory]
     [InlineData(ConsentKinds.UsageHistory, ConsentState.Withdrawn, UsageHistoryCodes.WithdrawalNotFinished)]
     [InlineData(ConsentKinds.AgentNames, ConsentState.Withdrawn, UsageHistoryCodes.NamesWithdrawalNotFinished)]
-    [InlineData(ConsentKinds.UsageHistory, ConsentState.Given, UsageHistoryCodes.AnswerNotSaved)]
-    [InlineData(ConsentKinds.AgentNames, ConsentState.Given, UsageHistoryCodes.AnswerNotSaved)]
+    [InlineData(ConsentKinds.UsageHistory, ConsentState.Given, UsageHistoryCodes.WithdrawalNotSaved)]
+    [InlineData(ConsentKinds.AgentNames, ConsentState.Given, UsageHistoryCodes.NamesWithdrawalNotSaved)]
     public async Task Withdraw_Fails_SaysWhetherItIsRecorded(string kind, ConsentState after, string code)
     {
         _consent.WithdrawAsync(default!, default, Ct).ThrowsAsyncForAnyArgs(new IOException("C:/secret"));
@@ -174,11 +174,36 @@ public sealed class AnswerConsentTests
         thrown.Message.ShouldNotContain("secret");
     }
 
+    [Theory]
+    [InlineData(ConsentRecordProblem.CannotOpen, UsageHistoryCodes.RecordCannotOpen)]
+    [InlineData(ConsentRecordProblem.Newer, UsageHistoryCodes.RecordNewer)]
+    public async Task Decline_RecordUnavailable_SaysWhich(ConsentRecordProblem problem, string code)
+    {
+        _consent.DeclineAsync(default!, default!, Ct).ThrowsAsyncForAnyArgs(new IOException("made up"));
+        _consent.RecordProblem().Returns(problem);
+
+        (await RefusalAsync(Command("decline"))).ShouldBe(code);
+    }
+
+    [Theory]
+    [InlineData(ConsentKinds.UsageHistory, ConsentRecordProblem.CannotOpen, UsageHistoryCodes.WithdrawalNotSavedCannotOpen)]
+    [InlineData(ConsentKinds.UsageHistory, ConsentRecordProblem.Newer, UsageHistoryCodes.WithdrawalNotSavedNewer)]
+    [InlineData(ConsentKinds.AgentNames, ConsentRecordProblem.CannotOpen, UsageHistoryCodes.NamesWithdrawalNotSavedCannotOpen)]
+    [InlineData(ConsentKinds.AgentNames, ConsentRecordProblem.Newer, UsageHistoryCodes.NamesWithdrawalNotSavedNewer)]
+    public async Task Withdraw_RecordUnavailable_SaysWhich(string kind, ConsentRecordProblem problem, string code)
+    {
+        _consent.WithdrawAsync(default!, default, Ct).ThrowsAsyncForAnyArgs(new IOException("made up"));
+        _consent.StateOf(kind).Returns(ConsentState.RecordUnreadable);
+        _consent.RecordProblem().Returns(problem);
+
+        (await RefusalAsync(Command("withdraw", kind))).ShouldBe(code);
+    }
+
     [Fact]
     public async Task Withdraw_RecordNotWritten_AnswerNotSaved()
     {
         _consent.WithdrawAsync(default!, default, Ct).ReturnsForAnyArgs(ConsentChangeResult.FileNotRestricted);
 
-        (await RefusalAsync(Command("withdraw"))).ShouldBe(UsageHistoryCodes.AnswerNotSaved);
+        (await RefusalAsync(Command("withdraw"))).ShouldBe(UsageHistoryCodes.WithdrawalNotSaved);
     }
 }

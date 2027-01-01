@@ -49,6 +49,8 @@ export const trendsSchema = z.object({
   usageHistory: consentState,
   clearPending: z.boolean(),
   storeUnreadable: z.boolean(),
+  /** Sent only after a withdrawal that is not saved: the stored data is not used until the app restarts. */
+  stopped: z.boolean().optional(),
   heldSessions: z.number().optional(),
   projects: z.array(
     z.object({ id: z.string(), name: z.string(), from: z.string(), sessions: z.array(sourceSessions) }),
@@ -89,6 +91,7 @@ export const namesSchema = z.object({
   agentNames: consentState,
   clearPending: z.boolean(),
   storeUnreadable: z.boolean(),
+  stopped: z.boolean().optional(),
   sources: z.array(
     z.object({
       source,

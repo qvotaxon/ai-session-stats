@@ -88,6 +88,26 @@ internal sealed class HookedDirectory(MockFileSystem fileSystem) : MockDirectory
 {
     public Action<string>? BeforeDirectoryDelete { get; set; }
 
+    public Action<string>? BeforeEnumerate { get; set; }
+
+    public override string[] GetFiles(string path)
+    {
+        BeforeEnumerate?.Invoke(path);
+        return base.GetFiles(path);
+    }
+
+    public override string[] GetFiles(string path, string searchPattern)
+    {
+        BeforeEnumerate?.Invoke(path);
+        return base.GetFiles(path, searchPattern);
+    }
+
+    public override string[] GetFileSystemEntries(string path)
+    {
+        BeforeEnumerate?.Invoke(path);
+        return base.GetFileSystemEntries(path);
+    }
+
     public override void Delete(string path)
     {
         BeforeDirectoryDelete?.Invoke(path);

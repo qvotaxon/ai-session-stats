@@ -11,10 +11,17 @@ namespace SessionInsights.Infrastructure.Consent;
 /// reads <c>consents.json</c> (for the Clear time its record holds) and never writes it, so no consent answer changes. The gate and
 /// every other refusal belong to the store step, inside the lock; this flow checks nothing itself.
 /// </summary>
-internal sealed class UsageHistoryProjectKey(ConsentStore store, ISnapshotStore snapshots) : IUsageHistoryProjectKey
+internal sealed class UsageHistoryProjectKey(ConsentStore store, ISnapshotStore snapshots, ConsentStartupState? startup = null)
+    : IUsageHistoryProjectKey
 {
     public async Task<NewProjectKeyResult> StartNewProjectKeyAsync(CancellationToken cancellationToken)
     {
+        // As the writer: nothing is stored before the consent start-up is done (#924).
+        if (startup is { Finished: false })
+        {
+            return NewProjectKeyResult.NotGiven;
+        }
+
         var result = NewProjectKeyResult.Failed;
         try
         {

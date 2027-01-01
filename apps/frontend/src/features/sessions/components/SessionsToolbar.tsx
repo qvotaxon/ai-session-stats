@@ -34,7 +34,7 @@ export const SessionsToolbar = ({
   children,
 }: SessionsToolbarProps) => {
   const [draft, setDraft] = useState(search);
-  // The box follows the URL whenever it changes from outside (Back, Forward, a link): that drops a pending edit and
+  // The box follows the search of the history entry whenever that changes from outside (Back, Forward, a link): that drops a pending edit and
   // cancels its debounce, so the user's Back is never undone. Two exceptions: the echo of a value this box sent
   // (`sent`, oldest first, in flight) is ignored, and during IME composition the outside change waits in `deferred`
   // and shows when the composition ends.
@@ -67,7 +67,7 @@ export const SessionsToolbar = ({
     setDraft(value);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      // Sending what the URL already holds changes nothing and would leave a stale entry in `sent`.
+      // Sending what the list already uses changes nothing and would leave a stale entry in `sent`.
       if (value === latest.current) return;
       setSent((queue) => [...queue, value]);
       onSearchChange(value);
@@ -91,6 +91,8 @@ export const SessionsToolbar = ({
         />
         <Input
           type="search"
+          // Or the browser keeps what was typed with the session history, on disk.
+          autoComplete="off"
           data-list-search
           value={draft}
           onChange={(event) => handleSearchInput(event.target.value)}

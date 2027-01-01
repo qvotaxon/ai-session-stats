@@ -16,8 +16,11 @@ export const sessionsSearchSchema = z.object({
     .catch(25)
     .default(25),
   source: z.enum(["all", "copilot", "claude"]).catch("all").default("all"),
+  // Which search of this tab belongs to the history entry (searchTexts.ts). The text itself is never in the address.
+  searchKey: z.string().optional().catch(undefined),
+  // Only in an address of 1.13.0 and older: the route reads the text once and takes it out.
   // TanStack Router JSON-parses search values, so "123" arrives as a number.
-  search: z.union([z.string(), z.number()]).transform(String).catch("").default(""),
+  search: z.union([z.string(), z.number()]).transform(String).optional().catch(undefined),
   sort: sortFieldSchema.catch("lastActivityAt").default("lastActivityAt"),
   direction: z.enum(["asc", "desc"]).catch("desc").default("desc"),
 });
@@ -28,7 +31,6 @@ export const DEFAULT_SESSIONS_SEARCH: SessionsSearch = {
   page: 1,
   pageSize: 25,
   source: "all",
-  search: "",
   sort: "lastActivityAt",
   direction: "desc",
 };

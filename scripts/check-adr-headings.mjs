@@ -117,7 +117,8 @@ export function checkAdrDirectory(dir) {
   return { errors, checked: files.length };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const dir = process.argv[2] ?? 'docs/adr';
   const { errors, checked } = checkAdrDirectory(dir);
   if (errors.length > 0) {

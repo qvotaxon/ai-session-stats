@@ -655,7 +655,7 @@ Where a code is said to mean the request "conflicts with the current state of a 
 
 #### GET /api/v1/usage-history/consent
 
-The consent questions, the texts to show and what the own sessions need ([ADR-0021](adr/0021-consent-as-basis-for-retained-usage-data.md)). It takes no parameter and writes nothing. Nulls are written as `null`.
+The consent questions, the texts to show and what the own sessions need ([ADR-0021](adr/0021-store-developer-insights-in-sqlite-next-to-the-metric-jsonl-files.md#amendment-2026-12-19-consent-is-the-lawful-basis-of-the-usage-history-metrics-543)). It takes no parameter and writes nothing. Nulls are written as `null`.
 
 ```json
 {

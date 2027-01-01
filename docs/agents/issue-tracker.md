@@ -6,10 +6,10 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 `AGENTS.md` and `CONTRIBUTING.md` win over this file and over any skill. Where a skill says otherwise:
 
-- Agents never close issues and never merge, close or approve pull requests; the owner does.
+- Agents never merge, close or approve pull requests; the owner does. They close an issue only as "Finish" in `CONTRIBUTING.md` allows.
 - Every issue body and comment an agent writes, also on pull requests, starts with the line `Filed by local agent`.
 - Agents never create labels. `/wayfinder` therefore does not work yet: its `wayfinder:` labels do not exist.
-- Agents never edit an issue's title or body.
+- Agents edit an issue's title or body only as "Trust rules" in `CONTRIBUTING.md` allows, mostly after the owner's yes in the session.
 - Pull requests from outside the repository are not triaged.
 
 ## Conventions

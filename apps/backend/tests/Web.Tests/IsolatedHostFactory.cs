@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Shouldly;
@@ -31,7 +30,6 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
     ];
 
     private readonly Dictionary<string, string?> previous = [];
-    private readonly Dictionary<string, string> outsideBefore;
 
     protected IsolatedHostFactory()
     {
@@ -50,7 +48,6 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
         File.WriteAllText(Path.Combine(staticRoot, "index.html"), "<html><head></head><body>spa</body></html>");
         File.WriteAllText(Path.Combine(staticRoot, "app.js"), "console.log('asset');");
 
-        outsideBefore = Snapshot(DefaultDataRoot);
         foreach (var name in SettingNames)
         {
             previous[name] = Environment.GetEnvironmentVariable(name);
@@ -73,19 +70,14 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
 
     public int Port { get; }
 
-    // Only file names, sizes and timestamps are listed to prove the folder stays untouched; no content is read. The logs folder is
-    // left out because an installed server on the same machine writes there; the temp logs folder is asserted instead.
-    private static string DefaultDataRoot =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SessionInsights");
-
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Production");
 
-    /// <summary>The host wrote its own state under the temp root, and the default data root is unchanged.</summary>
-    public void AssertConfinedToTempRoot()
-    {
+    /// <summary>
+    /// The host wrote its own state under the temp root. That a server writes nothing to the default data folder is checked by
+    /// <see cref="DefaultDataFolderTests"/>, in a process of its own: other programs write to that folder of the machine (#842).
+    /// </summary>
+    public void AssertLogsUnderTempRoot() =>
         Directory.Exists(Path.Combine(DataRoot, "logs")).ShouldBeTrue("the host should log under the temp data root");
-        Snapshot(DefaultDataRoot).ShouldBe(outsideBefore, "nothing outside the temp root may be created or changed");
-    }
 
     protected override void Dispose(bool disposing)
     {
@@ -117,40 +109,12 @@ public abstract class IsolatedHostFactory : WebApplicationFactory<Program>
         return ((IPEndPoint)probe.LocalEndPoint!).Port;
     }
 
+    /// <summary>The size and write time of every file in a folder, to see whether something changed there. No content is read.</summary>
     internal static Dictionary<string, string> Snapshot(string folder) =>
         Directory.Exists(folder)
             ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories)
-                .Where(file => !file.FullName.StartsWith(Path.Combine(folder, "logs") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                .Where(file => !IsOutsideWriter(folder, file))
                 .ToDictionary(file => file.FullName, file => file.Length + "|" + file.LastWriteTimeUtc.Ticks)
             : [];
-
-    // Files that programs other than the server write into the default data folder, so a change to them says nothing about the test host
-    // (the owner decided on issue #413 that the check is wrong as written when it counts them). Only these exact names at the root of
-    // the folder are left out; every other file, and the same names in a subfolder, still count.
-    private static readonly string[] OutsideWriterNames =
-    [
-        // The Claude status line script writes the allowance snapshot here.
-        "claude-allowance.json",
-        // The tray writes the Windows notification state here.
-        "notifications-state.json",
-    ];
-
-    // The status line script writes the allowance through "claude-allowance.json.<process id>.tmp" and then moves it over the snapshot,
-    // so the process id is the only part that varies.
-    private static readonly Regex OutsideWriterTemporaryFile = new(
-        @"^claude-allowance\.json\.\d+\.tmp$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-    // The tray writes the notification state through "notifications-state.<guid>.tmp" (the GUID as 32 hex digits, no hyphens) and then
-    // replaces the state file with it, so the GUID is the only part that varies.
-    private static readonly Regex TrayTemporaryFile = new(
-        @"^notifications-state\.[0-9a-f]{32}\.tmp$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-    private static bool IsOutsideWriter(string folder, FileInfo file) =>
-        string.Equals(file.DirectoryName, folder, StringComparison.OrdinalIgnoreCase)
-        && (OutsideWriterNames.Contains(file.Name, StringComparer.OrdinalIgnoreCase)
-            || OutsideWriterTemporaryFile.IsMatch(file.Name)
-            || TrayTemporaryFile.IsMatch(file.Name));
 }
 
 [CollectionDefinition("IsolatedHost", DisableParallelization = true)]

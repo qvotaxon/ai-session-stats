@@ -69,3 +69,7 @@ updates:
     groups:
       actions-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # gh-aw writes these pins into the generated *.lock.yml files, and they must fit the version of its compiler. A new
+      # version comes in by upgrading gh-aw and compiling again (#840).
+      - dependency-name: "github/gh-aw-actions*"

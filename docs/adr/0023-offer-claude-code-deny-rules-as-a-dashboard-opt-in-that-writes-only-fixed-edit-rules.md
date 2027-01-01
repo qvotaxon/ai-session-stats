@@ -98,3 +98,10 @@ Follow-ups:
 - The warning was visible with `runhidden`: it appeared on top of other windows, and in the interactive mode before the progress bar.
 - The deny rules stayed in place when the removal failed.
 - The order of the uninstall events was `usUninstall`, then the `[UninstallRun]` entries, then the file deletion, `usPostUninstall` and `usDone`. A detached child kept running 5 seconds after `usDone`. This order was measured with a separate throwaway Setup with its own AppId (NQ8), not on the real per-user install.
+
+## Amendment 2026-12-31: The owner confirms why the dashboard writes the rules and not Setup (#599)
+
+On 2026-12-20 the owner answered the TODO in the rejected option "Write the rules from Setup instead of the dashboard". The TODO line itself stays as written. The owner confirms the reasons that the record gives there from the code:
+
+- The tray updater replaces the app folder without running Setup, so rules written by Setup would not follow a later change of the rule set.
+- The Settings page can show the exact rules in a confirm dialog before it writes them.

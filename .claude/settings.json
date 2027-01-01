@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|(mcp__|github).*(issue|pull_request|comment|file|branch|gist|release|repository|label|discussion).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const p=require('path'),fs=require('fs'),s='scripts/private-data-agent-hook.mjs';let d=p.resolve(process.env.CLAUDE_PROJECT_DIR||'.');while(!fs.existsSync(p.join(d,s))&&p.dirname(d)!==d)d=p.dirname(d);const f=p.join(d,s);if(fs.existsSync(f))import(require('url').pathToFileURL(f).href).then(m=>m.main());else console.error('Private data check skipped: this branch does not have it.')\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -10,7 +10,7 @@
 // `isCrossRepository === false` is not the owner's.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DETECTION_REASON_PREFIX, DRY_RUN_ARTIFACT, REASON } from './external-blockers.mjs';
@@ -1588,7 +1588,8 @@ async function main(command, outDir) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [command, flag, outDir] = process.argv.slice(2);
   main(command, flag === '--out' ? outDir : undefined).catch((error) => {
     // Only the fixed class and message of a PlanningError: never the text of any other error.

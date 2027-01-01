@@ -1,0 +1,7 @@
+[
+  {
+    "category": "e-mail address",
+    "path": "THIRD-PARTY-NOTICES.md",
+    "reason": "Copyright lines of the bundled packages, copied from their public licences."
+  }
+]

@@ -16,7 +16,7 @@
 // real builder, so an update that moves or changes it fails in CI before it reaches a release.
 
 import { randomUUID } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -166,7 +166,8 @@ export async function main(env = process.env) {
   for (const [name, value] of Object.entries(await releaseAndUpdate(load, commit))) setOutput(env, name, value);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch(error => {
     console.error(`release-please failed: ${error.message}`);
     process.exitCode = 1;

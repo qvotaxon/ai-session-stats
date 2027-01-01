@@ -15,7 +15,7 @@
 // An event run saw the label in the closed event's payload, so it reads no events. A manual run reads them and leaves a
 // label that was added after the issue's last close (held). A dry run writes nothing.
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { claimApi, removeClaimIfClosed, resolveDryRun } from './issue-housekeeping.mjs';
 
@@ -60,7 +60,8 @@ export function cleanup({ env, api, log, writeSummary = () => {} }) {
   return { exitCode: failed ? 1 : 0 };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const repository = process.env.REPOSITORY ?? '';
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('REPOSITORY must be owner/name');
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;

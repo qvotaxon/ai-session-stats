@@ -1,3 +1,4 @@
+.claude/worktrees/
 node_modules/
 dist/
 coverage/
@@ -9,3 +10,5 @@ obj/
 publish/
 docs/ideas/
 scripts/installer/output/
+.msdc/local/
+.claude/settings.local.json

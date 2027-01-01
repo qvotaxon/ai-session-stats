@@ -146,9 +146,9 @@ try {
         $env:GH_FLOW_EXIT = "$exitCode"
         $env:GH_FLOW_OUTPUT = $output
         if ($env:OS -eq 'Windows_NT') {
-            Set-Content -LiteralPath $ghMock -Value "@echo off`r`nif defined GH_FLOW_SLEEP ping -n %GH_FLOW_SLEEP% $MockPingAddress >nul`r`nif defined GH_FLOW_OUTPUT echo %GH_FLOW_OUTPUT% 1>&2`r`nexit /b %GH_FLOW_EXIT%"
+            Set-Content -LiteralPath $ghMock -Value "@echo off`r`nif defined GH_FLOW_START_DELAY waitfor /t %GH_FLOW_START_DELAY% %GH_FLOW_START_SIGNAL% >nul 2>&1`r`nif defined GH_FLOW_SLEEP ping -n %GH_FLOW_SLEEP% $MockPingAddress >nul`r`nif defined GH_FLOW_OUTPUT echo %GH_FLOW_OUTPUT% 1>&2`r`nexit /b %GH_FLOW_EXIT%"
         } else {
-            Set-Content -LiteralPath $ghMock -Value "#!/bin/sh`n[ -n `"`$GH_FLOW_SLEEP`" ] && sleep `"`$GH_FLOW_SLEEP`"`n[ -n `"`$GH_FLOW_OUTPUT`" ] && echo `"`$GH_FLOW_OUTPUT`" 1>&2`nexit `"`$GH_FLOW_EXIT`""
+            Set-Content -LiteralPath $ghMock -Value "#!/bin/sh`n[ -n `"`$GH_FLOW_START_DELAY`" ] && sleep `"`$GH_FLOW_START_DELAY`"`n[ -n `"`$GH_FLOW_SLEEP`" ] && sleep `"`$GH_FLOW_SLEEP`"`n[ -n `"`$GH_FLOW_OUTPUT`" ] && echo `"`$GH_FLOW_OUTPUT`" 1>&2`nexit `"`$GH_FLOW_EXIT`""
             & chmod +x $ghMock
         }
     }
@@ -213,26 +213,45 @@ try {
     Assert ($log -notlike '*Unexpected assembly load*') 'The update continued although the verifier could not start.'
 
     # A verifier that stalls is not applied, on the pinned-root path production uses and without a pinned root. The
-    # stand-in sleeps longer than the shortened timeout, so the update must stop at the timeout, not wait for gh.
+    # stand-in sleeps longer than the shortened timeout, so the update must stop at the timeout, not wait for gh. A
+    # stand-in that is slow to start can be killed before it starts ping; that run proves nothing about the stall, so it
+    # is repeated with a longer timeout (#845, the same as #777 in provenance-verify.tests.ps1). Every run has to last its
+    # whole timeout. In the last two cases the stand-in is always slow: the delay is longer than the first run may take,
+    # so that run never starts ping. The delay uses waitfor, which the ping count does not see.
     $toolsDir = Join-Path $testRoot 'tools'
     New-Item -ItemType Directory -Path $toolsDir -Force | Out-Null
-    $env:GH_FLOW_SLEEP = '6'
-    $state.VerifierTimeoutSeconds = 1
-    foreach ($pinned in @($true, $false)) {
+    $env:GH_FLOW_SLEEP = '120'
+    foreach ($case in @(@{ Pinned = $true }, @{ Pinned = $false }, @{ Pinned = $true; Slow = $true }, @{ Pinned = $false; Slow = $true })) {
+        $pinned = $case.Pinned
+        $name = "A verifier that stalls (pinned root: $pinned, slow start: $([bool] $case.Slow))"
+        if ($case.Slow) { $env:GH_FLOW_START_DELAY = '6' }
         if ($pinned) { Set-Content -LiteralPath (Join-Path $toolsDir 'trusted_root.jsonl') -Value '{}' -NoNewline }
         else { Remove-Item -LiteralPath (Join-Path $toolsDir 'trusted_root.jsonl') -ErrorAction SilentlyContinue }
         Set-FlowVerifier 0 'Verification succeeded!'
-        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-        # The verifier is abandoned at the timeout, its ping child is not: stop it, also when the case fails.
-        try { $log = Invoke-FlowCase "A verifier that stalls (pinned root: $pinned)" $true $true }
-        finally { $stoppedPings = Stop-MockPing }
-        $stopwatch.Stop()
-        Assert ($log -like '*did not respond*the update was not applied*') 'A stalled verifier did not stop the update.'
-        Assert ($log -notlike '*Build provenance verified*' -and $log -notlike '*Unexpected assembly load*') 'The update continued although the verifier stalled.'
-        Assert ($stopwatch.Elapsed.TotalSeconds -lt 5.5) 'The updater waited for a stalled verifier instead of stopping at the timeout.'
-        Assert ($stoppedPings -ge 1) "The stand-in of the stalled verifier (pinned root: $pinned) started no ping, so the check proves nothing."
-        Assert-NoMockPing "A stalled verifier (pinned root: $pinned)"
+        $runs = 0
+        foreach ($timeoutSeconds in 1, 8, 30) {
+            $runs++
+            $state.VerifierTimeoutSeconds = $timeoutSeconds
+            # A new name for each run: waitfor ends at once when another one already waits for the same name.
+            $env:GH_FLOW_START_SIGNAL = 'SessionInsightsFlow' + [guid]::NewGuid().ToString('N')
+            $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+            # The verifier is abandoned at the timeout, its ping child is not: stop it, also when the case fails. The
+            # stopwatch stops first, so it does not time this cleanup.
+            try {
+                $log = Invoke-FlowCase $name $true $true
+                $stopwatch.Stop()
+            } finally { $stoppedPings = Stop-MockPing }
+            Assert ($log -like '*did not respond*the update was not applied*') 'A stalled verifier did not stop the update.'
+            Assert ($log -notlike '*Build provenance verified*' -and $log -notlike '*Unexpected assembly load*') 'The update continued although the verifier stalled.'
+            Assert ($stopwatch.Elapsed.TotalSeconds -lt ($timeoutSeconds + 4.5)) 'The updater waited for a stalled verifier instead of stopping at the timeout.'
+            Assert ($stopwatch.Elapsed.TotalSeconds -ge ($timeoutSeconds - 0.05)) 'The updater gave up on the verifier before the timeout.'
+            Assert-NoMockPing $name
+            if ($stoppedPings -ge 1) { break }
+        }
+        Assert ($stoppedPings -ge 1) "The stand-in of '$name' started no ping, so the check proves nothing."
+        Assert (-not $case.Slow -or $runs -gt 1) 'The slow start of the stand-in did not happen.'
     }
+    Remove-Item Env:\GH_FLOW_START_DELAY, Env:\GH_FLOW_START_SIGNAL -ErrorAction SilentlyContinue
     $state.VerifierTimeoutSeconds = 0
     Remove-Item Env:\GH_FLOW_SLEEP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $toolsDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -277,6 +296,7 @@ try {
 } finally {
     Remove-Item Env:\GH_FLOW_EXIT -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_FLOW_OUTPUT -ErrorAction SilentlyContinue
+    Remove-Item Env:\GH_FLOW_START_DELAY, Env:\GH_FLOW_START_SIGNAL -ErrorAction SilentlyContinue
     Remove-Item Env:\GH_FLOW_SLEEP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $ghMock -ErrorAction SilentlyContinue
     if ($state.Owner) { $state.Owner.Dispose() }

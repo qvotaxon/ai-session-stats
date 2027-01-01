@@ -4,11 +4,13 @@
 // A problem fails the check when the pull request is not a draft, or its body starts with a closing keyword;
 // otherwise it is a notice. A merged pull request without a text gets a notice: its title is used then.
 //
-// The title and body are untrusted input. They reach this script through the environment only, and it never
+// The title and body are untrusted input. They reach this script through the event file only, and it never
 // prints any part of them: every message below is a fixed string.
 
-import path from 'node:path';
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+
+import { readPullRequest } from './pull-request-event.mjs';
 
 const BEGIN = 'BEGIN_COMMIT_OVERRIDE';
 const END = 'END_COMMIT_OVERRIDE';
@@ -174,19 +176,12 @@ export async function checkChangelog({ title, number, body, draft, merged }, git
   return result.code === 'missing' ? problem('missing', 'notice', NO_TEXT_YET) : { ...result, level: 'notice' };
 }
 
-const FLAGS = { true: true, false: false };
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const env = process.env;
+// Both paths are resolved: started through a linked folder, this script would otherwise do nothing and report success (#846).
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const { title, number, body, draft, merged } = readPullRequest(process.env);
   const result = await checkChangelog(
-    {
-      title: env.PR_TITLE,
-      number: Number(env.PR_NUMBER),
-      body: env.PR_BODY,
-      draft: FLAGS[env.PR_DRAFT],
-      merged: FLAGS[env.PR_MERGED],
-    },
-    { repository: env.REPOSITORY, token: env.GITHUB_TOKEN },
+    { title, number, body: body ?? '', draft, merged },
+    { repository: process.env.REPOSITORY, token: process.env.GITHUB_TOKEN },
   );
   console.log(result.level === 'ok' ? result.message : `::${result.level} title=Changelog text::${result.message}`);
   if (result.level === 'error') process.exitCode = 1;

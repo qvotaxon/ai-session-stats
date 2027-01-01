@@ -25,7 +25,10 @@ public sealed record UsageHistoryFileFacts(
     bool SaltExists,
     bool SnapshotsFolderExists,
     string DataFolder,
-    FolderFlags FolderFlags);
+    FolderFlags FolderFlags,
+    bool FolderKeyExists = false,
+    bool HeldUnknown = false,
+    ConsentRecordProblem RecordProblem = ConsentRecordProblem.None);
 
 /// <summary>Everything <see cref="UsageHistoryRules.Compose"/> needs, fetched by the handler in the order of #554 D3.</summary>
 /// <param name="UsageHistory">The consent state of <c>usage-history</c>.</param>

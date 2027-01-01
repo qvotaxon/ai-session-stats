@@ -37,13 +37,17 @@ public sealed class GetTrendNamesQueryHandler(ISnapshotStore store, IConsentServ
         var agentNames = consent.StateOf(ConsentKinds.AgentNames);
 
         var today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
-        var shows = read is not null && TrendVisibility.ShowsHistory(status) && TrendVisibility.ShowsNames(status.State, agentNames);
+        // A stop of the history stops the names with it (#924).
+        var stopped = consent.IsStopped(ConsentKinds.AgentNames)
+            && agentNames is not (ConsentState.NotAsked or ConsentState.Declined or ConsentState.Withdrawn);
+        var shows = !stopped && read is not null && TrendVisibility.ShowsHistory(status) && TrendVisibility.ShowsNames(status.State, agentNames);
 
         return new TrendNamesDto(
             ConsentLabels.Of(status.State),
             ConsentLabels.Of(agentNames),
             status.ClearPending,
             status.StoreUnreadable,
-            shows ? NameRules.Build(read!.Rows, read.Names, query.ToFilter(), today) : []);
+            shows ? NameRules.Build(read!.Rows, read.Names, query.ToFilter(), today) : [],
+            stopped);
     }
 }

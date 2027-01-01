@@ -23,6 +23,7 @@ import {
   earlierPermissionText,
   folderNotices,
   heldNamesText,
+  keptRecordNotice,
   historyConfirmation,
   lostRecordNotice,
   lostRemovalConfirmation,
@@ -163,9 +164,13 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
   // While a folder is raised and cannot be checked, a give is refused; a withdrawal never is.
   const blocked = ownSessions.flagRaised && !ownSessions.confirmable;
   // The reason itself stands in the warning above the rows; a disabled switch only points at it.
-  const blockedReason = blocked && cannotCheckReasons(consent).length > 0 ? "See the warning above." : "";
+  // A record that is kept but cannot be used refuses a give too (#924), so no text is promised.
+  const recordKept = keptRecordNotice(consent) !== undefined;
+  const blockedReason =
+    recordKept || (blocked && cannotCheckReasons(consent).length > 0) ? "See the warning above." : "";
   const historyReason = historyOn ? "" : blockedReason;
-  const namesReason = namesOn ? "" : historyOn ? blockedReason : "Switch usage history on first.";
+  const namesReason = namesOn ? "" : historyOn || recordKept ? blockedReason : "Switch usage history on first.";
+  const switchOn = recordKept ? "" : SWITCH_ON;
   const namesHeld = !namesOn && usage.data?.summary?.namesHeld === true;
   // With a new text the permission for names can be taken back on its own, also when no name is stored.
   const offersDeleteNames =
@@ -195,7 +200,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         onError: (error) => {
           const failed = toApiError(error);
           const message = usageHistoryErrorText(failed);
-          // The next start finishes this one, so there is nothing to try again.
+          // The withdrawal is recorded: Clear or the next start finishes it, so there is nothing to try again here.
           const problem: ConsentProblem =
             failed.code === "withdrawal-not-finished"
               ? { kind: "ask-again", message }
@@ -299,7 +304,7 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         description={[
           STATE_WORDS[history],
           earlierPermissionText(consent, "usage-history") ?? "",
-          historyOn ? SWITCH_OFF["usage-history"] : SWITCH_ON,
+          historyOn ? SWITCH_OFF["usage-history"] : switchOn,
           historyReason,
         ]}
         checked={historyOn}
@@ -319,11 +324,9 @@ const Rows = ({ consent, refreshing, clear, retry }: RowsProps) => {
         description={[
           STATE_WORDS[consent.agentNames.state],
           earlierPermissionText(consent, "agent-names") ?? "",
-          namesOn ? SWITCH_OFF["agent-names"] : SWITCH_ON,
+          namesOn ? SWITCH_OFF["agent-names"] : switchOn,
           namesReason,
-          namesHeld
-            ? heldNamesText(usage.data, history === "withdrawn" || consent.agentNames.state === "withdrawn")
-            : "",
+          namesHeld ? heldNamesText(usage.data, history === "withdrawn", consent.agentNames.state === "withdrawn") : "",
         ]}
         checked={namesOn}
         disabled={isPending || namesReason !== ""}

@@ -22,6 +22,7 @@ public sealed class GetUsageHistoryConsentQueryHandler(
         var history = await ReadKindAsync(ConsentKinds.UsageHistory, cancellationToken);
         var names = await ReadKindAsync(ConsentKinds.AgentNames, cancellationToken);
         var facts = files.Read();
+        var held = facts.StoreBytes > 0 || facts.NamesHeld || facts.AsideFiles.Count > 0 || facts.FolderKeyExists;
 
         return ConsentViewRules.Compose(
             new ConsentViewInputs(
@@ -31,7 +32,13 @@ public sealed class GetUsageHistoryConsentQueryHandler(
                 facts.UsageHistoryAnswers.Any(answer => answer.Action == ConsentAction.Give),
                 facts.FolderFlags,
                 facts.UsageHistoryAnswers.LastOrDefault(answer => answer.Action != ConsentAction.Decline)?.Action == ConsentAction.Withdraw,
-                facts.AgentNamesAnswers.Any(answer => answer.Action != ConsentAction.Decline)),
+                facts.AgentNamesAnswers.Any(answer => answer.Action != ConsentAction.Decline),
+                facts.RecordProblem,
+                consent.IsStopped(ConsentKinds.UsageHistory),
+                consent.IsStopped(ConsentKinds.AgentNames),
+                consent.StartupPending,
+                held,
+                facts.HeldUnknown),
             catalogue);
     }
 

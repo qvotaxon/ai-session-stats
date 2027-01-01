@@ -93,13 +93,41 @@ public static class ConsentAnswerRules
         }
     }
 
+    /// <summary>The refusal of a give or a decline that was not saved, saying so when the record itself is the reason (#924).</summary>
+    public static ConflictException NotSaved(ConsentRecordProblem problem) => problem switch
+    {
+        ConsentRecordProblem.CannotOpen =>
+            new ConflictException(UsageHistoryMessages.AnswerNotSavedCannotOpen, UsageHistoryCodes.RecordCannotOpen),
+        ConsentRecordProblem.Newer => new ConflictException(UsageHistoryMessages.AnswerNotSavedNewer, UsageHistoryCodes.RecordNewer),
+        _ => NotSaved(),
+    };
+
+    /// <summary>The refusal of a withdrawal that was not saved (#924): storing of the kind is stopped for this run.</summary>
+    public static ConflictException WithdrawalNotSaved(string kind, ConsentRecordProblem problem)
+    {
+        var names = kind == ConsentKinds.AgentNames;
+        var (text, code) = problem switch
+        {
+            ConsentRecordProblem.CannotOpen => names
+                ? (UsageHistoryMessages.NamesWithdrawalNotSavedCannotOpen, UsageHistoryCodes.NamesWithdrawalNotSavedCannotOpen)
+                : (UsageHistoryMessages.WithdrawalNotSavedCannotOpen, UsageHistoryCodes.WithdrawalNotSavedCannotOpen),
+            ConsentRecordProblem.Newer => names
+                ? (UsageHistoryMessages.NamesWithdrawalNotSavedNewer, UsageHistoryCodes.NamesWithdrawalNotSavedNewer)
+                : (UsageHistoryMessages.WithdrawalNotSavedNewer, UsageHistoryCodes.WithdrawalNotSavedNewer),
+            _ => names
+                ? (UsageHistoryMessages.NamesWithdrawalNotSaved, UsageHistoryCodes.NamesWithdrawalNotSaved)
+                : (UsageHistoryMessages.WithdrawalNotSaved, UsageHistoryCodes.WithdrawalNotSaved),
+        };
+        return new ConflictException(text, code);
+    }
+
     public static ConflictException NotSaved() =>
         new("Your answer could not be saved. Close other programs that may use the data folder and try again.", UsageHistoryCodes.AnswerNotSaved);
 
-    /// <summary>A recorded withdrawal whose deletes failed: history is finished at the next start, names by withdrawing again.</summary>
+    /// <summary>A recorded withdrawal whose deletes failed: history is finished by a Clear or the next start, names by withdrawing again.</summary>
     public static ConflictException NotFinished(string kind) =>
         kind == ConsentKinds.UsageHistory
-            ? new ConflictException("The withdrawal is not finished. The next start finishes it.", UsageHistoryCodes.WithdrawalNotFinished)
+            ? new ConflictException(ClearAnswer.WithdrawalNotFinishedDetail, UsageHistoryCodes.WithdrawalNotFinished)
             : new ConflictException("The withdrawal is recorded, but not every name is deleted. Withdraw again to finish deleting them. The app also tries again at its next start.",UsageHistoryCodes.NamesWithdrawalNotFinished);
 
     private static ConfirmedKind Confirmed(OwnSessionsChoiceDto? choice) =>

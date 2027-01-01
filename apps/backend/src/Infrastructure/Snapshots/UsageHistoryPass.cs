@@ -42,7 +42,8 @@ internal sealed class UsageHistoryPass(
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         // The start-up invariant of the consent layer first: a start-up that failed and returned normally must not be written next to.
-        if (!startup.Finished)
+        // A start that failed on a record that could not be used is done first, before anything is stored (#924).
+        if (!await startup.TryFinishAsync(clock.GetUtcNow(), cancellationToken).ConfigureAwait(false))
         {
             return;
         }

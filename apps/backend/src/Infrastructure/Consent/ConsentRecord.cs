@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
+using SessionInsights.Application.Insights;
 using SessionInsights.Application.Snapshots;
 
 namespace SessionInsights.Infrastructure.Consent;
@@ -22,13 +23,27 @@ internal sealed class ConsentRecord
 {
     public const int SchemaVersion = 1;
 
-    public ConsentRecord(ConsentFileHealth health, JsonObject? root)
+    /// <summary>The kinds this version knows. Only their entries are checked; another entry stays as it is (#924).</summary>
+    private static readonly string[] KnownKinds =
+    [
+        ConsentKinds.UsageHistory,
+        ConsentKinds.AgentNames,
+        InsightsConsentKinds.PromptRecords,
+        InsightsConsentKinds.EffortRatings,
+        InsightsConsentKinds.BuildTestOutcomes,
+    ];
+
+    public ConsentRecord(ConsentFileHealth health, JsonObject? root, ConsentRecordProblem? problem = null)
     {
         Health = health;
+        Problem = problem ?? (health == ConsentFileHealth.Unreadable ? ConsentRecordProblem.Damaged : ConsentRecordProblem.None);
         Root = root ?? new JsonObject { ["schemaVersion"] = SchemaVersion, ["kinds"] = new JsonObject() };
     }
 
     public ConsentFileHealth Health { get; }
+
+    /// <summary>Why the record is <see cref="ConsentFileHealth.Unreadable"/>; none otherwise. Only damaged content is ever renamed aside.</summary>
+    public ConsentRecordProblem Problem { get; }
 
     public JsonObject Root { get; }
 
@@ -46,8 +61,13 @@ internal sealed class ConsentRecord
         }
 
         var record = new ConsentRecord(ConsentFileHealth.Ok, root);
-        foreach (var kind in record.Kinds.Select(k => k.Key))
+        foreach (var kind in KnownKinds)
         {
+            if (record.Kinds[kind] is JsonObject entry && entry.ContainsKey("answers") && entry["answers"] is not JsonArray)
+            {
+                throw new FormatException("answers is not a list");
+            }
+
             _ = record.Answers(kind);
         }
 

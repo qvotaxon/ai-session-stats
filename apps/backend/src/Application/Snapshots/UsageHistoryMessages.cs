@@ -58,4 +58,64 @@ public static class UsageHistoryMessages
         "Your earlier permission still applies to the names that are already stored: they stay, and the Trends page still shows them. "
         + "No new names are stored until you accept the changed text. "
         + "To take that permission back and delete the names, choose \"Delete names\" in Settings, under Usage history.";
+
+    /// <summary>The record is locked or closed to this account (issue #924).</summary>
+    public const string RecordCannotOpen =
+        "consents.json, the file with your answers, cannot be opened. "
+        + "Your earlier answers are kept and count again once the file can be read. "
+        + "Close the program that uses it, or check that your account is allowed to read it. "
+        + "Nothing new is stored until then. "
+        + "Clear deletes the stored usage history and names. Clear does not withdraw your permission.";
+
+    /// <summary>The record is from a newer version (issue #924).</summary>
+    public const string RecordNewer =
+        "Your answers were saved by a newer version of Session Insights. "
+        + "They are kept and count again once you update Session Insights. "
+        + "Nothing new is stored until then. "
+        + "Clear deletes the stored usage history and names. Clear does not withdraw your permission.";
+
+    /// <summary>Usage history is given and the start-up work is not done yet.</summary>
+    public const string RestartNeeded = "Recording starts again after you restart Session Insights.";
+
+    public const string AnswerNotSavedCannotOpen =
+        "Your answer was not saved, because consents.json cannot be opened. "
+        + "Close the program that uses it, or check that your account is allowed to read it, and try again.";
+
+    public const string AnswerNotSavedNewer =
+        "Your answers were saved by a newer version of Session Insights. Update Session Insights to use them. "
+        + "Nothing was changed or deleted, and nothing new is stored.";
+
+    public const string WithdrawalNotSaved =
+        "Your withdrawal is not saved, because a file could not be read or written. "
+        + "Session Insights stores no new usage history until it restarts, and nothing was deleted. Withdraw again to save it.";
+
+    public const string NamesWithdrawalNotSaved =
+        "Your withdrawal for names is not saved, because a file could not be read or written. "
+        + "Session Insights stores no new names until it restarts, and nothing was deleted. Switch names off again to save it.";
+
+    private const string ClearDeletesNow = " To delete what is stored now, choose Clear. That deletes the usage history and the names.";
+
+    public const string WithdrawalNotSavedCannotOpen = WithdrawalNotSaved + ClearDeletesNow;
+
+    public const string NamesWithdrawalNotSavedCannotOpen = NamesWithdrawalNotSaved + ClearDeletesNow;
+
+    private const string PermissionCountsAgain =
+        " After the update your earlier permission counts again, and storing goes on until you withdraw again.";
+
+    public const string WithdrawalNotSavedNewer =
+        "Your withdrawal is not saved, because your answers were saved by a newer version of Session Insights. "
+        + "This version stores nothing new. Update Session Insights, then withdraw again." + ClearDeletesNow
+        + PermissionCountsAgain;
+
+    public const string NamesWithdrawalNotSavedNewer =
+        "Your withdrawal for names is not saved, because your answers were saved by a newer version of Session Insights. "
+        + "This version stores nothing new. Update Session Insights, then switch names off again." + ClearDeletesNow
+        + PermissionCountsAgain;
+
+    /// <summary>The usage history is withdrawn and something of it is still held.</summary>
+    public const string DeletionUnfinished =
+        "Not everything is deleted yet. Choose Clear to try again. Session Insights also tries again at its next start.";
+
+    /// <summary>The usage history is withdrawn and the files cannot be listed.</summary>
+    public const string DeletionUnknown = "Session Insights cannot check whether everything is deleted. Choose Clear to try again.";
 }

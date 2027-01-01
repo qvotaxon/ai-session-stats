@@ -255,6 +255,21 @@ public enum ConsentChangeResult
     FolderNotConfirmable,
 }
 
+/// <summary>Why <c>consents.json</c> cannot be used (issue #924).</summary>
+public enum ConsentRecordProblem
+{
+    None,
+
+    /// <summary>It was read and cannot be parsed or has an invalid form. The only case in which it is put aside.</summary>
+    Damaged,
+
+    /// <summary>An I/O or access error.</summary>
+    CannotOpen,
+
+    /// <summary>Its schema version is higher than this version's.</summary>
+    Newer,
+}
+
 /// <summary>The source whose folders a confirmation covers (issue #657).</summary>
 public enum OwnSessionsSource
 {
@@ -331,6 +346,18 @@ public interface IConsentService
 
     /// <summary>Whether the consent prompt asks for this kind now.</summary>
     bool PromptAsks(string consentKind);
+
+    /// <summary>Why the record of the answers cannot be used now.</summary>
+    ConsentRecordProblem RecordProblem();
+
+    /// <summary>Stops storing this kind for this run of the app, because a withdrawal of it may not be saved (#924).</summary>
+    void StopStoring(string consentKind);
+
+    /// <summary>Whether storing this kind is stopped for this run.</summary>
+    bool IsStopped(string consentKind);
+
+    /// <summary>Whether the start-up work of the consent layer is still to be done, so nothing is stored.</summary>
+    bool StartupPending { get; }
 
     /// <summary>
     /// The form of the consent text to show for this kind: <see cref="ConsentTextForm.StoredData"/> when rows of this kind are on disk,

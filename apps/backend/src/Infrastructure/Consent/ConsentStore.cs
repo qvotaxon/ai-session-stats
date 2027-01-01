@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Snapshots;
 
 namespace SessionInsights.Infrastructure.Consent;
 
@@ -29,28 +30,44 @@ internal sealed class ConsentStore(IFileSystem fs, IOptions<SessionInsightsOptio
 
     public string Root => options.Value.ResolveDataRoot();
 
-    public bool Exists => fs.File.Exists(Path);
-
     public string Path => fs.Path.Combine(Root, FileName);
 
-    /// <summary>Reads the file. A file that cannot be read, or whose schema version is not this one, is <see cref="ConsentFileHealth.Unreadable"/>.</summary>
+    /// <summary>
+    /// Reads the file. A file that cannot be opened, is from a newer version or cannot be parsed is <see cref="ConsentFileHealth.Unreadable"/>,
+    /// and <see cref="ConsentRecord.Problem"/> says which. Only a read that finds no file is <see cref="ConsentFileHealth.Missing"/>: no
+    /// separate existence test, which can answer "no" for a file that this account may not see (#924).
+    /// </summary>
     public ConsentRecord Load()
     {
-        if (!fs.File.Exists(Path))
+        string text;
+        try
+        {
+            text = ReadText();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return new ConsentRecord(ConsentFileHealth.Missing, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ConsentRecord(ConsentFileHealth.Unreadable, null, ConsentRecordProblem.CannotOpen);
         }
 
         try
         {
             // A duplicate property is malformed: without this it would only fail later, as an ArgumentException that escapes this method.
-            return ConsentRecord.Parse(JsonNode.Parse(ReadText(), documentOptions: NoDuplicateProperties));
+            var node = JsonNode.Parse(text, documentOptions: NoDuplicateProperties);
+            return IsNewer(node) ? new ConsentRecord(ConsentFileHealth.Unreadable, null, ConsentRecordProblem.Newer) : ConsentRecord.Parse(node);
         }
-        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or InvalidCastException or IOException or UnauthorizedAccessException or NullReferenceException)
+        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or InvalidCastException or NullReferenceException)
         {
             return new ConsentRecord(ConsentFileHealth.Unreadable, null);
         }
     }
+
+    private static bool IsNewer(JsonNode? node) =>
+        node is JsonObject root && root["schemaVersion"] is JsonValue value
+        && value.TryGetValue<long>(out var version) && version > ConsentRecord.SchemaVersion;
 
     /// <summary>A read that fails with an IOException is tried once more, so a transient sharing violation does not make a valid file unreadable.</summary>
     private string ReadText()

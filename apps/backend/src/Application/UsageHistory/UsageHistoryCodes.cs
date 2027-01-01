@@ -28,4 +28,14 @@ public static class UsageHistoryCodes
     public const string FolderNotConfirmable = "folder-not-confirmable";
     public const string AnswerNotSaved = "answer-not-saved";
     public const string NamesWithdrawalNotFinished = "names-withdrawal-not-finished";
+
+    // A record that cannot be used, and a withdrawal that was not saved (#924).
+    public const string RecordCannotOpen = "record-cannot-open";
+    public const string RecordNewer = "record-newer";
+    public const string WithdrawalNotSaved = "withdrawal-not-saved";
+    public const string NamesWithdrawalNotSaved = "names-withdrawal-not-saved";
+    public const string WithdrawalNotSavedCannotOpen = "withdrawal-not-saved-record-cannot-open";
+    public const string NamesWithdrawalNotSavedCannotOpen = "names-withdrawal-not-saved-record-cannot-open";
+    public const string WithdrawalNotSavedNewer = "withdrawal-not-saved-record-newer";
+    public const string NamesWithdrawalNotSavedNewer = "names-withdrawal-not-saved-record-newer";
 }

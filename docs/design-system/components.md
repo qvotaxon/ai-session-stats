@@ -178,7 +178,7 @@ Centered near the top (12 vh), `--card`, `--radius-xl`, `--shadow-overlay`, on t
 
 ## Info dialog — `info-dialog.tsx`
 
-Opened from the info button next to a metric or card title. The text comes from `docs/metrics.md`, so the docs and the UI say the same; until a metric is defined there, it gets no info dialog and no comparison. The text lives in a content module of the feature (`MetricInfo`, from `components/ui/metric-info.ts`) and a test keeps it equal to its section in `docs/metrics.md`. The dialog starts from what the figure is for, not from what it is.
+Opened from the info button of a metric, card or column ("Where the button stands" below). The text comes from `docs/metrics.md`, so the docs and the UI say the same; until a metric is defined there, it gets no info dialog and no comparison. The text lives in a content module of the feature (`MetricInfo`, from `components/ui/metric-info.ts`) and a test keeps it equal to its section in `docs/metrics.md`. The dialog starts from what the figure is for, not from what it is.
 
 **Anatomy, in this order** (the owner's redesign, agreed in [#524](https://github.com/qvotaxon/ai-session-stats/issues/524#issuecomment-7871552514); it replaces the earlier four fixed sections):
 
@@ -202,7 +202,13 @@ The section headings are `h3` under the dialog's `h2` title, `text-xs font-semib
 - The panel is `max-w-xl` (576 px) instead of 600 px, and the footer button reads "Close" instead of "Got it" (writing rules).
 - Monospace is used for the formula only.
 
-The first users are the Harness card ("Version evidence and session health") and its **Usage** column.
+**Where the button stands.** In the current uses:
+
+- **After a KPI tile label**, in the `info` slot ("KPI tile"): the four Home tiles.
+- **Right after a card title**, in the title row with a 4 px gap (`gap-1`): the Claude allowance and Recently active sessions cards on Home, and "Version evidence and session health" on the MSDC harness page.
+- **In a card's header action** (`CardAction`): the trend cards and the working style cards.
+- **After a column header's label**: the Sessions and Usage columns of the per-version table.
+- **Beside a figure in a line of text**: Session evidence, Health-event attribution and Hook failures on the MSDC harness page. The figure's text and its button share one `inline-flex` wrapper (`items-center gap-1`), and the line wraps between wrappers (`flex-wrap`), so a figure and its button never part. A status badge for that figure comes after the button, as its own item of the line.
 
 ## Collapsible — `collapsible.tsx`
 

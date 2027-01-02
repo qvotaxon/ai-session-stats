@@ -219,6 +219,31 @@ it("says that a project pattern must come back in two sessions when nothing was 
   expect(await screen.findByText(/a pattern must come back in at least two sessions/)).toBeInTheDocument();
 });
 
+it.each([
+  { scope: "project", requestsAnalyzed: 0, reason: /needs at least two requests, from at least two sessions/ },
+  { scope: "session", requestsAnalyzed: 1, reason: /Try a wider range or analyze a whole project/ },
+])("says that nothing was sent for a $scope without enough requests", async ({ scope, requestsAnalyzed, reason }) => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.analyze).mockResolvedValue({
+    sessionsScanned: 2,
+    requestsAnalyzed,
+    sampled: false,
+    opportunities: [],
+  });
+  renderApp(scope === "project" ? "/evolve" : `/evolve?sessionId=${sessionId}`);
+  await screen.findByRole("heading", { name: "Evolve" });
+  if (scope === "project") {
+    await screen.findByRole("option", { name: "Demo · 2 sessions" });
+    await user.selectOptions(screen.getByLabelText("Project"), projectId);
+  }
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Analyze" }));
+
+  expect(await screen.findByText("Nothing was sent to the CLI.")).toBeInTheDocument();
+  expect(screen.getByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText(/using the local CLI/)).not.toBeInTheDocument();
+});
+
 it("says before the consent that the CLI gets which requests belong together", async () => {
   renderApp("/evolve");
   await screen.findByRole("heading", { name: "Evolve" });

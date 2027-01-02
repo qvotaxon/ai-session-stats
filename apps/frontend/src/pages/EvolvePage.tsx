@@ -131,6 +131,9 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
     });
   }
 
+  // The server starts no CLI for fewer than two requests, and answers 0 when a project has them from one session only.
+  const nothingSent = analysis.data !== undefined && analysis.data.requestsAnalyzed < 2;
+
   return (
     <div className="space-y-3">
       <PageHeader title="Evolve" description="Find recurring requests that could become reusable skills." />
@@ -283,9 +286,15 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
             Skill opportunities
           </h2>
           <p role="status" className="text-xs text-muted-foreground">
-            Analyzed {analysis.data.requestsAnalyzed} requests from {analysis.data.sessionsScanned}{" "}
-            {analysis.data.sessionsScanned === 1 ? "session" : "sessions"} using the local CLI.
-            {analysis.data.sampled ? " The most recent requests were sampled." : ""}
+            {nothingSent ? (
+              "Nothing was sent to the CLI."
+            ) : (
+              <>
+                Analyzed {analysis.data.requestsAnalyzed} requests from {analysis.data.sessionsScanned}{" "}
+                {analysis.data.sessionsScanned === 1 ? "session" : "sessions"} using the local CLI.
+                {analysis.data.sampled ? " The most recent requests were sampled." : ""}
+              </>
+            )}
           </p>
           {analysis.data.savedCopyMayRemain && <SavedCopyNotice folder="ai-session-stats-evolve" />}
           {analysis.data.opportunities.length === 0 && (
@@ -293,10 +302,16 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               <Lightbulb className="size-5 text-subtle-foreground" aria-hidden />
               <p className="font-semibold">No skill opportunities found</p>
               <p className="text-muted-foreground">
-                No repeated task patterns were strong enough to turn into a skill.{" "}
-                {scope === "project"
-                  ? "In a project, a pattern must come back in at least two sessions. Try another range."
-                  : "Try a wider range or analyze a whole project."}
+                {nothingSent && scope === "project" ? (
+                  "A project analysis needs at least two requests, from at least two sessions. It uses the 60 most recent requests in the range. Try another range."
+                ) : (
+                  <>
+                    No repeated task patterns were strong enough to turn into a skill.{" "}
+                    {scope === "project"
+                      ? "In a project, a pattern must come back in at least two sessions. Try another range."
+                      : "Try a wider range or analyze a whole project."}
+                  </>
+                )}
               </p>
             </div>
           )}

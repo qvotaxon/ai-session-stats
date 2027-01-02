@@ -106,6 +106,14 @@ internal sealed class SkillAnalyzer(
             return new SkillAnalysis(sessions.Count, examples.Length, sampled, []);
         }
 
+        // Every project skill needs two sessions, so a run on one session could only give skills that are dropped below.
+        // Counted over the requests that would be sent: the newest ones can all come from one session of a larger project.
+        if (scope == SkillAnalysisScope.Project && sessionKeys.Count < MinDistinctSessions)
+        {
+            LogAnalysis("ok");
+            return new SkillAnalysis(sessions.Count, 0, sampled, []);
+        }
+
         var cliName = cli == SessionSource.Claude ? options.Value.ClaudeCliPath : options.Value.CopilotCliPath;
         var executable = locator.Locate(cliName);
         if (executable is null)

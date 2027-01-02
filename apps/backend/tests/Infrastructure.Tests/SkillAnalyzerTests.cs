@@ -437,10 +437,17 @@ public sealed class SkillAnalyzerTests
             Id = "session-a",
             Title = "TITLE-SECRET",
             Source = SessionSource.Claude,
-            SkillPrompts = [new SkillPrompt(secret, Start), new SkillPrompt(secret, Start.AddMinutes(1))],
+            SkillPrompts = [new SkillPrompt(secret, Start)],
+        };
+        var second = new Session
+        {
+            Id = "session-b",
+            Title = "TITLE-SECRET",
+            Source = SessionSource.Claude,
+            SkillPrompts = [new SkillPrompt(secret, Start.AddMinutes(1))],
         };
 
-        await Analyzer().AnalyzeAsync([session], null, null, SessionSource.Claude, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
+        await Analyzer().AnalyzeAsync([session, second], null, null, SessionSource.Claude, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
 
         var entry = analyzerLog.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Information);
@@ -647,7 +654,7 @@ public sealed class SkillAnalyzerTests
         locator.Locate("copilot").Returns((string?)null);
 
         await Should.ThrowAsync<UnprocessableException>(() =>
-            Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken));
+            Analyzer().AnalyzeAsync([SessionWith("session-a", "First", null, 1), SessionWith("session-b", "Second", null, 1, hoursLater: 1)], null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken));
 
         var entry = analyzerLog.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Information);
@@ -1334,6 +1341,40 @@ public sealed class SkillAnalyzerTests
             null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
 
         result.Opportunities.ShouldHaveSingleItem().Generalised.ShouldBe(generalised);
+    }
+
+    [Theory]
+    [InlineData(2, 0)]
+    [InlineData(60, 2)]
+    public async Task A_project_analysis_sends_nothing_when_the_requests_to_send_come_from_one_session(int newest, int older)
+    {
+        CliInstalled(SessionSource.Copilot);
+        // The older session has requests too, but only the 60 newest would be sent.
+        Session[] sessions = [SessionWith("session-a", "First", null, older), SessionWith("session-b", "Second", null, newest, hoursLater: 1)];
+
+        var result = await Analyzer().AnalyzeAsync(sessions, null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
+
+        await processes.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        result.RequestsAnalyzed.ShouldBe(0);
+        result.Opportunities.ShouldBeEmpty();
+        result.Sampled.ShouldBe(older > 0);
+        analyzerLog.Entries.ShouldHaveSingleItem().Properties["Outcome"].ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task A_title_and_instructions_cut_through_an_emoji_do_not_lose_the_result()
+    {
+        const string emoji = "\U0001F600";
+        CliInstalled(SessionSource.Copilot);
+        CliReturns(Candidate("Release notes", "Ask Zebracorp. " + new string('x', 4984) + emoji, "\"R001\",\"R002\""));
+        var cutTitle = Session.TruncateTitle("Zebracorp " + new string('x', Session.MaxTitleLength - 11) + emoji);
+        char.IsHighSurrogate(cutTitle[^1]).ShouldBeTrue();
+
+        var result = await Analyzer().AnalyzeAsync(
+            [SessionWith("session-a", cutTitle, null, 1), SessionWith("session-b", "Second", null, 1, hoursLater: 1)],
+            null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
+
+        result.Opportunities.ShouldHaveSingleItem().Generalised.ShouldBeFalse();
     }
 
     private void CliReturns(string output) =>

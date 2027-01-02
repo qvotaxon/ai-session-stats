@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { SavedCopyNotice } from "@/common/SavedCopyNotice";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -130,6 +131,9 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
     });
   }
 
+  // The server starts no CLI for fewer than two requests, and answers 0 when a project has them from one session only.
+  const nothingSent = analysis.data !== undefined && analysis.data.requestsAnalyzed < 2;
+
   return (
     <div className="space-y-3">
       <PageHeader title="Evolve" description="Find recurring requests that could become reusable skills." />
@@ -237,7 +241,9 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 Where the requests go depends on how the {cli === "claude" ? "Claude Code" : "GitHub Copilot"} CLI is
                 configured. By default it sends them to{" "}
                 {cli === "claude" ? "Anthropic's service" : "GitHub's Copilot service"}, but you or your organization
-                can configure it to use another AI provider. Session Insights does not check that configuration.
+                can configure it to use another AI provider. Session Insights does not check that configuration. The CLI
+                also gets which requests come from the same session. Session Insights does not add the name or ID of
+                that session.
               </p>
               {invalidRange && (
                 <p role="alert" className="flex items-center gap-1 text-xs text-destructive">
@@ -280,9 +286,15 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
             Skill opportunities
           </h2>
           <p role="status" className="text-xs text-muted-foreground">
-            Analyzed {analysis.data.requestsAnalyzed} requests from {analysis.data.sessionsScanned}{" "}
-            {analysis.data.sessionsScanned === 1 ? "session" : "sessions"} using the local CLI.
-            {analysis.data.sampled ? " The most recent requests were sampled." : ""}
+            {nothingSent ? (
+              "Nothing was sent to the CLI."
+            ) : (
+              <>
+                Analyzed {analysis.data.requestsAnalyzed} requests from {analysis.data.sessionsScanned}{" "}
+                {analysis.data.sessionsScanned === 1 ? "session" : "sessions"} using the local CLI.
+                {analysis.data.sampled ? " The most recent requests were sampled." : ""}
+              </>
+            )}
           </p>
           {analysis.data.savedCopyMayRemain && <SavedCopyNotice folder="ai-session-stats-evolve" />}
           {analysis.data.opportunities.length === 0 && (
@@ -290,15 +302,28 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               <Lightbulb className="size-5 text-subtle-foreground" aria-hidden />
               <p className="font-semibold">No skill opportunities found</p>
               <p className="text-muted-foreground">
-                No repeated task patterns were strong enough to turn into a skill. Try a wider range or analyze a whole
-                project.
+                {nothingSent && scope === "project" ? (
+                  "A project analysis needs at least two requests, from at least two sessions. It uses the 60 most recent requests in the range. Try another range."
+                ) : (
+                  <>
+                    No repeated task patterns were strong enough to turn into a skill.{" "}
+                    {nothingSent && "An analysis needs at least two requests. "}
+                    {scope === "project"
+                      ? "In a project, a pattern must come back in at least two sessions. Try another range."
+                      : "Try a wider range or analyze a whole project."}
+                  </>
+                )}
               </p>
             </div>
           )}
           {analysis.data.opportunities.map((opportunity) => (
             <Card key={opportunity.id}>
               <CardHeader>
-                <CardTitle>{opportunity.title}</CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle>{opportunity.title}</CardTitle>
+                  {opportunity.singleSession && <Badge variant="neutral">Single session</Badge>}
+                  {!opportunity.generalised && <Badge variant="warning">May contain project details</Badge>}
+                </div>
                 <CardDescription>
                   {opportunity.occurrences} requests across {opportunity.sessionCount}{" "}
                   {opportunity.sessionCount === 1 ? "session" : "sessions"}

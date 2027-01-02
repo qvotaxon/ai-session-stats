@@ -16,6 +16,8 @@ const analysisSchema = z.object({
       occurrences: z.number(),
       sessionCount: z.number(),
       evidence: z.array(z.object({ sessionId: z.string(), title: z.string(), occurrences: z.number() })),
+      singleSession: z.boolean(),
+      generalised: z.boolean(),
     }),
   ),
 });

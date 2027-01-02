@@ -3,6 +3,7 @@ import { labelled, listUnder, section, strings } from "@/common/testSetup/metric
 import { PRIVACY_TEXT } from "@/components/ui/metric-info";
 import {
   claudeAllowanceInfo,
+  recentSessionsInfo,
   sessionsActiveInfo,
   sessionsIndexedInfo,
   tokensRecordedInfo,
@@ -15,6 +16,7 @@ describe.each([
   ["Tokens recorded", tokensRecordedInfo, "transcripts"],
   ["Tool failures", toolFailuresInfo, "transcripts"],
   ["Claude allowance", claudeAllowanceInfo, "claude-status-line"],
+  ["Recently active sessions", recentSessionsInfo, "transcripts"],
 ] as const)("the %s info dialog", (title, info, source) => {
   const body = section(`### ${title}, info dialog`);
 

@@ -386,6 +386,24 @@ describe("Home and harness", () => {
     expect(within(title).getByRole("button", { name: "About Claude allowance" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["sessions", "Fix the scheduler", [makeSummary()]],
+    ["no sessions", "No sessions found", []],
+  ])(
+    "opens the Recently active sessions info dialog from the card title with %s",
+    async (_state, shown, recentSessions) => {
+      vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), recentSessions });
+      const user = userEvent.setup();
+      renderApp("/");
+      await screen.findByText(shown);
+      const title = screen.getByText("Recently active sessions", { selector: "[data-slot=card-title]" });
+
+      await user.click(within(title).getByRole("button", { name: "About recently active sessions" }));
+
+      expect(await screen.findByRole("dialog", { name: "Recently active sessions" })).toBeInTheDocument();
+    },
+  );
+
   it("announces an available plugin update in a banner that links to the Harness page", async () => {
     vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true })]);
     renderApp("/");

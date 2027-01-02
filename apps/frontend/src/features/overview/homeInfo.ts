@@ -159,3 +159,31 @@ export const claudeAllowanceInfo: MetricInfo = {
   ],
   formula: "remaining = 100% - used",
 };
+
+export const recentSessionsInfo: MetricInfo = {
+  title: "Recently active sessions",
+  lead: "The tokens, tool calls and last activity of the three sessions that were active last.",
+  source: "transcripts",
+  useItTo: [
+    "Find the session to continue with.",
+    "See how many tokens and tool calls a recent session has used so far.",
+  ],
+  terms: [
+    { term: "Lifetime tokens", meaning: "all tokens of the whole session, not of a period." },
+    { term: "Tool calls", meaning: "how many times an agent used a tool in the session." },
+    { term: "Last activity", meaning: "the latest activity that the session's transcript records." },
+  ],
+  aboutTheData: [
+    "Tokens and tool calls of subagents are included.",
+    "Tokens and tool calls of a Session Insights report are not included.",
+    "A resumed or forked session can hold copies of earlier activity. Those copies count again.",
+    "Sessions that Session Insights started itself, for a report or a skill analysis, are not listed.",
+  ],
+  readingTheFigures: [
+    "Lifetime tokens add up every request, so they are not the size of the current context.",
+    "Claude Code and Copilot CLI count input differently, so compare tokens within one CLI.",
+    "None of the three figures is good or bad.",
+  ],
+  howItIsCalculated: ["Sessions are sorted by their last activity, and the first three are shown."],
+  formula: "lifetime tokens = input + output + cache read + cache write",
+};

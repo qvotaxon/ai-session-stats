@@ -1,10 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Activity, ArrowRight } from "lucide-react";
+import { Activity, ArrowRight, ListTree } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InfoDialog } from "@/components/ui/info-dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { recentSessionsInfo } from "@/features/overview/homeInfo";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
 import type { SessionSummary } from "@/features/sessions/schemas";
 import { DEFAULT_SESSIONS_SEARCH } from "@/features/sessions/searchParams";
@@ -76,7 +78,10 @@ const RecentSessionRow = ({ session }: { session: SessionSummary }) => {
 export const RecentSessionsCard = ({ sessions }: { sessions: SessionSummary[] }) => (
   <Card>
     <CardHeader>
-      <CardTitle>Recently active sessions</CardTitle>
+      <CardTitle className="flex items-center gap-1">
+        Recently active sessions{" "}
+        <InfoDialog label="recently active sessions" info={recentSessionsInfo} icon={ListTree} />
+      </CardTitle>
       <CardDescription>The last three sessions by activity, including resumed sessions.</CardDescription>
       <CardAction>
         <Button asChild variant="ghost" size="xs">

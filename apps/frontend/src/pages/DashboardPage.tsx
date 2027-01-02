@@ -48,7 +48,9 @@ const KpiSkeleton = () => (
 const SessionsSkeleton = () => (
   <Card role="status" aria-label="Loading recent sessions">
     <CardHeader>
-      <Skeleton className="h-[13px] w-44" />
+      <div className="flex h-6 items-center">
+        <Skeleton className="h-[13px] w-44" />
+      </div>
       <div className="flex h-4 items-center">
         <Skeleton className="h-3 w-80 max-w-full" />
       </div>

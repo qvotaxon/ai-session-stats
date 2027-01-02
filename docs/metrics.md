@@ -252,6 +252,36 @@ The update banner (the count of available plugin updates) and the installed plug
 - Session Insights does not estimate the limits from your tokens.
 - Formula: `remaining = 100% - used`
 
+### Recently active sessions, info dialog
+
+**Title:** Recently active sessions
+
+**Lead:** The tokens, tool calls and last activity of the three sessions that were active last.
+
+**Use it to**
+- Find the session to continue with.
+- See how many tokens and tool calls a recent session has used so far.
+
+**What the terms mean**
+- **Lifetime tokens:** all tokens of the whole session, not of a period.
+- **Tool calls:** how many times an agent used a tool in the session.
+- **Last activity:** the latest activity that the session's transcript records.
+
+**About the data**
+- Tokens and tool calls of subagents are included.
+- Tokens and tool calls of a Session Insights report are not included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+- Sessions that Session Insights started itself, for a report or a skill analysis, are not listed.
+
+**Reading the figures**
+- Lifetime tokens add up every request, so they are not the size of the current context.
+- Claude Code and Copilot CLI count input differently, so compare tokens within one CLI.
+- None of the three figures is good or bad.
+
+**How it is calculated**
+- Sessions are sorted by their last activity, and the first three are shown.
+- Formula: `lifetime tokens = input + output + cache read + cache write`
+
 ## MSDC harness page
 
 ### Session evidence

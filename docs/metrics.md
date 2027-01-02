@@ -90,6 +90,134 @@ The update banner (the count of available plugin updates) and the installed plug
 - **Computation:** remaining % = 100 - the used percentage that Claude Code reports for that window, clamped to 0 to 100 and rounded as described under "One rounding rule". A window shows its reset time when Claude Code reports one. A "Stale" badge shows when the last report is more than 15 minutes old.
 - **Threshold:** warning at 25% remaining or less, destructive (red) at 10% remaining or less. The meter takes the warning or destructive colour, and the page shows a badge ("Low" at 25% or less, "Very low" at 10% or less) and the percentage as text. The meter's accessible value text includes the state.
 
+### Sessions active, info dialog
+
+**Title:** Sessions active
+
+**Lead:** How many sessions had their last activity in the last 7 days, next to the number whose last activity fell in the 7 days before.
+
+**Use it to**
+- See how many recent sessions there are to look back at.
+- Check that Session Insights picks up your latest sessions.
+
+**What the terms mean**
+- **Session:** one session of Claude Code or Copilot CLI, with its own transcript.
+- **Last activity:** the latest activity that the session's transcript records.
+- **Lower bound:** the real number is the same or higher.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are counted together.
+- A session counts once, by its last activity only.
+- Sessions that Session Insights started itself, for a report or a skill analysis, are not counted.
+
+**Reading the figures**
+- A session that was active in both periods counts only in the last 7 days, so the figure for the 7 days before is a lower bound.
+- A count says nothing about when or how long someone works. More is not better and fewer is not worse.
+
+**How it is calculated**
+- The last 7 days end at the time of the snapshot, which is shown at the bottom of Home.
+- The 7 days before end where the last 7 days begin, so the two periods do not overlap.
+- Formula: `sessions active = sessions with their last activity in the last 7 days`
+
+### Sessions indexed, info dialog
+
+**Title:** Sessions indexed
+
+**Lead:** How many sessions Session Insights has found and read.
+
+**Use it to**
+- See how many sessions the totals on Home rest on.
+- Check that Session Insights finds your Claude Code and Copilot CLI sessions.
+
+**What the terms mean**
+- **Session:** one session of Claude Code or Copilot CLI, with its own transcript.
+- **Indexed:** Session Insights has read the session's transcript and uses it for its figures.
+- **All indexed history:** every session whose transcript still exists.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are counted together.
+- A resumed or forked session that gets a new id counts as a session of its own.
+- A session whose transcript was deleted is not counted.
+- Sessions that Session Insights started itself, for a report or a skill analysis, are not counted.
+
+**Reading the figures**
+- The figure can go down. Claude Code deletes older transcripts by itself, by default after 30 days. It can keep sessions from Claude Desktop longer.
+- A count is neither good nor bad.
+
+**How it is calculated**
+- Session Insights reads the transcripts each time it starts, and new or changed ones while it runs.
+- Formula: `sessions indexed = Claude Code sessions + Copilot CLI sessions`
+
+### Tokens recorded, info dialog
+
+**Title:** Tokens recorded
+
+**Lead:** How many tokens all indexed sessions used together.
+
+**Use it to**
+- See how much token use the indexed sessions add up to.
+- Put the tokens of one session next to the total.
+
+**Callout:** This is not a balance. It does not show how much of a limit is left.
+
+**What the terms mean**
+- **Token:** a small piece of text that a model reads or writes.
+- **Input tokens:** tokens sent to the model that were neither read from nor written to the cache.
+- **Output tokens:** tokens the model wrote, reasoning included.
+- **Cache read and cache write:** tokens served from the prompt cache, and tokens stored in it.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are added up.
+- Tokens of subagents are included.
+- Tokens that a Session Insights report used are not included.
+- Only sessions whose transcript still exists are included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- The total adds up different types of tokens, so it says nothing about cost.
+- Claude Code and Copilot CLI count input differently, so the total is a mix of two ways of counting.
+- A total is neither good nor bad.
+
+**How it is calculated**
+- For Claude Code, a message that one session holds more than once counts once in that session.
+- For Copilot CLI, the totals that it records when a session closes are used, plus the use recorded after that.
+- Formula: `tokens recorded = input + output + cache read + cache write`
+
+### Tool failures, info dialog
+
+**Title:** Tool failures
+
+**Lead:** How many tool calls failed, and what share of all tool calls that is.
+
+**Use it to**
+- Notice when tool calls fail often enough to be worth a closer look.
+- Decide whether to look for a cause in the setup, a repository or a tool.
+
+**Callout:** Some failures are normal. A refused call and a command that ends with an error both count.
+
+**What the terms mean**
+- **Tool call:** one use of a tool by an agent, such as running a command or editing a file.
+- **Failed:** the CLI marks the call unsuccessful. This includes calls that a permission refused.
+- **Failure rate:** failed tool calls out of all tool calls.
+- **Too little data:** fewer than 100 tool calls, so the tile shows no rate and no warning.
+
+**About the data**
+- Claude Code and Copilot CLI calls are added up.
+- Tool calls of subagents are included.
+- Tool calls of a Session Insights report are not included.
+- Only sessions whose transcript still exists are included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- From 5% the tile shows a warning. It is a prompt to look, not a verdict.
+- The rate says how often calls failed, not why.
+- It covers all indexed history, so a recent change shows only slowly.
+- Claude Code and Copilot CLI mark failure differently, so the rate is a mix of two ways of counting.
+
+**How it is calculated**
+- The rate is shown with at most one decimal, and the warning looks at the rate as shown.
+- Formula: `failure rate = failed tool calls ÷ all tool calls`
+
 ## MSDC harness page
 
 ### Session evidence

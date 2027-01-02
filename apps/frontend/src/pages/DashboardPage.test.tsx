@@ -329,6 +329,21 @@ describe("Home and harness", () => {
     expect(screen.queryByRole("meter")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["Sessions active", "About sessions active"],
+    ["Sessions indexed", "About sessions indexed"],
+    ["Tokens recorded", "About tokens recorded"],
+    ["Tool failures", "About tool failures"],
+  ])("opens the %s info dialog from its tile", async (label, buttonName) => {
+    const user = userEvent.setup();
+    renderApp("/");
+    const tile = (await screen.findByText(label)).parentElement!;
+
+    await user.click(within(tile).getByRole("button", { name: buttonName }));
+
+    expect(await screen.findByRole("dialog", { name: label })).toBeInTheDocument();
+  });
+
   it("announces an available plugin update in a banner that links to the Harness page", async () => {
     vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true })]);
     renderApp("/");

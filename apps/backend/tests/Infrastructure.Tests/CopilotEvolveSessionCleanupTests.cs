@@ -415,4 +415,288 @@ public sealed class CopilotEvolveSessionCleanupTests
         SessionIntact(evolve).ShouldBeTrue();
         SessionIntact(report).ShouldBeTrue();
     }
+
+    private IFileSystem FileSystemThatKeeps(params string[] lockedFiles)
+    {
+        var file = Substitute.For<IFile>();
+        file.Exists(Arg.Any<string?>()).Returns(call => fs.File.Exists(call.Arg<string?>()));
+        file.GetAttributes(Arg.Any<string>()).Returns(call => fs.File.GetAttributes(call.Arg<string>()));
+        file.ReadAllTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => fs.File.ReadAllTextAsync(call.Arg<string>()));
+        file.When(f => f.Delete(Arg.Any<string>())).Do(call =>
+        {
+            var path = call.Arg<string>();
+            deletions.Add(fs.Path.GetFileName(path));
+            if (lockedFiles.Contains(fs.Path.GetFileName(path)))
+            {
+                throw new IOException("in use");
+            }
+
+            fs.File.Delete(path);
+        });
+        var system = Substitute.For<IFileSystem>();
+        system.Path.Returns(fs.Path);
+        system.File.Returns(file);
+        system.Directory.Returns(fs.Directory);
+        return system;
+    }
+
+    private readonly System.Collections.Generic.List<string> deletions = [];
+
+    [Fact]
+    public async Task Deletes_the_prompts_after_the_other_files_and_the_workspace_last()
+    {
+        var id = AddSession();
+        fs.AddFile($@"{StateRoot}\{id}\zz.log", new MockFileData("x"));
+        fs.AddFile($@"{StateRoot}\{id}\files\deep\note.txt", new MockFileData("x"));
+
+        var outcome = await Create(FileSystemThatKeeps()).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Removed);
+        SessionExists(id).ShouldBeFalse();
+        deletions.Count.ShouldBe(4);
+        deletions.TakeLast(2).ShouldBe(["events.jsonl", "workspace.yaml"]);
+    }
+
+    [Fact]
+    public async Task A_file_in_use_keeps_only_itself_and_the_workspace()
+    {
+        var id = AddSession();
+        fs.AddFile($@"{StateRoot}\{id}\files\locked.txt", new MockFileData("x"));
+        fs.AddFile($@"{StateRoot}\{id}\files\other.txt", new MockFileData("x"));
+
+        var outcome = await Create(FileSystemThatKeeps("locked.txt")).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        fs.Directory.GetFiles($@"{StateRoot}\{id}", "*", SearchOption.AllDirectories).Select(path => fs.Path.GetFileName(path))
+            .ShouldBe(["locked.txt", "workspace.yaml"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task The_workspace_stays_when_the_prompts_cannot_be_deleted()
+    {
+        var id = AddSession();
+
+        var outcome = await Create(FileSystemThatKeeps("events.jsonl")).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        SessionIntact(id).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_file_that_appears_while_the_folder_is_deleted_stays_and_so_does_the_workspace()
+    {
+        var id = AddSession();
+        var folder = $@"{StateRoot}\{id}";
+        var late = $@"{folder}\late.txt";
+        var listings = 0;
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
+        directory.EnumerateFileSystemEntries(folder).Returns(_ =>
+        {
+            if (++listings == 2)
+            {
+                fs.AddFile(late, new MockFileData("x"));
+            }
+
+            return fs.Directory.EnumerateFileSystemEntries(folder);
+        });
+        directory.When(d => d.Delete(Arg.Any<string>(), Arg.Any<bool>())).Do(call => fs.Directory.Delete(call.Arg<string>(), call.Arg<bool>()));
+        var system = FileSystemThatKeeps();
+        system.Directory.Returns(directory);
+
+        var outcome = await Create(system).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        fs.File.Exists($@"{folder}\workspace.yaml").ShouldBeTrue();
+        fs.File.Exists(late).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task On_a_real_disk_an_open_file_and_a_link_leave_only_the_open_file_and_the_workspace()
+    {
+        var home = Directory.CreateTempSubdirectory("si-cleanup-");
+        var target = Directory.CreateTempSubdirectory("si-cleanup-target-");
+        try
+        {
+            var id = NewId();
+            var folder = Directory.CreateDirectory(Path.Combine(home.FullName, "session-state", id)).FullName;
+            await File.WriteAllTextAsync(Path.Combine(folder, "workspace.yaml"), $"id: {id}\ncwd: '{SkillAnalysisActivity.WorkingDirectory}'\n", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(folder, "events.jsonl"), DigestText, TestContext.Current.CancellationToken);
+            var kept = Path.Combine(target.FullName, "kept.txt");
+            await File.WriteAllTextAsync(kept, "x", TestContext.Current.CancellationToken);
+            await LinkFolderAsync(Path.Combine(folder, "link"), target.FullName);
+            var cleanup = new CopilotEvolveSessionCleanup(new FileSystem(), Options(home.FullName), logger);
+            var open = Path.Combine(folder, "open.log");
+
+            if (OperatingSystem.IsWindows())
+            {
+                // Only Windows refuses to delete an open file.
+                await using (new FileStream(open, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    (await cleanup.RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBe(EvolveSessionCleanupOutcome.Failed);
+                    Directory.GetFileSystemEntries(folder).Select(path => Path.GetFileName(path)).ShouldBe(["open.log", "workspace.yaml"], ignoreOrder: true);
+                }
+            }
+
+            (await cleanup.RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBe(EvolveSessionCleanupOutcome.Removed);
+            Directory.Exists(folder).ShouldBeFalse();
+            File.Exists(kept).ShouldBeTrue();
+        }
+        finally
+        {
+            home.Delete(recursive: true);
+            target.Delete(recursive: true);
+        }
+
+        static IOptions<SessionInsightsOptions> Options(string home)
+        {
+            var options = TestSupport.Options();
+            options.Value.CopilotHome = home;
+            return options;
+        }
+    }
+
+    // A junction on Windows, because a symbolic link needs a right that a normal account does not have.
+    private static async Task LinkFolderAsync(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        var result = await new ProcessRunner().RunAsync(
+            new ProcessSpec("cmd.exe", ["/d", "/c", "mklink", "/J", link, target], Path.GetTempPath()), TestContext.Current.CancellationToken);
+        result.ExitCode.ShouldBe(0);
+    }
+
+    // What a folder without access or on a lost drive looks like: Directory.Exists says no, and reading its attributes says why.
+    private IFileSystem FileSystemThatCannotLook(Func<Exception?> failure)
+    {
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => failure() is null && fs.Directory.Exists(call.Arg<string?>()));
+        directory.EnumerateFileSystemEntries(Arg.Any<string>()).Returns(call => fs.Directory.EnumerateFileSystemEntries(call.Arg<string>()));
+        directory.When(d => d.Delete(Arg.Any<string>(), Arg.Any<bool>())).Do(call => fs.Directory.Delete(call.ArgAt<string>(0), call.ArgAt<bool>(1)));
+        var file = Substitute.For<IFile>();
+        file.GetAttributes(Arg.Any<string>()).Returns(call => failure() is { } thrown ? throw thrown : fs.File.GetAttributes(call.Arg<string>()));
+        file.Exists(Arg.Any<string?>()).Returns(call => failure() is null && fs.File.Exists(call.Arg<string?>()));
+        file.ReadAllTextAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => fs.File.ReadAllTextAsync(call.Arg<string>(), call.Arg<CancellationToken>()));
+        file.When(f => f.Delete(Arg.Any<string>())).Do(call => fs.File.Delete(call.Arg<string>()));
+        var system = Substitute.For<IFileSystem>();
+        system.Path.Returns(fs.Path);
+        system.File.Returns(file);
+        system.Directory.Returns(directory);
+        return system;
+    }
+
+    [Theory]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(IOException))]
+    public async Task After_a_kill_a_folder_that_cannot_be_looked_at_is_not_gone(Type failureType)
+    {
+        var failure = (Exception)Activator.CreateInstance(failureType)!;
+        var cleanup = Create(FileSystemThatCannotLook(() => failure));
+
+        (await cleanup.RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_on_a_drive_that_is_gone_is_not_gone()
+    {
+        options.Value.CopilotHome = @"Q:\copilot-home";
+
+        (await Create().RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_that_cannot_be_looked_at_the_second_time_is_not_gone()
+    {
+        var id = AddSession();
+        Exception? failure = null;
+        var cleanup = new CopilotEvolveSessionCleanup(FileSystemThatCannotLook(() => failure), options, logger)
+        {
+            Wait = (_, _) =>
+            {
+                failure = new UnauthorizedAccessException();
+                return Task.CompletedTask;
+            },
+        };
+
+        (await cleanup.RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+        SessionExists(id).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_is_gone_when_the_folder_of_all_sessions_is_not_there()
+    {
+        fs.AddDirectory(Home);
+
+        (await Create().RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_removed_session_or_none_at_all_counts_as_gone()
+    {
+        var id = AddSession();
+        var cleanup = AfterKill(TimeSpan.Zero);
+
+        (await cleanup.RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeTrue();
+        SessionExists(id).ShouldBeFalse();
+        (await cleanup.RemoveAfterKillAsync(NewId(), CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_kill_a_folder_that_comes_back_is_tried_once_more(bool removable)
+    {
+        var id = AddSession();
+        var cleanupWithLateWrite = new CopilotEvolveSessionCleanup(fs, options, logger)
+        {
+            Wait = (delay, _) =>
+            {
+                delay.ShouldBe(TimeSpan.FromSeconds(2));
+                SessionExists(id).ShouldBeFalse();
+
+                // Written late: a folder without a workspace.yaml cannot be shown to be the app's own, so it stays.
+                AddSession(id, withWorkspace: removable);
+                return Task.CompletedTask;
+            },
+        };
+
+        (await cleanupWithLateWrite.RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBe(removable);
+        SessionExists(id).ShouldBe(!removable);
+    }
+
+    [Fact]
+    public async Task After_a_kill_a_session_that_does_not_pass_the_checks_stays_and_is_not_gone()
+    {
+        var id = AddSession(cwd: @"C:\repo\real-project");
+
+        (await AfterKill(TimeSpan.Zero).RemoveAfterKillAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken)).ShouldBeFalse();
+
+        SessionIntact(id).ShouldBeTrue();
+    }
+
+    private CopilotEvolveSessionCleanup AfterKill(TimeSpan delay) => new(fs, options, logger) { SecondLookDelay = delay };
+
+    [Fact]
+    public async Task An_entry_that_is_not_listed_by_its_full_path_stays_and_so_does_the_workspace()
+    {
+        var id = AddSession();
+        var note = $@"{StateRoot}\{id}\note.txt";
+        fs.AddFile(note, new MockFileData("x"));
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
+        directory.EnumerateFileSystemEntries($@"{StateRoot}\{id}").Returns([$@"{StateRoot}\{id}\files\..\note.txt", $@"{StateRoot}\{id}\workspace.yaml"]);
+        var system = FileSystemThatKeeps();
+        system.Directory.Returns(directory);
+
+        var outcome = await Create(system).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        deletions.ShouldBe(["events.jsonl"]);
+        fs.File.Exists(note).ShouldBeTrue();
+        fs.File.Exists($@"{StateRoot}\{id}\workspace.yaml").ShouldBeTrue();
+    }
 }

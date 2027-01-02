@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { evolveApi } from "@/features/evolve/evolveApi";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
+import { ApiError } from "@/infrastructure/api";
 
 vi.mock("@/features/evolve/evolveApi", () => ({ evolveApi: { projects: vi.fn(), analyze: vi.fn() } }));
 vi.mock("@/features/sessions/api/sessionsApi", () => ({ sessionsApi: { list: vi.fn() } }));
@@ -159,4 +160,36 @@ it("keeps keyboard focus on the Analyze button when Try again removes the error"
 
   await screen.findByText(/Analyzed 3 requests/);
   expect(screen.getByRole("button", { name: "Analyze again" })).toHaveFocus();
+});
+
+it.each([true, false])("says with a result whether the copy may still be there (%s)", async (savedCopyMayRemain) => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.analyze).mockResolvedValue({
+    sessionsScanned: 2,
+    requestsAnalyzed: 2,
+    sampled: false,
+    savedCopyMayRemain,
+    opportunities: [],
+  });
+  renderApp(`/evolve?sessionId=${sessionId}`);
+  await screen.findByRole("heading", { name: "Evolve" });
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Analyze" }));
+  await screen.findByText(/Analyzed 2 requests/);
+
+  expect(screen.queryAllByText(/in the folder ai-session-stats-evolve\./)).toHaveLength(savedCopyMayRemain ? 1 : 0);
+});
+
+it.each([true, false])("says with an error whether the copy may still be there (%s)", async (savedCopyMayRemain) => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.analyze).mockRejectedValue(
+    new ApiError("It timed out.", 422, "Unprocessable Entity", "It timed out.", null, false, savedCopyMayRemain),
+  );
+  renderApp(`/evolve?sessionId=${sessionId}`);
+  await screen.findByRole("heading", { name: "Evolve" });
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: "Analyze" }));
+  await screen.findByText("It timed out.");
+
+  expect(screen.queryAllByText(/in the folder ai-session-stats-evolve\./)).toHaveLength(savedCopyMayRemain ? 1 : 0);
 });

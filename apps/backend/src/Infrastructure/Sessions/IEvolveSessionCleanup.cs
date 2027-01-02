@@ -32,4 +32,11 @@ internal interface IEvolveSessionCleanup
     bool Exists(string sessionId);
 
     Task<EvolveSessionCleanupOutcome> RemoveAsync(string sessionId, CleanupWorkingFolder folder, bool existedBeforeRun, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The clean-up after a run that was killed and whose process has ended: removes the session with every check of
+    /// <see cref="RemoveAsync"/> and looks once more shortly after, because a late write can bring the folder back. True when
+    /// no session of the run is left, also when there never was one.
+    /// </summary>
+    Task<bool> RemoveAfterKillAsync(string sessionId, CleanupWorkingFolder folder, bool existedBeforeRun, CancellationToken cancellationToken);
 }

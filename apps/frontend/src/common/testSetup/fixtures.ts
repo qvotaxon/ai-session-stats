@@ -83,5 +83,6 @@ export const makeRun = (overrides: Partial<ReportRun> = {}): ReportRun => ({
   durationMs: 192_000,
   exitCode: 0,
   error: null,
+  savedCopy: "deleted",
   ...overrides,
 });

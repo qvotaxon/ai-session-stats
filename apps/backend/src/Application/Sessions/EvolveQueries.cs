@@ -15,7 +15,13 @@ namespace SessionInsights.Application.Sessions;
 public sealed record EvolveProject(string Id, string Name, int SessionCount);
 public sealed record SkillEvidence(string SessionId, string Title, int Occurrences);
 public sealed record SkillOpportunity(string Id, string Title, string Outline, string Instructions, int Occurrences, int SessionCount, IReadOnlyList<SkillEvidence> Evidence);
-public sealed record SkillAnalysis(int SessionsScanned, int RequestsAnalyzed, bool Sampled, IReadOnlyList<SkillOpportunity> Opportunities);
+
+/// <param name="SessionsScanned">The number of sessions in the chosen scope.</param>
+/// <param name="RequestsAnalyzed">The number of requests that were sent.</param>
+/// <param name="Sampled">True when only the most recent requests were sent.</param>
+/// <param name="Opportunities">The proposed skills.</param>
+/// <param name="SavedCopyMayRemain">True when the copy that Copilot CLI saved of this run could not be confirmed as deleted.</param>
+public sealed record SkillAnalysis(int SessionsScanned, int RequestsAnalyzed, bool Sampled, IReadOnlyList<SkillOpportunity> Opportunities, bool SavedCopyMayRemain = false);
 
 public enum SkillAnalysisScope
 {

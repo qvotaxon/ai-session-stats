@@ -43,6 +43,7 @@ invalid filters return 400; unknown scopes return 404; a missing CLI returns 422
   "sessionsScanned": 2,
   "requestsAnalyzed": 18,
   "sampled": false,
+  "savedCopyMayRemain": false,
   "opportunities": [{
     "id": "release-notes-12345678", "title": "Release notes", "outline": "string",
     "instructions": "Markdown skill instructions",
@@ -51,6 +52,9 @@ invalid filters return 400; unknown scopes return 404; a missing CLI returns 422
   }]
 }
 ```
+
+`savedCopyMayRemain` is `true` when the copy that Copilot CLI saved of the run could not be confirmed as deleted. A 422 of a
+run that was started carries the same extension, and leaves it out when it is not `true`.
 
 The analysis samples up to 60 requests, preferring the most recent, and returns generated
 skills supported by at least two sampled requests. Evidence includes up to five supporting
@@ -487,8 +491,10 @@ ReportRun:
 { "id":"string","sessionId":"string","version":1,
   "status":"queued|running|succeeded|failed|cancelled",
   "cli":"copilot|claude","forked":false,"forkedSessionId":"string|null",
-  "startedAt":"iso","finishedAt":"iso|null","durationMs":0,"exitCode":0,"error":"string|null" }
+  "startedAt":"iso","finishedAt":"iso|null","durationMs":0,"exitCode":0,"error":"string|null",
+  "savedCopy":"notStarted|deleted|notConfirmed|null" }
 ```
+`savedCopy` is what is known about the copy that Copilot CLI saves of a run: `notStarted` (no CLI was started, for either CLI), `deleted` (deleted, or the run was stopped before there was one) or `notConfirmed` (it can still be there). It is `null` while the run is active, for a Claude run that started, and for a run from before this field.
 - `POST /api/v1/sessions/{id}/reports` → `202` ReportRun (new version). `409` with ProblemDetails `"code": "report_running"` if a run for that session is already queued/running, and `409` with `"code": "update_starting"` ("An update is starting. Try again in a few minutes.") while an update is starting; evolve analysis answers the same `update_starting` 409. Prompt is fixed server-side: `Give me a session report in markdown format`.
 - `GET /api/v1/sessions/{id}/reports` → `200 [ReportRun]`, newest first.
 - `GET /api/v1/sessions/{id}/reports/{runId}` → `200 ReportRun`.

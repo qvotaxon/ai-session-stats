@@ -27,3 +27,24 @@ describe("isUnreachable", () => {
     expect(isUnreachable(toApiError(new Error("boom")))).toBe(false);
   });
 });
+
+describe("savedCopyMayRemain", () => {
+  const failedRun = (data: object) =>
+    toApiError(
+      new AxiosError("failed", "ERR_BAD_RESPONSE", undefined, undefined, {
+        status: 422,
+        data,
+        statusText: "",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      }),
+    );
+
+  it("is taken from the problem answer", () => {
+    expect(failedRun({ savedCopyMayRemain: true }).savedCopyMayRemain).toBe(true);
+  });
+
+  it("is false when the problem answer does not say so", () => {
+    expect(failedRun({}).savedCopyMayRemain).toBe(false);
+  });
+});

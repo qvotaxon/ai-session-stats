@@ -1,6 +1,7 @@
 import { Download, FileText, Loader2, RefreshCw, Square } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
+import { SavedCopyNotice } from "@/common/SavedCopyNotice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,6 +18,10 @@ const runLabel = (run: ReportRun): string => {
   const duration = run.durationMs === null ? "" : ` · ${formatDuration(run.durationMs / 1000)}`;
   return `v${run.version} · ${run.status} · ${formatDateTime(run.startedAt)}${duration}`;
 };
+
+// Runs from before savedCopy was recorded only say so in their error text.
+const neverStarted = (run: ReportRun): boolean =>
+  run.savedCopy === "notStarted" || (run.savedCopy === null && run.error === "Cancelled before it started.");
 
 const ReportBody = ({ sessionId, run }: { sessionId: string; run: ReportRun | null }) => {
   const content = useReportContent(sessionId, run?.status === "succeeded" ? run.id : null);
@@ -45,7 +50,13 @@ const ReportBody = ({ sessionId, run }: { sessionId: string; run: ReportRun | nu
     );
   }
   if (run.status === "cancelled") {
-    return <p className="py-8 text-center text-sm text-muted-foreground">Report v{run.version} was cancelled.</p>;
+    return (
+      <p className="py-8 text-center text-sm text-muted-foreground">
+        {neverStarted(run)
+          ? `Report v${run.version} was cancelled before it started.`
+          : `Report v${run.version} was cancelled. What was already sent cannot be taken back.`}
+      </p>
+    );
   }
   if (content.isPending) return <Skeleton className="h-64 w-full" />;
   if (content.isError) {
@@ -74,6 +85,7 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
   const cancel = useCancelReport(sessionId);
   const download = useDownloadReport(sessionId);
 
+  const unconfirmedVersions = runs.filter((run) => run.savedCopy === "notConfirmed").map((run) => run.version);
   const busy = generate.isPending || activeRun !== null;
   const generateLabel = hasReport ? "Re-run analysis" : "Generate session report";
   const startReport = () => generate.mutate(undefined, { onSuccess: () => clearPick() });
@@ -155,7 +167,12 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
             <AlertDescription>{runsQuery.error.message}</AlertDescription>
           </Alert>
         ) : (
-          <ReportBody sessionId={sessionId} run={selectedRun} />
+          <div className="space-y-3">
+            {unconfirmedVersions.length > 0 && (
+              <SavedCopyNotice folder="ai-session-stats-report" reportVersions={unconfirmedVersions} />
+            )}
+            <ReportBody sessionId={sessionId} run={selectedRun} />
+          </div>
         )}
       </CardContent>
     </Card>

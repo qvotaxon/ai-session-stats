@@ -182,6 +182,113 @@ describe("ReportPanel", () => {
     await waitFor(() => expect(api.cancel).toHaveBeenCalledWith("s-1", "run-1"));
   });
 
+  it.each([
+    {
+      savedCopy: "deleted",
+      error: "Cancelled by the user.",
+      text: "Report v1 was cancelled. What was already sent cannot be taken back.",
+    },
+    {
+      savedCopy: "notStarted",
+      error: "Cancelled before it started.",
+      text: "Report v1 was cancelled before it started.",
+    },
+    { savedCopy: null, error: "Cancelled before it started.", text: "Report v1 was cancelled before it started." },
+    {
+      savedCopy: null,
+      error: "Cancelled by the user.",
+      text: "Report v1 was cancelled. What was already sent cannot be taken back.",
+    },
+  ] as const)(
+    "says whether a cancelled run had sent anything ($savedCopy, $error)",
+    async ({ savedCopy, error, text }) => {
+      api.list.mockResolvedValue([makeRun({ status: "cancelled", savedCopy, error })]);
+      renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["succeeded", "failed", "cancelled"] as const)(
+    "says that the copy of a %s run may still be there, and where to delete it",
+    async (status) => {
+      api.list.mockResolvedValue([makeRun({ status, savedCopy: "notConfirmed" })]);
+      api.content.mockResolvedValue("# Report");
+      renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+      const notice = await screen.findByText(/could not confirm that the copy saved by Copilot CLI was deleted/);
+      expect(notice).toHaveTextContent(/enter \/resume in Copilot CLI .* in the folder ai-session-stats-report\./);
+    },
+  );
+
+  it("names a later run whose copy may still be there while an older report is on screen", async () => {
+    api.list.mockResolvedValue([
+      makeRun({ id: "run-2", version: 2, status: "cancelled", savedCopy: "notConfirmed" }),
+      makeRun({ id: "run-1", version: 1 }),
+    ]);
+    api.content.mockResolvedValue("# Report from run-1");
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    expect(await screen.findByRole("heading", { name: "Report from run-1" })).toBeInTheDocument();
+    expect(screen.getByText("A copy of report v2 may still be there")).toBeInTheDocument();
+    expect(screen.getByText(/could not confirm/)).toHaveTextContent(
+      "When report v2 ended, Session Insights could not confirm that the copy saved by Copilot CLI was deleted. The copy can still be there,",
+    );
+  });
+
+  it.each([
+    { notConfirmed: [4, 2], names: "v2 and v4" },
+    { notConfirmed: [4, 3, 2], names: "v2, v3 and v4" },
+  ])("names all runs whose copy may still be there in one notice ($names)", async ({ notConfirmed, names }) => {
+    api.list.mockResolvedValue(
+      [4, 3, 2, 1].map((version) =>
+        makeRun({
+          id: `run-${version}`,
+          version,
+          status: version === 1 ? "succeeded" : "failed",
+          savedCopy: notConfirmed.includes(version) ? "notConfirmed" : "deleted",
+        }),
+      ),
+    );
+    api.content.mockResolvedValue("# Report");
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    expect(await screen.findByText(`Copies of reports ${names} may still be there`)).toBeInTheDocument();
+    expect(screen.getByText(/could not confirm/)).toHaveTextContent(
+      `When reports ${names} ended, Session Insights could not confirm that the copies saved by Copilot CLI were deleted. They can still be there,`,
+    );
+  });
+
+  it("shows no notice when every copy of several runs is gone", async () => {
+    api.list.mockResolvedValue([
+      makeRun({ id: "run-2", version: 2, status: "cancelled" }),
+      makeRun({ id: "run-1", version: 1 }),
+    ]);
+    api.content.mockResolvedValue("# Report");
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    expect(await screen.findByRole("heading", { name: "Report" })).toBeInTheDocument();
+    expect(screen.queryByText(/may still be there/)).not.toBeInTheDocument();
+  });
+
+  it("names the run on screen when it is the one whose copy may still be there", async () => {
+    api.list.mockResolvedValue([makeRun({ savedCopy: "notConfirmed" })]);
+    api.content.mockResolvedValue("# Report");
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    expect(await screen.findByText("A copy of report v1 may still be there")).toBeInTheDocument();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
+  it.each(["deleted", "notStarted", null] as const)("says nothing about a copy when it is %s", async (savedCopy) => {
+    api.list.mockResolvedValue([makeRun({ status: "failed", error: "It broke.", savedCopy })]);
+    renderWithQuery(<ReportPanel sessionId="s-1" source="copilot" />);
+
+    expect(await screen.findByText("It broke.")).toBeInTheDocument();
+    expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+  });
+
   it("never renders raw HTML from the report", async () => {
     api.list.mockResolvedValue([makeRun()]);
     api.content.mockResolvedValue('# Title\n\n<b data-testid="raw">bold</b><script>window.__pwned = 1</script>');

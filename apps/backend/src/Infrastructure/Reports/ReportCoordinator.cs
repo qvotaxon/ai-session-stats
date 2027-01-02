@@ -53,6 +53,9 @@ internal sealed class ReportCoordinator : IReportCoordinator
         public CancellationTokenSource Cancel { get; } = new();
         public bool UserCancelled { get; set; }
         public bool Ended { get; set; }
+
+        /// <summary>Saved with the run when it ends.</summary>
+        public SavedCopyState? SavedCopy { get; set; } = SavedCopyState.NotStarted;
     }
 
     private readonly IFileSystem fs;
@@ -241,6 +244,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
 
             ProcessSpec spec;
             string? copilotSessionId = null;
+            var watch = new ProcessEndWatch(ProcessEndWatch.AiRunWait);
             if (run.Cli == SessionSource.Claude)
             {
                 if (string.IsNullOrWhiteSpace(session.Cwd) || !fs.Directory.Exists(session.Cwd))
@@ -257,17 +261,41 @@ internal sealed class ReportCoordinator : IReportCoordinator
                 spec = BuildCopilotSpec(exe, run, session, copilotSessionId);
             }
 
-            var call = await aiCalls.RunAsync<SessionReportPurpose>(spec, linked.Token);
-            // The gate checks again directly before the start; a block there started nothing.
-            var result = call.Process ?? throw Blocked();
-
-            // Reached only after a normal return, never on cancel, timeout or an I/O failure while the process may still
-            // run (ADR-0011). Before the run is marked finished, so SessionIndex keeps holding the new folder back while
-            // it is removed. CancellationToken.None: the process has ended, the cleanup is short, and skipping it on a
-            // late cancel would leave the digest behind.
-            if (copilotSessionId is not null)
+            // The clean-up runs only when the process has ended, never while it may still run (ADR-0011), and before the run is
+            // marked finished, so SessionIndex keeps holding the new folder back while it is removed. CancellationToken.None: the
+            // cleanup is short, and skipping it on a late cancel would leave the digest behind.
+            state.SavedCopy = copilotSessionId is null ? null : SavedCopyState.NotConfirmed;
+            AiCallResult call;
+            try
             {
-                await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Report, existedBeforeRun: false, CancellationToken.None);
+                call = await aiCalls.RunAsync<SessionReportPurpose>(spec with { EndWatch = watch }, linked.Token);
+            }
+            catch (Exception) when (watch.End == ProcessEnd.NotStarted)
+            {
+                state.SavedCopy = SavedCopyState.NotStarted;
+                throw;
+            }
+            catch (Exception) when (copilotSessionId is not null && watch.End == ProcessEnd.Ended)
+            {
+                if (await cleanup.RemoveAfterKillAsync(copilotSessionId, CleanupWorkingFolder.Report, existedBeforeRun: false, CancellationToken.None))
+                {
+                    state.SavedCopy = SavedCopyState.Deleted;
+                }
+
+                throw;
+            }
+
+            if (call.Process is not { } result)
+            {
+                // The gate checks again directly before the start; a block there started nothing.
+                state.SavedCopy = SavedCopyState.NotStarted;
+                throw Blocked();
+            }
+
+            if (copilotSessionId is not null
+                && await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Report, existedBeforeRun: false, CancellationToken.None) == EvolveSessionCleanupOutcome.Removed)
+            {
+                state.SavedCopy = SavedCopyState.Deleted;
             }
 
             lock (gate)
@@ -319,7 +347,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
             }
             else if (timeout.IsCancellationRequested)
             {
-                Finish(state, ReportStatus.Failed, elapsed, null, "The report run timed out.");
+                Finish(state, ReportStatus.Failed, elapsed, null, state.SavedCopy == SavedCopyState.NotStarted ? "The report run timed out." : "The report run timed out. What was already sent cannot be taken back.");
             }
             else
             {
@@ -460,6 +488,7 @@ internal sealed class ReportCoordinator : IReportCoordinator
             run.DurationMs = elapsed is { } e ? (long)e.TotalMilliseconds : (long)(run.FinishedAt.Value - run.StartedAt).TotalMilliseconds;
             run.ExitCode = exitCode ?? run.ExitCode;
             run.Error = error;
+            run.SavedCopy = state.SavedCopy;
             TryPersist(run);
         }
 
@@ -525,6 +554,10 @@ internal sealed class ReportCoordinator : IReportCoordinator
 
                 if (run.IsActive)
                 {
+                    // A run that waited in the queue started nothing. Of one that was running nobody saw the end.
+                    run.SavedCopy = run.Status == ReportStatus.Queued ? SavedCopyState.NotStarted
+                        : run.Cli == SessionSource.Copilot ? SavedCopyState.NotConfirmed
+                        : null;
                     run.Status = ReportStatus.Failed;
                     run.Error = "interrupted";
                     run.FinishedAt = clock.GetUtcNow();

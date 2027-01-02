@@ -11,6 +11,11 @@ public sealed class ConflictException(string message, string? code = null) : Exc
 }
 
 /// <summary>Maps to 422: the request is well-formed but cannot be carried out in the current state.</summary>
-public sealed class UnprocessableException(string message) : Exception(message);
+/// <param name="message">The reason, shown to the user.</param>
+/// <param name="savedCopyMayRemain">True when an AI run left a copy in the CLI's own history that could not be confirmed as deleted.</param>
+public sealed class UnprocessableException(string message, bool savedCopyMayRemain = false) : Exception(message)
+{
+    public bool SavedCopyMayRemain { get; } = savedCopyMayRemain;
+}
 
 public sealed class RequestValidationException(string message) : Exception(message);

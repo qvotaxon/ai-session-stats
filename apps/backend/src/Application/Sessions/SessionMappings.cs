@@ -11,6 +11,13 @@ public static class SessionMappings
 
     public static string ToWire(this ReportStatus status) => status.ToString().ToLowerInvariant();
 
+    public static string ToWire(this SavedCopyState state) => state switch
+    {
+        SavedCopyState.NotStarted => "notStarted",
+        SavedCopyState.Deleted => "deleted",
+        _ => "notConfirmed",
+    };
+
     public static string ToWire(this GuardKind kind) => kind switch
     {
         GuardKind.BlockedHook => "blockedHook",

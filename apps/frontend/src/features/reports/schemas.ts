@@ -14,6 +14,7 @@ export const reportRunSchema = z.object({
   durationMs: z.number().nullable().default(null),
   exitCode: z.number().nullable().default(null),
   error: z.string().nullable().default(null),
+  savedCopy: z.enum(["notStarted", "deleted", "notConfirmed"]).nullable().default(null),
 });
 
 export const reportRunListSchema = z.array(reportRunSchema);

@@ -86,7 +86,7 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
         }
         catch (UnprocessableException ex)
         {
-            await ProblemWriter.WriteAsync(context, StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity", ex.Message);
+            await ProblemWriter.WriteAsync(context, StatusCodes.Status422UnprocessableEntity, "Unprocessable Entity", ex.Message, savedCopyMayRemain: ex.SavedCopyMayRemain);
         }
         catch (Exception ex)
         {
@@ -147,7 +147,7 @@ internal static class UnhandledExceptionLog
 
 internal static class ProblemWriter
 {
-    public static Task WriteAsync(HttpContext context, int status, string title, string detail, string? code = null)
+    public static Task WriteAsync(HttpContext context, int status, string title, string detail, string? code = null, bool savedCopyMayRemain = false)
     {
         if (context.Response.HasStarted)
         {
@@ -159,6 +159,11 @@ internal static class ProblemWriter
         if (code is not null)
         {
             problem.Extensions["code"] = code;
+        }
+
+        if (savedCopyMayRemain)
+        {
+            problem.Extensions["savedCopyMayRemain"] = true;
         }
 
         return context.Response.WriteAsJsonAsync(

@@ -7,6 +7,7 @@ const problemDetailsSchema = z.object({
   status: z.number().optional(),
   detail: z.string().optional(),
   code: z.string().optional(),
+  savedCopyMayRemain: z.boolean().optional(),
 });
 
 /** Typed error produced by the response interceptor for every failed API call (RFC 9457 ProblemDetails aware). */
@@ -18,6 +19,8 @@ export class ApiError extends Error {
   readonly code: string | null;
   /** True when the request got no answer at all (the server is down or unreachable), not an error response. */
   readonly unreachable: boolean;
+  /** ProblemDetails extension of a failed AI run: the copy the CLI saved could not be confirmed as deleted. */
+  readonly savedCopyMayRemain: boolean;
 
   constructor(
     message: string,
@@ -26,6 +29,7 @@ export class ApiError extends Error {
     detail: string | null,
     code: string | null = null,
     unreachable = false,
+    savedCopyMayRemain = false,
   ) {
     super(message);
     this.name = "ApiError";
@@ -34,6 +38,7 @@ export class ApiError extends Error {
     this.detail = detail;
     this.code = code;
     this.unreachable = unreachable;
+    this.savedCopyMayRemain = savedCopyMayRemain;
   }
 }
 
@@ -51,7 +56,15 @@ export const toApiError = (error: unknown): ApiError => {
     const problem = parsed.success ? parsed.data : undefined;
     const title = problem?.title ?? (status === null ? "Cannot reach the Session Insights service" : "Request failed");
     const detail = problem?.detail ?? null;
-    return new ApiError(detail ?? title, status, title, detail, problem?.code ?? null, error.response === undefined);
+    return new ApiError(
+      detail ?? title,
+      status,
+      title,
+      detail,
+      problem?.code ?? null,
+      error.response === undefined,
+      problem?.savedCopyMayRemain ?? false,
+    );
   }
   return new ApiError(error instanceof Error ? error.message : "Unexpected error", null, "Unexpected error", null);
 };

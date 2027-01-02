@@ -99,7 +99,7 @@ flowchart LR
 
 Your CLI sends this to whichever AI provider it's set up to use, under that account's terms. Session Insights doesn't check which account that is, so **for work, use the one your employer approved**.
 
-These runs are locked down. Claude gets no tools, no MCP servers and none of your own hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights deletes that copy afterwards.
+These runs are locked down. Claude gets no tools, no MCP servers and none of your own hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights tries to delete that copy afterwards.
 
 A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings and `CLAUDE.md`, not the project's, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
 
@@ -135,12 +135,16 @@ The [user guide](docs/user-guide.md#usage-history) explains the questions, the S
 
 Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder (the `SessionInsights__DataRoot` variable or the app's `DataRoot` setting), your data is kept there instead; the app itself, its tools, the update log and the earlier app versions stay in the default folder.
 
+Set another data folder with the environment variable `SessionInsights__DataRoot`. When you set only `DataRoot` in `appsettings.json`, the status line script, the tray and the launcher still use the default folder, so the allowance and notification files stay there. The launcher then also looks in the default folder, so a click on a Windows notification may not work.
+
+If you change the data folder, the old one stays as it was. Withdrawing, **Clear** and **Export** reach only the folder that is configured now. Uninstalling also deletes the default folder, but not another folder you used before. Move or delete that one yourself.
+
 | Stored | Kept until |
 |---|---|
-| Reports you asked for (these can quote your session) | You delete the files or uninstall |
+| Reports you asked for (these can quote your session), one folder per session ID in `reports`. They stay when the session itself is gone from the list | You delete the files or uninstall |
 | Application logs (built to leave prompts out, but they can include local paths and session IDs) | Replaced over time: at most 14 daily files |
-| The update log | You uninstall |
-| Copies of earlier app versions, one per update (no personal data) | You uninstall |
+| The update log (it holds local paths) | You uninstall |
+| Copies of earlier app versions, one per update, and of a version that failed to install. A copy can hold a settings file of the app that you changed yourself | You uninstall |
 | Settings, a local access token, IDs of hidden sessions and your latest Claude allowance | You uninstall |
 | Your [Windows notifications](docs/user-guide.md#windows-notifications) switch, and a status file the tray writes with what Windows says about them (no session data) | You uninstall |
 | [Usage history](#usage-history-only-if-you-say-yes), only if you give permission: figures about your own sessions (counts, tokens, dates, model names, a session id, the project as a code and whether a harness plugin was in use), never prompts, answers, file contents or paths | You **Clear** it, switch it off or uninstall. There is no time limit |
@@ -151,7 +155,7 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 
 Your browser keeps a few things for the dashboard too: your theme, density, sidebar and shortcut choices, and the last version whose What's new note you saw, until you clear the browser's site data. The access token and the version you just updated to are kept for the open tab only. Your browser's history keeps the addresses you visited, including the ID of a session you opened and the code of a project you picked in Trends. The text you search for in Sessions stays in the open tab and is gone after a reload; the address holds only a random code for it. Session Insights 1.13.0 and older did put that text in the address, and opening an old link with a search can record it once more. Clear your browser history to remove those addresses. A browser that syncs its history can copy them.
 
-Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
+Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message. While it runs, it also holds the times that belong to each prompt in memory, for figures inside one session. It does not write those times to disk.
 
 Outside that folder:
 
@@ -161,14 +165,16 @@ Outside that folder:
 - When you update from the dashboard, a temporary scheduled task named `SessionInsightsUpdate-…` starts the updater and removes itself.
 - Evolve, and reports on Copilot sessions, use empty working folders in your temp folder. A report on a Claude session runs in that session's own project folder.
 - If you use the MSDC harness, the update check refreshes Claude Code's plugin catalog.
-- Three other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, **Update** on the Harness page, which updates the MSDC harness plugin of that CLI, and **Open in Desktop**, which has Claude Code import the session into the Claude desktop app.
+- Three other changes happen only when you ask: a set of [deny rules](#keep-claude-code-away-from-the-app) in your Claude Code settings, **Update** on the Harness page, which updates the MSDC harness plugin of that CLI, and **Open in Desktop**, which has Claude Code import the session into the Claude desktop app. If you continue it there, Claude Code by default keeps that session without an end date, instead of removing it after some time. Uninstalling Session Insights does not change that.
 
 Uninstalling:
 
 - deletes the whole folder, the shortcut, the Installed apps entry, the tasks and that registry value (and its `SessionInsights` key, if nothing else is in it). The folder is deleted after Setup has closed and the result is not checked, so files can stay behind without a message;
 - removes the two `Software\Classes` keys above and Windows' own notification settings entry for Session Insights (that one key only), and first tries to clear Session Insights' notifications from the Action Center (if that step fails, the uninstall goes on);
 - removes those deny rules again, or tells you if it couldn't;
-- in a data folder you configured, deletes Session Insights' own files and leaves the folder and other files alone. A message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder)).
+- in a data folder you configured, deletes Session Insights' own files and leaves the folder and other files alone. A message names what stayed (see [Uninstall with another data folder](docs/user-guide.md#uninstall-with-another-data-folder));
+- leaves the `statusLine` entry in your Claude Code settings if you set up the allowance card; remove it yourself;
+- leaves a copy that Copilot CLI saved of a report or Evolve run, if one is still there. Let a run finish before you uninstall. If Session Insights said that a copy may still be there, delete it before you uninstall, because the message goes away with the app: enter `/resume` in Copilot CLI, look for sessions in the folders `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
 
 Your original sessions belong to Claude Code and Copilot, so those stay where they are.
 
@@ -176,7 +182,7 @@ Your original sessions belong to Claude Code and Copilot, so those stay where th
 
 Only update checks:
 
-- The Session Insights server asks GitHub whether there's a new release: at startup, every four hours, and when you choose **Check for updates** in the dashboard or the tray. It never asks more than once every 15 minutes. The request fetches public release information.
+- The Session Insights server asks GitHub whether there's a new release: at startup, every four hours, and when you choose **Check for updates** in the dashboard or the tray. It never asks more than once every 15 minutes. The request fetches public release information. GitHub sees your IP address, as with any request. There is no setting to switch the check off.
 - The tray icon and the browser never ask GitHub themselves. They read the result from the local server. Two local endpoints that need no token (`/update-status` and `/update-status/check`) answer with version numbers only.
 - If you use the MSDC harness, your CLI checks its plugin marketplace.
 

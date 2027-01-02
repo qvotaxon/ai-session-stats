@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { apiClient } from "@/infrastructure/api";
 
-const projectsSchema = z.array(z.object({ id: z.string(), name: z.string(), sessionCount: z.number() }));
+const projectsSchema = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    sessionCount: z.number(),
+    claudeSessionCount: z.number().optional(),
+    copilotSessionCount: z.number().optional(),
+  }),
+);
 const analysisSchema = z.object({
   sessionsScanned: z.number(),
   requestsAnalyzed: z.number(),

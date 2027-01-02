@@ -1,6 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
+import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { evolveApi } from "@/features/evolve/evolveApi";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
@@ -11,6 +12,11 @@ vi.mock("@/features/sessions/api/sessionsApi", () => ({ sessionsApi: { list: vi.
 
 const sessionId = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
 const projectId = "a".repeat(64);
+type User = ReturnType<typeof userEvent.setup>;
+const changeTime = (label: string) => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value: "2026-03-01T10:30" } });
+  return Promise.resolve();
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -112,18 +118,112 @@ it("says the CLI's configured provider receives the requests, for both CLIs", as
   const user = userEvent.setup();
   renderApp("/evolve");
   await screen.findByRole("heading", { name: "Evolve" });
-  expect(screen.getByText(/By default it sends them to GitHub's Copilot service/)).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: /I consent to sending/ })).toHaveAccessibleDescription(
-    /By default it sends them to GitHub's Copilot service/,
+  expect(screen.getByText(/The provider may be outside the EU and can keep a copy\./)).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: /I consent to sending.*\(GitHub by default\)/ }),
+  ).toHaveAccessibleDescription(
+    /Session Insights filters nothing out.*The provider may be outside the EU and can keep a copy\./,
   );
 
   await user.selectOptions(screen.getByLabelText("Local CLI"), "claude");
 
-  expect(screen.getByText(/By default it sends them to Anthropic's service/)).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /I consent to sending.*\(Anthropic by default\)/ })).toBeInTheDocument();
   expect(screen.queryByText(/GitHub's Copilot service/)).not.toBeInTheDocument();
-  expect(screen.getByText(/configure it to use another AI provider/)).toBeInTheDocument();
+  expect(screen.queryByText(/GitHub by default/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "What is sent, and what stays" }));
+  expect(screen.getByText(/set the CLI to another provider\./)).toBeInTheDocument();
   expect(screen.queryByText(/only GitHub/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/never leaves your device/i)).not.toBeInTheDocument();
+});
+
+it.each([
+  { control: "Scope", change: (user: User) => user.selectOptions(screen.getByLabelText("Scope"), "session") },
+  { control: "Project", change: (user: User) => user.selectOptions(screen.getByLabelText("Project"), projectId) },
+  { control: "Local CLI", change: (user: User) => user.selectOptions(screen.getByLabelText("Local CLI"), "claude") },
+  { control: "From", change: () => changeTime("From (optional)") },
+  { control: "To", change: () => changeTime("To (optional)") },
+])("clears the consent and disables Analyze when $control changes", async ({ change }) => {
+  const user = userEvent.setup();
+  renderApp("/evolve");
+  await screen.findByRole("option", { name: "Demo · 2 sessions" });
+  await user.click(screen.getByRole("checkbox"));
+
+  await change(user);
+
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Analyze" })).toBeDisabled();
+});
+
+it("clears the consent when another session is chosen, and keeps it while searching and paging", async () => {
+  const user = userEvent.setup();
+  vi.mocked(sessionsApi.list).mockResolvedValue({
+    items: [makeSummary({ id: sessionId, title: "Test session" })],
+    page: 1,
+    pageSize: 10,
+    totalCount: 20,
+    totalPages: 2,
+  });
+  renderApp("/evolve");
+  await user.selectOptions(await screen.findByLabelText("Scope"), "session");
+  await screen.findByRole("option", { name: /Test session/ });
+  await user.click(screen.getByRole("checkbox"));
+
+  await user.type(screen.getByLabelText("Search sessions"), "Test");
+  await user.click(await screen.findByRole("button", { name: /next/i }));
+
+  expect(screen.getByRole("checkbox")).toBeChecked();
+
+  await user.selectOptions(screen.getByLabelText("Session"), sessionId);
+
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Analyze" })).toBeDisabled();
+});
+
+it("says that a run on a project with both CLIs can use requests from both, as part of the consent's description", async () => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.projects).mockResolvedValue([
+    { id: projectId, name: "Demo", sessionCount: 15, claudeSessionCount: 12, copilotSessionCount: 3 },
+  ]);
+  renderApp("/evolve");
+  await screen.findByRole("option", { name: "Demo · 15 sessions" });
+
+  await user.selectOptions(screen.getByLabelText("Project"), projectId);
+
+  const text =
+    "This project has 12 Claude Code and 3 Copilot CLI sessions; a run can use requests from both, within the times you choose, and sends them all through the CLI you chose.";
+  expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.getByRole("checkbox")).toHaveAccessibleDescription(expect.stringContaining(text));
+});
+
+it.each([
+  { name: "one CLI", counts: { claudeSessionCount: 2, copilotSessionCount: 0 } },
+  { name: "no counts", counts: {} },
+])("leaves the project sentence out with $name", async ({ counts }) => {
+  const user = userEvent.setup();
+  vi.mocked(evolveApi.projects).mockResolvedValue([{ id: projectId, name: "Demo", sessionCount: 2, ...counts }]);
+  renderApp("/evolve");
+  await screen.findByRole("option", { name: "Demo · 2 sessions" });
+
+  await user.selectOptions(screen.getByLabelText("Project"), projectId);
+
+  expect(screen.queryByText(/This project has/)).not.toBeInTheDocument();
+});
+
+it.each([
+  { cli: "copilot", copilotCopy: true },
+  { cli: "claude", copilotCopy: false },
+])("keeps the rest of what is sent closed until asked, for $cli", async ({ cli, copilotCopy }) => {
+  const user = userEvent.setup();
+  renderApp("/evolve");
+  await user.selectOptions(await screen.findByLabelText("Local CLI"), cli);
+  expect(screen.queryByText(/does not check that configuration/)).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "What is sent, and what stays" }));
+
+  expect(screen.getByText(/does not check that configuration/)).toBeInTheDocument();
+  expect(screen.queryAllByText(/Copilot CLI saves a copy of the run/)).toHaveLength(copilotCopy ? 1 : 0);
+  expect(screen.queryAllByText(/Hooks and plugins from your own Copilot setup/)).toHaveLength(copilotCopy ? 1 : 0);
+  expect(screen.queryAllByText(/Claude Code also loads your own CLAUDE\.md/)).toHaveLength(copilotCopy ? 0 : 1);
 });
 
 it("shows a failed analysis inline and runs it again with the same request", async () => {

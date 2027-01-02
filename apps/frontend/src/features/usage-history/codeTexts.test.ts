@@ -22,6 +22,14 @@ const CODES = [
   "folder-not-confirmable",
   "answer-not-saved",
   "names-withdrawal-not-finished",
+  "withdrawal-not-saved",
+  "names-withdrawal-not-saved",
+  "withdrawal-not-saved-record-cannot-open",
+  "names-withdrawal-not-saved-record-cannot-open",
+  "withdrawal-not-saved-record-newer",
+  "names-withdrawal-not-saved-record-newer",
+  "record-cannot-open",
+  "record-newer",
 ];
 
 const FALLBACK = "Session Insights reported an error.";
@@ -39,6 +47,15 @@ describe("usageHistoryCodeText", () => {
       "Your permission for names is withdrawn, but not every stored name is deleted. Delete the names again. Session Insights also tries again at its next start.",
     );
   });
+
+  it.each(["withdrawal-not-saved-record-newer", "names-withdrawal-not-saved-record-newer"])(
+    "%s_SaysTheEarlierPermissionCountsAgain",
+    (code) => {
+      expect(usageHistoryCodeText(code)).toMatch(
+        /After the update your earlier permission counts again, and storing goes on until you withdraw again\.$/,
+      );
+    },
+  );
 
   it.each(["something-new", "toString", null])("%s_HasTheFallback", (code) => {
     expect(usageHistoryCodeText(code)).toBe(FALLBACK);

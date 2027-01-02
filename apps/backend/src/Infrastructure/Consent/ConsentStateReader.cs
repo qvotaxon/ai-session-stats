@@ -10,6 +10,9 @@ namespace SessionInsights.Infrastructure.Consent;
 /// <summary>Reads the state of a kind from <c>consents.json</c>. It touches no store, so the store's own gate can use it.</summary>
 internal sealed class ConsentStateReader(ConsentStore store, IFileSystem fs, ConsentCatalogue catalogue)
 {
+    /// <summary>The stop of an unsaved withdrawal. It is here because the gate and the consent service share this reader.</summary>
+    public WithdrawalStop Stop { get; } = new();
+
     public ConsentState StateOf(string kind)
     {
         if (!catalogue.Knows(kind))
@@ -63,7 +66,7 @@ internal sealed class ConsentGate(ConsentStateReader reader) : IConsentGate
     {
         try
         {
-            return reader.StateOf(consentKind) == ConsentState.Given;
+            return !reader.Stop.IsStopped(consentKind) && reader.StateOf(consentKind) == ConsentState.Given;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -165,6 +165,8 @@ internal sealed class SkillAnalyzer(
 
         var environment = CliEnvironment(cli);
 
+        var watch = new ProcessEndWatch(ProcessEndWatch.AiRunWait);
+        var copyMayRemain = false;
         AiCallResult call;
         using (activity.BeginAnalysis())
         {
@@ -208,15 +210,25 @@ internal sealed class SkillAnalyzer(
             {
                 try
                 {
-                    call = await aiCalls.RunAsync<SkillAnalysisPurpose>(
-                        new ProcessSpec(
-                            executable,
-                            arguments,
-                            SkillAnalysisActivity.WorkingDirectory,
-                            environment,
-                            standardInput,
-                            cli == SessionSource.Claude ? null : CopilotLockdown.RemovedEnvironment),
-                        linked.Token);
+                    var spec = new ProcessSpec(
+                        executable,
+                        arguments,
+                        SkillAnalysisActivity.WorkingDirectory,
+                        environment,
+                        standardInput,
+                        cli == SessionSource.Claude ? null : CopilotLockdown.RemovedEnvironment,
+                        EndWatch: watch);
+                    try
+                    {
+                        call = await aiCalls.RunAsync<SkillAnalysisPurpose>(spec, linked.Token);
+                    }
+                    catch (Exception) when (copilotSessionId is not null && watch.End != ProcessEnd.NotStarted)
+                    {
+                        // Deleted only when the process has ended, never while it may still run (ADR-0011).
+                        copyMayRemain = watch.End != ProcessEnd.Ended
+                            || !await cleanup.RemoveAfterKillAsync(copilotSessionId, CleanupWorkingFolder.Evolve, existedBeforeRun, CancellationToken.None);
+                        throw;
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -225,22 +237,24 @@ internal sealed class SkillAnalyzer(
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     LogAnalysis("timeout");
-                    throw new UnprocessableException("Skill analysis timed out after 2 minutes. Try a smaller date range.");
+                    throw new UnprocessableException(
+                        "Skill analysis timed out after 2 minutes. What was already sent cannot be taken back. Try a smaller date range.",
+                        copyMayRemain);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
                     LogAnalysis("cli-error");
-                    throw new UnprocessableException($"Could not run the {CliDisplayName.For(cliName)} CLI ({ex.GetType().Name}).");
+                    throw new UnprocessableException($"Could not run the {CliDisplayName.For(cliName)} CLI ({ex.GetType().Name}).", copyMayRemain);
                 }
             }
 
-            // Reached only after a normal return, never on cancel, timeout or an I/O failure while the process may
-            // still run. Inside the analysis lease so SessionIndex keeps holding the new folder back while it is
+            // After a normal return; a stopped run is cleaned up above. Inside the analysis lease so SessionIndex keeps holding the new folder back while it is
             // removed, and outside the try so no unexpected failure is turned into an API message. CancellationToken.None:
             // the process has ended, the cleanup is short, and skipping it on a late cancel would leave the digest behind.
             if (copilotSessionId is not null && call.Process is not null)
             {
-                await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Evolve, existedBeforeRun, CancellationToken.None);
+                copyMayRemain = await cleanup.RemoveAsync(copilotSessionId, CleanupWorkingFolder.Evolve, existedBeforeRun, CancellationToken.None)
+                    != EvolveSessionCleanupOutcome.Removed;
             }
         }
 
@@ -256,7 +270,7 @@ internal sealed class SkillAnalyzer(
             // Codes only: stdout and stderr can hold the user's prompts and the model's reply.
             logger.LogWarning("Skill analysis {Cli} CLI exited with code {ExitCode}", cli, result.ExitCode);
             LogAnalysis("cli-error", result.StdOut.Length);
-            throw new UnprocessableException($"The {CliDisplayName.For(cliName)} CLI exited with code {result.ExitCode}.");
+            throw new UnprocessableException($"The {CliDisplayName.For(cliName)} CLI exited with code {result.ExitCode}.", copyMayRemain);
         }
 
         SuggestedSkill[] suggestions;
@@ -268,6 +282,11 @@ internal sealed class SkillAnalyzer(
         catch (Exception ex) when (ex is UnprocessableException or JsonException or InvalidOperationException)
         {
             LogAnalysis("invalid-json", result.StdOut.Length);
+            if (copyMayRemain)
+            {
+                throw new UnprocessableException(InvalidAnalysis, copyMayRemain);
+            }
+
             throw;
         }
 
@@ -324,7 +343,7 @@ internal sealed class SkillAnalyzer(
         }
 
         LogAnalysis("ok", result.StdOut.Length, opportunities.Count);
-        return new SkillAnalysis(sessions.Count, examples.Length, sampled, opportunities);
+        return new SkillAnalysis(sessions.Count, examples.Length, sampled, opportunities, copyMayRemain);
     }
 
     // The CLI loads repo-level hooks and MCP servers from its working directory when that folder is trusted, and
@@ -390,6 +409,8 @@ internal sealed class SkillAnalyzer(
             """;
     }
 
+    private const string InvalidAnalysis = "The selected CLI returned an invalid skill analysis. Try again.";
+
     private SuggestedSkill[] ParseSuggestions(string output, SessionSource cli)
     {
         try
@@ -415,7 +436,7 @@ internal sealed class SkillAnalyzer(
                 "Skill analysis output from {Cli} was not a valid analysis ({OutputLength} characters)",
                 cli,
                 output.Length);
-            throw new UnprocessableException("The selected CLI returned an invalid skill analysis. Try again.");
+            throw new UnprocessableException(InvalidAnalysis);
         }
     }
 

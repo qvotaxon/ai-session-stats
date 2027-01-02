@@ -538,7 +538,7 @@ public sealed class SkillAnalyzerTests
         else
         {
             var failure = await Should.ThrowAsync<UnprocessableException>(() => analysis);
-            failure.Message.ShouldBe("Skill analysis timed out after 2 minutes. Try a smaller date range.");
+            failure.Message.ShouldBe("Skill analysis timed out after 2 minutes. What was already sent cannot be taken back. Try a smaller date range.");
         }
 
         fs.Directory.GetDirectories($@"{CopilotHome}\session-state").Length.ShouldBe(1);
@@ -1350,4 +1350,130 @@ public sealed class SkillAnalyzerTests
         Cwd = cwd,
         SkillPrompts = [.. Enumerable.Range(0, requests).Select(n => new SkillPrompt($"Write the notes {n}", Start.AddHours(hoursLater).AddMinutes(n)))],
     };
+
+    public enum Stop
+    {
+        Cancel,
+        Timeout,
+        BrokenConnection,
+    }
+
+    // A CLI that saved its session and was then stopped; the end is what the runner reports about the process.
+    private void CliIsStopped(Stop stop, ProcessEnd end, CancellationTokenSource caller, bool savesSession = true)
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns<Task<ProcessResult>>(call =>
+        {
+            var spec = call.Arg<ProcessSpec>();
+            spec.EndWatch.ShouldNotBeNull().End = end;
+            if (savesSession)
+            {
+                CreateSession(SessionIdOf(spec));
+            }
+
+            if (stop == Stop.Cancel)
+            {
+                caller.Cancel();
+            }
+
+            throw stop == Stop.BrokenConnection ? new System.IO.IOException("pipe broke") : new OperationCanceledException();
+        });
+    }
+
+    private SkillAnalyzer StoppedAnalyzer() => Analyzer(
+        new CopilotEvolveSessionCleanup(fs, options, NullLogger<CopilotEvolveSessionCleanup>.Instance) { SecondLookDelay = TimeSpan.Zero });
+
+    private int SavedSessions() => fs.Directory.GetDirectories($@"{CopilotHome}\session-state").Length;
+
+    [Theory]
+    [InlineData(Stop.Cancel)]
+    [InlineData(Stop.Timeout)]
+    [InlineData(Stop.BrokenConnection)]
+    public async Task Deletes_the_session_of_a_stopped_run_whose_process_has_ended(Stop stop)
+    {
+        using var caller = new CancellationTokenSource();
+        CliIsStopped(stop, ProcessEnd.Ended, caller);
+
+        var failure = await Should.ThrowAsync<Exception>(() => StoppedAnalyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, caller.Token));
+
+        SavedSessions().ShouldBe(0);
+        if (stop == Stop.Cancel)
+        {
+            failure.ShouldBeAssignableTo<OperationCanceledException>();
+        }
+        else
+        {
+            failure.ShouldBeOfType<UnprocessableException>().SavedCopyMayRemain.ShouldBeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData(Stop.Timeout)]
+    [InlineData(Stop.BrokenConnection)]
+    public async Task Keeps_the_session_and_says_so_when_the_end_is_not_confirmed(Stop stop)
+    {
+        using var caller = new CancellationTokenSource();
+        CliIsStopped(stop, ProcessEnd.Unknown, caller);
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() => StoppedAnalyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, caller.Token));
+
+        failure.SavedCopyMayRemain.ShouldBeTrue();
+        SavedSessions().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Says_nothing_about_a_copy_when_no_process_was_started()
+    {
+        using var caller = new CancellationTokenSource();
+        CliIsStopped(Stop.BrokenConnection, ProcessEnd.NotStarted, caller, savesSession: false);
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() => StoppedAnalyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, caller.Token));
+
+        failure.SavedCopyMayRemain.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Says_whether_the_copy_of_a_normal_run_may_remain(bool savesSession, bool mayRemain)
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (savesSession)
+            {
+                CreateSession(SessionIdOf(call.Arg<ProcessSpec>()));
+            }
+
+            return Task.FromResult(new ProcessResult(0, """{"opportunities":[]}""", string.Empty));
+        });
+
+        var result = await Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
+
+        result.SavedCopyMayRemain.ShouldBe(mayRemain);
+    }
+
+    [Theory]
+    [InlineData(1, "{}")]
+    [InlineData(0, "no json")]
+    public async Task A_failed_run_also_says_that_its_copy_may_remain(int exitCode, string output)
+    {
+        locator.Locate("copilot").Returns("/usr/bin/copilot");
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(new ProcessResult(exitCode, output, string.Empty)));
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() => Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Copilot, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.SavedCopyMayRemain.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Never_speaks_of_a_copy_for_a_claude_run()
+    {
+        locator.Locate("claude").Returns("/usr/bin/claude");
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns<Task<ProcessResult>>(_ => throw new OperationCanceledException());
+
+        var failure = await Should.ThrowAsync<UnprocessableException>(() => Analyzer().AnalyzeAsync(TwoRequests(), null, null, SessionSource.Claude, SkillAnalysisScope.Session, TestContext.Current.CancellationToken));
+
+        failure.SavedCopyMayRemain.ShouldBeFalse();
+    }
 }

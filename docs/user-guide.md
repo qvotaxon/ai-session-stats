@@ -291,8 +291,13 @@ Where it runs:
   instructions loaded then, is still part of the resumed conversation.
 - A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
   session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
-  digest. Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or
-  if the copy can't be deleted.
+  digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when Session Insights is
+  stopped during a run or can't delete it. Session Insights says so with the run where it can. An Evolve run that you
+  cancel by closing or reloading the page has no place left to say it.
+- Copies of earlier runs can still be there: of Copilot reports (since version 1.9.0) and of Evolve runs with Copilot
+  CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session
+  Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders
+  `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
 
 The README lists [how these runs are locked down](../README.md#what-happens-when-you-do-ask-ai).
 
@@ -400,9 +405,17 @@ deletes nothing. On the card:
 
 ### When the record of your permission is lost
 
-Your answers are kept in `consents.json` in the data folder. Session Insights can lose that record: the
-file is deleted, damaged, locked by another program, or written by a newer version. It puts a file it
-cannot read aside as `consents.unreadable-<time>.json`.
+Your answers are kept in `consents.json` in the data folder. Session Insights can lose that record when the
+file is deleted or damaged. It puts a damaged file aside as `consents.unreadable-<time>.json`.
+
+A file that cannot be opened (another program holds it, or your account is not allowed to read it) or that a
+newer version of Session Insights wrote is not lost and is left as it is. Your earlier answers count again once
+the file can be read, or after you update. Until then nothing new is stored, no question is asked and no answer
+can be saved. **Home** and the **Usage history** card say which of the two it is. **Clear** deletes the stored
+history and names; it does not withdraw your permission.
+
+If a withdrawal cannot be saved, Session Insights stores nothing new of that kind until it restarts, deletes
+nothing and says so. Withdraw again to save it. Until you have done that, storing goes on after a restart.
 
 While usage history or names are still stored and there is no record of your permission for them,
 **Home** shows a warning with **Open Settings**, and the **Usage history** card shows the same with the
@@ -423,9 +436,8 @@ had already confirmed and that was interrupted is still finished at the next sta
   earlier answer: if it records that you withdrew your permission, the data is deleted at the start. If a
   `consents.json` that can be read exists already, it holds your later answers, and replacing it loses
   them.
-- If `consents.json` is still there but cannot be read, it may be a good file: another program can hold
-  it open, your account may not be allowed to read it, or a newer version of Session Insights may have
-  written it. Solve that first. If you replace the file instead, move it to another folder first.
+- If a damaged `consents.json` is still there, move it to another folder before you put another file in its
+  place.
 
 ### Where the files are and who can read them
 

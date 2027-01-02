@@ -23,7 +23,8 @@ public sealed record ReportRunDto(
     DateTimeOffset? FinishedAt,
     long DurationMs,
     int? ExitCode,
-    string? Error);
+    string? Error,
+    string? SavedCopy);
 
 public sealed record ReportContentDto(string Markdown, string FileName);
 
@@ -31,7 +32,7 @@ public static class ReportMappings
 {
     public static ReportRunDto ToDto(this ReportRun r) => new(
         r.Id, r.SessionId, r.Version, r.Status.ToWire(), r.Cli.ToWire(), r.Forked, r.ForkedSessionId,
-        r.StartedAt, r.FinishedAt, r.DurationMs, r.ExitCode, r.Error);
+        r.StartedAt, r.FinishedAt, r.DurationMs, r.ExitCode, r.Error, r.SavedCopy?.ToWire());
 }
 
 public sealed record StartReportCommand(string SessionId) : ICommand<ReportRunDto>, IValidatable

@@ -20,6 +20,8 @@ export type PageState =
   | "off"
   | "noRecord"
   | "storeUnreadable"
+  /** A withdrawal is not saved, so the stored history is not used. */
+  | "stopped"
   /** Nothing stored yet, and the first pass can still bring figures: the page asks again. */
   | "waiting"
   | "empty"
@@ -31,6 +33,7 @@ export const pageState = (data: TrendsData): PageState => {
   if (data.clearPending && state !== "withdrawn") return "clearPending";
   if (state === "not-asked" || state === "declined" || state === "withdrawn") return "off";
   if (state === "record-missing" || state === "record-unreadable") return "noRecord";
+  if (data.stopped) return "stopped";
   if (data.storeUnreadable) return "storeUnreadable";
   // Both lists follow no date and no project filter, and every stored session is in one of them.
   if (data.projects.length === 0 && data.sessionsWithoutProjectName.length === 0) {
@@ -413,7 +416,8 @@ export const buildCard = (id: ChartCardId, source: TrendSource, withYear: boolea
 const SHOWN_STATES: readonly NamesData["usageHistory"][] = ["given", "new-text-pending", "new-text-declined"];
 
 /** `unavailable` when the history is not visible, `off` when names may not be shown, else `names`. */
-export const namesState = (data: NamesData): "unavailable" | "off" | "names" => {
+export const namesState = (data: NamesData): "stopped" | "unavailable" | "off" | "names" => {
+  if (data.stopped) return "stopped";
   if (!SHOWN_STATES.includes(data.usageHistory) || data.clearPending || data.storeUnreadable) return "unavailable";
   return SHOWN_STATES.includes(data.agentNames) ? "names" : "off";
 };

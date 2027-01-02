@@ -91,7 +91,10 @@ public static class UsageHistoryRules
         var latest = facts.UsageHistoryAnswers.LastOrDefault(answer => answer.Action != ConsentAction.Decline)?.Action;
         if (latest == ConsentAction.Withdraw)
         {
-            return !facts.SnapshotsFolderExists && facts.AsideFiles.Count == 0 ? nothing : available;
+            // A key for confirmed folders that is left, or files that cannot be listed, are something a Clear can still act on (#924).
+            return !facts.SnapshotsFolderExists && facts.AsideFiles.Count == 0 && !facts.FolderKeyExists && !facts.HeldUnknown
+                ? nothing
+                : available;
         }
 
         return !facts.SnapshotsFolderExists && latest != ConsentAction.Give ? nothing : available;
@@ -113,6 +116,10 @@ public static class UsageHistoryRules
 /// <summary>What a DELETE answers: a <see cref="Result"/> (200), or a <see cref="Code"/> with its <see cref="Detail"/> (409).</summary>
 public sealed record ClearAnswer(string? Result, string? Code, string? Detail)
 {
+    public const string WithdrawalNotFinishedDetail =
+        "Your permission is withdrawn, but not everything is deleted yet. Choose Clear to try again. "
+        + "Session Insights also tries again at its next start.";
+
     /// <summary>
     /// Whether the latest non-decline <c>usage-history</c> answer is a <c>withdraw</c>: the predicate of <c>ClearProcedure</c> branch (a).
     /// Not the consent state (a later decline changes it) and not the time of the latest withdraw (a later give leaves it set).
@@ -135,7 +142,7 @@ public sealed record ClearAnswer(string? Result, string? Code, string? Detail)
             case ClearResult.NothingToClear:
                 return new ClearAnswer(UsageHistoryCodes.NothingToClear, null, null);
             case ClearResult.Failed when withdrawalRecorded:
-                return new ClearAnswer(null, UsageHistoryCodes.WithdrawalNotFinished, "The withdrawal is not finished. The next start finishes it.");
+                return new ClearAnswer(null, UsageHistoryCodes.WithdrawalNotFinished, WithdrawalNotFinishedDetail);
             case ClearResult.Failed when markerAfter is null || markerAfter.State != ClearMarkerState.Missing:
                 return new ClearAnswer(null, UsageHistoryCodes.ClearNotFinished, "The Clear is not finished.");
             case ClearResult.Failed:

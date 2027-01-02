@@ -63,7 +63,7 @@ public sealed class AnswerConsentCommandHandler(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning("A consent answer could not be saved ({ExceptionType})", ex.GetType().Name);
-            throw ConsentAnswerRules.NotSaved();
+            throw ConsentAnswerRules.NotSaved(consent.RecordProblem());
         }
 
         ConsentAnswerRules.EnsureDone(result);
@@ -72,8 +72,21 @@ public sealed class AnswerConsentCommandHandler(
 
     private async Task<ConsentAnswerDto> WithdrawAsync(ParsedConsentAnswer answer, CancellationToken cancellationToken)
     {
+        // Storing stops before anything else happens, so that a request that is cut off leaves it stopped (#924).
+        consent.StopStoring(answer.Kind);
+
         // The consent layer returns no counts, so they are read just before the withdrawal.
-        var deleted = await CountAsync(answer.Kind, cancellationToken);
+        ConsentDeletedDto deleted;
+        try
+        {
+            deleted = await CountAsync(answer.Kind, cancellationToken);
+        }
+        catch
+        {
+            consent.StopStoring(answer.Kind);
+            throw;
+        }
+
         ConsentChangeResult result;
         try
         {
@@ -85,7 +98,12 @@ public sealed class AnswerConsentCommandHandler(
             logger.LogWarning("A withdrawal did not finish ({ExceptionType})", ex.GetType().Name);
             throw consent.StateOf(answer.Kind) == ConsentState.Withdrawn
                 ? ConsentAnswerRules.NotFinished(answer.Kind)
-                : ConsentAnswerRules.NotSaved();
+                : ConsentAnswerRules.WithdrawalNotSaved(answer.Kind, consent.RecordProblem());
+        }
+
+        if (result == ConsentChangeResult.FileNotRestricted)
+        {
+            throw ConsentAnswerRules.WithdrawalNotSaved(answer.Kind, consent.RecordProblem());
         }
 
         ConsentAnswerRules.EnsureDone(result);

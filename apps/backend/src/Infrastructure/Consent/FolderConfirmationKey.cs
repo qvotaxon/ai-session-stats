@@ -92,6 +92,9 @@ internal sealed class FolderConfirmationKey(IFileSystem fs, IOptions<SessionInsi
         return key;
     }
 
+    /// <summary>Whether the key or a <c>.tmp</c> of it is there.</summary>
+    public bool Exists => fs.File.Exists(Path) || fs.File.Exists(Path + ".tmp");
+
     /// <summary>Removes the key and a <c>.tmp</c> that an earlier <see cref="Ensure"/> left. A delete that fails throws.</summary>
     public void Delete()
     {

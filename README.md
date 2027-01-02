@@ -106,7 +106,8 @@ A Claude report runs in the session's own project folder, but it loads only your
 What isn't covered yet:
 
 - Hooks and plugins from your own Copilot setup can still run and see the digest.
-- Traces can stay behind in Copilot's own logs, and the whole copy if a run is cancelled or times out, or if the copy can't be deleted.
+- Traces can stay behind in Copilot's own logs. The whole copy can stay behind when Session Insights is stopped during a run or can't delete it. Session Insights says so with the run where it can.
+- Copies of earlier runs can still be there: of Copilot reports (since version 1.9.0) and of Evolve runs with Copilot CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
 - Hooks that your organisation sets in Claude Code's managed settings can still run in a Claude run.
 
 ### Usage history, only if you say yes
@@ -148,7 +149,7 @@ Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsig
 | A record of your answers to those two questions, including when you confirmed session folders | You uninstall |
 | If you confirmed session folders: a code for each folder and the key that makes the codes | You switch usage history off or uninstall |
 
-Your browser keeps a few things for the dashboard too: your theme, density, sidebar and shortcut choices, and the last version whose What's new note you saw, until you clear the browser's site data. The access token and the version you just updated to are kept for the open tab only.
+Your browser keeps a few things for the dashboard too: your theme, density, sidebar and shortcut choices, and the last version whose What's new note you saw, until you clear the browser's site data. The access token and the version you just updated to are kept for the open tab only. Your browser's history keeps the addresses you visited, including the ID of a session you opened and the code of a project you picked in Trends. The text you search for in Sessions stays in the open tab and is gone after a reload; the address holds only a random code for it. Session Insights 1.13.0 and older did put that text in the address, and opening an old link with a search can record it once more. Clear your browser history to remove those addresses. A browser that syncs its history can copy them.
 
 Session Insights reads your prompts into memory and doesn't write them to disk itself, apart from what a report quotes. You may recognise one in a session title, because an unnamed session is titled after its first message.
 

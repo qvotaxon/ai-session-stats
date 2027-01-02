@@ -6,6 +6,7 @@ const analysisSchema = z.object({
   sessionsScanned: z.number(),
   requestsAnalyzed: z.number(),
   sampled: z.boolean(),
+  savedCopyMayRemain: z.boolean().optional(),
   opportunities: z.array(
     z.object({
       id: z.string(),

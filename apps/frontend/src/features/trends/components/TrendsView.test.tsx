@@ -55,6 +55,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("TrendsView after a withdrawal that is not saved", () => {
+  it("render_HistoryStopped_SaysSoAndShowsNoFigures", async () => {
+    respond(answer({ ...nothing, stopped: true }));
+    renderTrends();
+
+    expect(
+      await screen.findByText("Trends does not use the stored history, because your withdrawal is not saved."),
+    ).toBeInTheDocument();
+    noFigures();
+  });
+
+  it("render_NamesStopped_SaysSoInTheNamesCard", async () => {
+    respond(answer());
+    vi.spyOn(trendsApi, "names").mockResolvedValue(namesAnswer({ stopped: true }));
+    renderTrends();
+
+    expect(
+      await screen.findByText(/Trends does not use the stored names, because your withdrawal for names is not saved./),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("TrendsView figures", () => {
   it("render_BothSources_ShowsSevenCardsWithOneChartPerSource", async () => {
     respond(answer());
@@ -475,7 +497,7 @@ describe("TrendsView after a Clear that did not finish", () => {
     [
       "withdrawal-not-finished",
       { usageHistory: "withdrawn" },
-      "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.",
+      "Your permission is withdrawn, but not everything is deleted yet. Choose Clear to try again. Session Insights also tries again at its next start.",
     ],
   ] as const)("tryAgain_%s_NoticeGone_StillShowsTheReasonWithFocus", async (code, next, reason) => {
     const get = respond(answer({ clearPending: true }));

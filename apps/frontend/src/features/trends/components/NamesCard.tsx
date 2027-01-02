@@ -89,6 +89,13 @@ const Names = ({ params, shown }: { params: TrendsParams; shown: readonly Source
   if (!data) return <Skeleton className="h-24 w-full" data-slot="names-loading" />;
 
   switch (namesState(data)) {
+    case "stopped":
+      return (
+        <p className="text-xs text-muted-foreground">
+          Trends does not use the stored names, because your withdrawal for names is not saved.{" "}
+          <SettingsLink hash="usage-history" />
+        </p>
+      );
     case "unavailable":
       // The figures were visible, so something changed between the two requests: both are asked again.
       return (

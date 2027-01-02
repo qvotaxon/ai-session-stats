@@ -10,7 +10,8 @@ namespace SessionInsights.Infrastructure.Consent;
 /// </summary>
 internal static class ClearProcedure
 {
-    public static ClearResult Run(IExclusiveSteps steps, ConsentStore store, ConsentStateReader reader, DateTimeOffset at)
+    public static ClearResult Run(
+        IExclusiveSteps steps, ConsentStore store, ConsentStateReader reader, DateTimeOffset at, FolderConfirmationKey? confirmationKey = null)
     {
         var record = store.Load();
         var latest = record.Answers(ConsentKinds.UsageHistory).LastOrDefault(a => a.Action != ConsentAction.Decline);
@@ -19,13 +20,20 @@ internal static class ClearProcedure
         // survive into the next grant, which must start with none (ADR-0008, #544).
         if (latest?.Action == ConsentAction.Withdraw)
         {
-            if (!reader.HasStartupWork())
+            var work = reader.HasStartupWork();
+            if (!work && confirmationKey?.Exists != true)
             {
                 return ClearResult.NothingToClear;
             }
 
-            steps.DeleteHistory();
-            store.DeleteAsideFiles();
+            if (work)
+            {
+                steps.DeleteHistory();
+                store.DeleteAsideFiles();
+            }
+
+            // The key for confirmed folders may be all that is left of the withdrawal (#924).
+            confirmationKey?.Delete();
             return ClearResult.Done;
         }
 

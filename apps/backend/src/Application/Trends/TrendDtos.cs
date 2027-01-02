@@ -12,7 +12,8 @@ public sealed record TrendsDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HeldSessions,
     IReadOnlyList<TrendProjectDto> Projects,
     IReadOnlyList<SourceSessionsDto> SessionsWithoutProjectName,
-    IReadOnlyList<TrendSourceDto> Sources);
+    IReadOnlyList<TrendSourceDto> Sources,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Stopped = false);
 
 /// <summary>A project the filter can offer: its stored hash, the folder name of a session still on disk and its first stored day.</summary>
 public sealed record TrendProjectDto(string Id, string Name, DateOnly From, IReadOnlyList<SourceSessionsDto> Sessions);

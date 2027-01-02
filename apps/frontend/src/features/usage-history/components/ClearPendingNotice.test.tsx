@@ -107,7 +107,7 @@ describe("ClearPendingNotice", () => {
     [
       "withdrawal-not-finished",
       refusal("withdrawal-not-finished"),
-      "Your permission is withdrawn, but deleting the stored history did not finish. The next start of Session Insights finishes it.",
+      "Your permission is withdrawn, but not everything is deleted yet. Choose Clear to try again. Session Insights also tries again at its next start.",
     ],
     ["clear-failed", refusal("clear-failed"), "Nothing was cleared, because a file could not be changed."],
     ["500", refusal(null, 500), "Session Insights reported an error."],

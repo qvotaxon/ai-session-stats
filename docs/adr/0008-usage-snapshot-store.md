@@ -804,3 +804,10 @@ Passages this qualifies:
 - The amendment of #580, "a withdrawal of `agent-names` removes its name parts": a journal that stays unreadable is deleted whole.
 
 The amendment of #608 applies the same rule when a recorded withdrawal is finished later, with its own limit on the age of the journal.
+
+## Amendment 2027-01-01: a late start-up for a consent record that cannot be used, and a Clear that deletes the key for confirmed folders (#924)
+
+- **A late start-up.** When the start fails because the consent record cannot be opened or is from a newer version, it finishes a pending Clear and nothing else. The writer then tries the start again before a pass, at most once a minute, and stores nothing until it has run to the end. A new project key is refused for as long. In every other case the order of #639 stays: a recorded withdrawal first.
+- **Passages of #608 this qualifies:** "Every other failure of start stops it as before, and the writer then runs no pass until the next start", and the rejected options "Retry on a timer while the app runs" and "Let the writer finish it". The exception is only a start that failed because the record could not be used.
+- **Consent loss and a declined re-ask.** While the record cannot be opened or is from a newer version, the app does not ask again.
+- **A Clear after a withdrawal** of `usage-history` also deletes the key for confirmed folders, and is available while that key is left.

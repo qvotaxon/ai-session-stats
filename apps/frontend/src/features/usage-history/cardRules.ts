@@ -114,15 +114,23 @@ const storedNames = (usage: UsageHistory | undefined): string => {
 export const namesConfirmation = (usage: UsageHistory | undefined): string =>
   `This withdraws your permission for names and deletes ${storedNames(usage)}. It cannot be undone.`;
 
-/** `withdrawn`: a withdrawal did not finish, so the next start deletes the names without another action. */
-export const heldNamesText = (usage: UsageHistory | undefined, withdrawn: boolean): string => {
+/**
+ * After a withdrawal that did not finish the next start deletes the names without another action; after one of the usage
+ * history, Clear does it now.
+ */
+export const heldNamesText = (
+  usage: UsageHistory | undefined,
+  historyWithdrawn: boolean,
+  namesWithdrawn: boolean,
+): string => {
   const rows = usage?.summary?.nameRows;
   const unknown = rows === null || rows === undefined;
   const held = unknown
     ? "Stored names are held."
     : `${counted(rows, "stored name row")} ${rows === 1 ? "is" : "are"} held.`;
   const one = rows === 1;
-  const stay = withdrawn
+  if (historyWithdrawn) return `${held} Choose Clear to delete ${one ? "it" : "them"}.`;
+  const stay = namesWithdrawn
     ? `Session Insights tries to delete ${one ? "it" : "them"} again at its next start.`
     : `${one ? "It is" : "They are"} kept until you delete ${one ? "it" : "them"}.`;
   return `${held} ${stay}`;
@@ -156,6 +164,20 @@ export const lostRecordNotice = (view: UsageHistoryConsent | undefined) => {
   for (const { id, kind, title } of LOST_RECORD) {
     const text = view?.ownSessions.notices.find((notice) => notice.id === id)?.text;
     if (text) return { kind, title, text };
+  }
+  return undefined;
+};
+
+/** The notices for a consent record that is kept but cannot be used now: nothing is to be removed or answered. */
+const KEPT_RECORD = [
+  { id: "record-cannot-open", title: "Your saved answers cannot be opened" },
+  { id: "record-newer", title: "Your saved answers are from a newer version" },
+] as const;
+
+export const keptRecordNotice = (view: UsageHistoryConsent | undefined) => {
+  for (const { id, title } of KEPT_RECORD) {
+    const text = view?.ownSessions.notices.find((notice) => notice.id === id)?.text;
+    if (text) return { title, text };
   }
   return undefined;
 };

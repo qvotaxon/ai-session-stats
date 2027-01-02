@@ -9,8 +9,9 @@ public static class ConsentKinds
 
 /// <summary>
 /// Answers whether a consent kind is currently given. Anything that stores usage history asks it first. While <c>usage-history</c> is
-/// given but a source folder flag is raised and not covered by the latest confirmation, it answers false for <c>usage-history</c> only
-/// (issue #657): storing pauses, nothing is deleted, and <c>agent-names</c> follows the consent state alone.
+/// given but a source folder flag is raised and not covered by the latest confirmation, it answers false for <c>usage-history</c>
+/// (issue #657): storing pauses, nothing is deleted, and <c>agent-names</c> follows the consent state alone. The four analysis kinds
+/// (<c>AnalysisConsentKinds</c>, issue #874) have no confirmation of their own yet, so it answers false for them on any raised flag.
 /// </summary>
 public interface IConsentGate
 {

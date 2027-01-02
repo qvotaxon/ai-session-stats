@@ -14,6 +14,8 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Insights;
+using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Tests.Consent;
 using SessionInsights.Application.Sessions;
 using SessionInsights.Domain.Sessions;
@@ -163,6 +165,27 @@ public sealed class SkillAnalyzerTests
         consent.WriteRoot("consents.json", "{not json");
 
         await Analyzer(policy: TestAiCalls.Policy(consent.Gate, consent.Service))
+            .AnalyzeAsync(TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
+
+        await processes.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task Analysis_starts_with_analysis_consent_declined_and_a_folder_flag_raised(SessionSource cli)
+    {
+        CliInstalled(cli);
+        processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessResult(0, cli == SessionSource.Claude ? """{"result":"{\"opportunities\":[]}"}""" : """{"opportunities":[]}""", string.Empty));
+        var own = new OwnSessionsFixture();
+        own.Fx.Versions[AnalysisConsentKinds.AiPromptAnalysis] = 1;
+        (await own.Service.DeclineAsync(AnalysisConsentKinds.AiPromptAnalysis, TestContext.Current.CancellationToken))
+            .ShouldBe(SessionInsights.Application.Snapshots.ConsentChangeResult.Done);
+        own.Folders.Reading = OwnSessionsFixture.Raised(OwnSessionsFixture.ClaudeOtherOwner());
+        var gate = new OwnSessionsConsentGate(own.Fx.Gate, own.Fx.Store, own.Folders, own.Key, NullLogger<OwnSessionsConsentGate>.Instance);
+
+        await Analyzer(policy: TestAiCalls.Policy(gate, own.Service, new OwnSessionsStatusReader(own.Folders, own.Fx.Store, own.Key)))
             .AnalyzeAsync(TwoRequests(cli), null, null, cli, SkillAnalysisScope.Session, TestContext.Current.CancellationToken);
 
         await processes.Received(1).RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>());

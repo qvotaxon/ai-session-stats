@@ -14,6 +14,8 @@ using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using SessionInsights.Application.AiCalls;
 using SessionInsights.Application.Common;
+using SessionInsights.Application.Insights;
+using SessionInsights.Infrastructure.Consent;
 using SessionInsights.Infrastructure.Tests.Consent;
 using SessionInsights.Domain.Reports;
 using SessionInsights.Domain.Sessions;
@@ -382,6 +384,27 @@ public sealed class ReportCoordinatorTests
         var consent = new ConsentFixture();
         consent.WriteRoot("consents.json", "{not json");
         var coordinator = Coordinator(policy: TestAiCalls.Policy(consent.Gate, consent.Service));
+        var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
+
+        await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);
+
+        runner.Calls.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(SessionSource.Claude)]
+    [InlineData(SessionSource.Copilot)]
+    public async Task Run_starts_with_analysis_consent_declined_and_a_folder_flag_raised(SessionSource source)
+    {
+        var session = Given(source);
+        var own = new OwnSessionsFixture();
+        own.Fx.Versions[AnalysisConsentKinds.AiPromptAnalysis] = 1;
+        (await own.Service.DeclineAsync(AnalysisConsentKinds.AiPromptAnalysis, TestContext.Current.CancellationToken))
+            .ShouldBe(SessionInsights.Application.Snapshots.ConsentChangeResult.Done);
+        own.Folders.Reading = OwnSessionsFixture.Raised(OwnSessionsFixture.ClaudeOtherOwner());
+        var gate = new OwnSessionsConsentGate(own.Fx.Gate, own.Fx.Store, own.Folders, own.Key, NullLogger<OwnSessionsConsentGate>.Instance);
+        var coordinator = Coordinator(
+            policy: TestAiCalls.Policy(gate, own.Service, new OwnSessionsStatusReader(own.Folders, own.Fx.Store, own.Key)));
         var run = await coordinator.StartAsync(session.Id, TestContext.Current.CancellationToken);
 
         await coordinator.ExecuteAsync(run.Id, TestContext.Current.CancellationToken);

@@ -1,6 +1,7 @@
 using System;
 using Microsoft.Extensions.Logging;
 using SessionInsights.Application.AiCalls;
+using SessionInsights.Application.Insights;
 using SessionInsights.Application.Snapshots;
 
 namespace SessionInsights.Infrastructure.AiCalls;
@@ -58,7 +59,8 @@ internal sealed class AiCallPolicy(
         }
 
         var status = ownSessions.Read();
-        return status is { FlagRaised: true, CoveredByLatestGive: false }
+        // The confirmation of usage-history does not count for the analysis kinds (#872): any raised flag closes them.
+        return status.FlagRaised && (!status.CoveredByLatestGive || AnalysisConsentKinds.Contains(kind))
             ? AiCallReasons.OwnSessionsNotConfirmed
             : AiCallReasons.ConsentCheckFailed;
     }

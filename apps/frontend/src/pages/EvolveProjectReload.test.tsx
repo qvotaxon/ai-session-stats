@@ -50,6 +50,9 @@ it("drops a chosen project that is gone after a reload, with the tick", async ()
   expect(screen.getByRole("checkbox")).not.toBeChecked();
   expect(screen.getByRole("button", { name: /^Analy/ })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  // The project is really gone, not only hidden: a new tick must not send it.
+  await user.click(screen.getByRole("checkbox"));
+  expect(screen.getByRole("button", { name: /^Analy/ })).toBeDisabled();
   expect(evolveApi.analyze).toHaveBeenCalledTimes(1);
 });
 

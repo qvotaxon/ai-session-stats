@@ -99,7 +99,7 @@ flowchart LR
 
 Your CLI sends this to whichever AI provider it's set up to use, under that account's terms. Session Insights doesn't check which account that is, so **for work, use the one your employer approved**.
 
-These runs are locked down. Claude gets no tools, no MCP servers and none of your own hooks, and doesn't save the run. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights tries to delete that copy afterwards.
+These runs are locked down. Claude gets no tools, no MCP servers and none of your own hooks, and is asked not to save a transcript of the run. Claude Code can still keep some files of its own. Copilot only keeps a tool to view files, and is denied reading, writing, shell and web access. Copilot does save each run, so Session Insights tries to delete that copy afterwards.
 
 A Claude report runs in the session's own project folder, but it loads only your own Claude Code settings and `CLAUDE.md`, not the project's, so an API address or sign-in set only in the project is not used. Managed settings still apply. What the session already recorded, including instructions loaded then, is still part of the resumed conversation.
 

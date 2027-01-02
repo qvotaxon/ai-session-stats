@@ -1,5 +1,5 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { CLAUDE_LOADS_TEXT, CONFIGURATION_TEXT, DETAILS_TITLE } from "@/common/sendTexts";
+import { CLAUDE_LOADS_TEXT, CLAUDE_REPORT_STAYS_TEXT, CONFIGURATION_TEXT, DETAILS_TITLE } from "@/common/sendTexts";
 import type { SessionSource } from "@/features/sessions/schemas";
 
 /** The rest of what a report run sends and leaves behind, one click away from its button (#958). */
@@ -18,6 +18,7 @@ export const ReportSendDetails = ({ source }: { source: SessionSource }) => (
         {CONFIGURATION_TEXT}
         {source === "claude" ? ` ${CLAUDE_LOADS_TEXT}` : ""}
       </p>
+      {source === "claude" && <p>{CLAUDE_REPORT_STAYS_TEXT}</p>}
       {source === "copilot" && (
         <p>
           Copilot CLI saves a copy of the run. Session Insights tries to delete it afterwards, also after a cancel or a

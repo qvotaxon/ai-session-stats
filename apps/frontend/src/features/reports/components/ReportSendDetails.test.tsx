@@ -16,6 +16,14 @@ it("says all of what a Copilot report leaves behind", async () => {
   );
 });
 
+it("says what stays with Claude Code after a Claude report", async () => {
+  await open("claude");
+
+  expect(screen.getByText(/asks Claude Code not to save a transcript/)).toHaveTextContent(
+    "Session Insights asks Claude Code not to save a transcript of the run. Claude Code can still keep some files of its own.",
+  );
+});
+
 it.each(["claude", "copilot"] as const)(
   "says that a deleted %s report stays listed until a restart",
   async (source) => {

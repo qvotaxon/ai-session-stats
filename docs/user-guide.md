@@ -292,7 +292,7 @@ Where it runs:
 - A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights tries to delete the
   session that Copilot saves for it, also after a cancel or a timeout. Hooks and plugins from your own Copilot setup
   can still run and see the digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when
-  Session Insights is stopped during a run or can't delete it. When it could not confirm that, or when it was stopped
+  Session Insights is stopped during a run or can't delete it. When it could not confirm the deletion, or when it was stopped
   during the run, the report card says so and names the report version. If you close, reload or leave the Evolve page
   during a run, there is no place left to say it.
 - Copies of earlier runs can still be there: of Copilot reports (since version 1.8.1) and of Evolve runs with Copilot
@@ -315,6 +315,8 @@ What goes along, and what stays:
 - You or your organization can set the CLI to another provider. Session Insights does not check that configuration.
   The provider may be outside the EU and can keep a copy.
 - Copilot's own logs and session store may keep parts that Session Insights cannot remove.
+- With Claude Code, Session Insights asks it not to save a transcript of the run. Claude Code can still keep some files
+  of its own.
 - A report is saved in the `reports` folder of your data folder and can quote the session. It stays there until you
   delete it or uninstall. To delete it, remove the folder with that session's ID; it holds every version. Then restart
   Session Insights; until then the report stays in the list.

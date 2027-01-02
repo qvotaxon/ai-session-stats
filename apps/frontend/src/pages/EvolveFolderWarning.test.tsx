@@ -148,3 +148,18 @@ it("warns about every flagged folder while a linked session is looked up", async
   expect(await screen.findByText(claudeWarning)).toBeInTheDocument();
   expect(screen.getByText(copilotWarning)).toBeInTheDocument();
 });
+
+it("keeps the tick of a direct link when the session lookup answers", async () => {
+  spyConsent(consentWith(["claude", "copilot"]));
+  let answer: (detail: ReturnType<typeof makeDetail>) => void = () => {};
+  vi.mocked(sessionsApi.get).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  const user = userEvent.setup();
+  renderApp(`/evolve?sessionId=${sessionId}`);
+  await screen.findByText(copilotWarning);
+  await user.click(screen.getByRole("checkbox"));
+
+  answer(makeDetail({ id: sessionId, source: "claude" }));
+
+  await vi.waitFor(() => expect(screen.queryByText(copilotWarning)).not.toBeInTheDocument());
+  expect(screen.getByRole("checkbox")).toBeChecked();
+});

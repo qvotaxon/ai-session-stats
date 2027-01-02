@@ -58,6 +58,9 @@ internal static class DatabaseVersionProbe
         }
     }
 
+    /// <summary>True when the last committed page 1 of <paramref name="wal"/> holds our <c>application_id</c>.</summary>
+    public static bool WalHasOwnMark(Stream wal) => CommittedPage(wal) is { Marked: true };
+
     public static DatabaseProbe Classify(Stream main, Stream? wal, int highestVersion)
     {
         if (main.Length == 0)

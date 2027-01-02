@@ -439,7 +439,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// a lost record looks like one that never existed. A pending withdrawal is completed first; a withdrawn kind then stops there,
     /// with no marker and no watermark.
     /// </summary>
-    public async Task DeleteAsync(CancellationToken cancellationToken)
+    public async Task<InsightsDeletion> DeleteAsync(CancellationToken cancellationToken)
     {
         // One read decides: a second look could find unreadable what the first could read.
         var consents = record.Load();
@@ -453,7 +453,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
                     && !files.FolderExists && !fs.File.Exists(MarkerPath))))
         {
             await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
-            return;
+            return InsightsDeletion.Complete;
         }
 
         var done = await files.LockedAsync(
@@ -487,6 +487,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
         // The lock of this kind is released: the salt rule takes all three.
         await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
+        return InsightsDeletion.Complete;
     }
 
     /// <summary>
@@ -494,7 +495,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
     /// did not complete: the kind then stays pending. It also throws while month files remain and the consent record cannot be read
     /// or shows the kind as withdrawn or its delete as pending: a record that is in use looks like one without a withdrawal.
     /// </summary>
-    public async Task WithdrawDeleteAsync(CancellationToken cancellationToken)
+    public async Task<InsightsDeletion> WithdrawDeleteAsync(CancellationToken cancellationToken)
     {
         if ((NeedsCompletion()
                 && !await files.LockedAsync(() => CompleteWithdrawalAsync(cancellationToken), cancellationToken).ConfigureAwait(false))
@@ -505,6 +506,7 @@ internal sealed class PromptRecordStore : IPromptRecordStore
 
         // The lock of this kind is released: the salt rule takes all three.
         await saltRemoval.RunAsync(cancellationToken).ConfigureAwait(false);
+        return InsightsDeletion.Complete;
     }
 
     public async Task<InsightsRead<PromptRecord>> ReadAsync(string source, InsightsDayRange days, CancellationToken cancellationToken)

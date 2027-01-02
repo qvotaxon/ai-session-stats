@@ -97,25 +97,27 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
             {
                 Candidate(entry, p => !promptsAreForeign && content.IsEmpty(p));
             }
-            else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName))
+            else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName) || Is(name, OwnInsightsFiles.RatingsDeleteMarkerFileName))
             {
                 Candidate(entry, content.IsCleared);
             }
-            else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName + OwnInsightsFiles.TempSuffix))
+            else if (Is(name, OwnInsightsFiles.PromptsDeleteMarkerFileName + OwnInsightsFiles.TempSuffix)
+                || Is(name, OwnInsightsFiles.RatingsDeleteMarkerFileName + OwnInsightsFiles.TempSuffix))
             {
-                var beside = Beside(entry, OwnInsightsFiles.PromptsDeleteMarkerFileName);
+                var beside = Beside(entry, name[..^OwnInsightsFiles.TempSuffix.Length]);
                 // A half-written temp goes beside our marker, but never one that is provably somebody else's.
                 Candidate(entry, p => content.IsEmpty(p)
                     || content.IsCleared(p)
                     || (IsOurs(beside, content.IsCleared) && content.IsNotProvablyForeign(p, OwnInsightsFiles.Watermark)));
             }
-            else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName))
+            else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName) || Is(name, OwnInsightsFiles.RatingsWithdrawDoneFileName))
             {
                 Candidate(entry, content.IsWithdrawDone);
             }
-            else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName + OwnInsightsFiles.TempSuffix))
+            else if (Is(name, OwnInsightsFiles.PromptsWithdrawDoneFileName + OwnInsightsFiles.TempSuffix)
+                || Is(name, OwnInsightsFiles.RatingsWithdrawDoneFileName + OwnInsightsFiles.TempSuffix))
             {
-                var beside = Beside(entry, OwnInsightsFiles.PromptsWithdrawDoneFileName);
+                var beside = Beside(entry, name[..^OwnInsightsFiles.TempSuffix.Length]);
                 // A half-written temp goes beside our record, but never one that is provably somebody else's.
                 Candidate(entry, p => content.IsEmpty(p)
                     || content.IsWithdrawDone(p)
@@ -232,7 +234,7 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
         {
             Candidate(path, p => content.IsEmpty(p) || content.IsMarkedDatabase(p));
         }
-        else if (WithoutSideSuffix(name) is { } main)
+        else if (OwnInsightsFiles.WithoutSideSuffix(name) is { } main)
         {
             // A side file has no content to tell it by: it goes only when the file it belongs to is there and is ours.
             var beside = Beside(path, main);
@@ -257,14 +259,6 @@ internal sealed class OwnDataPlan(IFileSystem fs, IEntryLinks links, string root
         {
             Leave(path);
         }
-    }
-
-    /// <summary>The name of the file a SQLite side file belongs to, or nothing when the name is not of a side file.</summary>
-    private static string? WithoutSideSuffix(string name)
-    {
-        string[] suffixes = [OwnInsightsFiles.WalSuffix, OwnInsightsFiles.ShmSuffix, OwnInsightsFiles.JournalSuffix];
-        var suffix = suffixes.FirstOrDefault(s => name.EndsWith(s, StringComparison.OrdinalIgnoreCase));
-        return suffix is null ? null : name[..^suffix.Length];
     }
 
     private void DecideRootFile(string path, string name, bool snapshotsAreForeign)

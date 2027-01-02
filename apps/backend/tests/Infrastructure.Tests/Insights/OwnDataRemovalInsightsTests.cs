@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
+using System.Text;
 using SessionInsights.Infrastructure.Common;
 using SessionInsights.Infrastructure.Insights;
 using SessionInsights.Infrastructure.Tests.Common;
@@ -40,6 +41,36 @@ public sealed class OwnDataRemovalInsightsTests
         f.Files().ShouldBeEmpty();
         f.Has("prompts").ShouldBeFalse();
         f.Has("insights").ShouldBeFalse();
+    }
+
+    /// <summary>The delete marker and the withdrawal record of the effort ratings (#629), with their temp files.</summary>
+    [Fact]
+    public void Run_RemovesTheMarkerAndWithdrawalRecordOfTheRatings()
+    {
+        f.Add("insights.delete-pending", OwnDataRemovalFixture.Cleared);
+        f.Add("insights.delete-pending.tmp", "{\"clear");
+        f.Add("insights.withdraw-done", """{"withdrawnAt":"2026-12-29T09:00:00.000Z"}""");
+        f.Add("insights.withdraw-done.tmp", "{\"withdr");
+
+        var result = f.Run();
+
+        result.Left.ShouldBeEmpty();
+        f.Files().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("insights.delete-pending")]
+    [InlineData("insights.delete-pending.tmp")]
+    [InlineData("insights.withdraw-done")]
+    [InlineData("insights.withdraw-done.tmp")]
+    public void Run_SomebodyElsesFileUnderARatingsName_Stays(string path)
+    {
+        f.Add(path, """{"mine":1}""");
+
+        var result = f.Run();
+
+        f.Has(path).ShouldBeTrue();
+        result.Left.ShouldBe([path]);
     }
 
     [Theory]
@@ -158,6 +189,24 @@ public sealed class OwnDataRemovalInsightsTests
         f.Has(@"insights\insights.db").ShouldBeTrue();
         f.Has(@"insights\insights.db-wal").ShouldBeTrue();
         result.Left.Order().ShouldBe([@"insights\insights.db", @"insights\insights.db-wal"]);
+    }
+
+    /// <summary>The trace of our format is for the insights store only (#629): the uninstall keeps such a copy and names it.</summary>
+    [Fact]
+    public void Run_ACopyThatHasOnlyATraceOfOurs_Stays()
+    {
+        const string Copy = @"insights\insights.corrupt-20261201T080000Z.db";
+        var page = MarkedHeader().Concat(new byte[3996]).ToArray();
+        page.AsSpan(68, 4).Clear();
+        Encoding.UTF8.GetBytes(DatabaseMigrations.EffortRatingsTable).CopyTo(page.AsSpan(200));
+        f.Add(@"insights\insights-salt.json", Salt);
+        f.Fs.AddFile(f.At(Copy), new MockFileData(page));
+        InsightsFiles.CarriesTrace(f.Fs, f.At(Copy)).ShouldBeTrue();
+
+        var result = f.Run();
+
+        f.Has(Copy).ShouldBeTrue();
+        result.Left.ShouldBe([Copy]);
     }
 
     /// <summary>The start of a SQLite file with our mark: the magic, the page size and <c>application_id</c>.</summary>

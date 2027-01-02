@@ -71,6 +71,10 @@ public static class DependencyInjection
         services.AddHostedService<InsightsStartup>();
         services.AddSingleton<InsightsNotices>();
         services.AddSingleton<InsightsDatabase>();
+        services.AddSingleton<EffortRatingStore>();
+        services.AddSingleton<IEffortRatingStore>(sp => sp.GetRequiredService<EffortRatingStore>());
+        // Before the repair of the database, so that a copy noticed at this start survives its purge.
+        services.AddHostedService<EffortRatingStartup>();
         services.AddHostedService<InsightsDatabaseStartup>();
         services.AddSingleton<IContributionIdBuilder, ContributionIdBuilder>();
         services.AddSingleton<ISnapshotStore, SnapshotStore>();

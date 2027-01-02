@@ -71,7 +71,7 @@ public sealed class InsightsDatabaseTests : IDisposable
                 Tables: Text(open.Connection!, "SELECT group_concat(name) FROM sqlite_schema WHERE type='table'"));
         });
 
-        settings.ShouldBe((Mark, "wal", 1L, 1L, 1L, "meta"));
+        settings.ShouldBe((Mark, "wal", 1L, 1L, 1L, "meta,effort_ratings"));
         access.Received().TryRestrictToCurrentUser(Folder);
     }
 

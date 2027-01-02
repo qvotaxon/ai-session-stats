@@ -249,6 +249,9 @@ public sealed class OwnDataRemovalDiskTests : IDisposable
         new ExcludedSessionsStore(fs, options, NullLogger<ExcludedSessionsStore>.Instance).Add(SessionId);
         await WriteReportAsync(fs, options);
         WriteInsightsDatabase(fs, options);
+        // What the ratings store leaves beside insights/: the marker of a delete and the record of a withdrawal.
+        Write(Path.Combine(Root, "insights.delete-pending"), "{\"clearedAt\":\"2026-12-01T09:00:00.000Z\",\"schemaVersion\":1}");
+        Write(Path.Combine(Root, "insights.withdraw-done"), "{\"withdrawnAt\":\"2026-12-01T09:00:00.000Z\"}");
         Directory.GetFileSystemEntries(Root, "*", SearchOption.AllDirectories).Length.ShouldBeGreaterThan(10);
 
         var result = Run();

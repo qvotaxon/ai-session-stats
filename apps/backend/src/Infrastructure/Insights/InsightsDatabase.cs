@@ -47,9 +47,13 @@ internal sealed record DatabaseOpen(
 /// <summary>
 /// The connections to <c>DataRoot\insights\insights.db</c> (ADR-0021, amendment of #619): one per operation, opened lazily, inside an
 /// in-process lock and only after the pools are cleared and <see cref="DatabaseVersionProbe"/> has read the version from the bytes.
-/// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened. Migrations use
+/// A main file that is another program's by its own bytes is never opened, whatever its <c>-wal</c> holds.
+/// A database of a newer version is opened read-only. A SQLite file without our <c>application_id</c> is never opened, with one
+/// exception on the <see cref="Run"/> path: a file that holds our ratings table in its first page and a version of at most 1 is our
+/// own database with a damaged header (<see cref="CheckDamagedHeader"/>), so that the retention reaches its ratings. Migrations use
 /// <c>user_version</c> and run in one transaction. A corrupt file, also one that fails <c>quick_check</c> at the first open, is
-/// renamed aside; no new database is made until the user has acknowledged that. A newer file is never renamed. Nothing is deleted.
+/// renamed aside; no new database is made until the user has acknowledged that. A newer file is never renamed. An open deletes
+/// nothing; <see cref="DeleteFiles"/>, <see cref="DeleteCopies"/> and <see cref="PurgeCopies"/> remove only what is the app's own.
 /// </summary>
 internal sealed class InsightsDatabase(
     IFileSystem fs,
@@ -110,7 +114,195 @@ internal sealed class InsightsDatabase(
         }
     }
 
-    public static OpenFailure Sort(int primaryResultCode) => primaryResultCode switch
+    /// <summary>
+    /// As <see cref="Use"/>, but a newer file is not opened at all, <paramref name="work"/> runs only on an opened database, and a
+    /// SQLite error of the work is a status too: a corrupt file is renamed aside then, as at an open.
+    /// </summary>
+    public DatabaseOpen Run(bool create, Action<SqliteConnection> work)
+    {
+        lock (gate)
+        {
+            var open = OpenWithRetry(create, openNewer: false);
+            try
+            {
+                if (open.Status != DatabaseOpenStatus.Opened)
+                {
+                    return open with { Connection = null };
+                }
+
+                work(open.Connection!);
+                return new(DatabaseOpenStatus.Opened);
+            }
+            catch (SqliteException e)
+            {
+                var failure = Sort(e.SqliteErrorCode);
+                logger.LogWarning("Work on {File} failed, result code {ResultCode}", OwnInsightsFiles.DatabaseFileName, e.SqliteErrorCode);
+                if (failure != OpenFailure.Corrupt)
+                {
+                    return new(failure == OpenFailure.Busy ? DatabaseOpenStatus.Busy : DatabaseOpenStatus.Failed, ErrorCode: e.SqliteErrorCode);
+                }
+
+                open.Dispose();
+                SqliteConnection.ClearAllPools();
+                isChecked = false;
+                return new(DatabaseOpenStatus.Corrupt, ErrorCode: e.SqliteErrorCode, RenamedTo: Copies.RenameAside());
+            }
+            finally
+            {
+                open.Dispose();
+            }
+        }
+    }
+
+    /// <summary>True while a rename of a database waits for the user, so that no new database is made.</summary>
+    public bool AwaitsUser()
+    {
+        lock (gate)
+        {
+            return fs.Directory.Exists(folder) && Copies.AwaitsUser();
+        }
+    }
+
+    /// <summary>
+    /// True when a database, a copy or a side file that a delete by the user would remove is on disk, and when that cannot be told.
+    /// </summary>
+    public bool HoldsOwnData()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            return fs.Directory.Exists(folder) && Copies.HoldsOwnData();
+        }
+    }
+
+    /// <summary>
+    /// True when <c>insights.db</c> is there and shows our own format (<see cref="InsightsFiles.CarriesTrace"/>): when it then does
+    /// not open, its ratings are out of the reach of the purge.
+    /// </summary>
+    public bool CarriesTrace()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            return fs.File.Exists(DatabasePath) && InsightsFiles.CarriesTrace(fs, DatabasePath);
+        }
+    }
+
+    /// <summary>A <c>-wal</c> without its database, which can hold ratings that no open reads.</summary>
+    public bool HasOrphanedWal()
+    {
+        lock (gate)
+        {
+            var wal = fs.FileInfo.New(DatabasePath + OwnInsightsFiles.WalSuffix);
+            var main = fs.FileInfo.New(DatabasePath);
+            return wal.Exists && wal.Length > 0 && (!main.Exists || main.Length == 0);
+        }
+    }
+
+    /// <summary>
+    /// True when <c>insights.db</c> must not be opened, changed or deleted (#629, Scope 9): a version of ours that is newer, or a
+    /// file that cannot be read.
+    /// </summary>
+    public bool IsOutOfReach()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+            return probe.State == DatabaseState.Unreadable
+                || (probe.State == DatabaseState.Newer && InsightsFiles.IsOwnCopy(fs, DatabasePath));
+        }
+    }
+
+    /// <summary>
+    /// Deletes <c>insights.db</c> with its side files, without opening it, when it is the app's own, empty or missing. False when
+    /// it is out of reach (<see cref="IsOutOfReach"/>): nothing is changed then. Another program's file stays with its side files.
+    /// </summary>
+    public bool DeleteFiles()
+    {
+        lock (gate)
+        {
+            if (!fs.Directory.Exists(folder))
+            {
+                return true;
+            }
+
+            if (IsOutOfReach())
+            {
+                return false;
+            }
+
+            var main = fs.FileInfo.New(DatabasePath);
+            if (main.Exists && main.Length > 0 && !InsightsFiles.IsOwnCopy(fs, DatabasePath))
+            {
+                return true;
+            }
+
+            isChecked = false;
+            foreach (var suffix in OwnInsightsFiles.SideSuffixes.Prepend(string.Empty))
+            {
+                fs.File.Delete(DatabasePath + suffix);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>The copy part of a delete by the user; see <see cref="InsightsCorruptCopies.DeleteAll"/>.</summary>
+    public void DeleteCopies()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            Copies.DeleteAll();
+        }
+    }
+
+    /// <summary>See <see cref="InsightsCorruptCopies.Kept"/>. A file that cannot be read throws.</summary>
+    public IReadOnlyList<string> KeptFiles()
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            return Copies.Kept();
+        }
+    }
+
+    /// <summary>The copies on disk that have a <c>renamed</c> notice now: what a purge run that begins now may delete.</summary>
+    public IReadOnlySet<string> NoticedCopies()
+    {
+        lock (gate)
+        {
+            return Copies.Noticed();
+        }
+    }
+
+    /// <summary>The copy part of a purge; see <see cref="InsightsCorruptCopies.Purge"/>.</summary>
+    public void PurgeCopies(IReadOnlySet<string> noticed)
+    {
+        lock (gate)
+        {
+            SqliteConnection.ClearAllPools();
+            Copies.Purge(noticed);
+        }
+    }
+
+    public void RemoveExpiredNotices()
+    {
+        lock (gate)
+        {
+            try
+            {
+                notices.RemoveExpired();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Old notices could not be removed ({ExceptionType})", ex.GetType().Name);
+            }
+        }
+    }
+
+    public static OpenFailure Sort(int primaryResultCode) =>primaryResultCode switch
     {
         11 or 26 => OpenFailure.Corrupt, // SQLITE_CORRUPT, SQLITE_NOTADB
         5 or 6 => OpenFailure.Busy, // SQLITE_BUSY, SQLITE_LOCKED
@@ -120,12 +312,12 @@ internal sealed class InsightsDatabase(
     /// <summary>Makes SQLite overwrite what a delete frees with zeros, for this connection.</summary>
     public static void SetSecureDelete(SqliteConnection connection) => Execute(connection, "PRAGMA secure_delete=ON");
 
-    private DatabaseOpen OpenWithRetry(bool create)
+    private DatabaseOpen OpenWithRetry(bool create, bool openNewer = true)
     {
         var started = time.GetTimestamp();
         while (true)
         {
-            var open = TryOpen(create);
+            var open = TryOpen(create, openNewer);
             if (open.Status is not (DatabaseOpenStatus.Busy or DatabaseOpenStatus.Failed) || time.GetElapsedTime(started) >= limit)
             {
                 if (open.Status == DatabaseOpenStatus.Corrupt)
@@ -149,11 +341,41 @@ internal sealed class InsightsDatabase(
         }
     }
 
-    private DatabaseOpen TryOpen(bool create)
+    private DatabaseOpen TryOpen(bool create, bool openNewer)
     {
         SqliteConnection.ClearAllPools();
         Copies.FinishInterruptedRename();
         var probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+        // Before any SQLite open: the probe takes page 1 from the -wal, which says nothing about whose the main file is.
+        if (probe.State is DatabaseState.Current or DatabaseState.Newer)
+        {
+            try
+            {
+                if (!InsightsFiles.MainFileMayBeOpened(fs, DatabasePath))
+                {
+                    return new(DatabaseOpenStatus.NotOurs);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new(DatabaseOpenStatus.Unreadable);
+            }
+        }
+
+        // Only on the Run path (openNewer false): a mark that is not ours, or no version, beside a version of at most 1.
+        if (!openNewer && probe.State == DatabaseState.Current && probe.Version <= 1 && (!probe.HasOwnMark || probe.Version == 0))
+        {
+            switch (CheckDamagedHeader())
+            {
+                case DamagedHeader.Corrupt:
+                    return new(DatabaseOpenStatus.Corrupt);
+                case DamagedHeader.Restored:
+                    SqliteConnection.ClearAllPools();
+                    probe = DatabaseVersionProbe.Probe(fs, DatabasePath, schema.Count);
+                    break;
+            }
+        }
+
         return probe.State switch
         {
             DatabaseState.Unreadable => new(DatabaseOpenStatus.Unreadable),
@@ -161,9 +383,116 @@ internal sealed class InsightsDatabase(
             DatabaseState.Empty when !create => new(DatabaseOpenStatus.Missing),
             DatabaseState.Empty => MayCreate() ? ReadWrite(isNew: true) : new(DatabaseOpenStatus.CreationRefused),
             _ when !probe.HasOwnMark => new(DatabaseOpenStatus.NotOurs),
-            DatabaseState.Newer => ReadOnly(),
+            DatabaseState.Newer => openNewer ? ReadOnly() : new(DatabaseOpenStatus.Newer),
             _ => ReadWrite(isNew: false),
         };
+    }
+
+    /// <summary>
+    /// A file without the text of our ratings table in its first page is left alone. With it, a file that fails <c>quick_check</c> is
+    /// our corrupt database. One that passes and has exactly the schema of migration 1 gets our mark and version 1 back; any other
+    /// schema is left alone. All of it is checked on a read-only connection first, so that a file that is left keeps its bytes and
+    /// those of its <c>-wal</c>, and again inside the write transaction. It runs whether or not this process has checked a database
+    /// before. The read-only check of a file in WAL mode can leave an empty <c>-wal</c> and a <c>-shm</c> beside a file that is
+    /// left: SQLite makes them to read it, and opening it as immutable, which would not, is unsafe while another process writes.
+    /// The integrity check comes before the schema, so a file that fails it is corrupt also with tables of its own. One kind of
+    /// damage is the exception: SQLite does not check CHECK constraints on a read-only connection, so a file with other tables than
+    /// ours whose only damage is a broken CHECK constraint passes, is left for its schema and never reaches the write connection.
+    /// With exactly our schema the second check, on the write connection, finds it.
+    /// </summary>
+    private DamagedHeader CheckDamagedHeader()
+    {
+        try
+        {
+            if (!InsightsFiles.FirstPageHoldsRatingsTable(fs, DatabasePath))
+            {
+                return DamagedHeader.Leave;
+            }
+
+            using (var check = Connection(SqliteOpenMode.ReadOnly))
+            {
+                check.Open();
+                if (Judge(check, null) is var verdict and not DamagedHeader.Restored)
+                {
+                    return verdict;
+                }
+            }
+
+            SqliteConnection.ClearAllPools();
+            using var connection = Connection(SqliteOpenMode.ReadWrite);
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            var again = Judge(connection, transaction);
+            if (again != DamagedHeader.Restored)
+            {
+                return again;
+            }
+
+            Execute(connection, $"PRAGMA application_id={OwnInsightsFiles.DatabaseApplicationId}", transaction);
+            // Version 1 too: with the tables there and no version, the migration would fail at every run.
+            Execute(connection, "PRAGMA user_version=1", transaction);
+            transaction.Commit();
+            logger.LogWarning("The header of {File}, the app's own database, was damaged and is restored", OwnInsightsFiles.DatabaseFileName);
+            return DamagedHeader.Restored;
+        }
+        catch (SqliteException e) when (Sort(e.SqliteErrorCode) == OpenFailure.Corrupt)
+        {
+            return DamagedHeader.Corrupt;
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("The header of {File} could not be checked ({ExceptionType})", OwnInsightsFiles.DatabaseFileName, ex.GetType().Name);
+            return DamagedHeader.Leave;
+        }
+    }
+
+    /// <summary><see cref="DamagedHeader.Restored"/> here means that the header may be restored.</summary>
+    private static DamagedHeader Judge(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        if (UserVersion(connection, transaction) is not (0 or 1))
+        {
+            return DamagedHeader.Leave;
+        }
+
+        if (!PassesQuickCheck(connection, transaction))
+        {
+            return DamagedHeader.Corrupt;
+        }
+
+        using var expected = new SqliteConnection("Data Source=:memory:;Pooling=False");
+        expected.Open();
+        Execute(expected, DatabaseMigrations.All[0]);
+        return SchemaOf(connection, transaction).SequenceEqual(SchemaOf(expected, null)) ? DamagedHeader.Restored : DamagedHeader.Leave;
+    }
+
+    /// <summary>True when the file has exactly the tables, indexes, triggers and views that the migrations make.</summary>
+    public bool HasOwnSchema(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var expected = new SqliteConnection("Data Source=:memory:;Pooling=False");
+        expected.Open();
+        foreach (var statement in schema)
+        {
+            Execute(expected, statement);
+        }
+
+        return SchemaOf(connection, transaction).SequenceEqual(SchemaOf(expected, null));
+    }
+
+    /// <summary>Every table, index, trigger and view with the text SQLite keeps of it, without SQLite's own objects.</summary>
+    private static List<string> SchemaOf(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT type || '|' || name || '|' || tbl_name || '|' || coalesce(sql, '') FROM sqlite_schema "
+            + "WHERE name NOT LIKE 'sqlite~_%' ESCAPE '~' ORDER BY 1";
+        using var reader = command.ExecuteReader();
+        var entries = new List<string>();
+        while (reader.Read())
+        {
+            entries.Add(reader.GetString(0));
+        }
+
+        return entries;
     }
 
     /// <summary>A copy whose notice was lost gets a new one first, so that the user has something to acknowledge.</summary>
@@ -287,9 +616,17 @@ internal sealed class InsightsDatabase(
         return true;
     }
 
-    private static bool PassesQuickCheck(SqliteConnection connection)
+    private enum DamagedHeader
+    {
+        Leave,
+        Corrupt,
+        Restored,
+    }
+
+    private static bool PassesQuickCheck(SqliteConnection connection, SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "PRAGMA quick_check";
         return command.ExecuteScalar() is "ok";
     }

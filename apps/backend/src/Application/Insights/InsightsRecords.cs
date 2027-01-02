@@ -55,7 +55,16 @@ public sealed record EffortRating
     public required EffortRatingValue Rating { get; init; }
 
     public required DateTimeOffset RatedAt { get; init; }
+
+    /// <summary>The local day of the rated session. A change of the rating keeps it.</summary>
+    public required DateOnly Day { get; init; }
 }
+
+/// <summary>
+/// A rating as the caller gives it. The store sets the time of rating, and hashes <see cref="ProjectKey"/> inside its lock; the key
+/// itself is never stored.
+/// </summary>
+public sealed record EffortRatingDraft(string Source, string SessionId, string ProjectKey, DateOnly Day, EffortRatingValue Rating);
 
 /// <summary>One count of build and test runs of a session and a day for one command category (kind <c>build-test-outcomes</c>). It never holds command text.</summary>
 public sealed record BuildTestOutcome

@@ -112,6 +112,26 @@ internal sealed class InsightsNotices(
         return true;
     }
 
+    /// <summary>Marks every open <c>renamed</c> notice as seen, after a delete by the user, in one write.</summary>
+    public void AcknowledgeRenames()
+    {
+        var root = Read();
+        var open = Entries(root).OfType<JsonObject>()
+            .Where(e => Is(e, InsightsNoticeEvent.Renamed) && Time(e, AcknowledgedName) is null)
+            .ToList();
+        if (open.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var entry in open)
+        {
+            entry[AcknowledgedName] = Text(time.GetUtcNow());
+        }
+
+        Write(root);
+    }
+
     /// <summary>The notices of the events this version knows, in the order they were recorded.</summary>
     public IReadOnlyList<InsightsNotice> List() =>
     [
@@ -137,7 +157,8 @@ internal sealed class InsightsNotices(
         var cutoff = InsightsRetention.Cutoff(LocalDay(time.GetUtcNow()));
         var expired = entries.OfType<JsonObject>()
             .Where(entry => !Exists(String(entry, FileName)!)
-                && (Time(entry, AcknowledgedName) is not null || LocalDay(Time(entry, RecordedName)!.Value) < cutoff))
+                && !HasSideFileOfACopy(String(entry, FileName)!)
+                &&(Time(entry, AcknowledgedName) is not null || LocalDay(Time(entry, RecordedName)!.Value) < cutoff))
             .ToList();
         if (expired.Count == 0)
         {
@@ -160,6 +181,10 @@ internal sealed class InsightsNotices(
     }
 
     private bool Exists(string file) => fs.File.Exists(fs.Path.Combine(folder, fs.Path.GetFileName(file)));
+
+    /// <summary>A side file of a copy keeps the notice of that copy: without it nobody would find the file again.</summary>
+    private bool HasSideFileOfACopy(string file) =>
+        OwnInsightsFiles.CorruptCopy().IsMatch(file) && OwnInsightsFiles.SideSuffixes.Any(suffix => Exists(file + suffix));
 
     private static bool Is(JsonObject entry, InsightsNoticeEvent noticeEvent) => String(entry, EventName) == Events[(int)noticeEvent];
 

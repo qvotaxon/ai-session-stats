@@ -97,8 +97,8 @@ describe("KpiTile", () => {
     );
     const label = screen.getByText("Sessions indexed");
     expect(label.tagName).toBe("DT");
-    expect(label).toContainElement(screen.getByRole("button", { name: "About sessions indexed" }));
-    expect(label.lastElementChild).toHaveTextContent("About sessions indexed");
+    // The last child node, not the last element: text nodes count, so a slot before the label fails.
+    expect(label.lastChild).toContainElement(screen.getByRole("button", { name: "About sessions indexed" }));
   });
 
   it("adds no element to the label row without an info slot, and the skeleton has no button", () => {

@@ -91,6 +91,8 @@ public sealed class SecurityFixture : WebApplicationFactory<Program>, IAsyncLife
     }
 }
 
+// SecurityFixture sets SessionInsights__* environment variables, which count for the whole process. A test that builds the app at the
+// same time would read the folders of this fixture, so this collection never runs next to another one.
 [CollectionDefinition("Security", DisableParallelization = true)]
 public sealed class SecurityCollection : ICollectionFixture<SecurityFixture>
 {

@@ -297,6 +297,34 @@ public sealed class AppUpdatesTests : IAsyncDisposable
         (await Create().CheckNowAsync(TestContext.Current.CancellationToken)).Status.Error.ShouldBe(AppUpdateErrors.InvalidRelease);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, AppUpdateErrors.InvalidRelease)]
+    [InlineData(HttpStatusCode.Forbidden, AppUpdateErrors.Unreachable)]
+    public async Task An_answer_with_an_unknown_charset_ends_as_an_error_and_the_timer_goes_on(HttpStatusCode status, string error)
+    {
+        github.Respond = _ =>
+        {
+            var response = Json("{}", status);
+            response.Content.Headers.Remove("Content-Type");
+            response.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=made-up");
+            return Task.FromResult(response);
+        };
+        var updates = Create();
+
+        await updates.StartAsync(TestContext.Current.CancellationToken);
+        await github.WaitForRequestAsync();
+        await clock.WaitForTimerAsync();
+        // This call joins the startup check when that still runs.
+        (await updates.CheckNowAsync(TestContext.Current.CancellationToken)).Status.Error.ShouldBe(error);
+
+        github.Respond = _ => Task.FromResult(Release("v1.2.4"));
+        clock.Advance(TimeSpan.FromHours(4));
+        clock.FireTimer();
+        await github.WaitForRequestAsync();
+        (await updates.CheckNowAsync(TestContext.Current.CancellationToken)).Status.LatestTag.ShouldBe("v1.2.4");
+        updates.ExecuteTask.ShouldNotBeNull().IsFaulted.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task The_installed_version_stays_visible_and_the_last_good_result_stays_when_a_later_check_fails()
     {

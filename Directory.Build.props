@@ -9,5 +9,10 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+    <!-- Packages that come in through another package are checked too, whatever the default of the SDK is. -->
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <!-- A known high (NU1903) or critical (NU1904) vulnerability stops CI and the release build. On a developer's computer it stays a
+         warning, so a new advisory does not break a local build overnight. CONTRIBUTING.md says what to do (#267). -->
+    <WarningsAsErrors Condition="'$(CI)' == 'true'">$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
   </PropertyGroup>
 </Project>

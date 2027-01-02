@@ -12,7 +12,12 @@ using SessionInsights.Domain.Sessions;
 
 namespace SessionInsights.Application.Sessions;
 
-public sealed record EvolveProject(string Id, string Name, int SessionCount);
+/// <param name="Id">The opaque project identifier.</param>
+/// <param name="Name">The display name.</param>
+/// <param name="SessionCount">The sessions of both CLIs.</param>
+/// <param name="ClaudeSessionCount">The Claude Code sessions among them.</param>
+/// <param name="CopilotSessionCount">The Copilot CLI sessions among them.</param>
+public sealed record EvolveProject(string Id, string Name, int SessionCount, int ClaudeSessionCount, int CopilotSessionCount);
 public sealed record SkillEvidence(string SessionId, string Title, int Occurrences);
 public sealed record SkillOpportunity(string Id, string Title, string Outline, string Instructions, int Occurrences, int SessionCount, IReadOnlyList<SkillEvidence> Evidence);
 
@@ -79,7 +84,12 @@ public sealed class EvolveQueryHandler(ISessionIndex index, ISkillAnalyzer analy
             .Select(s => (Session: s, ProjectId: ProjectId(s)))
             .Where(s => s.ProjectId is not null)
             .GroupBy(s => s.ProjectId!, StringComparer.Ordinal)
-            .Select(g => new EvolveProject(g.Key, g.First().Session.Project ?? "Unnamed project", g.Count()))
+            .Select(g => new EvolveProject(
+                g.Key,
+                g.First().Session.Project ?? "Unnamed project",
+                g.Count(),
+                g.Count(s => s.Session.Source == SessionSource.Claude),
+                g.Count(s => s.Session.Source == SessionSource.Copilot)))
             .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.Id, StringComparer.Ordinal)];
 

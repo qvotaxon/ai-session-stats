@@ -125,3 +125,37 @@ export const toolFailuresInfo: MetricInfo = {
   howItIsCalculated: ["The rate is shown with at most one decimal, and the warning looks at the rate as shown."],
   formula: "failure rate = failed tool calls ÷ all tool calls",
 };
+
+export const claudeAllowanceInfo: MetricInfo = {
+  title: "Claude allowance",
+  lead: "How much of your Claude subscription limits is left, as Claude Code reports it.",
+  source: "claude-status-line",
+  useItTo: ["See how much is left before you start a large task.", "Decide whether to start now or after the reset."],
+  terms: [
+    {
+      term: "5-hour limit and 7-day limit",
+      meaning: "the two usage limits that Claude Code reports, each for its own period.",
+    },
+    { term: "Remaining", meaning: "the share of a limit that is not used yet." },
+    { term: "Resets", meaning: "the time at which Claude Code says the limit starts again." },
+    { term: "Stale", meaning: "the last report is more than 15 minutes old." },
+  ],
+  aboutTheData: [
+    "The figures come from Claude Code's status line, not from your transcripts. They are there only when the status line runs the Session Insights script.",
+    "Claude Code gives the status line more than these limits. The script uses only the limits.",
+    "Session Insights keeps only the latest percentages, reset times and update time, in its data folder. If that folder is synchronised or on a network, that is where they are kept.",
+    "Each report replaces the one before. A report without limits does that too, so the card can be empty until Claude Code reports them again.",
+    "A limit that Claude Code does not report is not shown.",
+    "Copilot limits are not shown.",
+  ],
+  readingTheFigures: [
+    "The meter shows what is left, not what is used.",
+    'At 25% or less it says "Low", at 10% or less "Very low".',
+    "The figures change only when Claude Code updates its status line, so an old report can differ from the real limit.",
+  ],
+  howItIsCalculated: [
+    "Claude Code reports the share that is used. Session Insights subtracts it from 100% and rounds to one decimal.",
+    "Session Insights does not estimate the limits from your tokens.",
+  ],
+  formula: "remaining = 100% - used",
+};

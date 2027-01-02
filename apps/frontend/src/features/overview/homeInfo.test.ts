@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { labelled, listUnder, section, strings } from "@/common/testSetup/metricsDoc";
 import { PRIVACY_TEXT } from "@/components/ui/metric-info";
-import { sessionsActiveInfo, sessionsIndexedInfo, tokensRecordedInfo, toolFailuresInfo } from "./homeInfo";
+import {
+  claudeAllowanceInfo,
+  sessionsActiveInfo,
+  sessionsIndexedInfo,
+  tokensRecordedInfo,
+  toolFailuresInfo,
+} from "./homeInfo";
 
 describe.each([
   ["Sessions active", sessionsActiveInfo, "transcripts"],
   ["Sessions indexed", sessionsIndexedInfo, "transcripts"],
   ["Tokens recorded", tokensRecordedInfo, "transcripts"],
   ["Tool failures", toolFailuresInfo, "transcripts"],
+  ["Claude allowance", claudeAllowanceInfo, "claude-status-line"],
 ] as const)("the %s info dialog", (title, info, source) => {
   const body = section(`### ${title}, info dialog`);
 

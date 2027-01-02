@@ -5,6 +5,8 @@ import { makeRun } from "@/common/testSetup/fixtures";
 import { renderWithQuery } from "@/common/testSetup/renderHelpers";
 import { showToast } from "@/common/toast";
 import { saveBlob } from "@/lib/download";
+import { usageHistoryApi } from "@/features/usage-history/api";
+import { makeConsentView } from "@/features/usage-history/testData";
 import { ApiError } from "@/infrastructure/api";
 import { reportsApi } from "../api/reportsApi";
 import { ReportPanel } from "./ReportPanel";
@@ -34,13 +36,21 @@ describe("ReportPanel", () => {
     const button = await screen.findByRole("button", { name: "Generate session report" });
 
     expect(button).toHaveAccessibleDescription(
-      /Generating a report gives the GitHub Copilot CLI a digest of this session: its title, project folder name, times, models, token counts, names and counts of tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts \(the first 1,000 characters of each\)\./,
+      /This sends a digest of the session, with up to 60 of your prompts, to the AI provider your GitHub Copilot CLI uses \(GitHub by default\)\./,
     );
-    expect(button).not.toHaveAccessibleDescription(/resumes|entire session|full session content/);
-    expect(button).toHaveAccessibleDescription(/By default it sends it to GitHub's Copilot service/);
-    expect(button).toHaveAccessibleDescription(/Session Insights does not check that configuration/);
-    expect(screen.getByText(/configure it to use another AI provider/)).toBeInTheDocument();
-    expect(button).toHaveAccessibleDescription(/Where it goes depends on how that CLI is configured/);
+    expect(button).toHaveAccessibleDescription(
+      /Session Insights filters nothing out\. A password, another person's name or a file path in the digest goes along\. The provider may be outside the EU and can keep a copy\./,
+    );
+    expect(button).not.toHaveAccessibleDescription(/resumes|entire session|full session content|whole session/);
+    await userEvent.setup().click(screen.getByRole("button", { name: "What is sent, and what stays" }));
+    expect(
+      screen.getByText(
+        /The digest holds the title, project folder name, times, models, token counts, names and counts of tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts \(the first 1,000 characters of each\)\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/You or your organization can set the CLI to another provider\./)).toBeInTheDocument();
+    expect(screen.getByText(/Session Insights does not check that configuration\./)).toBeInTheDocument();
+    expect(screen.queryByText(/resumes|entire session|full session content|whole session/)).not.toBeInTheDocument();
     expect(screen.queryByText(/selected requests/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Anthropic/)).not.toBeInTheDocument();
     expect(screen.queryByText(/only GitHub/i)).not.toBeInTheDocument();
@@ -54,11 +64,70 @@ describe("ReportPanel", () => {
     const button = await screen.findByRole("button", { name: "Re-run analysis" });
 
     expect(button).toHaveAccessibleDescription(
-      /resumes this entire session in the Claude Code CLI, so the full session content is processed by it/,
+      /This sends the whole session to the AI provider your Claude Code CLI uses \(Anthropic by default\): your prompts, the answers, file contents and command output\./,
     );
-    expect(button).toHaveAccessibleDescription(/By default it sends it to Anthropic's service/);
-    expect(screen.queryByText(/GitHub's Copilot service/)).not.toBeInTheDocument();
+    expect(button).toHaveAccessibleDescription(
+      /Session Insights filters nothing out\. A password, another person's name or a file path in the session goes along\. The provider may be outside the EU and can keep a copy\./,
+    );
+    expect(screen.queryByText(/GitHub's Copilot service|GitHub by default/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    { source: "claude", shown: [/Claude Code also loads your own CLAUDE\.md and settings\./], copilotCopy: false },
+    { source: "copilot", shown: [/Hooks and plugins from your own Copilot setup can see it too\./], copilotCopy: true },
+  ] as const)(
+    "keeps what else is sent and what stays closed until asked, for $source",
+    async ({ source, shown, copilotCopy }) => {
+      renderWithQuery(<ReportPanel sessionId="s-1" source={source} />);
+      const trigger = await screen.findByRole("button", { name: "What is sent, and what stays" });
+      expect(screen.queryByText(/does not check that configuration/)).not.toBeInTheDocument();
+
+      await userEvent.setup().click(trigger);
+
+      for (const text of [
+        ...shown,
+        /does not check that configuration/,
+        /saved in the "reports" folder of your data folder and can quote the session/,
+        /To delete it, remove the folder with this session's ID; it holds every version\./,
+      ]) {
+        expect(screen.getByText(text)).toBeInTheDocument();
+      }
+      expect(screen.queryAllByText(/Copilot CLI saves a copy of the run/)).toHaveLength(copilotCopy ? 1 : 0);
+    },
+  );
+
+  it.each([
+    { source: "claude", cli: "Claude Code", first: false },
+    { source: "claude", cli: "Claude Code", first: true },
+    { source: "copilot", cli: "Copilot CLI", first: true },
+  ] as const)(
+    "warns about a flagged $source folder above the button and describes it (first run: $first)",
+    async ({ source, cli, first }) => {
+      const view = makeConsentView();
+      vi.spyOn(usageHistoryApi, "consent").mockResolvedValue(
+        makeConsentView({
+          ownSessions: {
+            ...view.ownSessions,
+            flagRaised: true,
+            raised: [{ source, kind: "other-owner", reason: "Made-up reason." }],
+          },
+        }),
+      );
+      api.list.mockResolvedValue(first ? [] : [makeRun()]);
+      api.content.mockResolvedValue("# Report");
+      renderWithQuery(<ReportPanel sessionId="s-1" source={source} />);
+
+      const warning = await screen.findByText(
+        `Session Insights cannot tell whether your ${cli} session folder is yours.`,
+      );
+      const button = await screen.findByRole("button", { name: first ? "Generate session report" : "Re-run analysis" });
+
+      expect(warning.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button).toHaveAccessibleDescription(/cannot tell whether your .* session folder is yours/);
+      expect(button).toHaveAccessibleDescription(/Start a run only if it holds only your own sessions\./);
+      expect(button).toBeEnabled();
+    },
+  );
 
   it("generates, shows the button busy while running, then polls until the markdown report shows", async () => {
     const user = userEvent.setup();

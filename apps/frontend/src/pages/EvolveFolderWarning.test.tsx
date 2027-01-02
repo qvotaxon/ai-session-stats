@@ -94,6 +94,16 @@ it("warns for the CLI used when the folders could not be read at all", async () 
   expect(screen.queryByText(claudeWarning)).not.toBeInTheDocument();
 });
 
+it("warns about each flagged folder when the session cannot be looked up", async () => {
+  spyConsent(consentWith(["claude"]));
+  vi.mocked(sessionsApi.get).mockRejectedValue(new Error("Not found"));
+
+  renderApp(`/evolve?sessionId=${sessionId}`);
+
+  expect(await screen.findByText(claudeWarning)).toBeInTheDocument();
+  expect(screen.queryByText(copilotWarning)).not.toBeInTheDocument();
+});
+
 it.each([
   { name: "usage history is on and not paused", view: consentWith(["copilot"], "given"), shown: 0 },
   { name: "usage history is paused", view: consentWith(["copilot"], "given", true), shown: 1 },

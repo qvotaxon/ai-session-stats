@@ -4,6 +4,8 @@ import { sessionKeys } from "@/features/sessions/hooks/useSessions";
 import type { SessionSource } from "@/features/sessions/schemas";
 import { useEvolveProjects } from "./useEvolveProjects";
 
+const ALL_SOURCES: SessionSource[] = ["claude", "copilot"];
+
 /**
  * What the chosen scope draws its requests from: the CLIs whose sessions are used, and for a project its number of
  * sessions per CLI. Both are empty while that is not known.
@@ -18,7 +20,9 @@ export const useEvolveSources = (scope: "session" | "project", sessionId: string
 
   if (scope === "session") {
     const source = sessionId ? session.data?.source : undefined;
-    return { sources: source ? [source] : [], counts: undefined };
+    if (source) return { sources: [source], counts: undefined };
+    // A lookup that failed leaves the CLI unknown: then every flagged folder is warned about, rather than none.
+    return { sources: session.isError ? ALL_SOURCES : [], counts: undefined };
   }
 
   const project = projects.data?.find((candidate) => candidate.id === projectId);

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.13.1](https://github.com/qvotaxon/ai-session-stats/compare/v1.13.0...v1.13.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* Delete the copy Copilot CLI saves of a report or Evolve run also after a cancel or timeout, or warn you that it may still be there. The app does not delete copies from earlier runs; the README says how to ([#952](https://github.com/qvotaxon/ai-session-stats/pull/952)) ([e269fe2](https://github.com/qvotaxon/ai-session-stats/commit/e269fe25aca6666dba30de1dd4b5ae7bd9f82985))
+* Keep the text you search for in Sessions out of your browser's history; a reload no longer keeps the search text ([#933](https://github.com/qvotaxon/ai-session-stats/pull/933)) ([6fb285c](https://github.com/qvotaxon/ai-session-stats/commit/6fb285cdd4cadf641ccebe0b55afe651344801f1))
+* Keep your saved answers when their file cannot be opened or is from a newer version, and stop storing what you withdrew while the app keeps running when the withdrawal cannot be saved ([#934](https://github.com/qvotaxon/ai-session-stats/pull/934)) ([064eaae](https://github.com/qvotaxon/ai-session-stats/commit/064eaae369fe4b8bfe692409cdf47cda6b0c8e0a))
+* Read every value plotted in the Usage tab charts in a table, with the keyboard or a screen reader ([#912](https://github.com/qvotaxon/ai-session-stats/pull/912)) ([1f09d7f](https://github.com/qvotaxon/ai-session-stats/commit/1f09d7f0347114529a25c9fc33bfbaef02405afa))
+* Remove the unnamed keyboard stops from the Usage tab ([#912](https://github.com/qvotaxon/ai-session-stats/pull/912)) ([1f09d7f](https://github.com/qvotaxon/ai-session-stats/commit/1f09d7f0347114529a25c9fc33bfbaef02405afa))
+* Stop your browser from storing the data the app's server sends it ([#933](https://github.com/qvotaxon/ai-session-stats/pull/933)) ([6fb285c](https://github.com/qvotaxon/ai-session-stats/commit/6fb285cdd4cadf641ccebe0b55afe651344801f1))
+
 ## [1.13.0](https://github.com/qvotaxon/ai-session-stats/compare/v1.12.2...v1.13.0) (2026-12-28)
 
 

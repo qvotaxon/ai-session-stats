@@ -2,9 +2,11 @@ import { Gauge, TriangleAlert } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { InfoDialog } from "@/components/ui/info-dialog";
 import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClaudeAllowance, type ClaudeAllowance } from "@/features/overview/api";
+import { claudeAllowanceInfo } from "@/features/overview/homeInfo";
 import { allowanceLevel, formatTenths, remainingTenths } from "@/features/overview/metricThresholds";
 import { ThresholdBadge } from "@/features/overview/ThresholdBadge";
 import { formatDateTime } from "@/lib/format";
@@ -66,7 +68,9 @@ export const ClaudeAllowanceCard = () => {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Claude allowance</CardTitle>
+        <CardTitle className="flex items-center gap-1">
+          Claude allowance <InfoDialog label="Claude allowance" info={claudeAllowanceInfo} icon={Gauge} />
+        </CardTitle>
         <CardDescription>Subscription usage limits reported by Claude Code</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

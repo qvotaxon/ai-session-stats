@@ -6,7 +6,7 @@ This page defines every figure that Home and the MSDC harness page show, and the
 
 - **The thresholds are observation-based.** They come from the owner's own per-version history, not from a benchmark. They are revisited when more data exists. Until then they are a prompt to look, not a verdict.
 - **Colour is never the only signal.** A figure always shows its number or text. A status is always a badge with an icon and text, or text next to a meter, never a colour on its own. The meter's colour repeats the text beside it.
-- **Own data only.** Every figure is computed from the running user's own indexed sessions (ADR-0017). There is no comparison with other people.
+- **Own data only.** Every figure is about the running user's own sessions (ADR-0017), except the Claude allowance, which Claude Code reports for the running user. There is no comparison with other people.
 - **A small sample gets no colour.** A failure rate is judged only with at least 100 tool calls or 100 hook runs. Below that the page shows the figures and says "too little data" where there is room, and no status.
 - **Owner decision (session): thresholds decide on the value as shown, so 4.95 to 4.99% warns, 1.95 to 1.99% warns, and 25.04% remaining counts as 25.0%.** A percentage is shown with one decimal, and the threshold is compared with that shown value, so a figure and its status always agree.
 - **One rounding rule, half up, in whole numbers.** A failure rate is held in tenths of a percent, `round(1000 x failures / total)`, rounded half up in integer arithmetic, so every midpoint behaves the same: 4.95% is 5% and warns, 4.945% is 4.9% and does not, 1.95% is 2% and warns, 1.945% is 1.9% and does not. An allowance is a reported used percentage: it is read to hundredths, subtracted from 100% in whole hundredths, clamped to 0 to 100% and rounded half up to tenths, so 24.95% remaining is 25% (warning), 25.05% is 25.1% (no status), 9.95% is 10% (destructive) and 10.05% is 10.1% (warning).
@@ -18,7 +18,7 @@ This page defines every figure that Home and the MSDC harness page show, and the
 
   A figure is never compared with another person (ADR-0017), and never across Claude and Copilot. Every comparison names its basis ("vs your median", "last 30 days") and the sample it rests on. In "Developer insights", a comparison is shown as a signed difference with its basis and has no status colour, badge or "better" or "worse" word, because none of those figures has a better direction (owner decision of 2026-12-20, #503); the repository friction label is the one exception, at warning level at most. Below the metric's minimum it says "too little data" with what is missing, and shows no colour, as "Honest metrics" in design-system/patterns.md says. In "Developer insights", a period comparison compares the value of the last complete ISO week with the median of at least 4 earlier weeks with data in the selected range; the ISO week in progress is not compared (owner decision of 2026-12-20, #373). A week with data is a week that meets the metric's minimum. No other figure is compared with a past period. A failure percentage is a share of a total, not a comparison with a past period.
 - **No red for the failure rates.** The failure rates have a warning level only. Red (destructive) is used only for the allowance.
-- **Every info dialog ends with the privacy sentence for the figure's data source.** For figures from your own transcripts it reads: Session Insights calculates these figures on this machine, from your own transcripts only. Session Insights does not send them anywhere. For figures from the stored usage history (owner decision of 2026-12-22, #70) it reads: Session Insights calculates these figures on this computer, from the usage history it keeps about your own sessions. Session Insights does not send them anywhere.
+- **Every info dialog ends with the privacy sentence for the figure's data source.** For figures from your own transcripts it reads: Session Insights calculates these figures on this machine, from your own transcripts only. Session Insights does not send them anywhere. For figures from the stored usage history (owner decision of 2026-12-22, #70) it reads: Session Insights calculates these figures on this computer, from the usage history it keeps about your own sessions. Session Insights does not send them anywhere. For the Claude allowance (owner decision of 2027-01-02, #556) it reads: Session Insights calculates these figures on this computer, from the usage limits that Claude Code reports through its status line. Session Insights does not send them anywhere.
 
 ## Summary
 
@@ -87,8 +87,200 @@ The update banner (the count of available plugin updates) and the installed plug
 ### Claude allowance (5-hour limit, 7-day limit)
 
 - **Meaning:** how much of a Claude subscription limit is left, as Claude Code reports it through its status line. It is the share remaining, not the share used.
-- **Computation:** remaining % = 100 - the used percentage that Claude Code reports for that window, clamped to 0 to 100 and rounded as described under "One rounding rule". A window shows its reset time when Claude Code reports one. A "Stale" badge shows when Claude Code has not reported lately.
+- **Computation:** remaining % = 100 - the used percentage that Claude Code reports for that window, clamped to 0 to 100 and rounded as described under "One rounding rule". A window shows its reset time when Claude Code reports one. A "Stale" badge shows when the last report is more than 15 minutes old.
 - **Threshold:** warning at 25% remaining or less, destructive (red) at 10% remaining or less. The meter takes the warning or destructive colour, and the page shows a badge ("Low" at 25% or less, "Very low" at 10% or less) and the percentage as text. The meter's accessible value text includes the state.
+
+### Sessions active, info dialog
+
+**Title:** Sessions active
+
+**Lead:** How many sessions had their last activity in the last 7 days, next to the number whose last activity fell in the 7 days before.
+
+**Use it to**
+- See how many recent sessions there are to look back at.
+- Check that Session Insights picks up your latest sessions.
+
+**What the terms mean**
+- **Session:** one session of Claude Code or Copilot CLI, with its own transcript.
+- **Last activity:** the latest activity that the session's transcript records.
+- **Lower bound:** the real number is the same or higher.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are counted together.
+- A session counts once, by its last activity only.
+- Sessions that Session Insights started itself, for a report or a skill analysis, are not counted.
+
+**Reading the figures**
+- A session that was active in both periods counts only in the last 7 days, so the figure for the 7 days before is a lower bound.
+- A count says nothing about when or how long someone works. More is not better and fewer is not worse.
+
+**How it is calculated**
+- The last 7 days end at the time of the snapshot, which is shown at the bottom of Home.
+- The 7 days before end where the last 7 days begin, so the two periods do not overlap.
+- Formula: `sessions active = sessions with their last activity in the last 7 days`
+
+### Sessions indexed, info dialog
+
+**Title:** Sessions indexed
+
+**Lead:** How many sessions Session Insights has found and read.
+
+**Use it to**
+- See how many sessions the totals on Home rest on.
+- Check that Session Insights finds your Claude Code and Copilot CLI sessions.
+
+**What the terms mean**
+- **Session:** one session of Claude Code or Copilot CLI, with its own transcript.
+- **Indexed:** Session Insights has read the session's transcript and uses it for its figures.
+- **All indexed history:** every session whose transcript still exists.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are counted together.
+- A resumed or forked session that gets a new id counts as a session of its own.
+- A session whose transcript was deleted is not counted.
+- Sessions that Session Insights started itself, for a report or a skill analysis, are not counted.
+
+**Reading the figures**
+- The figure can go down. Claude Code deletes older transcripts by itself, by default after 30 days. It can keep sessions from Claude Desktop longer.
+- A count is neither good nor bad.
+
+**How it is calculated**
+- Session Insights reads the transcripts each time it starts, and new or changed ones while it runs.
+- Formula: `sessions indexed = Claude Code sessions + Copilot CLI sessions`
+
+### Tokens recorded, info dialog
+
+**Title:** Tokens recorded
+
+**Lead:** How many tokens all indexed sessions used together.
+
+**Use it to**
+- See how much token use the indexed sessions add up to.
+- Put the tokens of one session next to the total.
+
+**Callout:** This is not a balance. It does not show how much of a limit is left.
+
+**What the terms mean**
+- **Token:** a small piece of text that a model reads or writes.
+- **Input tokens:** tokens sent to the model that were neither read from nor written to the cache.
+- **Output tokens:** tokens the model wrote, reasoning included.
+- **Cache read and cache write:** tokens served from the prompt cache, and tokens stored in it.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are added up.
+- Tokens of subagents are included.
+- Tokens that a Session Insights report used are not included.
+- Only sessions whose transcript still exists are included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- The total adds up different types of tokens, so it says nothing about cost.
+- Claude Code and Copilot CLI count input differently, so the total is a mix of two ways of counting.
+- A total is neither good nor bad.
+
+**How it is calculated**
+- For Claude Code, a message that one session holds more than once counts once in that session.
+- For Copilot CLI, the totals that it records when a session closes are used, plus the use recorded after that.
+- Formula: `tokens recorded = input + output + cache read + cache write`
+
+### Tool failures, info dialog
+
+**Title:** Tool failures
+
+**Lead:** How many tool calls failed, and what share of all tool calls that is.
+
+**Use it to**
+- Notice when tool calls fail often enough to be worth a closer look.
+- Decide whether to look for a cause in the setup, a repository or a tool.
+
+**Callout:** Some failures are normal. A refused call and a command that ends with an error both count.
+
+**What the terms mean**
+- **Tool call:** one use of a tool by an agent, such as running a command or editing a file.
+- **Failed:** the CLI marks the call unsuccessful. This includes calls that a permission refused.
+- **Failure rate:** failed tool calls out of all tool calls.
+- **Too little data:** fewer than 100 tool calls, so the tile shows no rate and no warning.
+
+**About the data**
+- Claude Code and Copilot CLI calls are added up.
+- Tool calls of subagents are included.
+- Tool calls of a Session Insights report are not included.
+- Only sessions whose transcript still exists are included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- From 5% the tile shows a warning. It is a prompt to look, not a verdict.
+- The rate says how often calls failed, not why.
+- It covers all indexed history, so a recent change shows only slowly.
+- Claude Code and Copilot CLI mark failure differently, so the rate is a mix of two ways of counting.
+
+**How it is calculated**
+- The rate is shown with at most one decimal, and the warning looks at the rate as shown.
+- Formula: `failure rate = failed tool calls ÷ all tool calls`
+
+### Claude allowance, info dialog
+
+**Title:** Claude allowance
+
+**Lead:** How much of your Claude subscription limits is left, as Claude Code reports it.
+
+**Use it to**
+- See how much is left before you start a large task.
+- Decide whether to start now or after the reset.
+
+**What the terms mean**
+- **5-hour limit and 7-day limit:** the two usage limits that Claude Code reports, each for its own period.
+- **Remaining:** the share of a limit that is not used yet.
+- **Resets:** the time at which Claude Code says the limit starts again.
+- **Stale:** the last report is more than 15 minutes old.
+
+**About the data**
+- The figures come from Claude Code's status line, not from your transcripts. They are there only when the status line runs the Session Insights script.
+- Claude Code gives the status line more than these limits. The script uses only the limits.
+- Session Insights keeps only the latest percentages, reset times and update time, in its data folder. If that folder is synchronised or on a network, that is where they are kept.
+- Each report replaces the one before. A report without limits does that too, so the card can be empty until Claude Code reports them again.
+- A limit that Claude Code does not report is not shown.
+- Copilot limits are not shown.
+
+**Reading the figures**
+- The meter shows what is left, not what is used.
+- At 25% or less it says "Low", at 10% or less "Very low".
+- The figures change only when Claude Code updates its status line, so an old report can differ from the real limit.
+
+**How it is calculated**
+- Claude Code reports the share that is used. Session Insights subtracts it from 100% and rounds to one decimal.
+- Session Insights does not estimate the limits from your tokens.
+- Formula: `remaining = 100% - used`
+
+### Recently active sessions, info dialog
+
+**Title:** Recently active sessions
+
+**Lead:** The tokens, tool calls and last activity of the three sessions that were active last.
+
+**Use it to**
+- Find the session to continue with.
+- See how many tokens and tool calls a recent session has used so far.
+
+**What the terms mean**
+- **Lifetime tokens:** all tokens of the whole session, not of a period.
+- **Tool calls:** how many times an agent used a tool in the session.
+- **Last activity:** the latest activity that the session's transcript records.
+
+**About the data**
+- Tokens and tool calls of subagents are included.
+- Tokens and tool calls of a Session Insights report are not included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+- Sessions that Session Insights started itself, for a report or a skill analysis, are not listed.
+
+**Reading the figures**
+- Lifetime tokens add up every request, so they are not the size of the current context.
+- Claude Code and Copilot CLI count input differently, so compare tokens within one CLI.
+- None of the three figures is good or bad.
+
+**How it is calculated**
+- Sessions are sorted by their last activity, and the first three are shown.
+- Formula: `lifetime tokens = input + output + cache read + cache write`
 
 ## MSDC harness page
 
@@ -120,6 +312,8 @@ Rows are separated by provider, harness version and recorded CLI version.
 - **Tool failures:** failures / calls of the activity attributed to that version, as "failures / calls (rate)". Threshold: the same as Home's tool failures, warning from 5% with at least 100 tool calls in that row, no red. A row that is warned shows the text inside a warning badge with an icon. "Not attributed" shows when the row has no calls, for example a row that only holds Copilot skill invocations. A Copilot `sessionStart` hook that prints the version line starts a version window, and main-session tool calls and hooks are attributed to it; skill invocations carry their own version but start no window, and subagent activity is not attributed.
 - **Hook failures:** the same, for hook runs: warning from 2% with at least 100 hook runs in that row, no red.
 
+The info button after the card title explains the Tool failures and Hook failures columns ("Version evidence and session health, info dialog").
+
 These are session-health comparisons, not a measure of how well a plugin component works. Projects, models and task difficulty differ, so no causal verdict follows from a coloured cell.
 
 ### Version evidence and session health, info dialog
@@ -142,6 +336,7 @@ These are session-health comparisons, not a measure of how well a plugin compone
 - **Failure rate:** failed tool calls, or failed hook runs, out of all of them tied to that version. A Claude hook recorded as blocking an action or stopping the turn is not counted as failed.
 - **Session evidence:** sessions that name a harness version, out of all your sessions.
 - **Health-event attribution:** tool calls and hook runs tied to a version, out of all of them.
+- **Not attributed:** no tool call, or in the Hook failures column no hook run, is tied to the version of this row.
 
 **About the data**
 - Tool calls and hooks of subagents are never tied to a version.
@@ -153,6 +348,7 @@ These are session-health comparisons, not a measure of how well a plugin compone
 
 **Reading the figures**
 - A session that spans a harness update appears in more than one row, so rows can overlap.
+- From 5% of tool calls or 2% of hook runs, a row gets a warning. It is a prompt to look, not a verdict.
 - Below 100 tool calls or hook runs, a row gets no warning, and a difference between rows says little.
 - Rows can differ because of the projects, models and tasks you worked on, not only the version.
 - Figures are rebuilt each time the app starts, so they can change after an app update.
@@ -192,6 +388,129 @@ These are session-health comparisons, not a measure of how well a plugin compone
 - Starts with a version line and inferred starts are counted separately and added up.
 - Formula: `starts = starts with a version line + inferred starts`
 - Skill calls are counted from Copilot's skill events that name the harness and a version.
+
+### Session evidence, info dialog
+
+**Title:** Session evidence
+
+**Lead:** How many of all indexed sessions name a harness version.
+
+**Use it to**
+- Judge how much of your history the version table covers.
+- Understand why a session is not in the table.
+
+**What the terms mean**
+- **Harness version:** the version of the MSDC harness plugin that was loaded in the session.
+- **Names a version:** the transcript shows the version, in the harness's start-up output, in the folder it is installed in, or in a Copilot skill call.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are counted together.
+- A session counts once, however many versions it names.
+- A resumed or forked session that gets a new id counts as a session of its own.
+- A start whose version is unknown does not count.
+- Sessions that ran without the harness are part of the total.
+
+**Reading the figures**
+- This is a coverage figure, not a quality figure.
+- A session that names no version can still have used the harness.
+
+**How it is calculated**
+- The first number is the sessions that name a version at least once. The second is all indexed sessions.
+- Formula: `session evidence = sessions that name a harness version ÷ all indexed sessions`
+
+### Health-event attribution, info dialog
+
+**Title:** Health-event attribution
+
+**Lead:** How many tool calls and hook runs could be tied to a harness version.
+
+**Use it to**
+- Judge how much activity the failure rates in the table rest on.
+- See how much activity is in no row of the table.
+
+**What the terms mean**
+- **Health event:** a tool call or a hook run.
+- **Tied to a version:** a tool call or hook that began after a start counts for that start's version, until the next start.
+- **Start:** a moment the harness was loaded and reported its version.
+- **Unattributed:** tied to no version.
+
+**About the data**
+- Tool calls and hooks of subagents are in the total, but are never tied to a version.
+- Activity of sessions without the harness is in the total too.
+- Activity before the first start of a session, or at the same moment as a start, is not tied to a version.
+- Activity after a start whose version is unknown is not tied to a version, until the next start.
+- Copilot skill calls name a version but start nothing, so no activity is tied to them.
+- If any start in a session has no time recorded, nothing in that session is tied to a version.
+- A tool call without a recorded start time, or a Claude hook without a recorded duration, is not tied to a version.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- This is a coverage figure, not a quality figure.
+- It can stay well below the total when subagents do much of the work.
+
+**How it is calculated**
+- The first number is the tool calls and hook runs tied to a version. The second is all of them, in all indexed sessions.
+- Formula: `unattributed = all tool calls and hook runs - those tied to a version`
+
+### Hook failures, info dialog
+
+**Title:** Hook failures
+
+**Lead:** How many recorded hook runs failed, and what share of all recorded hook runs that is.
+
+**Use it to**
+- Notice when hooks fail often enough to be worth a closer look.
+- Include the hook runs that are in no row of the table.
+
+**What the terms mean**
+- **Hook run:** one run of a command that the CLI starts by itself at a set moment, because the setup or a plugin asks for it.
+- **Failed:** the CLI recorded the run as unsuccessful. For Claude this includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn.
+- **Failure rate:** failed hook runs out of all recorded hook runs.
+
+**About the data**
+- All hooks count, not only those of the MSDC harness, whether or not a harness version is known.
+- Claude Code and Copilot CLI hook runs are added up.
+- Hook runs of subagents are included.
+- Hook runs of a Session Insights report are not included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- From 2% the line shows a warning, and only with at least 100 hook runs. It is a prompt to look, not a verdict.
+- Claude Code may not record every hook run, so the rate can be higher than the real one.
+- The rate says how often hooks failed, not why.
+- Claude Code and Copilot CLI record failure differently, so the rate is a mix of two ways of counting.
+
+**How it is calculated**
+- The rate is shown with at most one decimal, and the warning looks at the rate as shown.
+- Formula: `failure rate = failed hook runs ÷ all recorded hook runs`
+
+### Sessions per version, info dialog
+
+**Title:** Sessions per version
+
+**Lead:** How many different sessions named the harness version of this row.
+
+**Use it to**
+- Judge how many sessions a row rests on.
+- See which harness versions and CLI versions your sessions ran with.
+
+**What the terms mean**
+- **Row:** one combination of CLI, harness version and CLI version.
+- **Names a version:** the transcript shows the version, in the harness's start-up output, in the folder it is installed in, or in a Copilot skill call.
+
+**About the data**
+- A session counts once in a row, however many starts it has there.
+- A resumed or forked session that gets a new id counts as a session of its own.
+- A Copilot session in which only a skill call names the version counts too.
+- A session that names no version is in no row.
+
+**Reading the figures**
+- A session that spans an update of the harness or the CLI counts in more than one row, so the rows can add up to more than all sessions.
+- Usage can be higher than Sessions, because one session can have several starts.
+
+**How it is calculated**
+- For each row, the different sessions that named that harness version under that CLI version are counted.
+- Formula: `sessions = different sessions that named this harness version and CLI version`
 
 ## Session counts
 

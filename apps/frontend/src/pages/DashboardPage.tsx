@@ -2,6 +2,7 @@ import { Activity, Database, Hash, Wrench } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardAction, CardContent, CardHeader } from "@/components/ui/card";
+import { InfoDialog } from "@/components/ui/info-dialog";
 import { KpiTile, KpiTileSkeleton } from "@/components/ui/kpi-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ClaudeAllowanceCard } from "@/features/overview/ClaudeAllowanceCard";
@@ -12,6 +13,12 @@ import { StatusLineWarning } from "@/features/overview/StatusLineWarning";
 import { LostRecordBanner } from "@/features/usage-history/components/LostRecordBanner";
 import { UsageHistoryPausedBanner } from "@/features/usage-history/components/UsageHistoryPausedBanner";
 import { useOverview } from "@/features/overview/api";
+import {
+  sessionsActiveInfo,
+  sessionsIndexedInfo,
+  tokensRecordedInfo,
+  toolFailuresInfo,
+} from "@/features/overview/homeInfo";
 import {
   failureRateText,
   hasEnoughSample,
@@ -41,7 +48,9 @@ const KpiSkeleton = () => (
 const SessionsSkeleton = () => (
   <Card role="status" aria-label="Loading recent sessions">
     <CardHeader>
-      <Skeleton className="h-[13px] w-44" />
+      <div className="flex h-6 items-center">
+        <Skeleton className="h-[13px] w-44" />
+      </div>
       <div className="flex h-4 items-center">
         <Skeleton className="h-3 w-80 max-w-full" />
       </div>
@@ -79,6 +88,7 @@ const DashboardPage = () => {
           <KpiTile
             label="Sessions active"
             icon={<Activity aria-hidden />}
+            info={<InfoDialog label="sessions active" info={sessionsActiveInfo} icon={Activity} />}
             value={query.data.recentlyActiveSessions}
             format={formatInteger}
             context={`last 7 days, vs ${formatInteger(query.data.previousWeekActiveSessions)} in the 7 days before (lower bound)`}
@@ -86,6 +96,7 @@ const DashboardPage = () => {
           <KpiTile
             label="Sessions indexed"
             icon={<Database aria-hidden />}
+            info={<InfoDialog label="sessions indexed" info={sessionsIndexedInfo} icon={Database} />}
             value={query.data.totalSessions}
             format={formatInteger}
             context="all indexed history"
@@ -93,6 +104,7 @@ const DashboardPage = () => {
           <KpiTile
             label="Tokens recorded"
             icon={<Hash aria-hidden />}
+            info={<InfoDialog label="tokens recorded" info={tokensRecordedInfo} icon={Hash} />}
             value={query.data.totalTokens}
             format={formatCompact}
             context="all indexed history, not a balance"
@@ -100,6 +112,7 @@ const DashboardPage = () => {
           <KpiTile
             label="Tool failures"
             icon={<Wrench aria-hidden />}
+            info={<InfoDialog label="tool failures" info={toolFailuresInfo} icon={Wrench} />}
             value={query.data.toolFailures}
             format={formatInteger}
             context={toolFailureContext(query.data.toolFailures, query.data.toolCalls)}

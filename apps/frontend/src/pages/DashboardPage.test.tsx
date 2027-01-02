@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
+import { PRIVACY_TEXT } from "@/components/ui/metric-info";
 import { appUpdateApi, type AppUpdate } from "@/features/app-update/api";
 import { overviewApi, type Overview } from "@/features/overview/api";
 import { usageHistoryApi } from "@/features/usage-history/api";
@@ -328,6 +329,80 @@ describe("Home and harness", () => {
     expect(screen.getByRole("status", { name: "Loading Claude allowance" })).toBeInTheDocument();
     expect(screen.queryByRole("meter")).not.toBeInTheDocument();
   });
+
+  it.each([
+    ["Sessions active", "About sessions active"],
+    ["Sessions indexed", "About sessions indexed"],
+    ["Tokens recorded", "About tokens recorded"],
+    ["Tool failures", "About tool failures"],
+  ])("opens the %s info dialog from its tile", async (label, buttonName) => {
+    const user = userEvent.setup();
+    renderApp("/");
+    const tile = (await screen.findByText(label)).parentElement!;
+
+    await user.click(within(tile).getByRole("button", { name: buttonName }));
+
+    expect(await screen.findByRole("dialog", { name: label })).toBeInTheDocument();
+  });
+
+  it("opens the Claude allowance info dialog from the card title, with the status line privacy sentence", async () => {
+    const user = userEvent.setup();
+    renderApp("/");
+    const title = await screen.findByText("Claude allowance", { selector: "[data-slot=card-title]" });
+
+    await user.click(within(title).getByRole("button", { name: "About Claude allowance" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Claude allowance" });
+    expect(within(dialog).getByText(PRIVACY_TEXT["claude-status-line"])).toBeInTheDocument();
+    expect(within(dialog).queryByText(PRIVACY_TEXT.transcripts)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["unavailable", "Allowance not available", () => undefined],
+    [
+      "stale",
+      "Stale",
+      () =>
+        vi.mocked(overviewApi.claudeAllowance).mockResolvedValue({
+          status: "stale",
+          updatedAt: "2026-11-12T10:00:00Z",
+          fiveHour: { usedPercentage: 25, resetsAt: null },
+          sevenDay: null,
+          message: null,
+        }),
+    ],
+    [
+      "a failed request",
+      "Could not load Claude allowance",
+      () => vi.mocked(overviewApi.claudeAllowance).mockRejectedValue(new Error("down")),
+    ],
+  ])("keeps the Claude allowance info button when the card shows %s", async (_state, shown, arrange) => {
+    arrange();
+    renderApp("/");
+    await screen.findByText(shown);
+
+    const title = screen.getByText("Claude allowance", { selector: "[data-slot=card-title]" });
+
+    expect(within(title).getByRole("button", { name: "About Claude allowance" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["sessions", "Fix the scheduler", [makeSummary()]],
+    ["no sessions", "No sessions found", []],
+  ])(
+    "opens the Recently active sessions info dialog from the card title with %s",
+    async (_state, shown, recentSessions) => {
+      vi.mocked(overviewApi.get).mockResolvedValue({ ...overview(), recentSessions });
+      const user = userEvent.setup();
+      renderApp("/");
+      await screen.findByText(shown);
+      const title = screen.getByText("Recently active sessions", { selector: "[data-slot=card-title]" });
+
+      await user.click(within(title).getByRole("button", { name: "About recently active sessions" }));
+
+      expect(await screen.findByRole("dialog", { name: "Recently active sessions" })).toBeInTheDocument();
+    },
+  );
 
   it("announces an available plugin update in a banner that links to the Harness page", async () => {
     vi.mocked(overviewApi.updates).mockResolvedValue([updateState({ available: true })]);

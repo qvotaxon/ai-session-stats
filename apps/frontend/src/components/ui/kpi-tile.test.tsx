@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KpiTile } from "./kpi-tile";
+import { KpiTile, KpiTileSkeleton } from "./kpi-tile";
 
 const renderTile = (value: number) =>
   render(
@@ -80,6 +80,34 @@ describe("KpiTile", () => {
     expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeEmptyDOMElement();
     view.rerender(withStatus());
     expect(view.container.querySelector("[data-slot=kpi-tile-status]")).toBeNull();
+  });
+
+  it("shows the info slot in the label row, after the label", () => {
+    prefersReducedMotion(true);
+    render(
+      <dl>
+        <KpiTile
+          label="Sessions indexed"
+          value={1}
+          format={(n) => `${n}`}
+          context="all indexed history"
+          info={<button type="button">About sessions indexed</button>}
+        />
+      </dl>,
+    );
+    const label = screen.getByText("Sessions indexed");
+    expect(label.tagName).toBe("DT");
+    // The last child node, not the last element: text nodes count, so a slot before the label fails.
+    expect(label.lastChild).toContainElement(screen.getByRole("button", { name: "About sessions indexed" }));
+  });
+
+  it("adds no element to the label row without an info slot, and the skeleton has no button", () => {
+    prefersReducedMotion(true);
+    const view = renderTile(1);
+    expect(screen.getByText("Sessions indexed").childElementCount).toBe(0);
+    view.unmount();
+    render(<KpiTileSkeleton />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("reserves two lines for the context, so a short context does not change the tile height", () => {

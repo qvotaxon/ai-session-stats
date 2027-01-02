@@ -91,6 +91,28 @@ describe("Harness page", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
+  it.each([
+    ["session evidence", "Session evidence", () => screen.getByText(/^Session evidence:/)],
+    ["health-event attribution", "Health-event attribution", () => screen.getByText(/^Health-event attribution:/)],
+    ["hook failures", "Hook failures", () => screen.getByText(/^Hooks, all indexed history:/).parentElement!],
+    ["sessions per version", "Sessions per version", () => screen.getByRole("columnheader", { name: /^Sessions/ })],
+  ])("opens the %s dialog from the button beside its figure", async (label, title, place) => {
+    const user = userEvent.setup();
+    await page();
+
+    await user.click(within(place()).getByRole("button", { name: `About ${label}` }));
+    expect(await screen.findByRole("dialog", { name: title })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: `About ${label}`, hidden: true })).toHaveLength(1);
+  });
+
+  it("puts no info button in the per-version failure column headers", async () => {
+    const table = await page();
+    for (const name of ["Tool failures", "Hook failures"]) {
+      const header = within(table).getByRole("columnheader", { name });
+      expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+    }
+  });
+
   it("no longer carries the attribution footnotes, and keeps the thresholds and effectiveness paragraphs", async () => {
     await page();
     expect(screen.queryByText(/Claude attribution/i)).not.toBeInTheDocument();

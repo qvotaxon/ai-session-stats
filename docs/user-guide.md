@@ -290,11 +290,12 @@ Where it runs:
   Claude Code's managed settings can still run in a Claude run. What the session already recorded, including
   instructions loaded then, is still part of the resumed conversation.
 - A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights tries to delete the
-  session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
-  digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when Session Insights is
-  stopped during a run or can't delete it. Session Insights says so with the run where it can. If you close, reload or
-  leave the Evolve page during a run, there is no place left to say it.
-- Copies of earlier runs can still be there: of Copilot reports (since version 1.9.0) and of Evolve runs with Copilot
+  session that Copilot saves for it, also after a cancel or a timeout. Hooks and plugins from your own Copilot setup
+  can still run and see the digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when
+  Session Insights is stopped during a run or can't delete it. When it could not confirm that, or when it was stopped
+  during the run, the report card says so and names the report version. If you close, reload or leave the Evolve page
+  during a run, there is no place left to say it.
+- Copies of earlier runs can still be there: of Copilot reports (since version 1.8.1) and of Evolve runs with Copilot
   CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session
   Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders
   `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
@@ -304,7 +305,8 @@ The README lists [how these runs are locked down](../README.md#what-happens-when
 What goes along, and what stays:
 
 - A Claude report sends the whole session: your prompts, the answers, file contents and command output. By default
-  Claude Code sends it to Anthropic.
+  Claude Code sends it to Anthropic. If Claude Code compacted the session, it sends its summary of the older part
+  instead of that part.
 - A Copilot report sends the digest: the title, project folder name, times, models, token counts, names and counts of
   tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts
   (the first 1,000 characters of each). By default Copilot CLI sends it to GitHub.
@@ -314,7 +316,8 @@ What goes along, and what stays:
   The provider may be outside the EU and can keep a copy.
 - Copilot's own logs and session store may keep parts that Session Insights cannot remove.
 - A report is saved in the `reports` folder of your data folder and can quote the session. It stays there until you
-  delete it or uninstall. To delete it, remove the folder with that session's ID; it holds every version.
+  delete it or uninstall. To delete it, remove the folder with that session's ID; it holds every version. Then restart
+  Session Insights; until then the report stays in the list.
 - A warning above the button says when Session Insights cannot tell whether the session folder of that CLI is yours.
   Start a run then only if the folder holds only your own sessions. The warning is not shown while usage history is on
   and not paused.
@@ -343,6 +346,8 @@ What goes along, and what stays:
 - A run sends up to 60 of the selected requests (the first 1,000 characters of each) through the CLI you choose, by
   default to Anthropic (Claude Code) or GitHub (Copilot CLI). On a project with sessions of both CLIs it can use
   requests from both, within the times you choose, and sends them all through the CLI you chose.
+- With Claude Code, Session Insights asks it not to save a transcript of the run, and does not save the results
+  itself. Claude Code can still keep some files of its own.
 - Session Insights filters nothing out, so a password, another person's name or a file path in those requests goes
   along. The provider may be outside the EU and can keep a copy. You or your organization can set the CLI to another
   provider; Session Insights does not check that configuration.

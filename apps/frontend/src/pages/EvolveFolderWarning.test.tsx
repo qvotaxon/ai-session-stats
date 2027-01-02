@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { makeDetail } from "@/common/testSetup/fixtures";
+import { makeDetail, makeSummary } from "@/common/testSetup/fixtures";
 import { renderApp } from "@/common/testSetup/renderHelpers";
 import { evolveApi } from "@/features/evolve/evolveApi";
 import { sessionsApi } from "@/features/sessions/api/sessionsApi";
@@ -116,4 +116,35 @@ it.each([
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(screen.queryAllByText(copilotWarning)).toHaveLength(shown);
+});
+
+it("warns with the source of the chosen list item while the session is looked up", async () => {
+  spyConsent(consentWith(["claude", "copilot"]));
+  vi.mocked(sessionsApi.list).mockResolvedValue({
+    items: [makeSummary({ id: sessionId, source: "claude" })],
+    page: 1,
+    pageSize: 10,
+    totalCount: 1,
+    totalPages: 1,
+  });
+  vi.mocked(sessionsApi.get).mockReturnValue(new Promise(() => {}));
+  const user = userEvent.setup();
+  renderApp("/evolve");
+  await user.selectOptions(await screen.findByLabelText("Scope"), "session");
+  await screen.findByRole("option", { name: / · claude · / });
+
+  await user.selectOptions(screen.getByLabelText("Session"), sessionId);
+
+  expect(await screen.findByText(claudeWarning)).toBeInTheDocument();
+  expect(screen.queryByText(copilotWarning)).not.toBeInTheDocument();
+});
+
+it("warns about every flagged folder while a linked session is looked up", async () => {
+  spyConsent(consentWith(["claude", "copilot"]));
+  vi.mocked(sessionsApi.get).mockReturnValue(new Promise(() => {}));
+
+  renderApp(`/evolve?sessionId=${sessionId}`);
+
+  expect(await screen.findByText(claudeWarning)).toBeInTheDocument();
+  expect(screen.getByText(copilotWarning)).toBeInTheDocument();
 });

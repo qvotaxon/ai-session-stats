@@ -29,7 +29,7 @@ export const ReportSendDetails = ({ source }: { source: SessionSource }) => (
       <p>
         The report is saved in the &quot;reports&quot; folder of your data folder and can quote the session. It stays
         there until you delete it or uninstall. To delete it, remove the folder with this session&apos;s ID; it holds
-        every version.
+        every version. Then restart Session Insights; until then the report stays in the list.
       </p>
     </CollapsibleContent>
   </Collapsible>

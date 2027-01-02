@@ -1,5 +1,5 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { CLAUDE_LOADS_TEXT, CONFIGURATION_TEXT, DETAILS_TITLE } from "@/common/sendTexts";
+import { CLAUDE_EVOLVE_STAYS_TEXT, CLAUDE_LOADS_TEXT, CONFIGURATION_TEXT, DETAILS_TITLE } from "@/common/sendTexts";
 import type { SessionSource } from "@/features/sessions/schemas";
 
 /** The rest of what an Evolve run sends and leaves behind, one click away from the consent (#958). */
@@ -11,6 +11,7 @@ export const EvolveSendDetails = ({ cli }: { cli: SessionSource }) => (
         {CONFIGURATION_TEXT}
         {cli === "claude" ? ` ${CLAUDE_LOADS_TEXT}` : ""}
       </p>
+      {cli === "claude" && <p>{CLAUDE_EVOLVE_STAYS_TEXT}</p>}
       {cli === "copilot" && (
         <>
           <p>Hooks and plugins from your own Copilot setup can see the requests too.</p>

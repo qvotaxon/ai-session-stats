@@ -107,7 +107,7 @@ What isn't covered yet:
 
 - Hooks and plugins from your own Copilot setup can still run and see the digest.
 - Traces can stay behind in Copilot's own logs. The whole copy can stay behind when Session Insights is stopped during a run or can't delete it. Session Insights says so with the run where it can.
-- Copies of earlier runs can still be there: of Copilot reports (since version 1.9.0) and of Evolve runs with Copilot CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
+- Copies of earlier runs can still be there: of Copilot reports (since version 1.8.1) and of Evolve runs with Copilot CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
 - Hooks that your organisation sets in Claude Code's managed settings can still run in a Claude run.
 
 ### Usage history, only if you say yes

@@ -7,10 +7,15 @@ import { useEvolveProjects } from "./useEvolveProjects";
 const ALL_SOURCES: SessionSource[] = ["claude", "copilot"];
 
 /**
- * What the chosen scope draws its requests from: the CLIs whose sessions are used, and for a project its number of
- * sessions per CLI. Both are empty while that is not known.
+ * What the chosen scope draws its requests from: the CLIs whose sessions are used, for a project its number of
+ * sessions per CLI, and whether the chosen project is no longer in the list.
  */
-export const useEvolveSources = (scope: "session" | "project", sessionId: string, projectId: string) => {
+export const useEvolveSources = (
+  scope: "session" | "project",
+  sessionId: string,
+  projectId: string,
+  listedSource: SessionSource | undefined,
+) => {
   const session = useQuery({
     queryKey: sessionKeys.detail(sessionId),
     queryFn: ({ signal }) => sessionsApi.get(sessionId, signal),
@@ -19,10 +24,11 @@ export const useEvolveSources = (scope: "session" | "project", sessionId: string
   const projects = useEvolveProjects();
 
   if (scope === "session") {
-    const source = sessionId ? session.data?.source : undefined;
-    if (source) return { sources: [source], counts: undefined };
-    // A lookup that failed leaves the CLI unknown: then every flagged folder is warned about, rather than none.
-    return { sources: session.isError ? ALL_SOURCES : [], counts: undefined };
+    // Until the lookup answers, the list item the user chose says which CLI it is.
+    const source = sessionId ? (session.data?.source ?? listedSource) : undefined;
+    // A direct link has no list item: while the CLI is unknown, every flagged folder is warned about, rather than none.
+    const sources = source ? [source] : sessionId ? ALL_SOURCES : [];
+    return { sources, counts: undefined, projectGone: false };
   }
 
   const project = projects.data?.find((candidate) => candidate.id === projectId);
@@ -31,5 +37,6 @@ export const useEvolveSources = (scope: "session" | "project", sessionId: string
   const sources: SessionSource[] = [];
   if (claude > 0) sources.push("claude");
   if (copilot > 0) sources.push("copilot");
-  return { sources, counts: { claude, copilot } };
+  const projectGone = projectId !== "" && projects.data !== undefined && !project;
+  return { sources, counts: { claude, copilot }, projectGone };
 };

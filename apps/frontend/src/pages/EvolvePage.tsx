@@ -16,6 +16,7 @@ import { useEvolveSources } from "@/features/evolve/useEvolveSources";
 import { isApiError } from "@/infrastructure/api";
 import { PaginationBar } from "@/features/sessions/components/PaginationBar";
 import { useSessionsList } from "@/features/sessions/hooks/useSessions";
+import type { SessionSource } from "@/features/sessions/schemas";
 import { OwnFolderWarning } from "@/features/usage-history/components/OwnFolderWarning";
 import { useFlaggedFolders } from "@/features/usage-history/useFlaggedFolders";
 import { formatInteger } from "@/lib/format";
@@ -24,7 +25,7 @@ const selectClass =
   "h-(--control-height) w-full rounded-md border border-input bg-card px-2 text-[length:var(--font-size-base)] focus-visible:border-ring disabled:opacity-50";
 const labelClass = "block space-y-1 text-xs font-medium";
 
-const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) => void }) => {
+const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string, source?: SessionSource) => void }) => {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const query = useSessionsList({ page, pageSize: 10, search, sort: "lastActivityAt", direction: "desc" });
@@ -44,7 +45,13 @@ const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
       </label>
       <label className={labelClass}>
         Session
-        <select className={selectClass} value={id} onChange={(event) => onChange(event.target.value)}>
+        <select
+          className={selectClass}
+          value={id}
+          onChange={(event) =>
+            onChange(event.target.value, query.data?.items.find((item) => item.id === event.target.value)?.source)
+          }
+        >
           <option value="">Select a session</option>
           {id && !query.data?.items.some((session) => session.id === id) && <option value={id}>{id}</option>}
           {query.data?.items.map((session) => (
@@ -113,6 +120,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
   const [scope, setScope] = useState<"session" | "project">(initialSession ? "session" : "project");
   const [sessionId, setSessionId] = useState(initialSession ?? "");
   const [projectId, setProjectId] = useState("");
+  const [listedSource, setListedSource] = useState<SessionSource>();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [cli, setCli] = useState<"claude" | "copilot">("copilot");
@@ -123,8 +131,16 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
   const end = to ? new Date(to) : undefined;
   const invalidRange = start && end && start > end;
   const scopeId = scope === "session" ? sessionId : projectId;
-  const { sources, counts } = useEvolveSources(scope, sessionId, projectId);
+  const { sources, counts, projectGone } = useEvolveSources(scope, sessionId, projectId, listedSource);
   const flagged = useFlaggedFolders(sources);
+  // A reload of the project list can change what is sent without a click: a consent does not carry over (#958).
+  const projectSources = scope === "project" ? sources.join() : "";
+  const [shownSources, setShownSources] = useState(projectSources);
+  if (projectSources !== shownSources) {
+    setShownSources(projectSources);
+    setConsent(false);
+  }
+  if (projectGone) setProjectId("");
 
   // A consent covers what was on screen when it was given, so every change of what is sent takes it back (#958).
   function changeSent() {
@@ -174,8 +190,9 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               {scope === "session" ? (
                 <SessionPicker
                   id={sessionId}
-                  onChange={(id) => {
+                  onChange={(id, source) => {
                     setSessionId(id);
+                    setListedSource(source);
                     changeSent();
                   }}
                 />
@@ -280,11 +297,16 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 <QueryErrorAlert
                   title="Could not analyze skill opportunities"
                   error={analysis.error}
-                  onRetry={() => {
-                    // The alert and its button go away on retry: keep keyboard focus on the Analyze button.
-                    analyzeButton.current?.focus();
-                    if (analysis.variables) analysis.mutate(analysis.variables);
-                  }}
+                  // Without a consent there is nothing to repeat: a reload can have taken it back.
+                  onRetry={
+                    consent
+                      ? () => {
+                          // The alert and its button go away on retry: keep keyboard focus on the Analyze button.
+                          analyzeButton.current?.focus();
+                          if (analysis.variables) analysis.mutate(analysis.variables);
+                        }
+                      : undefined
+                  }
                 />
               )}
               {isApiError(analysis.error) && analysis.error.savedCopyMayRemain && (

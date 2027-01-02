@@ -221,7 +221,7 @@ it("says that a project pattern must come back in two sessions when nothing was 
 
 it.each([
   { scope: "project", requestsAnalyzed: 0, reason: /needs at least two requests, from at least two sessions/ },
-  { scope: "session", requestsAnalyzed: 1, reason: /Try a wider range or analyze a whole project/ },
+  { scope: "session", requestsAnalyzed: 1, reason: /An analysis needs at least two requests\. Try a wider range/ },
 ])("says that nothing was sent for a $scope without enough requests", async ({ scope, requestsAnalyzed, reason }) => {
   const user = userEvent.setup();
   vi.mocked(evolveApi.analyze).mockResolvedValue({

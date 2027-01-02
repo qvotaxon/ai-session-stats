@@ -307,6 +307,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 ) : (
                   <>
                     No repeated task patterns were strong enough to turn into a skill.{" "}
+                    {nothingSent && "An analysis needs at least two requests. "}
                     {scope === "project"
                       ? "In a project, a pattern must come back in at least two sessions. Try another range."
                       : "Try a wider range or analyze a whole project."}

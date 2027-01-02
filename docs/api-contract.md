@@ -60,7 +60,8 @@ run that was started carries the same extension, and leaves it out when it is no
 The analysis samples up to 60 requests, preferring the most recent, and returns generated
 skills supported by at least two sampled requests. With `projectId` those requests must come from at
 least two sessions; the server drops any other skill. When the sampled requests of a project all come from
-one session, nothing is sent, no CLI starts, and `requestsAnalyzed` is 0. With `sessionId` one session is enough, and
+one session, nothing is sent and `requestsAnalyzed` is 0. With fewer than two requests nothing is sent in either
+scope, so a `requestsAnalyzed` below 2 always means that no CLI was started. With `sessionId` one session is enough, and
 every skill then has `singleSession: true`. `generalised` is `false` when the title, outline or
 instructions hold the name of the project folder, or a word of 6 or more characters from the title of
 an analyzed session that is not a common English word; the skill is kept, and the check is a hint, not

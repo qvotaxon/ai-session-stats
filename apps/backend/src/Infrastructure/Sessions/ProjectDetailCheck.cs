@@ -48,9 +48,9 @@ internal sealed partial class ProjectDetailCheck
             : null;
 
     // One accented letter can be written as one character or as two. A title or skill text that is cut at its maximum length can end in
-    // half an emoji, which Normalize refuses, so the UTF-8 round trip first turns that half into U+FFFD.
+    // half an emoji, which Normalize refuses, so the UTF-8 round trip first turns that half into U+FFFD. It refuses U+FFFE as well.
     private static string Composed(string text) =>
-        Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text)).Normalize(NormalizationForm.FormC);
+        Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text)).Replace('\uFFFE', '\uFFFD').Normalize(NormalizationForm.FormC);
 
     // The name also counts when it is written another way: "shopping-list", "ShoppingList" and "shopping list" are one name.
     private static Regex? NamePattern(string folder)

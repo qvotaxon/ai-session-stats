@@ -1377,6 +1377,19 @@ public sealed class SkillAnalyzerTests
         result.Opportunities.ShouldHaveSingleItem().Generalised.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task A_character_that_cannot_be_normalized_does_not_lose_the_result()
+    {
+        CliInstalled(SessionSource.Copilot);
+        CliReturns(Candidate("Release notes", "Ask Zebracorp\uFFFE.", "\"R001\",\"R002\""));
+
+        var result = await Analyzer().AnalyzeAsync(
+            [SessionWith("session-a", "Zebracorp\uFFFE", "/code/demo\uFFFE", 1), SessionWith("session-b", "Second", null, 1, hoursLater: 1)],
+            null, null, SessionSource.Copilot, SkillAnalysisScope.Project, TestContext.Current.CancellationToken);
+
+        result.Opportunities.ShouldHaveSingleItem().Generalised.ShouldBeFalse();
+    }
+
     private void CliReturns(string output) =>
         processes.RunAsync(Arg.Any<ProcessSpec>(), Arg.Any<CancellationToken>()).Returns(new ProcessResult(0, output, string.Empty));
 

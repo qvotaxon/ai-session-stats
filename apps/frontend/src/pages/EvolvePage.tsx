@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { CircleAlert, Lightbulb } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
@@ -10,15 +10,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { evolveApi } from "@/features/evolve/evolveApi";
+import { EvolveSendDetails } from "@/features/evolve/EvolveSendDetails";
+import { useEvolveProjects } from "@/features/evolve/useEvolveProjects";
+import { useEvolveSources } from "@/features/evolve/useEvolveSources";
 import { isApiError } from "@/infrastructure/api";
 import { PaginationBar } from "@/features/sessions/components/PaginationBar";
 import { useSessionsList } from "@/features/sessions/hooks/useSessions";
+import type { SessionSource } from "@/features/sessions/schemas";
+import { OwnFolderWarning } from "@/features/usage-history/components/OwnFolderWarning";
+import { useFlaggedFolders } from "@/features/usage-history/useFlaggedFolders";
+import { formatInteger } from "@/lib/format";
 
 const selectClass =
   "h-(--control-height) w-full rounded-md border border-input bg-card px-2 text-[length:var(--font-size-base)] focus-visible:border-ring disabled:opacity-50";
 const labelClass = "block space-y-1 text-xs font-medium";
 
-const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) => void }) => {
+const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string, source?: SessionSource) => void }) => {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const query = useSessionsList({ page, pageSize: 10, search, sort: "lastActivityAt", direction: "desc" });
@@ -38,7 +45,13 @@ const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
       </label>
       <label className={labelClass}>
         Session
-        <select className={selectClass} value={id} onChange={(event) => onChange(event.target.value)}>
+        <select
+          className={selectClass}
+          value={id}
+          onChange={(event) =>
+            onChange(event.target.value, query.data?.items.find((item) => item.id === event.target.value)?.source)
+          }
+        >
           <option value="">Select a session</option>
           {id && !query.data?.items.some((session) => session.id === id) && <option value={id}>{id}</option>}
           {query.data?.items.map((session) => (
@@ -62,7 +75,7 @@ const SessionPicker = ({ id, onChange }: { id: string; onChange: (id: string) =>
 };
 
 const ProjectPicker = ({ id, onChange }: { id: string; onChange: (id: string) => void }) => {
-  const query = useQuery({ queryKey: ["evolve", "projects"], queryFn: ({ signal }) => evolveApi.projects(signal) });
+  const query = useEvolveProjects();
   const names = new Map<string, number>();
   for (const project of query.data ?? []) {
     const name = project.name.toLowerCase();
@@ -107,6 +120,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
   const [scope, setScope] = useState<"session" | "project">(initialSession ? "session" : "project");
   const [sessionId, setSessionId] = useState(initialSession ?? "");
   const [projectId, setProjectId] = useState("");
+  const [listedSource, setListedSource] = useState<SessionSource>();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [cli, setCli] = useState<"claude" | "copilot">("copilot");
@@ -117,6 +131,22 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
   const end = to ? new Date(to) : undefined;
   const invalidRange = start && end && start > end;
   const scopeId = scope === "session" ? sessionId : projectId;
+  const { sources, counts, projectGone } = useEvolveSources(scope, sessionId, projectId, listedSource);
+  const flagged = useFlaggedFolders(sources);
+  // A reload of the project list can change what is sent without a click: a consent does not carry over (#958).
+  const projectSources = scope === "project" ? sources.join() : "";
+  const [shownSources, setShownSources] = useState(projectSources);
+  if (projectSources !== shownSources) {
+    setShownSources(projectSources);
+    setConsent(false);
+  }
+  if (projectGone) setProjectId("");
+
+  // A consent covers what was on screen when it was given, so every change of what is sent takes it back (#958).
+  function changeSent() {
+    setConsent(false);
+    analysis.reset();
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,7 +180,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   value={scope}
                   onChange={(event) => {
                     setScope(event.target.value === "session" ? "session" : "project");
-                    analysis.reset();
+                    changeSent();
                   }}
                 >
                   <option value="project">Project</option>
@@ -160,9 +190,10 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               {scope === "session" ? (
                 <SessionPicker
                   id={sessionId}
-                  onChange={(id) => {
+                  onChange={(id, source) => {
                     setSessionId(id);
-                    analysis.reset();
+                    setListedSource(source);
+                    changeSent();
                   }}
                 />
               ) : (
@@ -170,7 +201,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   id={projectId}
                   onChange={(id) => {
                     setProjectId(id);
-                    analysis.reset();
+                    changeSent();
                   }}
                 />
               )}
@@ -181,8 +212,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                   value={cli}
                   onChange={(event) => {
                     setCli(event.target.value === "claude" ? "claude" : "copilot");
-                    setConsent(false);
-                    analysis.reset();
+                    changeSent();
                   }}
                 >
                   <option value="copilot">GitHub Copilot CLI</option>
@@ -197,7 +227,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                     value={from}
                     onChange={(event) => {
                       setFrom(event.target.value);
-                      analysis.reset();
+                      changeSent();
                     }}
                   />
                 </label>
@@ -208,7 +238,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                     value={to}
                     onChange={(event) => {
                       setTo(event.target.value);
-                      analysis.reset();
+                      changeSent();
                     }}
                   />
                 </label>
@@ -216,6 +246,7 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               <p className="text-xs text-muted-foreground">
                 Times are local and filter individual requests, not session start dates.
               </p>
+              <OwnFolderWarning id="evolve-folder-warning" sources={flagged} />
               <label className="flex items-start gap-2">
                 <Checkbox
                   checked={consent}
@@ -224,21 +255,25 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                     analysis.reset();
                   }}
                   className="mt-1"
-                  aria-describedby="evolve-provider-remark"
+                  aria-describedby="evolve-send-text evolve-folder-warning"
                 />
                 <span>
-                  I consent to sending the selected user requests to the installed{" "}
-                  {cli === "claude" ? "Claude Code" : "GitHub Copilot"} CLI for analysis. The CLI may send them to its
-                  configured AI service and retain its own session history. Session Insights does not call an AI web API
-                  directly.
+                  I consent to sending up to 60 of the selected requests (the first 1,000 characters of each) through
+                  the {cli === "claude" ? "Claude Code" : "GitHub Copilot"} CLI to the AI provider it is set up to use (
+                  {cli === "claude" ? "Anthropic" : "GitHub"} by default).
                 </span>
               </label>
-              <p id="evolve-provider-remark" className="text-xs text-muted-foreground">
-                Where the requests go depends on how the {cli === "claude" ? "Claude Code" : "GitHub Copilot"} CLI is
-                configured. By default it sends them to{" "}
-                {cli === "claude" ? "Anthropic's service" : "GitHub's Copilot service"}, but you or your organization
-                can configure it to use another AI provider. Session Insights does not check that configuration.
-              </p>
+              <div id="evolve-send-text" className="space-y-1 text-xs text-muted-foreground">
+                <p>
+                  Session Insights filters nothing out, so a password, another person&apos;s name or a file path in
+                  those requests goes along. The provider may be outside the EU and can keep a copy.
+                </p>
+                {counts && counts.claude > 0 && counts.copilot > 0 && (
+                  <p>
+                    {`This project has ${formatInteger(counts.claude)} Claude Code and ${formatInteger(counts.copilot)} Copilot CLI sessions; a run can use requests from both, within the times you choose, and sends them all through the CLI you chose.`}
+                  </p>
+                )}
+              </div>
               {invalidRange && (
                 <p role="alert" className="flex items-center gap-1 text-xs text-destructive">
                   <CircleAlert className="size-3.5" aria-hidden />
@@ -247,6 +282,8 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
               )}
             </fieldset>
             <div className="mt-3 space-y-2">
+              {/* Outside the fieldset: it must stay readable while a run is busy. */}
+              <EvolveSendDetails cli={cli} />
               <Button
                 ref={analyzeButton}
                 type="submit"
@@ -260,11 +297,16 @@ const EvolveForm = ({ initialSession }: { initialSession?: string }) => {
                 <QueryErrorAlert
                   title="Could not analyze skill opportunities"
                   error={analysis.error}
-                  onRetry={() => {
-                    // The alert and its button go away on retry: keep keyboard focus on the Analyze button.
-                    analyzeButton.current?.focus();
-                    if (analysis.variables) analysis.mutate(analysis.variables);
-                  }}
+                  // Without a consent there is nothing to repeat: a reload can have taken it back.
+                  onRetry={
+                    consent
+                      ? () => {
+                          // The alert and its button go away on retry: keep keyboard focus on the Analyze button.
+                          analyzeButton.current?.focus();
+                          if (analysis.variables) analysis.mutate(analysis.variables);
+                        }
+                      : undefined
+                  }
                 />
               )}
               {isApiError(analysis.error) && analysis.error.savedCopyMayRemain && (

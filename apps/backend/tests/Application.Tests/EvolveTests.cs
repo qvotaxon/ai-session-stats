@@ -52,6 +52,28 @@ public sealed class EvolveTests
     }
 
     [Fact]
+    public async Task Projects_Listed_CountsTheSessionsOfEachCli()
+    {
+        index.GetAllAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<IReadOnlyList<Session>>(
+        [
+            Make("/a/both", SessionSource.Copilot),
+            Make("/a/both", SessionSource.Claude),
+            Make("/a/both", SessionSource.Claude),
+            Make("/b/one", SessionSource.Copilot),
+        ]));
+        var handler = new EvolveQueryHandler(index, analyzer, Substitute.For<IUpdateStartGate>());
+
+        var projects = await handler.Handle(new ListEvolveProjectsQuery(), TestContext.Current.CancellationToken);
+
+        var both = projects.Single(p => p.SessionCount == 3);
+        both.ClaudeSessionCount.ShouldBe(2);
+        both.CopilotSessionCount.ShouldBe(1);
+        var one = projects.Single(p => p.SessionCount == 1);
+        one.ClaudeSessionCount.ShouldBe(0);
+        one.CopilotSessionCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Single_session_scope_and_date_range_are_passed_to_analyzer()
     {
         var session = Make(null, SessionSource.Claude);

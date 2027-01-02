@@ -16,7 +16,7 @@ How to install, use, check and troubleshoot Session Insights. The [README](../RE
 
 ## Install
 
-Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option show a local startup page while the server starts, and open the dashboard in a new tab once the server answers. On the first start after an install or update this can take up to about three minutes, so there is no need to click again. The tray icon does the same when the server is down. A page opened from a notification while the server starts ends on "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu": do exactly that once the server runs. If the server does not answer in time, the startup page says so; start Session Insights from the Start Menu, or choose **Restart** in the tray icon menu. If another program is using the dashboard port, Session Insights opens nothing. The tray tells you when you open the dashboard from its icon; the Start Menu and a notification may show no message. If the server stays unavailable, check that Session Insights is running. Windows SmartScreen may warn, also about a signed file: a signature does not guarantee that SmartScreen stays silent ([Microsoft on SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)). Check the signature first (see [Check the signature](#check-the-signature)), and choose **More info** and then **Run anyway** only when that check passes. The installer of a version before 1.13.0 is not signed, so it cannot pass; use the [verified install](#verified-install) for it. Uninstall from Windows **Installed apps**: it removes everything, including the scheduled tasks, tray icon, Start Menu shortcut and all data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder, read [Uninstall with another data folder](#uninstall-with-another-data-folder). **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
+Download `SessionInsights-Setup.exe` from the [latest release](https://github.com/qvotaxon/ai-session-stats/releases/latest) and run it. No admin rights or .NET install are needed. It installs to `%LOCALAPPDATA%\SessionInsights\app`, starts the server and tray icon at every logon, and offers to open the dashboard. The Start Menu shortcut and the installer's **Open Session Insights** option show a local startup page while the server starts, and open the dashboard in a new tab once the server answers. On the first start after an install or update this can take up to about three minutes, so there is no need to click again. The tray icon does the same when the server is down. A page opened from a notification while the server starts ends on "If the dashboard does not open in a new tab, open Session Insights from the tray icon or the Start Menu": do exactly that once the server runs. If the server does not answer in time, the startup page says so; start Session Insights from the Start Menu, or choose **Restart** in the tray icon menu. If another program is using the dashboard port, Session Insights opens nothing. The tray tells you when you open the dashboard from its icon; the Start Menu and a notification may show no message. If the server stays unavailable, check that Session Insights is running. Windows SmartScreen may warn, also about a signed file: a signature does not guarantee that SmartScreen stays silent ([Microsoft on SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)). Check the signature first (see [Check the signature](#check-the-signature)), and choose **More info** and then **Run anyway** only when that check passes. The installer of a version before 1.13.0 is not signed, so it cannot pass; use the [verified install](#verified-install) for it. Uninstall from Windows **Installed apps**: it removes the app, the scheduled tasks, tray icon and Start Menu shortcut, and deletes the data (token, reports, logs) under `%LOCALAPPDATA%\SessionInsights`. The result is not checked, so a file that another program holds open can stay behind without a message. Look in that folder afterwards if you want to be sure. Uninstalling leaves the `statusLine` entry in your Claude Code settings, and a copy that Copilot CLI saved of a report or Evolve run if one is still there: read [what uninstalling removes and leaves](../README.md#what-is-stored-and-for-how-long) before you uninstall. If you configured another data folder, read [Uninstall with another data folder](#uninstall-with-another-data-folder). **Quit Session Insights** in the tray menu stops the server and the tray icon; the Start Menu shortcut starts them again.
 
 For a first install that is checked before it runs, use the verifying install script below instead of running the installer you downloaded.
 
@@ -29,7 +29,7 @@ If you configured another data folder (the `SessionInsights__DataRoot` environme
 - The folder itself stays, and so does every file Session Insights did not make. It does not follow links or junctions.
 - A message after the uninstall names what stayed: a file that could not be deleted, a link, or a file with one of our names whose content does not look like ours (a damaged file of Session Insights can be one), and another file in the usage history folder, for example one Session Insights renamed to keep it apart from its own. It shows at most 20 names. Delete those yourself if you do not need them.
 - If the folder cannot be reached (for example a drive or share that is not connected), the message says so and nothing in it is deleted. If the uninstaller cannot tell whether it worked, the message says that files can still be there.
-- Only the folder that is configured at the time of the uninstall is cleaned. A folder you used earlier, or one whose variable you removed before uninstalling, is not known.
+- Only the folder that is configured at the time of the uninstall is cleaned. A folder you used earlier, or one whose variable you removed before uninstalling, is not known. Withdrawing, **Clear** and **Export** do not reach an earlier folder either.
 - Copies in backups and in the history of a sync service stay.
 - If two installs share the folder (a folder synchronised between computers, a share, or two Windows accounts), uninstalling one deletes the files of both.
 - A copy run from a source checkout keeps its data.
@@ -289,17 +289,45 @@ Where it runs:
   or sign-in set only in the project is not used. Managed settings still apply. Hooks that your organisation sets in
   Claude Code's managed settings can still run in a Claude run. What the session already recorded, including
   instructions loaded then, is still part of the resumed conversation.
-- A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights deletes the
-  session that Copilot saves for it. Hooks and plugins from your own Copilot setup can still run and see the
-  digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when Session Insights is
-  stopped during a run or can't delete it. Session Insights says so with the run where it can. An Evolve run that you
-  cancel by closing or reloading the page has no place left to say it.
-- Copies of earlier runs can still be there: of Copilot reports (since version 1.9.0) and of Evolve runs with Copilot
+- A Copilot report runs in an empty folder of its own in your temp folder, and Session Insights tries to delete the
+  session that Copilot saves for it, also after a cancel or a timeout. Hooks and plugins from your own Copilot setup
+  can still run and see the digest. Traces can stay behind in Copilot's own logs. The whole copy can stay behind when
+  Session Insights is stopped during a run or can't delete it. When it could not confirm the deletion, or when it was stopped
+  during the run, the report card says so and names the report version. If you close, reload or leave the Evolve page
+  during a run, there is no place left to say it.
+- Copies of earlier runs can still be there: of Copilot reports (since version 1.8.1) and of Evolve runs with Copilot
   CLI (since version 1.4.0) that were cancelled, timed out or interrupted, up to and including version 1.13.0. Session
   Insights does not delete those. To delete a copy, enter `/resume` in Copilot CLI, look for sessions in the folders
   `ai-session-stats-report` and `ai-session-stats-evolve`, and delete them there.
 
 The README lists [how these runs are locked down](../README.md#what-happens-when-you-do-ask-ai).
+
+What goes along, and what stays:
+
+- A Claude report sends the whole session: your prompts, the answers, file contents and command output. By default
+  Claude Code sends it to Anthropic. If Claude Code compacted the session, it sends its summary of the older part
+  instead of that part.
+- A Copilot report sends the digest: the title, project folder name, times, models, token counts, names and counts of
+  tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts
+  (the first 1,000 characters of each). By default Copilot CLI sends it to GitHub.
+- Session Insights filters nothing out. A password, another person's name or a file path in the session or the digest
+  goes along.
+- You or your organization can set the CLI to another provider. Session Insights does not check that configuration.
+  The provider may be outside the EU and can keep a copy.
+- Copilot's own logs and session store may keep parts that Session Insights cannot remove.
+- With Claude Code, Session Insights asks it not to save a transcript of the run. Claude Code can still keep some files
+  of its own.
+- A report is saved in the `reports` folder of your data folder and can quote the session. It stays there until you
+  delete it or uninstall. To delete it, remove the folder with that session's ID; it holds every version. Then restart
+  Session Insights; until then the report stays in the list.
+- A warning above the button says when Session Insights cannot tell whether the session folder of that CLI is yours.
+  Start a run then only if the folder holds only your own sessions. The warning is not shown while usage history is on
+  and not paused.
+
+Runs from earlier versions: a report on a Claude Code session made with Session Insights 1.7.0 or older left a full
+copy of the session with Claude Code. Claude Code removes it after 30 days, unless you set a longer time. A report on a
+Copilot session made with 1.8.0 or older added its question and answer to your own Copilot session. Session Insights
+hides the first and deletes neither.
 
 ## Evolve: find skill opportunities
 
@@ -314,6 +342,26 @@ configured to use, which Session Insights does not check; Session Insights itsel
 local analysis and are not returned as such by the Session Insights API, but the session titles it returns
 as evidence can contain the first message of an untitled session. The CLI may retain its own
 session history. Evolve does not create or install skill files.
+
+What goes along, and what stays:
+
+- A run sends up to 60 of the selected requests (the first 1,000 characters of each) through the CLI you choose, by
+  default to Anthropic (Claude Code) or GitHub (Copilot CLI). On a project with sessions of both CLIs it can use
+  requests from both, within the times you choose, and sends them all through the CLI you chose.
+- With Claude Code, Session Insights asks it not to save a transcript of the run, and does not save the results
+  itself. Claude Code can still keep some files of its own.
+- Session Insights filters nothing out, so a password, another person's name or a file path in those requests goes
+  along. The provider may be outside the EU and can keep a copy. You or your organization can set the CLI to another
+  provider; Session Insights does not check that configuration.
+- With Claude Code, the run also loads your own `CLAUDE.md` and settings.
+- With Copilot CLI, hooks and plugins from your own Copilot setup can see the requests too. Copilot CLI saves a copy of
+  the run. Session Insights tries to delete it afterwards, also after a timeout, and says so on the page when it could
+  not confirm that. If you close, reload or leave the page during a run, it still tries, but you get no message when
+  that fails. If you stop Session Insights during a run, the copy can stay in Copilot CLI and you get no message.
+  Copilot's own logs and session store may keep parts that Session Insights cannot remove. See [Reports](#reports) for
+  how to delete copies.
+- Changing the scope, session, project, times or CLI clears your consent.
+- The same folder warning as for reports is shown above the consent, for each flagged folder whose sessions are used.
 
 ## Usage history
 
@@ -571,6 +619,6 @@ The first time you open the dashboard after an update, it also shows a short not
 
 ### Application log
 
-Open **Settings** and choose **Application log**, or find it in the command palette, to view the latest backend log file. Use **Refresh** after reproducing an issue and **Copy log** to copy the displayed diagnostics. The viewer shows at most the last 256 KiB of the latest `session-insights-*.log` file under `%LOCALAPPDATA%\SessionInsights\logs` (or the configured data root); older logs remain on disk. Logs can include local paths and session identifiers, so review them before sharing.
+Open **Settings** and choose **Application log**, or find it in the command palette, to view the latest backend log file. Use **Refresh** after reproducing an issue and **Copy log** to copy the displayed diagnostics. The viewer shows at most the last 256 KiB of the latest `session-insights-*.log` file under `%LOCALAPPDATA%\SessionInsights\logs` (or the configured data root); older logs remain on disk. Logs can include local paths and session identifiers, so review them before sharing. Windows can keep what you copy in its clipboard history, or sync it to your other devices, when you have switched that on.
 
 If GitHub's unauthenticated API rate limit is reached, wait for it to reset before checking again; the 15-minute minimum between checks keeps this rare. This does not make the locally installed version unavailable. On older releases, dismiss all update error dialogs before retrying: those dialogs can keep the update lock held even after rollback has finished.

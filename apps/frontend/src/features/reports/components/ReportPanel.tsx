@@ -12,6 +12,9 @@ import { useReportPanel } from "../hooks/useReportPanel";
 import type { SessionSource } from "@/features/sessions/schemas";
 import type { ReportRun } from "../schemas";
 import { MarkdownView } from "@/common/MarkdownView";
+import { OwnFolderWarning } from "@/features/usage-history/components/OwnFolderWarning";
+import { useFlaggedFolders } from "@/features/usage-history/useFlaggedFolders";
+import { ReportSendDetails } from "./ReportSendDetails";
 import { ReportStatusBadge } from "./ReportStatusBadge";
 
 const runLabel = (run: ReportRun): string => {
@@ -84,6 +87,7 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
   const generate = useGenerateReport(sessionId);
   const cancel = useCancelReport(sessionId);
   const download = useDownloadReport(sessionId);
+  const flagged = useFlaggedFolders([source]);
 
   const unconfirmedVersions = runs.filter((run) => run.savedCopy === "notConfirmed").map((run) => run.version);
   const busy = generate.isPending || activeRun !== null;
@@ -93,6 +97,7 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
   return (
     <Card>
       <CardHeader className="gap-3">
+        <OwnFolderWarning id="report-folder-warning" sources={flagged} />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5">
             <CardTitle className="flex items-center gap-2">
@@ -112,7 +117,7 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
               onClick={startReport}
               state={busy ? "busy" : generate.isError ? "failed" : "idle"}
               icon={hasReport ? <RefreshCw aria-hidden /> : <FileText aria-hidden />}
-              aria-describedby="report-provider-remark"
+              aria-describedby="report-send-text report-folder-warning"
             >
               {busy ? "Generating…" : generateLabel}
             </Button>
@@ -121,14 +126,13 @@ export const ReportPanel = ({ sessionId, source }: { sessionId: string; source: 
         {generate.isError && (
           <QueryErrorAlert title="Could not start the report" error={generate.error} onRetry={startReport} />
         )}
-        <p id="report-provider-remark" className="text-sm text-muted-foreground">
+        <p id="report-send-text" className="text-sm text-muted-foreground">
           {source === "claude"
-            ? "Generating a report resumes this entire session in the Claude Code CLI, so the full session content is processed by it."
-            : "Generating a report gives the GitHub Copilot CLI a digest of this session: its title, project folder name, times, models, token counts, names and counts of tools, hooks, subagents and skills, code change counts, premium requests, recap, and up to 60 of your newest prompts (the first 1,000 characters of each)."}{" "}
-          Where it goes depends on how that CLI is configured. By default it sends it to{" "}
-          {source === "claude" ? "Anthropic's service" : "GitHub's Copilot service"}, but you or your organization can
-          configure it to use another AI provider. Session Insights does not check that configuration.
+            ? "This sends the whole session to the AI provider your Claude Code CLI uses (Anthropic by default): your prompts, the answers, file contents and command output. Session Insights filters nothing out. A password, another person's name or a file path in the session goes along."
+            : "This sends a digest of the session, with up to 60 of your prompts, to the AI provider your GitHub Copilot CLI uses (GitHub by default). Session Insights filters nothing out. A password, another person's name or a file path in the digest goes along."}{" "}
+          The provider may be outside the EU and can keep a copy.
         </p>
+        <ReportSendDetails source={source} />
 
         {runs.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">

@@ -25,8 +25,8 @@ Copilot runs resume in place (no new session), and the report turn is excluded f
 ## Endpoints
 
 ### GET /api/v1/evolve/projects
-Returns `[{ "id": "opaque string", "name": "string", "sessionCount": 0 }]` from the same
-listable session index. Project identity is the recorded working directory, not the display
+Returns `[{ "id": "opaque string", "name": "string", "sessionCount": 0, "claudeSessionCount": 0, "copilotSessionCount": 0 }]` from the same
+listable session index. `sessionCount` is the sum of the two counts per CLI, which are sessions in the project, not requests that an analysis will send. Project identity is the recorded working directory, not the display
 name; the directory itself is not returned.
 
 ### POST /api/v1/evolve/analysis

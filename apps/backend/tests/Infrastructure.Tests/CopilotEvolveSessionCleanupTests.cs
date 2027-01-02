@@ -483,6 +483,35 @@ public sealed class CopilotEvolveSessionCleanupTests
     }
 
     [Fact]
+    public async Task A_file_that_appears_while_the_folder_is_deleted_stays_and_so_does_the_workspace()
+    {
+        var id = AddSession();
+        var folder = $@"{StateRoot}\{id}";
+        var late = $@"{folder}\late.txt";
+        var listings = 0;
+        var directory = Substitute.For<IDirectory>();
+        directory.Exists(Arg.Any<string?>()).Returns(call => fs.Directory.Exists(call.Arg<string?>()));
+        directory.EnumerateFileSystemEntries(folder).Returns(_ =>
+        {
+            if (++listings == 2)
+            {
+                fs.AddFile(late, new MockFileData("x"));
+            }
+
+            return fs.Directory.EnumerateFileSystemEntries(folder);
+        });
+        directory.When(d => d.Delete(Arg.Any<string>(), Arg.Any<bool>())).Do(call => fs.Directory.Delete(call.Arg<string>(), call.Arg<bool>()));
+        var system = FileSystemThatKeeps();
+        system.Directory.Returns(directory);
+
+        var outcome = await Create(system).RemoveAsync(id, CleanupWorkingFolder.Evolve, false, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(EvolveSessionCleanupOutcome.Failed);
+        fs.File.Exists($@"{folder}\workspace.yaml").ShouldBeTrue();
+        fs.File.Exists(late).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task On_a_real_disk_an_open_file_and_a_link_leave_only_the_open_file_and_the_workspace()
     {
         var home = Directory.CreateTempSubdirectory("si-cleanup-");

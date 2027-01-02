@@ -133,9 +133,9 @@ The [user guide](docs/user-guide.md#usage-history) explains the questions, the S
 
 ### What is stored, and for how long
 
-Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder (the `SessionInsights__DataRoot` variable or the app's `DataRoot` setting), your data is kept there instead; the app itself, its tools, the update log and the earlier app versions stay in the default folder.
+Everything Session Insights keeps is in one folder: `%LOCALAPPDATA%\SessionInsights`. If you configured another data folder (the `SessionInsights__DataRoot` variable or the app's `DataRoot` setting), your data is kept there instead, apart from the files named in the next paragraph; the app itself, its tools, the update log and the earlier app versions stay in the default folder.
 
-Set another data folder with the environment variable `SessionInsights__DataRoot`. When you set only `DataRoot` in `appsettings.json`, the status line script, the tray and the launcher still use the default folder, so the allowance and notification files stay there. The launcher then also looks in the default folder, so a click on a Windows notification may not work.
+Set another data folder with the environment variable `SessionInsights__DataRoot`. When you set only `DataRoot` in `appsettings.json`, the status line script, the tray and the launcher still use the default folder, so the allowance file and the notification status file that they write stay there, and the tray does not see the notification switch that you set in **Settings**. The launcher then also looks in the default folder, so a click on a Windows notification may not work.
 
 If you change the data folder, the old one stays as it was. Withdrawing, **Clear** and **Export** reach only the folder that is configured now. Uninstalling also deletes the default folder, but not another folder you used before. Move or delete that one yourself.
 

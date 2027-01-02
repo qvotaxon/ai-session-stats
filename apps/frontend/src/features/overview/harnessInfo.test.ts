@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { labelled, listUnder, section, strings } from "@/common/testSetup/metricsDoc";
 import { PRIVACY_TEXT } from "@/components/ui/metric-info";
-import { usageInfo, versionEvidenceInfo } from "./harnessInfo";
+import {
+  healthEventAttributionInfo,
+  hookFailuresInfo,
+  sessionEvidenceInfo,
+  sessionsPerVersionInfo,
+  usageInfo,
+  versionEvidenceInfo,
+} from "./harnessInfo";
 
 describe.each([
   ["Version evidence and session health", versionEvidenceInfo],
   ["Usage", usageInfo],
+  ["Session evidence", sessionEvidenceInfo],
+  ["Health-event attribution", healthEventAttributionInfo],
+  ["Hook failures", hookFailuresInfo],
+  ["Sessions per version", sessionsPerVersionInfo],
 ])("the %s info dialog", (title, info) => {
   const body = section(`### ${title}, info dialog`);
 

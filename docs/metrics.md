@@ -312,6 +312,8 @@ Rows are separated by provider, harness version and recorded CLI version.
 - **Tool failures:** failures / calls of the activity attributed to that version, as "failures / calls (rate)". Threshold: the same as Home's tool failures, warning from 5% with at least 100 tool calls in that row, no red. A row that is warned shows the text inside a warning badge with an icon. "Not attributed" shows when the row has no calls, for example a row that only holds Copilot skill invocations. A Copilot `sessionStart` hook that prints the version line starts a version window, and main-session tool calls and hooks are attributed to it; skill invocations carry their own version but start no window, and subagent activity is not attributed.
 - **Hook failures:** the same, for hook runs: warning from 2% with at least 100 hook runs in that row, no red.
 
+The info button after the card title explains the Tool failures and Hook failures columns ("Version evidence and session health, info dialog").
+
 These are session-health comparisons, not a measure of how well a plugin component works. Projects, models and task difficulty differ, so no causal verdict follows from a coloured cell.
 
 ### Version evidence and session health, info dialog
@@ -334,6 +336,7 @@ These are session-health comparisons, not a measure of how well a plugin compone
 - **Failure rate:** failed tool calls, or failed hook runs, out of all of them tied to that version. A Claude hook recorded as blocking an action or stopping the turn is not counted as failed.
 - **Session evidence:** sessions that name a harness version, out of all your sessions.
 - **Health-event attribution:** tool calls and hook runs tied to a version, out of all of them.
+- **Not attributed:** no tool call, or in the Hook failures column no hook run, is tied to the version of this row.
 
 **About the data**
 - Tool calls and hooks of subagents are never tied to a version.
@@ -345,6 +348,7 @@ These are session-health comparisons, not a measure of how well a plugin compone
 
 **Reading the figures**
 - A session that spans a harness update appears in more than one row, so rows can overlap.
+- From 5% of tool calls or 2% of hook runs, a row gets a warning. It is a prompt to look, not a verdict.
 - Below 100 tool calls or hook runs, a row gets no warning, and a difference between rows says little.
 - Rows can differ because of the projects, models and tasks you worked on, not only the version.
 - Figures are rebuilt each time the app starts, so they can change after an app update.
@@ -384,6 +388,129 @@ These are session-health comparisons, not a measure of how well a plugin compone
 - Starts with a version line and inferred starts are counted separately and added up.
 - Formula: `starts = starts with a version line + inferred starts`
 - Skill calls are counted from Copilot's skill events that name the harness and a version.
+
+### Session evidence, info dialog
+
+**Title:** Session evidence
+
+**Lead:** How many of all indexed sessions name a harness version.
+
+**Use it to**
+- Judge how much of your history the version table covers.
+- Understand why a session is not in the table.
+
+**What the terms mean**
+- **Harness version:** the version of the MSDC harness plugin that was loaded in the session.
+- **Names a version:** the transcript shows the version, in the harness's start-up output, in the folder it is installed in, or in a Copilot skill call.
+
+**About the data**
+- Claude Code and Copilot CLI sessions are counted together.
+- A session counts once, however many versions it names.
+- A resumed or forked session that gets a new id counts as a session of its own.
+- A start whose version is unknown does not count.
+- Sessions that ran without the harness are part of the total.
+
+**Reading the figures**
+- This is a coverage figure, not a quality figure.
+- A session that names no version can still have used the harness.
+
+**How it is calculated**
+- The first number is the sessions that name a version at least once. The second is all indexed sessions.
+- Formula: `session evidence = sessions that name a harness version ÷ all indexed sessions`
+
+### Health-event attribution, info dialog
+
+**Title:** Health-event attribution
+
+**Lead:** How many tool calls and hook runs could be tied to a harness version.
+
+**Use it to**
+- Judge how much activity the failure rates in the table rest on.
+- See how much activity is in no row of the table.
+
+**What the terms mean**
+- **Health event:** a tool call or a hook run.
+- **Tied to a version:** a tool call or hook that began after a start counts for that start's version, until the next start.
+- **Start:** a moment the harness was loaded and reported its version.
+- **Unattributed:** tied to no version.
+
+**About the data**
+- Tool calls and hooks of subagents are in the total, but are never tied to a version.
+- Activity of sessions without the harness is in the total too.
+- Activity before the first start of a session, or at the same moment as a start, is not tied to a version.
+- Activity after a start whose version is unknown is not tied to a version, until the next start.
+- Copilot skill calls name a version but start nothing, so no activity is tied to them.
+- If any start in a session has no time recorded, nothing in that session is tied to a version.
+- A tool call without a recorded start time, or a Claude hook without a recorded duration, is not tied to a version.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- This is a coverage figure, not a quality figure.
+- It can stay well below the total when subagents do much of the work.
+
+**How it is calculated**
+- The first number is the tool calls and hook runs tied to a version. The second is all of them, in all indexed sessions.
+- Formula: `unattributed = all tool calls and hook runs - those tied to a version`
+
+### Hook failures, info dialog
+
+**Title:** Hook failures
+
+**Lead:** How many recorded hook runs failed, and what share of all recorded hook runs that is.
+
+**Use it to**
+- Notice when hooks fail often enough to be worth a closer look.
+- Include the hook runs that are in no row of the table.
+
+**What the terms mean**
+- **Hook run:** one run of a command that the CLI starts by itself at a set moment, because the setup or a plugin asks for it.
+- **Failed:** the CLI recorded the run as unsuccessful. For Claude this includes a hook that was cancelled, but not one recorded as blocking an action or stopping the turn.
+- **Failure rate:** failed hook runs out of all recorded hook runs.
+
+**About the data**
+- All hooks count, not only those of the MSDC harness, whether or not a harness version is known.
+- Claude Code and Copilot CLI hook runs are added up.
+- Hook runs of subagents are included.
+- Hook runs of a Session Insights report are not included.
+- A resumed or forked session can hold copies of earlier activity. Those copies count again.
+
+**Reading the figures**
+- From 2% the line shows a warning, and only with at least 100 hook runs. It is a prompt to look, not a verdict.
+- Claude Code may not record every hook run, so the rate can be higher than the real one.
+- The rate says how often hooks failed, not why.
+- Claude Code and Copilot CLI record failure differently, so the rate is a mix of two ways of counting.
+
+**How it is calculated**
+- The rate is shown with at most one decimal, and the warning looks at the rate as shown.
+- Formula: `failure rate = failed hook runs ÷ all recorded hook runs`
+
+### Sessions per version, info dialog
+
+**Title:** Sessions per version
+
+**Lead:** How many different sessions named the harness version of this row.
+
+**Use it to**
+- Judge how many sessions a row rests on.
+- See which harness versions and CLI versions your sessions ran with.
+
+**What the terms mean**
+- **Row:** one combination of CLI, harness version and CLI version.
+- **Names a version:** the transcript shows the version, in the harness's start-up output, in the folder it is installed in, or in a Copilot skill call.
+
+**About the data**
+- A session counts once in a row, however many starts it has there.
+- A resumed or forked session that gets a new id counts as a session of its own.
+- A Copilot session in which only a skill call names the version counts too.
+- A session that names no version is in no row.
+
+**Reading the figures**
+- A session that spans an update of the harness or the CLI counts in more than one row, so the rows can add up to more than all sessions.
+- Usage can be higher than Sessions, because one session can have several starts.
+
+**How it is calculated**
+- For each row, the different sessions that named that harness version under that CLI version are counted.
+- Formula: `sessions = different sessions that named this harness version and CLI version`
 
 ## Session counts
 

@@ -1,12 +1,19 @@
 import { Link } from "@tanstack/react-router";
-import { Activity, Plug } from "lucide-react";
+import { Activity, ListTree, Plug, Webhook } from "lucide-react";
 import { QueryErrorAlert } from "@/common/QueryErrorAlert";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InfoDialog } from "@/components/ui/info-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { HarnessInstallations } from "@/features/overview/HarnessInstallations";
-import { usageInfo, versionEvidenceInfo } from "@/features/overview/harnessInfo";
+import {
+  healthEventAttributionInfo,
+  hookFailuresInfo,
+  sessionEvidenceInfo,
+  sessionsPerVersionInfo,
+  usageInfo,
+  versionEvidenceInfo,
+} from "@/features/overview/harnessInfo";
 import { useOverview } from "@/features/overview/api";
 import { usageText } from "@/features/overview/harnessUsage";
 import { SourceBadge } from "@/features/sessions/components/SourceBadge";
@@ -80,17 +87,27 @@ const HarnessPage = () => {
             />
           ) : (
             <>
-              <p>
-                Session evidence: {formatInteger(query.data.sessionsWithVersionEvidence)} /{" "}
-                {formatInteger(query.data.totalSessions)}. Health-event attribution:{" "}
-                {formatInteger(query.data.attributedHealthEvents)} / {formatInteger(query.data.totalHealthEvents)}.{" "}
-                {formatInteger(query.data.totalHealthEvents - query.data.attributedHealthEvents)} tool/hook events
-                remain unattributed.
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-1">
+                  Session evidence: {formatInteger(query.data.sessionsWithVersionEvidence)} /{" "}
+                  {formatInteger(query.data.totalSessions)}.
+                  <InfoDialog label="session evidence" info={sessionEvidenceInfo} icon={Plug} />
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  Health-event attribution: {formatInteger(query.data.attributedHealthEvents)} /{" "}
+                  {formatInteger(query.data.totalHealthEvents)}.{" "}
+                  {formatInteger(query.data.totalHealthEvents - query.data.attributedHealthEvents)} tool/hook events
+                  remain unattributed.
+                  <InfoDialog label="health-event attribution" info={healthEventAttributionInfo} icon={Plug} />
+                </span>
               </p>
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>
-                  Hooks, all indexed history: {hookTotal(query.data.hookFailures, query.data.hooks)}, whether or not a
-                  harness version is attributed.
+                <span className="inline-flex items-center gap-1">
+                  <span>
+                    Hooks, all indexed history: {hookTotal(query.data.hookFailures, query.data.hooks)}, whether or not a
+                    harness version is attributed.
+                  </span>
+                  <InfoDialog label="hook failures" info={hookFailuresInfo} icon={Webhook} />
                 </span>
                 {hookFailureLevel(query.data.hookFailures, query.data.hooks) === "warning" && (
                   <ThresholdBadge level="warning" label={`Warning: ${HOOK_FAILURE_WARNING_FROM_PERCENT}% or more`} />
@@ -116,7 +133,12 @@ const HarnessPage = () => {
                       <TableRow>
                         <TableHead>Provider / CLI</TableHead>
                         <TableHead>Harness</TableHead>
-                        <TableHead className="text-right">Sessions</TableHead>
+                        <TableHead className="text-right">
+                          <span className="inline-flex items-center gap-1">
+                            Sessions{" "}
+                            <InfoDialog label="sessions per version" info={sessionsPerVersionInfo} icon={ListTree} />
+                          </span>
+                        </TableHead>
                         <TableHead>
                           <span className="inline-flex items-center gap-1">
                             Usage <InfoDialog label="usage" info={usageInfo} icon={Activity} />
